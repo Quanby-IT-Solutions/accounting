@@ -1,4 +1,5 @@
 import { ApAgingWorkspace } from "@/features/accounts-payable/components/ap-aging-workspace"
+import { ApExpenseWorkspace } from "@/features/accounts-payable/components/ap-expense-workspace"
 import PurchaseDocumentsWorkspace from "@/features/accounts-payable/components/purchase-documents-workspace"
 
 export default async function AccountsPayablePage({
@@ -6,6 +7,8 @@ export default async function AccountsPayablePage({
 }: {
 	searchParams: Promise<{ view?: string | string[] }>
 }) {
-	if ((await searchParams).view === "aging") return <ApAgingWorkspace />
+	const view = (await searchParams).view
+	if (view === "aging") return <ApAgingWorkspace />
+	if (view === "expenses") return <ApExpenseWorkspace />
 	return <PurchaseDocumentsWorkspace documentKind="invoice" />
 }

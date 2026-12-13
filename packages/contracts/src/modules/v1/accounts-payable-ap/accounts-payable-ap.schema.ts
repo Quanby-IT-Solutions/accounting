@@ -305,6 +305,30 @@ export const ListApSupplierInvoicesSchema = z.object({
 	supplierId: z.number().int().positive().optional(),
 })
 
+export const ListApExpensesSchema = z
+	.object({
+		dateFrom: z.iso.date().optional(),
+		dateTo: z.iso.date().optional(),
+	})
+	.refine(input => !input.dateFrom || !input.dateTo || input.dateFrom <= input.dateTo, {
+		path: ["dateTo"],
+		message: "The end date must be on or after the start date.",
+	})
+
+export const ApExpenseSchema = z.object({
+	id: z.number().int().positive(),
+	invoiceId: z.number().int().positive(),
+	invoiceNo: z.string(),
+	supplierName: z.string().nullable(),
+	postingDate: z.iso.date(),
+	journalReference: z.string(),
+	accountCode: z.string(),
+	accountName: z.string(),
+	description: z.string(),
+	debitAmount: MoneyStringSchema,
+	creditAmount: MoneyStringSchema,
+})
+
 // ── Vouchers / Payments ──────────────────────────────────────────────────────
 
 export const ApVoucherSchema = z.object({

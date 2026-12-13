@@ -395,6 +395,47 @@ test("create purchase invoice has no record type and always saves a new paid inv
 	assert.match(page.text(), /Paid/)
 })
 
+test("purchase invoice details separate net payable, amount paid, and the recorded balance", async () => {
+	const invoices = [
+		{ id: 9, invoiceNo: "PI-PAID", paymentStatus: "paid", amountPaid: "900", balanceDue: "0" },
+		{
+			id: 10,
+			invoiceNo: "PI-PARTIAL",
+			paymentStatus: "for_payment",
+			amountPaid: "300",
+			balanceDue: "600",
+		},
+	].map(invoice => ({
+		...invoice,
+		invoiceDate: "2026-11-11T00:00:00Z",
+		postingStatus: "posted",
+		supplierName: "Source supplier",
+		totalAmount: "1000",
+		withholdingAmount: "100",
+		lines: [],
+	}))
+	const page = await mount(invoices)
+	for (const invoice of invoices) {
+		const view = page
+			.all()
+			.find(node => node.props?.["aria-label"] === `View invoice ${invoice.invoiceNo}`)
+		assert.ok(view)
+		view.props.onClick()
+		await page.flush()
+		const dialog = page.all().find(node => node.type === "Dialog" && node.props.open)
+		assert.ok(dialog)
+		const fields = [
+			["Invoice total", "PHP 1,000.00"],
+			["Withholding tax", "PHP 100.00"],
+			["Net payable before payments", "PHP 900.00"],
+			["Amount paid", `PHP ${invoice.amountPaid}.00`],
+			["Balance due", `PHP ${invoice.balanceDue}.00`],
+		]
+		for (const [label, amount] of fields) assert.ok(text(dialog).includes(label + amount))
+		assert.doesNotMatch(text(dialog), /Amount due/)
+	}
+})
+
 test("historical review requires separate full-payable confirmation and a source before confirmation; posting remains separate", async () => {
 	const draft = {
 		id: 9,

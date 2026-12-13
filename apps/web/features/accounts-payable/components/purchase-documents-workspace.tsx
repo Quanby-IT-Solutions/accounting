@@ -232,6 +232,8 @@ export default function PurchaseDocumentsWorkspace({
 	const [activeTab, setActiveTab] = useState<Tab>(isPurchaseOrder ? "purchase-orders" : "invoices")
 	const isVoucherTab = !isPurchaseOrder && activeTab === "vouchers"
 	const sourceSearch = searchParams.get("search") ?? ""
+	const linkedInvoiceId = Number(searchParams.get("invoiceId"))
+	const openedInvoiceLink = useRef<number | null>(null)
 	const [search, setSearch] = useState(sourceSearch)
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [isFormOpen, setIsFormOpen] = useState(false)
@@ -320,6 +322,17 @@ export default function PurchaseDocumentsWorkspace({
 		{ search: search.trim() || undefined },
 		!isPurchaseOrder
 	)
+	useEffect(() => {
+		if (isPurchaseOrder || isVoucherTab || !Number.isSafeInteger(linkedInvoiceId) || linkedInvoiceId < 1) {
+			openedInvoiceLink.current = null
+			return
+		}
+		if (linkedInvoiceId === openedInvoiceLink.current) return
+		const invoice = invoicesQuery.data?.find(record => record.id === linkedInvoiceId)
+		if (!invoice) return
+		openedInvoiceLink.current = linkedInvoiceId
+		setViewInvoice(invoice)
+	}, [isPurchaseOrder, isVoucherTab, linkedInvoiceId, invoicesQuery.data])
 	const vouchersQuery = useApVouchersQuery({ search: search.trim() || undefined }, isVoucherTab)
 	const purchaseOrderQuery = useApPurchaseOrderQuery(viewPurchaseOrderId, isPurchaseOrder)
 	const viewPurchaseOrder =
@@ -1061,6 +1074,16 @@ export default function PurchaseDocumentsWorkspace({
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					{!isPurchaseOrder && !isVoucherTab ? (
+						<Button
+							variant="outline"
+							size="sm"
+							nativeButton={false}
+							render={<Link href="/accounting/accounts-payable?view=expenses" />}
+						>
+							Expense Tracking
+						</Button>
+					) : null}
 					{!isPurchaseOrder && (
 						<Button
 							variant="outline"
@@ -2697,15 +2720,17 @@ export default function PurchaseDocumentsWorkspace({
 													: "-",
 											],
 											["Matched PO", viewInvoice.purchaseOrderNo || "Direct purchase"],
-											["Total", formatCurrency(viewInvoice.totalAmount)],
+											["Invoice total", formatCurrency(viewInvoice.totalAmount)],
 											["Withholding tax", formatCurrency(viewInvoice.withholdingAmount ?? 0)],
 											[
-												"Amount due",
+												"Net payable before payments",
 												formatCurrency(
 													parseNumeric(viewInvoice.totalAmount) -
 														parseNumeric(viewInvoice.withholdingAmount)
 												),
 											],
+											["Amount paid", formatCurrency(viewInvoice.amountPaid)],
+											["Balance due", formatCurrency(viewInvoice.balanceDue)],
 										].map(([label, value]) => (
 											<div key={label}>
 												<div className="text-muted-foreground text-xs">{label}</div>

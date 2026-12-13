@@ -62,6 +62,10 @@ export function useApSupplierInvoicesQuery(
 	)
 }
 
+export function useApExpensesQuery(input: V1Inputs["accountsPayable"]["listExpenses"], enabled = true) {
+	return useQuery(orpc.accountsPayable.listExpenses.queryOptions({ input, enabled, staleTime: 30_000 }))
+}
+
 export function useApSupplierInvoiceQuery(id: number | null, enabled = true) {
 	return useQuery(
 		orpc.accountsPayable.getInvoice.queryOptions({

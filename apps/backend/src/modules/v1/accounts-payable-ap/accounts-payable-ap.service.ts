@@ -5,7 +5,7 @@ import {
 	ServiceUnavailableException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm"
 
 import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 import { createDBClient } from "@repo/db/client"
@@ -38,7 +38,7 @@ import {
 	validateUpload,
 } from "@/modules/upload/upload-policy"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
-import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
+import { businessDateKey, endOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 
 import { apPaidAt, apSourceDate } from "./ap-source-date"
 
@@ -386,6 +386,86 @@ export class AccountsPayableService {
 		const [hydrated] = await this.hydrateInvoices([row])
 		if (!hydrated) throw new NotFoundException(`Supplier invoice #${id} not found.`)
 		return hydrated
+	}
+
+	async listExpenses(
+		input: NonNullable<V1Inputs["accountsPayable"]["listExpenses"]>,
+		actorId: string
+	): Promise<V1Outputs["accountsPayable"]["listExpenses"]> {
+		const { companyId, branchId } = await this.resolveUserWorkspace(actorId)
+		const from = apSourceDate(input.dateFrom, "Start date")
+		const to = apSourceDate(input.dateTo, "End date")
+		const upperBound = to ? new Date(endOfBusinessDay(to).getTime() + 1) : null
+		const rows = await this.db
+			.select({
+				id: glJournalEntryLines.id,
+				invoiceId: apSupplierInvoices.id,
+				invoiceNo: apSupplierInvoices.invoiceNo,
+				supplierName: suppliers.name,
+				entryDate: glJournalEntries.entryDate,
+				journalReference: glJournalEntries.referenceNo,
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				memo: glJournalEntryLines.remarks,
+				journalDescription: glJournalEntries.description,
+				debitAmount: glJournalEntryLines.debitAmount,
+				creditAmount: glJournalEntryLines.creditAmount,
+			})
+			.from(apSupplierInvoices)
+			.innerJoin(
+				glJournalEntries,
+				and(
+					eq(glJournalEntries.companyId, apSupplierInvoices.companyId),
+					eq(glJournalEntries.sourceModule, "accounts-payable"),
+					eq(glJournalEntries.sourceDocumentId, sql`${apSupplierInvoices.id}::text`),
+					or(
+						and(
+							eq(glJournalEntries.id, apSupplierInvoices.journalEntryId),
+							eq(glJournalEntries.sourceDocumentType, "ap_supplier_invoice")
+						),
+						and(
+							eq(glJournalEntries.id, apSupplierInvoices.reversalJournalEntryId),
+							eq(glJournalEntries.reversedEntryId, apSupplierInvoices.journalEntryId),
+							eq(glJournalEntries.sourceDocumentType, "ap_supplier_invoice_reversal")
+						)
+					)
+				)
+			)
+			.innerJoin(glJournalEntryLines, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.innerJoin(financeChartAccounts, eq(financeChartAccounts.id, glJournalEntryLines.accountId))
+			.innerJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, apSupplierInvoices.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode),
+					eq(chartOfAccounts.accountType, "expense")
+				)
+			)
+			.leftJoin(
+				suppliers,
+				and(eq(suppliers.id, apSupplierInvoices.supplierId), eq(suppliers.companyId, companyId))
+			)
+			.where(
+				and(
+					eq(apSupplierInvoices.companyId, companyId),
+					branchId === null ? undefined : eq(apSupplierInvoices.branchId, branchId),
+					branchId === null ? undefined : eq(glJournalEntries.branchId, branchId),
+					inArray(apSupplierInvoices.postingStatus, ["posted", "reversed"]),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
+					from ? gte(glJournalEntries.entryDate, from) : undefined,
+					upperBound ? lt(glJournalEntries.entryDate, upperBound) : undefined
+				)
+			)
+			.orderBy(
+				desc(glJournalEntries.entryDate),
+				desc(glJournalEntries.id),
+				asc(glJournalEntryLines.lineNo)
+			)
+		return rows.map(({ entryDate, memo, journalDescription, ...row }) => ({
+			...row,
+			postingDate: businessDateKey(entryDate),
+			description: memo?.trim() || journalDescription,
+		}))
 	}
 
 	private async verifyInvoiceAttachment(input: InvoiceAttachmentInput, companyId: string) {

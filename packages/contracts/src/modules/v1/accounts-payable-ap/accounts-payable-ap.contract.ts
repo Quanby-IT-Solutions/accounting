@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	ApExpenseSchema,
 	ApPostingAccountsSchema,
 	ApprovePurchaseOrderSchema,
 	ApproveSupplierInvoiceSchema,
@@ -16,6 +17,7 @@ import {
 	CreateApSupplierInvoiceSchema,
 	CreateApVoucherSchema,
 	DisputeSupplierInvoiceSchema,
+	ListApExpensesSchema,
 	ListApPurchaseOrdersSchema,
 	ListApSupplierInvoicesSchema,
 	ListApVouchersSchema,
@@ -87,6 +89,16 @@ export const accountsPayableContract = {
 		})
 		.input(ListApSupplierInvoicesSchema.optional())
 		.output(z.array(ApSupplierInvoiceSchema)),
+
+	listExpenses: oc
+		.route({
+			method: "GET",
+			path: "/accounts-payable/expenses",
+			summary: "List posted expense lines and reversals from supplier invoices",
+			tags: [AP_TAG],
+		})
+		.input(ListApExpensesSchema.optional())
+		.output(z.array(ApExpenseSchema)),
 
 	getInvoice: oc
 		.route({

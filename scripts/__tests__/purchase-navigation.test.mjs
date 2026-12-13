@@ -140,10 +140,14 @@ test("sidebar adds focused CAS views only when the underlying module is granted"
 	const treasury = "/accounting/treasury"
 	const ledger = "/accounting/general-ledger"
 	const invoice = "/accounting/sales-invoice"
-	const links = new Set(leaves([tax, treasury, ledger, invoice]).map(item => item.url))
+	const payables = "/accounting/accounts-payable"
+	const expenseTracking = `${payables}?view=expenses`
+	const links = new Set(leaves([tax, treasury, ledger, invoice, payables]).map(item => item.url))
 	assert(links.has(`${ledger}?view=subsidiary-ledger`))
 	assert(links.has(`${invoice}?view=electronic-sales-report`))
 	assert(links.has(`${tax}?tab=source-lines`))
+	assert(links.has(expenseTracking))
+	assert(!leaves([invoice]).some(item => item.url === expenseTracking))
 	assert(!links.has(tax))
 	assert(!links.has(`${treasury}?tab=bank-accounts`))
 	assert(!links.has("/accounting/payroll?tab=employees"))

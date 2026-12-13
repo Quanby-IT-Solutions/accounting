@@ -78,6 +78,14 @@ export class AccountsPayableApController {
 		)
 	}
 
+	@Implement(v1.accountsPayable.listExpenses)
+	@RequireAnyPage("/accounting/accounts-payable")
+	async listExpenses(@Session() session: UserSession) {
+		return implement(v1.accountsPayable.listExpenses).handler(async ({ input }) =>
+			withHttpErrors(() => this.service.listExpenses(input ?? {}, session.user.id))
+		)
+	}
+
 	@Implement(v1.accountsPayable.getInvoice)
 	@RequireAnyPage("/accounting/accounts-payable", "/accounting/payments")
 	async getInvoice(@Session() session: UserSession) {

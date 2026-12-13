@@ -23,6 +23,7 @@ jest.mock("@orpc/server", () => ({
 }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
 jest.mock("@/config/api-versions.config", () => ({ v1: { accountsPayable: {} } }))
+jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("./accounts-payable-ap.service", () => ({ AccountsPayableService: class {} }))
 
 const methods = [
@@ -32,6 +33,7 @@ const methods = [
 	"approvePurchaseOrder",
 	"listPostingAccounts",
 	"listInvoices",
+	"listExpenses",
 	"getInvoice",
 	"createInvoice",
 	"approveInvoice",
@@ -83,6 +85,14 @@ describe("Accounts Payable API errors", () => {
 			status: 404,
 			message: "Supplier #3 not found.",
 		})
+	})
+
+	it("runs the expense report for the authenticated actor", async () => {
+		const { service, invoke } = fixture()
+		const rows = [{ id: 101, invoiceNo: "SUP-42", debitAmount: "100.00" }]
+		service.listExpenses.mockResolvedValue(rows)
+		await expect(invoke("listExpenses")).resolves.toBe(rows)
+		expect(service.listExpenses).toHaveBeenCalledWith(input, "session-actor")
 	})
 
 	describe.each(["createPurchaseOrder", "createInvoice"] as const)("%s", method => {

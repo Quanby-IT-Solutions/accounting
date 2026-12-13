@@ -304,6 +304,11 @@ function getQuanbySections(
 	const financialReports = [
 		routeItem("Finance Overview", "/accounting/finance", "Open the finance module directory."),
 		routeItem(
+			"Expense Tracking",
+			"/accounting/accounts-payable?view=expenses",
+			"Review posted supplier invoice expenses and reversals by account and period."
+		),
+		routeItem(
 			"Payables Aging",
 			"/accounting/accounts-payable?view=aging",
 			"Review the age of outstanding posted supplier invoices."
