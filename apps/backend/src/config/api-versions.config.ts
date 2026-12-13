@@ -23,6 +23,7 @@ const einvoiceFunctional = Object.fromEntries(
 )
 
 const activeInvoiceContract = {
+	applicantOnboarding: v1Contract.applicantOnboarding,
 	einvoiceFunctional,
 	health: v1Contract.health,
 	incidentReports: v1Contract.incidentReports,

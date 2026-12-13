@@ -1,6 +1,8 @@
 import type { Route } from "next"
 import { redirect } from "next/navigation"
 
+import { ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
+
 import { loginRedirectPath, safeReturnPath } from "@/core/lib/return-path"
 import { requiresPasswordChange } from "@/core/lib/security-policy"
 import { getSession } from "@/services/better-auth/auth-server"
@@ -18,9 +20,13 @@ export default async function ForcePasswordChangePage({
 		redirect(loginRedirectPath(next) as Route)
 	}
 
+	const destination =
+		"isOnboardingAdmin" in session.user && session.user.isOnboardingAdmin === true
+			? ONBOARDING_APPLICATIONS_ROUTE
+			: next
 	if (!requiresPasswordChange(session.user)) {
-		redirect(next as Route)
+		redirect(destination as Route)
 	}
 
-	return <ForcePasswordChangeForm redirectTo={next} />
+	return <ForcePasswordChangeForm redirectTo={destination} />
 }

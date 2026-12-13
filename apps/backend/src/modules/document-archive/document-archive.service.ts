@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm"
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
@@ -225,6 +226,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)
 	}
 	onModuleInit() {
+		if (!backgroundJobsEnabled()) return
 		this.timer = setInterval(() => {
 			void this.drain()
 		}, 15_000)

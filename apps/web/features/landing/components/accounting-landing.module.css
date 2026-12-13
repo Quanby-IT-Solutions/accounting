@@ -47,7 +47,7 @@
 :global(.dark) .shell {
 	--landing-glow-primary: color-mix(in oklch, var(--primary) 15%, transparent);
 	--landing-glow-forest: color-mix(in oklch, var(--brand-forest) 14%, transparent);
-	--landing-panel-bg: color-mix(in oklch, var(--brand-forest) 14%, var(--card));
+	--landing-panel-bg: var(--card);
 	--landing-surface-shadow:
 		0 1px 2px #00000030, 0 20px 48px -26px #00000080,
 		inset 0 1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);

@@ -13,6 +13,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
 import { takeSignOutNotice } from "@/features/auth/api/session.hooks"
+import { GoogleSignInButton } from "@/features/auth/components/google-sign-in-button"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
@@ -23,8 +24,14 @@ import styles from "./login-form.module.css"
 export function LoginForm({
 	className,
 	registered = false,
+	googleFailed = false,
+	returnTo,
 	...props
-}: React.ComponentProps<"div"> & { registered?: boolean }) {
+}: React.ComponentProps<"div"> & {
+	registered?: boolean
+	googleFailed?: boolean
+	returnTo?: string
+}) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
@@ -75,13 +82,13 @@ export function LoginForm({
 			>
 				<div className={styles.formHeader}>
 					<h1>Welcome back.</h1>
-					<p>Sign in to your company’s accounting workspace.</p>
+					<p>Sign in to manage your application or access your company’s accounting workspace.</p>
 				</div>
 
 				<FieldGroup className="w-full gap-5">
 					{registered ? (
 						<p role="status" className={styles.registeredMessage}>
-							Your account was created. Please sign in to continue.
+							Your account was created. Sign in to continue.
 						</p>
 					) : null}
 					{isError ? (
@@ -179,10 +186,15 @@ export function LoginForm({
 							{isPending ? "Signing in..." : "Sign in with email"}
 						</Button>
 					</Field>
+					<GoogleSignInButton
+						returnTo={returnTo}
+						callbackFailed={googleFailed}
+						disabled={isPending || isCheckingProfile}
+					/>
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
-					Don’t have an account? <Link href="/register">Sign up</Link>
+					Don’t have an account? <Link href="/register">Create an account</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon

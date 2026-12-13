@@ -1,9 +1,8 @@
 "use client"
 
 import { useMemo, useState, type FormEvent } from "react"
+import Link from "next/link"
 import { toast } from "sonner"
-
-import { BRAND_NAME } from "@repo/contracts/product-identity"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -91,7 +90,7 @@ export function ForgotPasswordModal({
 
 		try {
 			await requestForgotPassword.mutateAsync({ email: normalizedEmail })
-			toast.success("Reset link sent. Check your email.")
+			toast.success("If email recovery is available, you’ll receive a reset link.")
 			handleClose(false)
 		} catch (error) {
 			toast.error(getErrorMessage(error))
@@ -105,7 +104,12 @@ export function ForgotPasswordModal({
 					<DialogHeader>
 						<DialogTitle>Forgot Password</DialogTitle>
 						<DialogDescription>
-							Enter your email address. If it exists in {BRAND_NAME}, we will send a reset link.
+							Enter your account email. If email recovery is available, we’ll send a reset link. If
+							you need help,{" "}
+							<Link href="/contact" className="underline underline-offset-4">
+								contact support
+							</Link>
+							.
 						</DialogDescription>
 					</DialogHeader>
 

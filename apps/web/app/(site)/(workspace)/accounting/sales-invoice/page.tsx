@@ -6973,7 +6973,7 @@ export default function SalesInvoicePage() {
 				<Dialog open={detailId !== null} onOpenChange={open => !open && closeInvoicePreview()}>
 					<DialogContent
 						aria-describedby={undefined}
-						className="flex h-[92dvh] max-h-[92dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,64rem)] [&_[data-slot=dialog-close]]:bg-white [&_[data-slot=dialog-close]]:text-zinc-950 [&_[data-slot=dialog-close]]:shadow-sm [&_[data-slot=dialog-close]]:ring-1 [&_[data-slot=dialog-close]]:ring-black/10"
+						className="bg-popover [&_[data-slot=dialog-close]]:border-border [&_[data-slot=dialog-close]]:bg-popover [&_[data-slot=dialog-close]]:text-popover-foreground [&_[data-slot=dialog-close]]:hover:bg-muted flex h-[92dvh] max-h-[92dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,64rem)] [&_[data-slot=dialog-close]]:shadow-sm"
 					>
 						<DialogTitle className="sr-only">{documentTitle} Preview</DialogTitle>
 						{detailId !== null ? (

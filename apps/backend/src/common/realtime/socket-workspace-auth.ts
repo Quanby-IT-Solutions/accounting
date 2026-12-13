@@ -1,6 +1,7 @@
 import type { Socket } from "socket.io"
 
 import { getAuth } from "@repo/auth"
+import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
 import { createDBClient } from "@repo/db/client"
 import { resolveWorkspaceAccess } from "@repo/db/workspace-access"
 
@@ -24,6 +25,8 @@ export async function authenticateSocketWorkspace(client: Pick<Socket, "handshak
 	})
 	if (!session?.user?.id || !session.session?.id) throw new Error("Session required")
 	const home = await requireHomeActor(session.user.id)
+	if (home.onboardingRequired || getOnboardingAdminAccess(home.id).isOnboardingAdmin)
+		throw new Error("Workspace access denied")
 	const access = await resolveWorkspaceAccess(createDBClient(), {
 		userId: home.id,
 		sessionId: session.session.id,

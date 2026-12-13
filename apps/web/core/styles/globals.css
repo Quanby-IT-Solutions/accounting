@@ -17,14 +17,21 @@
 	background-size: calc(100% - 2.5rem) auto;
 }
 
+.invoice-loading-screen .invoice-logo-artwork {
+	color-scheme: dark;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.invoice-logo-artwork {
 		background-image: url("/brand/invoices-ph-horizontal-full.svg");
 		background-size: calc(100% - 2.5rem) auto;
 	}
+
+	.invoice-loading-screen .invoice-logo-artwork {
+		background-image: url("/brand/invoices-ph-horizontal-reversed.svg");
+	}
 }
 
-.invoice-loading-screen .invoice-logo-artwork,
 .invoice-loading-icon {
 	position: relative;
 	display: block;
@@ -40,16 +47,12 @@
 	}
 }
 
-.invoice-loading-screen .invoice-logo-artwork {
-	inline-size: clamp(4.75rem, 10vmin, 6rem);
-
-	&::before {
-		background-image: url("/brand/invoices-ph-icon-reversed.svg");
-	}
+.dark .invoice-loading-icon::before {
+	background-image: url("/brand/invoices-ph-icon-reversed.svg");
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	:is(.invoice-loading-screen .invoice-logo-artwork, .invoice-loading-icon)::before {
+	.invoice-loading-icon::before {
 		animation: invoice-icon-pulse 1.45s ease-in-out infinite;
 	}
 
@@ -383,10 +386,11 @@
 	color-scheme: dark;
 	--brand-gold: #fcd34d;
 	--status-offline: var(--brand-gold);
-	--workspace-background: #141414;
+	--background: #000000;
+	--workspace-background: var(--background);
 	--workspace-surface: #101010;
 	--workspace-header: var(--workspace-surface);
-	--workspace-sidebar: #141414;
+	--workspace-sidebar: var(--workspace-background);
 	--workspace-control: var(--workspace-surface);
 	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 15%);
 	--workspace-muted: #232323;
@@ -424,13 +428,13 @@
 	--landing-cta-foreground: var(--foreground);
 	--landing-highlight-foreground: var(--brand-ink);
 	--landing-sample-highlight: color-mix(in srgb, var(--brand-verified) 28%, var(--auth-surface));
-	--auth-background: var(--brand-ink);
+	--auth-background: var(--background);
 	--auth-foreground: var(--brand-mint);
 	--auth-command-background: #0a0a0a;
 	--auth-command-preview: rgb(17 17 17 / 84%);
 	--auth-command-strip: rgb(28 28 28 / 78%);
-	--auth-rail: var(--brand-forest);
-	--auth-surface: #112820;
+	--auth-rail: var(--auth-surface-muted);
+	--auth-surface: #141414;
 	--auth-surface-muted: #1c1c1c;
 	--auth-surface-subtle: #262626;
 	--auth-border: #404040;
@@ -469,7 +473,6 @@
 		var(--card) 62%,
 		var(--brand-forest) 180%
 	);
-	--background: var(--brand-ink);
 	--foreground: #ededed;
 	--card: var(--auth-surface);
 	--card-foreground: #ededed;
@@ -493,7 +496,7 @@
 	--chart-3: oklch(0.8214 0.16 82.5337);
 	--chart-4: oklch(0.7064 0.1822 151.7125);
 	--chart-5: oklch(0.5919 0.2186 10.5826);
-	--sidebar: var(--brand-ink);
+	--sidebar: var(--background);
 	--sidebar-foreground: #ededed;
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: var(--primary-foreground);

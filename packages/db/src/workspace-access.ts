@@ -15,6 +15,7 @@ export type WorkspaceAccess = {
 	isClientWorkspace: boolean
 	workspaceRole: CompanyWorkspaceRole | null
 	isReadOnlyWorkspace: boolean
+	isBusinessOwner?: true
 }
 
 export type WorkspaceAccessInput = {
@@ -192,6 +193,14 @@ async function resolveAccess(
 	if (!selectedCompanyId || selectedCompanyId === row.homeCompanyId) {
 		if (row.homeCompanyId && (!row.homeId || row.homeStatus !== "active"))
 			throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
+		if (
+			row.homeIsAdmin &&
+			row.targetId &&
+			row.targetType === "business" &&
+			row.targetFirmId === null &&
+			row.targetCreatedById === input.userId
+		)
+			return { ...home, isBusinessOwner: true }
 		return home
 	}
 	const activeTarget = row.targetId === selectedCompanyId && row.targetStatus === "active"

@@ -7,17 +7,22 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
+	ServiceUnavailableException,
 } from "@nestjs/common"
-import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
+import { isDesignatedGoogleOnboardingReviewer } from "@repo/auth/onboarding-admin"
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
+	APPLICANT_ONBOARDING_COLLECTION,
+	APPLICANT_ONBOARDING_PATH,
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	CORE_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
+	initialApplicantApplication,
 	normalizeAllowedRoutes,
 	USER_MANAGEMENT_ROUTE,
 	type AppRoutePath,
@@ -29,6 +34,7 @@ import {
 	branches,
 	companies,
 	companyWorkspaceMemberships,
+	gamPageCollections,
 	passwordHistory,
 	securityEvents,
 	sessions,
@@ -58,6 +64,16 @@ import { EmailService } from "./email.service"
 const PASSWORD_HISTORY_LIMIT = 5
 const logger = new Logger("UsersService")
 
+function applicantEmailCodeIdentifier(userId: string) {
+	return `applicant-email-verification:${userId}`
+}
+
+function hashApplicantEmailCode(secret: string, userId: string, code: string) {
+	return createHmac("sha256", secret)
+		.update(`${applicantEmailCodeIdentifier(userId)}:${code}`)
+		.digest("hex")
+}
+
 function rethrowAccountWriteError(error: unknown): never {
 	const failure = error as { code?: string; cause?: { code?: string } }
 	if (failure.code === "23505" || failure.cause?.code === "23505") {
@@ -76,6 +92,7 @@ type PasswordResetOptions = {
 
 type UserRow = typeof users.$inferSelect
 type UserWithPageAccess = UserRow & {
+	onboardingRequired: boolean
 	clientWorkspaceIds: string[]
 	clientWorkspaces: {
 		id: string
@@ -217,6 +234,9 @@ export class UsersService {
 				allowedRoutes.find(route => route === row.restrictedRedirectPath) ?? DASHBOARD_ROUTE
 			return {
 				...row,
+				onboardingRequired:
+					typeof row.restrictedRedirectPath === "string" &&
+					row.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH,
 				clientWorkspaceIds: clientWorkspaces.map(client => client.id),
 				clientWorkspaces,
 				allowedRoutes,
@@ -602,6 +622,18 @@ export class UsersService {
 
 	/** Create an unassigned workspace owner; existing-company invitations remain privileged. */
 	async register(input: RegisterAccountDto, sourceIp = "unknown") {
+		return this.createRegistration(input, sourceIp, false)
+	}
+
+	async registerApplicant(input: RegisterAccountDto, sourceIp = "unknown") {
+		return this.applicantRegistrationOperation(() => this.createRegistration(input, sourceIp, true))
+	}
+
+	private async createRegistration(
+		input: RegisterAccountDto,
+		sourceIp: string,
+		requiresOnboarding: boolean
+	) {
 		const parsed = RegisterAccountSchema.safeParse(input)
 		if (!parsed.success)
 			throw new BadRequestException("Please check your name, email and password.")
@@ -621,7 +653,7 @@ export class UsersService {
 				const [existing] = await tx
 					.select({ id: users.id })
 					.from(users)
-					.where(eq(users.email, email))
+					.where(eq(sql`lower(${users.email})`, email))
 					.limit(1)
 				if (existing)
 					throw new ConflictException("An account with this email already exists. Please sign in.")
@@ -630,8 +662,8 @@ export class UsersService {
 					name,
 					fullname: name,
 					email,
-					role: "super_administrator",
-					isAdmin: true,
+					role: requiresOnboarding ? "accountant" : "super_administrator",
+					isAdmin: !requiresOnboarding,
 					companyId: null,
 					branchId: null,
 					officeId: null,
@@ -641,7 +673,7 @@ export class UsersService {
 					lockedAt: null,
 					mustChangePassword: false,
 					passwordExpiresAt: null,
-					restrictedRedirectPath: DASHBOARD_ROUTE,
+					restrictedRedirectPath: requiresOnboarding ? APPLICANT_ONBOARDING_PATH : DASHBOARD_ROUTE,
 				})
 				await tx.insert(accounts).values({
 					id: randomUUID(),
@@ -651,12 +683,25 @@ export class UsersService {
 					password: passwordHash,
 				})
 				await tx.insert(passwordHistory).values({ userId: id, passwordHash })
-				await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
+				if (requiresOnboarding) {
+					await tx.insert(gamPageCollections).values({
+						moduleKey: APPLICANT_ONBOARDING_COLLECTION,
+						collectionKey: id,
+						payload: initialApplicantApplication,
+						updatedBy: id,
+					})
+				} else {
+					await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
+				}
 				await tx.insert(securityEvents).values({
 					userId: id,
 					eventType: "account_change",
 					ipAddress: sourceIp,
-					details: { action: "registered", registration: "new_workspace", companyId: null },
+					details: {
+						action: "registered",
+						registration: requiresOnboarding ? "applicant" : "new_workspace",
+						companyId: null,
+					},
 				})
 			})
 		} catch (error) {
@@ -667,6 +712,94 @@ export class UsersService {
 			throw error
 		}
 		return { id, email }
+	}
+
+	private async applicantRegistrationOperation<T>(operation: () => Promise<T>) {
+		try {
+			return await operation()
+		} catch (error) {
+			if (error instanceof HttpException) throw error
+			logger.error("Applicant registration or verification is temporarily unavailable.")
+			throw new ServiceUnavailableException(
+				"Registration is temporarily unavailable. Please try again."
+			)
+		}
+	}
+
+	/** Existing codes can still establish email ownership until they expire. */
+	async verifyApplicantEmail(
+		input: { email: string; code: string; password: string },
+		sourceIp = "unknown"
+	) {
+		const email = input.email.trim().toLowerCase()
+		return this.applicantRegistrationOperation(async () => {
+			await this.enforceApplicantCodeBudgets(email, sourceIp)
+			const invalid = () =>
+				new BadRequestException("Invalid or expired verification code or password")
+			const authContext = await getAuth().$context
+			await this.db.transaction(async tx => {
+				const [user] = await tx
+					.select({
+						id: users.id,
+						emailVerified: users.emailVerified,
+						isSuspended: users.isSuspended,
+					})
+					.from(users)
+					.where(
+						and(eq(users.email, email), eq(users.restrictedRedirectPath, APPLICANT_ONBOARDING_PATH))
+					)
+					.for("update")
+				if (!user || user.emailVerified || user.isSuspended) throw invalid()
+				const identifier = applicantEmailCodeIdentifier(user.id)
+				const [verification] = await tx
+					.select({ value: verifications.value, expiresAt: verifications.expiresAt })
+					.from(verifications)
+					.where(eq(verifications.identifier, identifier))
+					.for("update")
+				if (
+					!verification ||
+					verification.expiresAt.getTime() <= Date.now() ||
+					!/^[0-9a-f]{64}$/u.test(verification.value) ||
+					!timingSafeEqual(
+						Buffer.from(verification.value, "hex"),
+						Buffer.from(hashApplicantEmailCode(authContext.secret, user.id, input.code), "hex")
+					)
+				)
+					throw invalid()
+				const [credential] = await tx
+					.select({ password: accounts.password })
+					.from(accounts)
+					.where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential")))
+					.limit(1)
+				if (
+					!credential?.password ||
+					!(await authContext.password.verify({
+						hash: credential.password,
+						password: input.password,
+					}))
+				)
+					throw invalid()
+				await tx
+					.update(users)
+					.set({ emailVerified: true, updatedAt: new Date() })
+					.where(eq(users.id, user.id))
+				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
+			})
+			return { verified: true as const }
+		})
+	}
+
+	private async enforceApplicantCodeBudgets(email: string, sourceIp: string) {
+		for (const [scope, key, limit] of [
+			["ip", sourceIp, 30],
+			["email", email, 8],
+		] as const) {
+			if (!(await this.consumeResetBudget(`applicant-verify-${scope}`, key, limit)).allowed)
+				throw new HttpException(
+					"Too many verification attempts. Please try again later.",
+					HttpStatus.TOO_MANY_REQUESTS
+				)
+		}
 	}
 
 	private assertCompanyUserInput(
@@ -946,6 +1079,8 @@ export class UsersService {
 				"Administrative user changes require company administrator access"
 			)
 		const currentUser = await this.findOne(id)
+		if (currentUser.onboardingRequired)
+			throw new ForbiddenException("Manage this applicant through onboarding review")
 		if (!platformAdmin && !selfProfileOnly) {
 			assertManagedCompanyUser(actor, currentUser)
 			this.assertCompanyUserInput(actor, updateUserDto)
@@ -1232,6 +1367,8 @@ export class UsersService {
 			throw new BadRequestException("You cannot delete or deactivate your own account.")
 		const user = await this.findOne(id)
 		assertManagedCompanyUser(actor, user)
+		if (user.onboardingRequired)
+			throw new ForbiddenException("Manage this applicant through onboarding review")
 		if (!isPlatformAdministrator(actor.id)) {
 			await this.update(id, { isSuspended: true }, actor.id)
 			return { message: "User deactivated; all records were preserved", id }
@@ -1294,6 +1431,8 @@ export class UsersService {
 			throw new BadRequestException("Current password is required")
 		const user = await this.findOne(id)
 		if (!selfService) assertManagedCompanyUser(actor, user)
+		if (isDesignatedGoogleOnboardingReviewer(user))
+			throw new ForbiddenException("This onboarding reviewer signs in with Google.")
 		const account = selfService
 			? await this.verifyCurrentPassword(actor.id, options.currentPassword!)
 			: await this.getCredentialAccount(id)
@@ -1455,9 +1594,31 @@ export class UsersService {
 		return response
 	}
 
+	private async allowsEmailPasswordRecovery(
+		db: Pick<DbTransaction, "select">,
+		user: Pick<UserRow, "id" | "email" | "companyId" | "emailVerified" | "restrictedRedirectPath">
+	) {
+		if (isDesignatedGoogleOnboardingReviewer(user)) return false
+		if (user.emailVerified !== false) return true
+		if (user.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH) return false
+		// The application also identifies public sign-ups after workspace approval.
+		const [application] = await db
+			.select({ collectionKey: gamPageCollections.collectionKey })
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, APPLICANT_ONBOARDING_COLLECTION),
+					eq(gamPageCollections.collectionKey, user.id)
+				)
+			)
+			.limit(1)
+		return !application
+	}
+
 	private async issuePasswordResetLink(email: string) {
 		const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-		if (!user || user.isSuspended) return
+		if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(this.db, user)))
+			return
 		const token = randomBytes(32).toString("hex")
 		const tokenHash = createHash("sha256").update(token).digest("hex")
 		const identifier = `password-reset:${email.toLowerCase()}`
@@ -1500,7 +1661,8 @@ export class UsersService {
 				.from(users)
 				.where(eq(users.email, normalizedEmail))
 				.for("update")
-			if (!user || user.isSuspended) throw invalid()
+			if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(tx, user)))
+				throw invalid()
 			const [verification] = await tx
 				.select()
 				.from(verifications)

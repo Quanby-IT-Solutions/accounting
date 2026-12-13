@@ -37,13 +37,32 @@ const profileFields = [
 	},
 ] as const
 
-export function RegisterForm({ className, ...props }: React.ComponentProps<"div">) {
+const passwordFields = [
+	{
+		name: "password",
+		label: "Password",
+		placeholder: "Create a password",
+		showRequirements: true,
+	},
+	{
+		name: "confirmPassword",
+		label: "Confirm password",
+		placeholder: "Re-enter your password",
+		showRequirements: false,
+	},
+] as const
+
+export function RegisterForm({
+	className,
+	googleSignIn,
+	...props
+}: React.ComponentProps<"div"> & { googleSignIn?: React.ReactNode }) {
 	const { mutateAsync: register, isPending, isError, error } = useRegisterMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
 
 	const form = useForm({
-		defaultValues: { name: "", email: "", password: "" },
+		defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
 		validators: { onSubmit: RegisterSchema },
 		onSubmit: async ({ value }) => {
 			try {
@@ -68,7 +87,7 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 			>
 				<div className={styles.formHeader}>
 					<h1>Create your account.</h1>
-					<p>Bring your books and reports into one workspace.</p>
+					<p>Create an account to start your e-invoicing application.</p>
 				</div>
 
 				<FieldGroup className="w-full gap-5">
@@ -123,47 +142,54 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 						/>
 					))}
 
-					<form.Field
-						name="password"
-						children={field => {
-							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
-							return (
-								<Field data-invalid={isInvalid} className="gap-0">
-									<FieldLabel htmlFor={field.name} className={cn(styles.fieldLabel, "mb-2")}>
-										Password
-									</FieldLabel>
-									<div className={cn(styles.passwordField, "relative")}>
-										<HugeiconsIcon
-											icon={LockIcon}
-											className={iconClassName}
-											strokeWidth={2}
-											aria-hidden="true"
-										/>
-										<PasswordInput
-											id={field.name}
-											name={field.name}
-											value={field.state.value}
-											onBlur={field.handleBlur}
-											onChange={event => field.handleChange(event.target.value)}
-											aria-invalid={isInvalid}
-											aria-describedby="register-password-hint"
-											placeholder="Create a password"
-											autoComplete="new-password"
-											required
-											disabled={!isReady || isPending}
-											className={cn(styles.input, "pr-12 pl-11")}
-										/>
-									</div>
-									<p id="register-password-hint" className={cn(styles.passwordHint, "mt-2")}>
-										{PASSWORD_REQUIREMENTS}
-									</p>
-									{isInvalid ? (
-										<FieldError className="mt-2" errors={field.state.meta.errors} />
-									) : null}
-								</Field>
-							)
-						}}
-					/>
+					{passwordFields.map(passwordField => (
+						<form.Field
+							key={passwordField.name}
+							name={passwordField.name}
+							children={field => {
+								const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
+								return (
+									<Field data-invalid={isInvalid} className="gap-0">
+										<FieldLabel htmlFor={field.name} className={cn(styles.fieldLabel, "mb-2")}>
+											{passwordField.label}
+										</FieldLabel>
+										<div className={cn(styles.passwordField, "relative")}>
+											<HugeiconsIcon
+												icon={LockIcon}
+												className={iconClassName}
+												strokeWidth={2}
+												aria-hidden="true"
+											/>
+											<PasswordInput
+												id={field.name}
+												name={field.name}
+												value={field.state.value}
+												onBlur={field.handleBlur}
+												onChange={event => field.handleChange(event.target.value)}
+												aria-invalid={isInvalid}
+												aria-describedby={
+													passwordField.showRequirements ? "register-password-hint" : undefined
+												}
+												placeholder={passwordField.placeholder}
+												autoComplete="new-password"
+												required
+												disabled={!isReady || isPending}
+												className={cn(styles.input, "pr-12 pl-11")}
+											/>
+										</div>
+										{passwordField.showRequirements ? (
+											<p id="register-password-hint" className={cn(styles.passwordHint, "mt-2")}>
+												{PASSWORD_REQUIREMENTS}
+											</p>
+										) : null}
+										{isInvalid ? (
+											<FieldError className="mt-2" errors={field.state.meta.errors} />
+										) : null}
+									</Field>
+								)
+							}}
+						/>
+					))}
 
 					<Field>
 						<Button
@@ -176,6 +202,11 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 							{isPending ? "Creating account..." : "Create account"}
 						</Button>
 					</Field>
+					{googleSignIn ? (
+						<fieldset className="empty:hidden" disabled={!isReady || isPending}>
+							{googleSignIn}
+						</fieldset>
+					) : null}
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
