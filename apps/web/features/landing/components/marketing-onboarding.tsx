@@ -3,6 +3,7 @@
 import {
 	useRef,
 	useState,
+	type ComponentProps,
 	type HTMLInputAutoCompleteAttribute,
 	type HTMLInputTypeAttribute,
 } from "react"
@@ -22,9 +23,13 @@ import {
 	type ApplicantDocumentKind,
 } from "@repo/contracts"
 
+import { BrandArtwork } from "@/core/components/brand/qaccounting-brand"
+import { Button, buttonVariants } from "@/core/components/ui/button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
-import { useSignOutMutation } from "@/features/auth/api/session.hooks"
+import { ApplicantAccountMenu } from "@/features/applicant-onboarding/components/applicant-account-menu"
+import { AuthThemeControls } from "@/features/auth/components/auth-theme-controls"
+import { SessionActivity } from "@/features/auth/components/session-activity"
 
 import { documentChecklist } from "./marketing-information-content"
 import styles from "./marketing-onboarding.module.css"
@@ -254,14 +259,14 @@ function ApplicationDocuments({
 							<ul className={styles.documentList}>
 								{saved.map(({ id, name }) => (
 									<li key={id}>
-										<a href={documentUrl(userId, id)} className="marketing-link">
+										<a href={documentUrl(userId, id)} className={styles.link}>
 											{name}
 										</a>
 										{onRemove ? (
 											<button
 												type="button"
 												onClick={() => onRemove(id)}
-												className="marketing-link"
+												className={styles.link}
 												aria-label={`Remove ${name}`}
 											>
 												Remove
@@ -455,7 +460,7 @@ function ApplicationForm({
 				</p>
 			) : null}
 			{conflict ? (
-				<button type="button" className="marketing-link" onClick={onRefresh}>
+				<button type="button" className={styles.link} onClick={onRefresh}>
 					Reload saved application
 				</button>
 			) : null}
@@ -534,7 +539,7 @@ function ApplicationForm({
 								<input required type="checkbox" />
 								<span>
 									I’ve read the{" "}
-									<Link href="/privacy-policy" className="marketing-link">
+									<Link href="/privacy-policy" className={styles.link}>
 										privacy policy
 									</Link>{" "}
 									and consent to the use of my information for onboarding.
@@ -544,28 +549,30 @@ function ApplicationForm({
 					)}
 					<div className={formStyles.actions}>
 						{step > 0 && (
-							<button
+							<Button
 								type="button"
-								className="marketing-button marketing-button-outline"
+								variant="outline"
+								className="h-11"
 								onClick={() => changeStep(step - 1)}
 							>
 								Back
-							</button>
+							</Button>
 						)}
 						{step === 0 && (
-							<button
+							<Button
 								type="button"
-								className="marketing-button marketing-button-outline"
+								variant="outline"
+								className="h-11"
 								onClick={() => void saveDraft()}
 							>
 								Save draft
-							</button>
+							</Button>
 						)}
-						<button type="submit" className="marketing-button">
+						<Button type="submit" className="h-11">
 							{busy
 								? "Please wait…"
 								: ["Next: documents", "Next: review and submit", "Submit application"][step]}
-						</button>
+						</Button>
 					</div>
 				</fieldset>
 			</form>
@@ -573,7 +580,13 @@ function ApplicationForm({
 	)
 }
 
-export function MarketingOnboarding({ userId }: { userId: string }) {
+export function MarketingOnboarding({
+	userId,
+	account,
+}: {
+	userId: string
+	account: ComponentProps<typeof ApplicantAccountMenu>
+}) {
 	const cache = useQueryClient()
 	const options = orpc.applicantOnboarding.current.queryOptions()
 	const queryKey = [...options.queryKey, userId]
@@ -583,7 +596,6 @@ export function MarketingOnboarding({ userId }: { userId: string }) {
 		refetchInterval: query => (query.state.data?.status === "submitted" ? 30_000 : false),
 	})
 	const [formRevision, setFormRevision] = useState(0)
-	const signOut = useSignOutMutation()
 	const application = query.data
 
 	async function refreshDraft() {
@@ -592,28 +604,38 @@ export function MarketingOnboarding({ userId }: { userId: string }) {
 	}
 
 	return (
-		<section className="marketing-page">
-			<div className={formStyles.onboarding}>
-				<header className={formStyles.header}>
-					<p className="marketing-eyebrow">E-invoicing</p>
-					<h1 className="marketing-title">Your onboarding application</h1>
-					<p className={`marketing-lead ${styles.lead}`}>
-						Save your details, upload your documents, and track the review here.
+		<div className={styles.dashboard}>
+			<SessionActivity />
+			<a
+				href="#onboarding-content"
+				className="bg-background text-foreground focus:ring-ring sr-only rounded-md px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:ring-2"
+			>
+				Skip to content
+			</a>
+			<header className="border-border bg-background border-b">
+				<div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+					<BrandArtwork className="w-32 sm:w-40" priority />
+					<AuthThemeControls className={styles.themeControls} />
+				</div>
+			</header>
+			<main
+				id="onboarding-content"
+				className="mx-auto max-w-4xl px-4 pt-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-12"
+				tabIndex={-1}
+			>
+				<div className="mb-6 space-y-2">
+					<h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+						Your onboarding application
+					</h1>
+					<p className="text-muted-foreground">
+						Save your details, upload your documents, and track your application here.
 					</p>
-					<button
-						type="button"
-						className="marketing-link"
-						onClick={() => signOut.mutate()}
-						disabled={signOut.isPending}
-					>
-						Sign out
-					</button>
-				</header>
+				</div>
 				{query.isPending ? <p role="status">Loading your application…</p> : null}
 				{query.isError ? (
 					<div role="alert" className={formStyles.formCard}>
 						<p>We couldn’t load your application.</p>
-						<button type="button" className="marketing-link" onClick={() => void query.refetch()}>
+						<button type="button" className={styles.link} onClick={() => void query.refetch()}>
 							Try again
 						</button>
 					</div>
@@ -621,7 +643,7 @@ export function MarketingOnboarding({ userId }: { userId: string }) {
 				{application === null ? (
 					<div className={formStyles.formCard}>
 						<p>There’s no onboarding application for this account.</p>
-						<Link href="/dashboard" className="marketing-link">
+						<Link href="/dashboard" className={styles.link}>
 							Go to your workspace
 						</Link>
 					</div>
@@ -639,18 +661,22 @@ export function MarketingOnboarding({ userId }: { userId: string }) {
 						)}
 						<div className={formStyles.actions}>
 							{application.status === "approved" ? (
-								<Link href="/dashboard" className="marketing-button">
+								<Link
+									href="/dashboard"
+									className={buttonVariants({ size: "lg", className: "h-11" })}
+								>
 									Open your workspace
 								</Link>
 							) : (
-								<button
+								<Button
 									type="button"
-									className="marketing-button marketing-button-outline"
+									variant="outline"
+									className="h-11"
 									onClick={() => void query.refetch()}
 									disabled={query.isFetching}
 								>
 									Refresh status
-								</button>
+								</Button>
 							)}
 						</div>
 						<details className={styles.submissionDetails}>
@@ -670,12 +696,13 @@ export function MarketingOnboarding({ userId }: { userId: string }) {
 				) : null}
 				<p className={formStyles.footnote}>
 					Need help?{" "}
-					<Link className="marketing-link" href="/contact">
+					<Link className={styles.link} href="/contact">
 						Contact support
 					</Link>
 					.
 				</p>
-			</div>
-		</section>
+			</main>
+			<ApplicantAccountMenu {...account} />
+		</div>
 	)
 }

@@ -1,6 +1,41 @@
-.lead {
-	max-width: none;
-	font-size: 18px;
+.dashboard {
+	--marketing-navy: var(--foreground);
+	--marketing-foreground: var(--foreground);
+	--marketing-muted: var(--muted-foreground);
+	--marketing-border: var(--border);
+	--marketing-bg: var(--muted);
+	--marketing-link: var(--primary);
+	--support-form-surface: var(--card);
+	min-height: 100dvh;
+	background: var(--background);
+	color: var(--foreground);
+}
+
+/* The account popover is portaled to the document body. */
+:global(html.dark):has(.dashboard) {
+	--background: #0a0a0a;
+	--card: var(--popover);
+	--accent: var(--secondary);
+	--auth-surface: var(--card);
+	--auth-primary: var(--secondary);
+	--auth-primary-foreground: var(--foreground);
+}
+
+.themeControls > button {
+	min-height: 2rem;
+	font-size: 0.75rem;
+}
+
+.link {
+	color: var(--primary);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.link:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
 }
 
 .applicationStatus {
@@ -141,15 +176,11 @@
 }
 
 .error {
-	color: #a12222;
+	color: var(--destructive);
 	font-size: 14px;
 }
 
 @media (max-width: 660px) {
-	.lead {
-		font-size: 16px;
-	}
-
 	.progress {
 		font-size: 11px;
 	}

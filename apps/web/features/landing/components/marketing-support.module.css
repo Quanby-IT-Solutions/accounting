@@ -33,7 +33,7 @@
 .formCard {
 	border: 1px solid var(--marketing-border);
 	border-radius: 12px;
-	background: #fff;
+	background: var(--support-form-surface, #fff);
 	padding: 24px;
 }
 
@@ -84,7 +84,7 @@
 	border: 1px solid var(--marketing-border);
 	border-radius: 9px;
 	padding: 10px 12px;
-	background: #fff;
+	background: var(--support-form-surface, #fff);
 	color: var(--marketing-foreground);
 	font: inherit;
 	font-size: 16px;
