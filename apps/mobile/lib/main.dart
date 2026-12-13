@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/app.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
+import 'package:mobile/core/app_info/app_version.dart';
 import 'package:mobile/core/constants/posthog_constants.dart';
 import 'package:mobile/core/constants/sentry_constants.dart';
 import 'package:mobile/core/theme/brand_typography.dart';
@@ -61,6 +65,18 @@ Future<void> _bootstrap() async {
     cacheRoot: appCacheRoot,
   ).run();
   final apiClient = await createApiClient(storage);
+  // REL-7, REL-8: the installed build, sent with every request, and one
+  // question to the server about the oldest build it accepts. Neither
+  // holds start-up back: a failure here leaves the app as it was.
+  try {
+    appUpdateGate.attach(
+      installed: await InstalledApp.read(),
+      dio: apiClient.dio,
+    );
+    unawaited(appUpdateGate.check(apiClient.dio));
+  } on Object {
+    // The build could not be read: no version headers, no update check.
+  }
 
   // Encrypted workspace cache (WSP-2). A purge an earlier run left
   // unfinished (app killed during sign-out) completes before any screen.

@@ -7,6 +7,7 @@ import { HealthModule } from "./health/health.module"
 import { IncidentReportsModule } from "./incident-reports/incident-reports.module"
 import { InvoiceCreditsModule } from "./invoice-credits/invoice-credits.module"
 import { InvoiceReportsModule } from "./invoice-reports/invoice-reports.module"
+import { MobileAppModule } from "./mobile-app/mobile-app.module"
 import { OperationsReportModule } from "./operations-report/operations-report.module"
 import { ReleaseLogModule } from "./release-log/release-log.module"
 import { SalesInvoiceOfficialReceiptModule } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.module"
@@ -33,6 +34,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		EinvoiceFunctionalModule,
 		InvoiceCreditsModule,
 		InvoiceReportsModule,
+		MobileAppModule,
 		ReleaseLogModule,
 		SupportModule,
 		TaxpayerExportModule,

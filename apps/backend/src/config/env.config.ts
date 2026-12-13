@@ -106,6 +106,10 @@ export const env = createEnv({
 		POSTHOG_TOKEN: z.string().optional(),
 		POSTHOG_HOST: z.string().optional(),
 		POSTHOG_FEATURE_FLAGS_SECRET_KEY: z.string().optional(),
+
+		// REL-8: unset = every mobile build may write (today); "x.y.z" = older builds get 426 on writes. An invalid value counts as unset.
+		MOBILE_MIN_VERSION_ANDROID: z.string().optional(),
+		MOBILE_MIN_VERSION_IOS: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

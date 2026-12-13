@@ -28,6 +28,7 @@ import { buildThrottlerOptions, resolveThrottleSettings } from "@/common/throttl
 import { OcrModule } from "@/modules/ocr/ocr.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
+import { MobileVersionMiddleware } from "@/modules/v1/mobile-app/mobile-version.middleware"
 import { V1Module } from "@/modules/v1/v1.module"
 import { TelemetryLifecycle } from "@/telemetry/telemetry.lifecycle"
 
@@ -134,5 +135,7 @@ export class AppModule implements NestModule {
 		// Named wildcard (path-to-regexp v8): what Nest auto-converted "*" to,
 		// without its LegacyRouteConverter warning at every start.
 		consumer.apply(WorkspaceContextMiddleware).forRoutes("{*path}")
+		// REL-8: 426 on writes from a mobile build below MOBILE_MIN_VERSION_*; unset = no-op (today).
+		consumer.apply(MobileVersionMiddleware).forRoutes("{*path}")
 	}
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/account_deletion/presentation/widgets/account_deletion_notice.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
@@ -105,6 +106,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = authState.isLoading;
     final theme = Theme.of(context);
     final error = _error;
+    final installed = ref.watch(installedAppProvider);
 
     return Form(
       key: _formKey,
@@ -277,6 +279,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ],
           ),
+          // REL-7: the installed build, for a support call before sign-in.
+          if (installed != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: Text(
+                'Version ${installed.label}',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
         ],
       ),
     );

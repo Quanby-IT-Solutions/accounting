@@ -212,10 +212,7 @@ void main() {
         containsPair('taxConfigId', 2),
       );
       expect(
-        quickCreateBody(
-          type: 'Service',
-          name: 'x',
-        ).containsKey('taxConfigId'),
+        quickCreateBody(type: 'Service', name: 'x').containsKey('taxConfigId'),
         isFalse,
       );
     });

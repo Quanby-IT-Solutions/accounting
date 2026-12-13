@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
+import 'package:mobile/core/app_info/app_version.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
@@ -159,6 +161,8 @@ Future<void> _pump(
   _Auth? auth,
   _Workspaces? workspaces,
   bool settle = true,
+  // REL-7: the installed build, when a test shows it.
+  InstalledApp? installed,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -194,6 +198,8 @@ Future<void> _pump(
       ),
       if (workspaces != null)
         workspaceControllerProvider.overrideWith(() => workspaces),
+      // REL-7
+      if (installed != null) installedAppProvider.overrideWithValue(installed),
     ],
   );
   addTearDown(container.dispose);
@@ -312,6 +318,45 @@ void main() {
   });
 
   group('UIUX-P5 entry screens', () {
+    // REL-7: the installed build under the sign-in form.
+    testWidgets('login: the installed version under "Create account", at '
+        '360 x 640 and 200 % with the keyboard up', (tester) async {
+      const installed = InstalledApp(
+        version: '1.0.0',
+        build: '1',
+        platform: 'android',
+      );
+      await _pump(tester, const LoginScreen(), installed: installed);
+      expect(find.text('Version 1.0.0 (1)'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Version 1.0.0 (1)')).dy,
+        greaterThan(tester.getBottomLeft(find.text('Create account')).dy - 1),
+      );
+      expect(find.textContaining('Quanby'), findsNothing);
+
+      for (final dark in [false, true]) {
+        await _pump(
+          tester,
+          const LoginScreen(),
+          size: const Size(360, 640),
+          scale: 2,
+          dark: dark,
+          keyboard: true,
+          installed: installed,
+        );
+        expect(tester.takeException(), isNull, reason: 'dark $dark');
+        expect(
+          find.text('Version 1.0.0 (1)', skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Quanby'), findsNothing);
+      }
+
+      // Without a known build the line is not there.
+      await _pump(tester, const LoginScreen());
+      expect(find.textContaining('Version'), findsNothing);
+    });
+
     testWidgets('register: heading, rules under the password, one action', (
       tester,
     ) async {

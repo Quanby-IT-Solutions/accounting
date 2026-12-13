@@ -65,6 +65,10 @@ dependencies:
   # QR-1: draws the buyer and invoice QR codes (pure Dart; already locked
   # through pdf's barcode dependency).
   qr: ^3.0.2
+  # REL-7, REL-8: the installed version and build (already locked through
+  # sentry_flutter), and the store page for a required update.
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

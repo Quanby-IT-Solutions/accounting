@@ -275,7 +275,10 @@ void main() {
     late _Server server;
     setUp(() => server = _Server());
 
-    Future<void> pump(WidgetTester tester, {Size size = const Size(400, 800)}) async {
+    Future<void> pump(
+      WidgetTester tester, {
+      Size size = const Size(400, 800),
+    }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -446,10 +449,7 @@ void main() {
       // The first page plus 3 automatic ones, then it waits for the user.
       expect(server.invoiceOffsets, [0, 25, 50, 75]);
       expect(find.text('Show more invoices'), findsOneWidget);
-      expect(
-        find.widgetWithText(TextField, 'Search invoices'),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(TextField, 'Search invoices'), findsOneWidget);
     });
   });
 

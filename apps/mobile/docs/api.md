@@ -59,6 +59,52 @@ The artifact lists these under `moneyAsNumber` rather than hiding them. Send exa
 - `invoiceCredits.requestCreditMemo` input `returnAmount`, `outputVatAmount` and `invoiceCredits.requestRefund` input `refundAmount` are JSON numbers in the contract.
 - `POST /accounting/invoice-pdf` draft `receipt` amounts are JSON numbers. The draft renderer only lays out a PDF; never treat its numbers as authoritative totals.
 
+## App version and minimum version (REL-7, REL-8)
+
+Once the installed build is known (`package_info_plus`, read at start-up), the Android and iOS apps add two headers to every request (`lib/services/api/app_version_interceptor.dart`):
+
+| Header           | Value                                             |
+| ---------------- | ------------------------------------------------- |
+| `X-App-Version`  | The installed version, `x.y.z` (no build number). |
+| `X-App-Platform` | `android` or `ios`.                               |
+
+A request without `X-App-Platform` is the web app or another client; the server never checks its version.
+
+`GET <API_BASE_URL>/v1/mobile/app-info` is public (no session) and sent with `Cache-Control: no-store`. It returns the registered software identity shown on the About screen and the oldest build the server accepts on each platform (`null` means every build is accepted):
+
+```json
+{
+	"softwareName": "Quanby E-Invoicing",
+	"softwareVersion": "1.0.0",
+	"softwareVersionLabel": "Version 1",
+	"minVersion": { "android": "1.0.1", "ios": null }
+}
+```
+
+The app asks at start-up and each time it returns to the foreground (`AppUpdateGate`, `lib/core/app_info/`). When the installed version is older than its platform's minimum, the app shows only the "Update required" screen, with a button to the store. Versions compare as numbers (`1.9.0` is older than `1.10.0`). If the server can't be reached or its answer can't be read, the app carries on as it was.
+
+The server also refuses a write (any method except `GET`, `HEAD` and `OPTIONS`) from an older build with `426`:
+
+```json
+{
+	"success": false,
+	"error": {
+		"code": "APP_UPDATE_REQUIRED",
+		"message": "This version of the app is no longer supported. Update to 1.0.1 or later.",
+		"details": { "platform": "android", "minimumVersion": "1.0.1" }
+	},
+	"timestamp": "2026-12-13T02:00:00.000Z"
+}
+```
+
+On a `426` the app reads `error.details.minimumVersion` and shows the same screen. Reads are never refused, so a screen that is already open keeps loading. A missing or unreadable `X-App-Version` from a mobile platform counts as older.
+
+**Raising the minimum.** Publish the fixed build to Google Play and the App Store first and wait until it is available. Then set `MOBILE_MIN_VERSION_ANDROID` and/or `MOBILE_MIN_VERSION_IOS` (`x.y.z`) in the backend environment and restart the backend. Unset, or a value that is not `x.y.z`, means every build is accepted. There is no database setting.
+
+**Store links.** The Update button opens `https://play.google.com/store/apps/details?id=com.quanby.einvoicing` on Android. On iOS it opens the address passed at build time with `--dart-define=APP_STORE_URL=https://apps.apple.com/…`; without it, an App Store search for invoices.ph.
+
+**Known limitation.** Better Auth sign-in is mounted outside the Nest middleware, so an old build can still sign in. The start-up check blocks it right after.
+
 ## Web-only adapters
 
 `mobile-families.json` lists every Next.js route handler under `apps/web/app/api` and `apps/web/app/upload` (except the transparent `/api/v1/[...path]` proxy) as **"web-only, not for mobile"**, with the backend path it forwards to. For example, the web's `/api/v1/customers` forwards to `/api/v1/workspace-data/customers`, and `/api/setup/checklist` to `/api/v1/workspace-data/checklist`. Call the forwarded backend path.

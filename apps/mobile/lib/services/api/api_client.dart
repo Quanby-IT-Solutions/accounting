@@ -1,6 +1,8 @@
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
+import 'package:mobile/services/api/app_version_interceptor.dart';
 import 'package:mobile/services/api/connection_monitor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/core/constants/api_constants.dart';
@@ -59,6 +61,8 @@ Future<Dio> createDio(
   // the same instance is reachable for the sign-out purge.
   // First, so it sees how every request ends.
   dio.interceptors.add(ConnectionMonitorInterceptor(connectionMonitor));
+  // The build's version and platform, and a 426 for an old one (REL-8).
+  dio.interceptors.add(AppVersionInterceptor(appUpdateGate));
   dio.interceptors.add(CookieManager(cookieJar));
 
   // Workspace headers, shared cancellation and 403 handling (MOB-2).

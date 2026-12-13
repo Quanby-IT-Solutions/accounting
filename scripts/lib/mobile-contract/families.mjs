@@ -315,6 +315,7 @@ export const FAMILIES = [
 			},
 			{ contract: "users.requestForgotPassword", anonymous: true },
 			{ contract: "users.completeForgotPassword", anonymous: true },
+			{ contract: "mobileApp.info", anonymous: true },
 		],
 	},
 	{

@@ -26,6 +26,7 @@ const activeInvoiceContract = {
 	einvoiceFunctional,
 	health: v1Contract.health,
 	incidentReports: v1Contract.incidentReports,
+	mobileApp: v1Contract.mobileApp,
 	notifications: v1Contract.notifications,
 	operationsReport: v1Contract.operationsReport,
 	releaseLog: v1Contract.releaseLog,

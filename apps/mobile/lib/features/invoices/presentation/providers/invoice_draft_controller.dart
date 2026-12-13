@@ -74,6 +74,7 @@ const linePreviewFields = {'quantity', 'unitPrice'};
 
 /// INV-9: the invoice field the CWT entry shows its own error under.
 const withholdingPreviewField = 'withholdingTax';
+
 /// INV-7: the charge-sale fields that show their own error under the field.
 const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
 
