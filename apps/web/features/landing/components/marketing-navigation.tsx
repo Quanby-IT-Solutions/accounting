@@ -16,9 +16,7 @@ const links = [
 	["Help Center", "/help"],
 ] as const satisfies readonly (readonly [string, Route])[]
 
-function MenuLinks({ onNavigate }: { onNavigate?: () => void }) {
-	const pathname = usePathname()
-
+function MenuLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
 	return links.map(([label, href]) => (
 		<Link
 			key={href}
@@ -32,6 +30,7 @@ function MenuLinks({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function MarketingNavigation() {
+	const pathname = usePathname()
 	const menuRef = useRef<HTMLDetailsElement>(null)
 	const menuButtonRef = useRef<HTMLElement>(null)
 
@@ -49,10 +48,12 @@ export function MarketingNavigation() {
 	return (
 		<>
 			<nav className="marketing-nav" aria-label="Main navigation">
-				<MenuLinks />
+				<MenuLinks pathname={pathname} />
 			</nav>
 			<div className="marketing-header-actions">
-				<span className="marketing-header-deadline">BIR deadline: Dec 31, 2026</span>
+				{pathname !== "/" && (
+					<span className="marketing-header-deadline">BIR deadline: Dec 31, 2026</span>
+				)}
 				<MarketingAccountLinks />
 				<details
 					className="marketing-menu"
@@ -68,7 +69,10 @@ export function MarketingNavigation() {
 						Menu
 					</summary>
 					<nav aria-label="Mobile navigation">
-						<MenuLinks onNavigate={() => menuRef.current?.removeAttribute("open")} />
+						<MenuLinks
+							pathname={pathname}
+							onNavigate={() => menuRef.current?.removeAttribute("open")}
+						/>
 						<Link href="/login" className="marketing-mobile-sign-in">
 							Sign in
 						</Link>

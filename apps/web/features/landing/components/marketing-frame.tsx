@@ -6,7 +6,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { MarketingAssistant } from "./marketing-assistant"
 import { MarketingFooterCallout, MarketingNavigation } from "./marketing-navigation"
-import { MarketingShortcut } from "./marketing-shortcut"
 
 const footerGroups = [
 	{
@@ -111,7 +110,6 @@ export function MarketingFrame({ children }: { children: ReactNode }) {
 					<MarketingNavigation />
 				</div>
 			</header>
-			<MarketingShortcut />
 			<main id="main" tabIndex={-1}>
 				{children}
 			</main>

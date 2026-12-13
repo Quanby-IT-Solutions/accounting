@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import type { Route } from "next"
 import Image from "next/image"
 import Link from "next/link"
-import { ArrowDown01Icon, Cancel01Icon, GlobeIcon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, Cancel01Icon, Chat01Icon, GlobeIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { marketingArticles } from "../lib/marketing-knowledge"
@@ -308,12 +308,13 @@ export function MarketingAssistant() {
 				type="button"
 				className={styles.launcher}
 				ref={toggle}
+				aria-label={open ? "Close chat" : "Ask Assistant"}
 				aria-expanded={open}
 				aria-controls={open ? "marketing-assistant-panel" : undefined}
 				onClick={() => (open ? close() : setOpen(true))}
 			>
-				<BrandMark />
-				{open ? "Close chat" : "Ask Assistant"}
+				<HugeiconsIcon icon={open ? Cancel01Icon : Chat01Icon} className="size-5" aria-hidden />
+				<span className={styles.launcherLabel}>{open ? "Close chat" : "Ask Assistant"}</span>
 			</button>
 		</div>
 	)

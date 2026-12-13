@@ -23,6 +23,18 @@
 	box-shadow: 0 8px 18px #0b3c2f33;
 }
 
+@media (max-width: 40rem) {
+	.launcher {
+		width: 48px;
+		justify-content: center;
+		padding-inline: 0;
+	}
+
+	.launcherLabel {
+		display: none;
+	}
+}
+
 .launcher:hover,
 .headerControls button:hover {
 	background: #124d3c;
