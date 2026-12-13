@@ -11,6 +11,7 @@ import {
 	type TaxReconciliationLayout,
 } from "@repo/contracts/src/report-layout"
 
+import { AccountingPdfButton } from "@/core/components/accounting/accounting-pdf-button"
 import { ReportLayoutDialog } from "@/core/components/accounting/report-layout-dialog"
 import { Alert, AlertTitle } from "@/core/components/ui/alert"
 import { Button, buttonVariants } from "@/core/components/ui/button"
@@ -173,12 +174,14 @@ export function CanonicalTaxSourceLines() {
 				</>
 			),
 			journalReference: (
-				<Link
-					className="underline underline-offset-4"
-					href={`/accounting/general-journal?search=${encodeURIComponent(line.journalReference)}`}
+				<AccountingPdfButton
+					path={`/tax-management/source-lines/${line.source}/${line.lineId}/voucher.pdf?period=${encodeURIComponent(line.period)}`}
+					filename={`journal-entry-voucher-${line.journalEntryId}.pdf`}
+					variant="ghost"
 				>
-					{line.journalReference}
-				</Link>
+					<span className="sr-only">Download voucher </span>
+					<span className="underline underline-offset-4">{line.journalReference}</span>
+				</AccountingPdfButton>
 			),
 			taxType: line.taxTypeId
 				? (taxType?.code ?? `Tax type #${line.taxTypeId}`)
@@ -324,7 +327,12 @@ export function CanonicalTaxSourceLines() {
 				</Alert>
 			) : (
 				<>
-					<Table appearance="source-document" sizing="natural" aria-label="Invoice tax source lines" aria-busy={query.isFetching}>
+					<Table
+						appearance="source-document"
+						sizing="natural"
+						aria-label="Invoice tax source lines"
+						aria-busy={query.isFetching}
+					>
 						<TableHeader>
 							<TableRow>
 								{columns.map(column => (

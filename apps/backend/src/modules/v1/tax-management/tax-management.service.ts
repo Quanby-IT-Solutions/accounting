@@ -131,6 +131,25 @@ export class TaxManagementService {
 		return { lines, accounts }
 	}
 
+	async sourceVoucherJournalId(
+		input: { source: CanonicalTaxSource["source"]; lineId: number; period: string },
+		actorId: string
+	) {
+		const scope = await this.sourceScope(actorId)
+		const { start, end } = this.parseMonthPeriod(input.period)
+		const [line] = await canonicalTaxSources(
+			this.db,
+			scope,
+			start,
+			end,
+			input.period,
+			input.source,
+			input.lineId
+		)
+		if (!line) throw new NotFoundException("Tax source line not found for the selected period.")
+		return line.journalEntryId
+	}
+
 	async exportReconciliation(
 		input: V1Inputs["taxManagement"]["sourceLines"]["exportReconciliation"],
 		actorId: string

@@ -29,10 +29,12 @@ export async function canonicalTaxSources(
 	start: Date,
 	end: Date,
 	period: string,
-	applicability: "AP" | "AR" | "All"
+	applicability: "AP" | "AR" | "All",
+	lineId?: number
 ): Promise<CanonicalTaxSource[]> {
 	const branches = (column: ReturnType<typeof sql>) =>
 		scope.branchId === null ? sql`true` : sql`${column}=${scope.branchId}`
+	const selectedLine = lineId === undefined ? sql`` : sql`AND l.id=${lineId}`
 	const purchases =
 		applicability === "AR"
 			? []
@@ -51,7 +53,7 @@ export async function canonicalTaxSources(
 		 JOIN gl_journal_entries e ON e.id=i.journal_entry_id AND e.company_id=i.company_id AND e.branch_id IS NOT DISTINCT FROM i.branch_id
 		 AND e.status='Posted' AND e.source_module='accounts-payable' AND e.source_document_type='ap_supplier_invoice' AND e.source_document_id=i.id::text
 		 CROSS JOIN LATERAL (SELECT coalesce(sum(g.debit_amount-g.credit_amount) FILTER (WHERE g.remarks='Input tax'),0) AS input_vat FROM gl_journal_entry_lines g WHERE g.entry_id=e.id) posted
-		 WHERE i.company_id=${scope.companyId} AND ${branches(sql`i.branch_id`)}
+		 WHERE i.company_id=${scope.companyId} AND ${branches(sql`i.branch_id`)} ${selectedLine}
 		 AND i.invoice_date>=${start.toISOString()}::timestamp AND i.invoice_date<${end.toISOString()}::timestamp
 		 AND i.posting_status='posted' AND i.journal_entry_id IS NOT NULL
 		 AND i.approval_status='approved'
@@ -79,7 +81,7 @@ export async function canonicalTaxSources(
 		 FROM sales_invoice i JOIN sales_invoice_line l ON l.sales_invoice_id=i.id
 		 JOIN gl_journal_entries e ON e.id=i.canonical_journal_entry_id AND e.company_id=i.company_id AND e.branch_id IS NOT DISTINCT FROM i.branch_id
 		 AND e.status IN ('Posted','Reversed') AND e.source_module='sales-invoice' AND e.source_document_type='sales_invoice' AND e.source_document_id=i.id::text
-		 WHERE i.company_id=${scope.companyId} AND ${branches(sql`i.branch_id`)}
+		 WHERE i.company_id=${scope.companyId} AND ${branches(sql`i.branch_id`)} ${selectedLine}
 		 AND i.transaction_date>=${start.toISOString()}::timestamp AND i.transaction_date<${end.toISOString()}::timestamp
 		 AND i.status IN ('posted','partially_paid','paid')
 		 AND i.canonical_journal_entry_id IS NOT NULL AND i.posted_at IS NOT NULL

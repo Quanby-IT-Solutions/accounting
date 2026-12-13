@@ -276,6 +276,28 @@ integration("canonical tax sources without legacy invoice ledgers", () => {
 			(await pool.query("SELECT to_regclass('public.ar_invoices') AS legacy")).rows[0].legacy
 		).toBeNull()
 	})
+	it("resolves vouchers only from the selected tax source, period, company and branch", async () => {
+		await sale(1)
+		await sale(2, "b")
+		await purchase(1)
+		const salesLine = { source: "AR", lineId: 1, period } as const
+		await expect(service.sourceVoucherJournalId(salesLine, "owner-a")).resolves.toBe(1)
+		await expect(
+			service.sourceVoucherJournalId({ ...salesLine, source: "AP" }, "owner-a")
+		).resolves.toBe(1001)
+		await expect(service.sourceVoucherJournalId(salesLine, "branch-a")).rejects.toThrow(
+			NotFoundException
+		)
+		await expect(service.sourceVoucherJournalId(salesLine, "denied")).rejects.toThrow(
+			ForbiddenException
+		)
+		await expect(
+			service.sourceVoucherJournalId({ ...salesLine, lineId: 2 }, "owner-a")
+		).rejects.toThrow(NotFoundException)
+		await expect(
+			service.sourceVoucherJournalId({ ...salesLine, period: "2026-04" }, "owner-a")
+		).rejects.toThrow(NotFoundException)
+	})
 	it("exports reconciled invoice amounts, posted journal references and escaped descriptions within scope", async () => {
 		await sale(1)
 		await sale(2, "b")

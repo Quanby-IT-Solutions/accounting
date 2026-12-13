@@ -1,4 +1,14 @@
-import { Controller } from "@nestjs/common"
+import {
+	BadRequestException,
+	Controller,
+	Get,
+	Header,
+	Param,
+	ParseIntPipe,
+	Query,
+	StreamableFile,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -8,12 +18,35 @@ import { PlatformAdministration } from "@/common/security/platform-administratio
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { GeneralLedgerService } from "../general-ledger/general-ledger.service"
 import { TaxManagementService } from "./tax-management.service"
 
 @RequireAnyPage("/accounting/tax-management")
 @Controller()
 export class TaxManagementController {
-	constructor(private readonly service: TaxManagementService) {}
+	constructor(
+		private readonly service: TaxManagementService,
+		private readonly generalLedger: GeneralLedgerService
+	) {}
+
+	@Get("tax-management/source-lines/:source/:lineId/voucher.pdf")
+	@Version("1")
+	@Header("Cache-Control", "private, no-store")
+	async sourceVoucher(
+		@Session() session: UserSession,
+		@Param("source") source: string,
+		@Param("lineId", ParseIntPipe) lineId: number,
+		@Query("period") period: string
+	) {
+		if ((source !== "AP" && source !== "AR") || !Number.isSafeInteger(lineId) || lineId < 1)
+			throw new BadRequestException("Select a valid tax source line.")
+		const actorId = session.user.id
+		const journalId = await this.service.sourceVoucherJournalId({ source, lineId, period }, actorId)
+		return new StreamableFile(await this.generalLedger.journalVoucherPdf(journalId, actorId), {
+			type: "application/pdf",
+			disposition: `attachment; filename="journal-entry-voucher-${journalId}.pdf"`,
+		})
+	}
 
 	@Implement(v1.taxManagement.sourceLines.list)
 	async listSourceLines(@Session() session: UserSession) {
