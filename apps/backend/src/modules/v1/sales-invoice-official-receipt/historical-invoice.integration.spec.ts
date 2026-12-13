@@ -264,6 +264,38 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 			status: "draft",
 		})
 	})
+	it("searches the displayed customer name while preserving invoice filters and workspace scope", async () => {
+		await pool.query(
+			"INSERT INTO customers(id,company_id,name) VALUES (1,'company-a','Northfield Demo Services'),(2,'company-b','Other Workspace Services')"
+		)
+		await pool.query(`
+			INSERT INTO sales_invoice
+				(company_id,customer_id,receipt_no,invoice_no,document_type,transaction_no,transaction_date,sales_type,status,created_at,updated_at)
+			VALUES
+				('company-a',1,'R-101','I-101','service_invoice','T-101','2026-01-01','credit','draft',now(),now()),
+				('company-a',1,'R-102','I-102','service_invoice','T-102','2026-01-02','credit','posted',now(),now()),
+				('company-a',2,'R-103','I-103','service_invoice','T-103','2026-01-03','credit','draft',now(),now()),
+				('company-b',2,'R-104','I-104','service_invoice','T-104','2026-01-04','credit','draft',now(),now())
+		`)
+		const historical = await service.create(capture(), {}, "actor-a")
+
+		expect(
+			(await service.list({ search: "  NORTHFIELD demo  " }, "actor-a")).map(row => row.invoiceNo)
+		).toEqual(["I-102", "I-101"])
+		expect(
+			await service.list({ search: "northfield", customerId: 1, status: "posted" }, "actor-a")
+		).toMatchObject([{ invoiceNo: "I-102" }])
+		expect(await service.list({ search: "r-101" }, "actor-a")).toMatchObject([
+			{ invoiceNo: "I-101" },
+		])
+		expect(await service.list({ search: "Client Legal Name" }, "actor-a")).toMatchObject([
+			{ id: historical.id },
+		])
+		expect(await service.list({ search: "Other Workspace Services" }, "actor-a")).toEqual([])
+		expect(await service.list({ search: "Other Workspace Services" }, "actor-b")).toMatchObject([
+			{ invoiceNo: "I-104" },
+		])
+	})
 	it("refuses a stale normalizing function with existing expression-index keys without changing records or schema", async () => {
 		await service.create(capture(), {}, "actor-a")
 		const snapshot = async () => ({

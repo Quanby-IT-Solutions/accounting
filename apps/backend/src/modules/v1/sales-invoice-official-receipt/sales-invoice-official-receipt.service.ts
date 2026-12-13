@@ -628,38 +628,46 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
 		const companyId = await this.resolveUserCompanyId(actorId)
-		const filters = [
-			eq(salesInvoices.companyId, companyId),
-			input.status ? eq(salesInvoices.status, input.status) : undefined,
-			input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
-			input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
-			input.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
-		].filter(Boolean)
-
-		const query = this.db.select().from(salesInvoices)
-		const rows =
-			filters.length > 0
-				? await query
-						.where(and(...filters))
-						.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
-				: await query.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
-
-		const invoices = await this.hydrateInvoices(rows)
+		const rows = await this.db
+			.select({ invoice: salesInvoices, customerName: customers.name })
+			.from(salesInvoices)
+			.leftJoin(
+				customers,
+				and(
+					eq(customers.id, salesInvoices.customerId),
+					eq(customers.companyId, salesInvoices.companyId)
+				)
+			)
+			.where(
+				and(
+					eq(salesInvoices.companyId, companyId),
+					input.status ? eq(salesInvoices.status, input.status) : undefined,
+					input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
+					input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
+					input.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined
+				)
+			)
+			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 		const search = normalizeSearch(input.search)
-		if (!search) return invoices
+		const matching = search
+			? rows.filter(({ invoice, customerName }) =>
+					[
+						invoice.transactionNo,
+						invoice.receiptNo,
+						invoice.invoiceNo ?? "",
+						invoice.status,
+						String(invoice.customerId ?? ""),
+						(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
+							customerName ??
+							"",
+					]
+						.join(" ")
+						.toLowerCase()
+						.includes(search)
+				)
+			: rows
 
-		return invoices.filter(invoice =>
-			[
-				invoice.transactionNo,
-				invoice.receiptNo,
-				invoice.invoiceNo ?? "",
-				invoice.status,
-				String(invoice.customerId ?? ""),
-			]
-				.join(" ")
-				.toLowerCase()
-				.includes(search)
-		)
+		return this.hydrateInvoices(matching.map(({ invoice }) => invoice))
 	}
 
 	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
