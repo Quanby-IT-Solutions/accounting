@@ -1,6 +1,7 @@
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -240,7 +241,6 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
@@ -273,10 +273,9 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ),
         sections: [
           if (availability != ActionAvailability.enabled)
-            Text(
+            SetupNote(
               disabledReason(availability) ??
                   'Your account can view branches but not change them.',
-              style: theme.textTheme.bodySmall,
             ),
           ...sections(canEdit),
         ],

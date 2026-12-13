@@ -7,14 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
-import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/offline/data/downtime_report.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -256,155 +256,174 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
               'so they are not included.';
     final periodText = '${filters.from.label} – ${filters.to.label}';
 
-    return RefreshIndicator(
-      color: BrandColors.accentInk(Theme.of(context).colorScheme),
-      onRefresh: () => ref.refresh(downtimeReportProvider.future),
-      child: ListView(
-        padding: AppLayout.scrollPadding(
-          context,
-          const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        ),
-        children: [
-          Material(
-            color: theme.colorScheme.surfaceContainer,
-            borderRadius: AppRadii.cardRadius,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Invoices issued during downtime. Rows and totals come '
-                    'from the server; dates recorded without a time stay '
-                    'date-only.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Semantics(
-                    container: true,
-                    child: Text(
-                      scope,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    void applyTyped() => applyFilters(
+      DowntimeReportFilters(
+        filters.from,
+        filters.to,
+        deviceOrUser: _deviceOrUser.text,
+      ),
+    );
+    final filterField = TextField(
+      controller: _deviceOrUser,
+      decoration: const InputDecoration(labelText: 'Device or user (optional)'),
+      textInputAction: TextInputAction.search,
+      onSubmitted: (value) => applyFilters(
+        DowntimeReportFilters(filters.from, filters.to, deviceOrUser: value),
+      ),
+    );
+    final applyButton = OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, AppSizes.control),
+      ),
+      onPressed: applyTyped,
+      child: const Text('Apply filter'),
+    );
+    Widget export(String label, IconData icon, String format) =>
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, AppSizes.controlSmall),
+          ),
+          onPressed: loaded == null || _exporting
+              ? null
+              : () => _export(format, filters, loaded),
+          icon: Icon(icon),
+          label: Text(label),
+        );
+    final csv = export('Export CSV', Icons.table_view_outlined, 'csv');
+    final pdf = export('Export PDF', Icons.picture_as_pdf_outlined, 'pdf');
+
+    return ActionFooterLayout(
+      actions: [
+        // OFF-8: record a paper original (report-only evidence): the
+        // screen's one primary action.
+        if (access.can(Capability.downtimePaperRecord))
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.control),
+            ),
+            onPressed: () => context.go('$downtimeReportPath/record'),
+            icon: const Icon(Icons.post_add_outlined),
+            label: const Text('Record paper invoice'),
+          ),
+      ],
+      builder: (context, inline) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
+        onRefresh: () => ref.refresh(downtimeReportProvider.future),
+        child: ListView(
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
+          children: [
+            // One compact block: the period and the optional filter.
+            Material(
+              color: AppSurfaces.cardFill(theme.colorScheme),
+              shape: AppSurfaces.cardShape(theme.colorScheme),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OfflinePeriodField(
+                      label: 'Report period (Philippine dates)',
+                      semanticsName: 'Report period',
+                      value: periodText,
+                      errorText: _filterError,
+                      onTap: () => _pickPeriod(filters),
                     ),
-                  ),
+                    const SizedBox(height: AppSpacing.s12),
+                    if (large) ...[
+                      filterField,
+                      const SizedBox(height: AppSpacing.s8),
+                      applyButton,
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: filterField),
+                          const SizedBox(width: AppSpacing.s8),
+                          applyButton,
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+            // The two exports, side by side, with the same filters.
+            if (large) ...[
+              csv,
+              const SizedBox(height: AppSpacing.s8),
+              pdf,
+            ] else
+              Row(
+                children: [
+                  Expanded(child: csv),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(child: pdf),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Semantics(
-            button: true,
-            label: 'Report period, $periodText. Change',
-            excludeSemantics: true,
-            child: InkWell(
-              onTap: () => _pickPeriod(filters),
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'Report period (Philippine dates)',
-                  errorText: _filterError,
-                  errorMaxLines: 3,
-                  suffixIcon: const Icon(Icons.date_range),
-                ),
-                child: Text(periodText),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _deviceOrUser,
-            decoration: const InputDecoration(
-              labelText: 'Device or user (optional)',
-            ),
-            textInputAction: TextInputAction.search,
-            onSubmitted: (value) => applyFilters(
-              DowntimeReportFilters(
-                filters.from,
-                filters.to,
-                deviceOrUser: value,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: () => applyFilters(
-                  DowntimeReportFilters(
-                    filters.from,
-                    filters.to,
-                    deviceOrUser: _deviceOrUser.text,
-                  ),
-                ),
-                child: const Text('Apply filter'),
-              ),
-              FilledButton.icon(
-                onPressed: loaded == null || _exporting
-                    ? null
-                    : () => _export('csv', filters, loaded),
-                icon: const Icon(Icons.table_view_outlined),
-                label: const Text('Export CSV'),
-              ),
-              OutlinedButton.icon(
-                onPressed: loaded == null || _exporting
-                    ? null
-                    : () => _export('pdf', filters, loaded),
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('Export PDF'),
-              ),
-              // OFF-8: record a paper original (report-only evidence).
-              if (access.can(Capability.downtimePaperRecord))
-                FilledButton.tonalIcon(
-                  onPressed: () => context.go('$downtimeReportPath/record'),
-                  icon: const Icon(Icons.post_add_outlined),
-                  label: const Text('Record paper invoice'),
-                ),
-            ],
-          ),
-          if (_exportMessage != null) ...[
-            const SizedBox(height: 8),
-            Semantics(
-              liveRegion: true,
-              child: Text(
+            if (_exportMessage != null) ...[
+              const SizedBox(height: AppSpacing.s12),
+              OfflineNote(
                 _exportMessage!,
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          ...report.when(
-            skipLoadingOnRefresh: false,
-            loading: () => [const StateView(ViewState.loading)],
-            error: (error, _) => [
-              StateView(
-                viewStateForError(error),
-                onRetry: () => ref.invalidate(downtimeReportProvider),
+                icon: Icons.error_outline,
+                tone: OfflineTone.caution,
+                live: true,
               ),
             ],
-            data: (data) {
-              if (data == null) return [const StateView(ViewState.loading)];
-              return [
-                _Totals(data.totals),
-                const SizedBox(height: AppSpacing.s16),
-                if (data.rows.isEmpty)
-                  const AppEmptyState(
-                    kind: EmptyKind.noData,
-                    message:
-                        'Nothing was issued during downtime in this period.',
-                  )
-                else
-                  OfflineChunkedCard<DowntimeReportRow>(
-                    items: data.rows,
-                    resetKey: filters,
-                    rowBuilder: _RowFacts.new,
-                  ),
-              ];
-            },
-          ),
-        ],
+            const SizedBox(height: AppSpacing.s12),
+            OfflineNote(scope, icon: Icons.account_tree_outlined),
+            const SizedBox(height: AppSpacing.s24),
+            ...report.when(
+              skipLoadingOnRefresh: false,
+              loading: () => [const StateView(ViewState.loading)],
+              error: (error, _) => [
+                StateView(
+                  viewStateForError(error),
+                  onRetry: () => ref.invalidate(downtimeReportProvider),
+                ),
+              ],
+              data: (data) {
+                if (data == null) return [const StateView(ViewState.loading)];
+                return [
+                  _Totals(data.totals),
+                  const SizedBox(height: AppSpacing.s24),
+                  const OfflineSectionTitle('Issued during downtime'),
+                  if (data.rows.isEmpty)
+                    const AppEmptyState(
+                      kind: EmptyKind.noData,
+                      message:
+                          'Nothing was issued during downtime in this period.',
+                    )
+                  else
+                    OfflineChunkedCard<DowntimeReportRow>(
+                      items: data.rows,
+                      resetKey: filters,
+                      rowBuilder: _RowFacts.new,
+                    ),
+                ];
+              },
+            ),
+            // What the report is, under it (UIUX-P5 rule 1).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s4,
+                AppSpacing.s16,
+                AppSpacing.s4,
+                0,
+              ),
+              child: Text(
+                'Invoices issued during downtime. Rows and totals come '
+                'from the server; dates recorded without a time stay '
+                'date-only.',
+                style: AppTypography.helper(theme),
+              ),
+            ),
+            ...inline,
+          ],
+        ),
       ),
     );
   }
@@ -416,68 +435,93 @@ class _Totals extends StatelessWidget {
   final DowntimeTotals totals;
 
   @override
-  Widget build(BuildContext context) {
-    KpiItem item(String label, String value) => KpiItem(
-      label: label,
-      value: value,
-      semanticsLabel: '$label, ${formatMoney(value)}',
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        OfflineSectionTitle('Totals (${totals.count})'),
-        UnifiedKpiCard(
-          items: [
-            item('Total', totals.total),
-            item('VAT', totals.vat),
-            item('VATable', totals.vatable),
-            item('Exempt', totals.exempt),
-            item('Zero-rated', totals.zeroRated),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      OfflineSectionTitle('Totals (${totals.count})'),
+      // The server's totals, digit for digit (P05).
+      OfflineMetricGrid([
+        (label: 'Total', value: totals.total),
+        (label: 'VAT', value: totals.vat),
+        (label: 'VATable', value: totals.vatable),
+        (label: 'Exempt', value: totals.exempt),
+        (label: 'Zero-rated', value: totals.zeroRated),
+      ]),
+    ],
+  );
 }
 
+/// One row: its serial and source, the total at the right, then what the
+/// server recorded for it.
 class _RowFacts extends StatelessWidget {
   const _RowFacts(this.row);
 
   final DowntimeReportRow row;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(AppSpacing.s16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          row.provisionalNumber,
-          style: AppTypography.rowTitle(Theme.of(context)),
-        ),
-        const SizedBox(height: AppSpacing.s4),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: StatusPill(row.source.label, tone: StatusTone.tag),
-        ),
-        const SizedBox(height: AppSpacing.s4),
-        OfflineFact('Final serial', row.finalNumber),
-        OfflineFact(
-          row.dateOnly ? 'Date (date only)' : 'Created (Manila)',
-          row.createdLabel,
-        ),
-        OfflineFact(
-          'Synced',
-          row.syncedAt == null ? null : formatManilaInstant(row.syncedAt!),
-        ),
-        OfflineFact('Device', row.deviceId),
-        OfflineFact('Issued by', row.issuedBy),
-        OfflineFact('Customer', row.customerName),
-        OfflineFact('Total', formatMoney(row.total)),
-        OfflineFact('Status', row.status),
-        OfflineFact('Adjustment notice', row.noticeNumber),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final total = AmountText(
+      row.total,
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+    );
+    final title = Text(
+      row.provisionalNumber,
+      style: AppTypography.rowTitle(
+        theme,
+      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (stacked) ...[
+            title,
+            const SizedBox(height: AppSpacing.s4),
+            total,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: AppSpacing.s12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: total,
+                ),
+              ],
+            ),
+          const SizedBox(height: AppSpacing.s8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: StatusPill(row.source.label, tone: StatusTone.tag),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          OfflineFact('Final serial', row.finalNumber),
+          OfflineFact(
+            row.dateOnly ? 'Date (date only)' : 'Created (Manila)',
+            row.createdLabel,
+          ),
+          OfflineFact(
+            'Synced',
+            row.syncedAt == null ? null : formatManilaInstant(row.syncedAt!),
+          ),
+          OfflineFact('Device', row.deviceId),
+          OfflineFact('Issued by', row.issuedBy),
+          OfflineFact('Customer', row.customerName),
+          OfflineFact('Status', row.status),
+          OfflineFact('Adjustment notice', row.noticeNumber),
+        ],
+      ),
+    );
+  }
 }

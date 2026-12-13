@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -141,88 +142,83 @@ class WorkspacePill extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final reporting = workspace.branchId == null;
-    final background = reporting
-        ? colors.tertiaryContainer
-        : colors.surfaceContainer;
-    final foreground = reporting
-        ? colors.onTertiaryContainer
-        : colors.onSurface;
+    final foreground = colors.onSurface;
     final canSwitch = switchChoices(ref, workspace).any;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadii.circle),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: colors.surface,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              reporting ? LucideIcons.chartBar : LucideIcons.store,
-              size: 18,
-              color: colors.onSurfaceVariant,
+    final (avatarFill, avatarInk) = BrandColors.avatar(colors);
+    // UIUX-P5: the company is the header (Xero, Mercury, Shopify): its
+    // avatar, its name and the branch, with no slab behind them.
+    return Row(
+      children: [
+        Container(
+          width: AppSizes.avatar,
+          height: AppSizes.avatar,
+          decoration: BoxDecoration(
+            color: reporting ? colors.surfaceContainerHigh : avatarFill,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            reporting ? LucideIcons.chartBar : LucideIcons.store,
+            size: 20,
+            color: reporting ? colors.onSurfaceVariant : avatarInk,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.s12),
+        Expanded(
+          child: Semantics(
+            container: true,
+            label:
+                'Workspace: ${workspace.companyName}, '
+                '${workspace.branchBannerLabel}',
+            excludeSemantics: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  workspace.companyName,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+                Text(
+                  workspace.branchBannerLabel,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: AppSpacing.s8),
-          Expanded(
-            child: Semantics(
-              container: true,
-              label:
-                  'Workspace: ${workspace.companyName}, '
-                  '${workspace.branchBannerLabel}',
-              excludeSemantics: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    workspace.companyName,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: foreground,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                  Text(
-                    workspace.branchBannerLabel,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: foreground,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ],
-              ),
+        ),
+        if (canSwitch)
+          TextButton(
+            onPressed: () => openWorkspaceSwitcher(context, ref),
+            style: TextButton.styleFrom(
+              foregroundColor: foreground,
+              backgroundColor: colors.surfaceContainer,
+              minimumSize: const Size(48, 48),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Spoken as "Switch workspace, button".
+                Text('Switch', semanticsLabel: 'Switch workspace'),
+                SizedBox(width: 2),
+                ExcludeSemantics(
+                  child: Icon(LucideIcons.chevronDown, size: 16),
+                ),
+              ],
             ),
           ),
-          if (canSwitch)
-            TextButton(
-              onPressed: () => openWorkspaceSwitcher(context, ref),
-              style: TextButton.styleFrom(
-                foregroundColor: foreground,
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Spoken as "Switch workspace, button".
-                  Text('Switch', semanticsLabel: 'Switch workspace'),
-                  SizedBox(width: 2),
-                  ExcludeSemantics(
-                    child: Icon(LucideIcons.chevronDown, size: 16),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }

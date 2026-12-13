@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
@@ -89,6 +90,7 @@ class EntityRowTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final twoLine = identifier || subtitle != null || thirdLine != null;
+    final (avatarFill, avatarInk) = BrandColors.avatar(colors);
     final money = amount;
     final state = status;
     // Large text: amount and status go under the title, and the icon goes.
@@ -170,7 +172,7 @@ class EntityRowTile extends StatelessWidget {
     }
 
     Widget content = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: twoLine ? 76 : 56),
+      constraints: BoxConstraints(minHeight: twoLine ? 76 : 60),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.s16,
@@ -184,12 +186,16 @@ class EntityRowTile extends StatelessWidget {
             Row(
               children: [
                 if ((icon != null || initials != null) && !stacked) ...[
+                  // UIUX-P5: a round, softly tinted avatar (Revolut, Wise,
+                  // Stripe rows), in the error wash for a destructive row.
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: AppSizes.avatar,
+                    height: AppSizes.avatar,
                     decoration: BoxDecoration(
-                      color: colors.surface,
-                      borderRadius: AppRadii.tileRadius,
+                      color: foreground == null
+                          ? avatarFill
+                          : foreground!.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
                     child: ExcludeSemantics(
@@ -198,17 +204,18 @@ class EntityRowTile extends StatelessWidget {
                               initials!,
                               textScaler: TextScaler.noScaling,
                               style: theme.textTheme.titleSmall?.copyWith(
-                                color: foreground ?? colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                                color: foreground ?? avatarInk,
                               ),
                             )
                           : Icon(
                               icon,
                               size: 20,
-                              color: foreground ?? colors.onSurfaceVariant,
+                              color: foreground ?? avatarInk,
                             ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.s16),
+                  const SizedBox(width: AppSpacing.s12),
                 ],
                 Expanded(
                   child: LayoutBuilder(
@@ -264,7 +271,8 @@ class EntityRowTile extends StatelessWidget {
                   ExcludeSemantics(
                     child: Icon(
                       Icons.chevron_right,
-                      color: colors.onSurfaceVariant,
+                      size: 20,
+                      color: colors.outline,
                     ),
                   ),
               ],

@@ -10,6 +10,14 @@ import 'package:mobile/features/collections/presentation/providers/collection_hi
 import 'package:mobile/features/collections/presentation/providers/collection_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/collections/data/collection.dart';
+import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -61,6 +69,8 @@ class CollectionHistoryScreen extends ConsumerWidget {
               onRetry: () =>
                   ref.invalidate(collectionHistoryProvider(invoiceId)),
             ),
+      // UIUX-P5: where the balance stands after the latest payment, then
+      // the payments as flat rows, oldest first, each opening its receipt.
       data: (entries) => RefreshIndicator(
         color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () =>
@@ -75,90 +85,179 @@ class CollectionHistoryScreen extends ConsumerWidget {
               header: true,
               child: Text(
                 'Payments and receipts',
-                style: theme.textTheme.headlineSmall,
+                style: AppTypography.subScreenTitle(theme),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'In the order received, each with the balance left after it. '
-              'From the server.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.s12),
             if (entries.isEmpty)
-              const Text('No payments recorded on this invoice yet.')
-            else
-              for (final (index, entry) in entries.indexed)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: Semantics(
-                    container: true,
-                    button: true,
-                    label:
-                        'Payment ${index + 1}, ${_date(entry.receivedAt)}, '
-                        '${entry.tenderLabel}, applied '
-                        '${formatMoney(entry.amountApplied)}, balance after '
-                        '${formatMoney(entry.balanceDueAfter)}'
-                        '${entry.status == 'refund' ? ', reversed' : ''}',
-                    excludeSemantics: true,
-                    onTap: () => context.push(
-                      '/invoices/$invoiceId/receipts/${entry.id}',
-                    ),
-                    child: InkWell(
+              const AppEmptyState(
+                kind: EmptyKind.noData,
+                icon: Icons.receipt_long_outlined,
+                message: 'No payments recorded on this invoice yet.',
+              )
+            else ...[
+              SummaryHeader(
+                label: 'Balance after the latest payment',
+                amount: entries.last.balanceDueAfter,
+                semanticsLabel:
+                    'Balance after the latest payment, '
+                    '${formatMoney(entries.last.balanceDueAfter)}',
+                caption:
+                    '${countNoun(entries.length, 'payment')}, in the order '
+                    'received. From the server.',
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              const AppGroupLabel('Payments'),
+              GroupedListCard(
+                dividerIndent: 68,
+                children: [
+                  for (final (index, entry) in entries.indexed)
+                    _PaymentRow(
+                      entry: entry,
+                      position: index + 1,
                       onTap: () => context.push(
                         '/invoices/$invoiceId/receipts/${entry.id}',
                       ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          // UIUX-P4 (P3): the row opens its receipt, and
-                          // says so with a chevron.
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      '${_date(entry.receivedAt)} · '
-                                      '${entry.tenderLabel}'
-                                      '${entry.receiptNo.isEmpty ? '' : ' · ${entry.receiptNo}'}',
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    Text(
-                                      'Applied ${formatMoney(entry.amountApplied)}'
-                                      '${entry.status == 'refund' ? ' (reversed)' : ''}',
-                                    ),
-                                    Text(
-                                      'Balance after '
-                                      '${formatMoney(entry.balanceDueAfter)}',
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ExcludeSemantics(
-                                child: Icon(
-                                  Icons.chevron_right,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+IconData _tenderIcon(String tender) => switch (tender) {
+  'cash' => Icons.payments_outlined,
+  'card' => Icons.credit_card_outlined,
+  'bank_transfer' => Icons.account_balance_outlined,
+  'ewallet' => Icons.account_balance_wallet_outlined,
+  'check' => Icons.edit_note_outlined,
+  _ => Icons.receipt_long_outlined,
+};
+
+/// One payment (UIUX-P5): the tender and its receipt number, the date, and
+/// at the right what was applied with the server's balance after it.
+class _PaymentRow extends StatelessWidget {
+  const _PaymentRow({
+    required this.entry,
+    required this.position,
+    required this.onTap,
+  });
+
+  final CollectionEntry entry;
+  final int position;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final reversed = entry.status == 'refund';
+    // Large text: one column, no avatar, so nothing is squeezed.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final title = Text(
+      entry.receiptNo.isEmpty
+          ? entry.tenderLabel
+          : '${entry.tenderLabel} · ${entry.receiptNo}',
+      maxLines: stacked ? 3 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.rowTitle(theme),
+    );
+    final date = Text(
+      _date(entry.receivedAt),
+      style: AppTypography.helper(theme),
+    );
+    final cross = stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end;
+    final figures = Column(
+      crossAxisAlignment: cross,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AmountText(
+          entry.amountApplied,
+          alignment: stacked
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.centerEnd,
+        ),
+        Text(
+          'Balance after ${formatMoney(entry.balanceDueAfter)}',
+          textAlign: stacked ? TextAlign.start : TextAlign.end,
+          style: AppTypography.helper(
+            theme,
+          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+        if (reversed) ...[
+          const SizedBox(height: AppSpacing.s4),
+          const StatusPill('Reversed', tone: StatusTone.danger),
+        ],
+      ],
+    );
+    final chevron = ExcludeSemantics(
+      child: Icon(Icons.chevron_right, size: 20, color: colors.outline),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      label:
+          'Payment $position, ${_date(entry.receivedAt)}, '
+          '${entry.tenderLabel}, applied '
+          '${formatMoney(entry.amountApplied)}, balance after '
+          '${formatMoney(entry.balanceDueAfter)}'
+          '${reversed ? ', reversed' : ''}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 72),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s12,
+              AppSpacing.s12,
+              AppSpacing.s12,
+            ),
+            child: stacked
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            title,
+                            date,
+                            const SizedBox(height: AppSpacing.s8),
+                            figures,
+                          ],
                         ),
                       ),
-                    ),
+                      chevron,
+                    ],
+                  )
+                : Row(
+                    children: [
+                      AppAvatar(icon: _tenderIcon(entry.tender)),
+                      const SizedBox(width: AppSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [title, const SizedBox(height: 2), date],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: figures,
+                      ),
+                      const SizedBox(width: AppSpacing.s4),
+                      chevron,
+                    ],
                   ),
-                ),
-          ],
+          ),
         ),
       ),
     );
@@ -188,7 +287,6 @@ class CollectionReceiptScreen extends ConsumerWidget {
       return const StateView(ViewState.denied, message: _deniedMessage);
     }
     final entry = ref.watch(collectionEntryProvider(paymentId));
-    final theme = Theme.of(context);
     return entry.when(
       loading: () => const StateView(ViewState.loading),
       error: (error, _) => _refused(error)
@@ -197,60 +295,59 @@ class CollectionReceiptScreen extends ConsumerWidget {
               viewStateForError(error),
               onRetry: () => ref.invalidate(collectionEntryProvider(paymentId)),
             ),
-      data: (value) => ListView(
-        padding: AppLayout.scrollPadding(
-          context,
-          const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        ),
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              value.receiptNo.isEmpty
-                  ? value.receiptLabel
-                  : '${value.receiptLabel} ${value.receiptNo}',
-              style: theme.textTheme.headlineSmall,
-            ),
+      // UIUX-P5: the receipt's figure centred, its facts in two groups, then
+      // the saved PDF with its document status. Nothing here pays (P13).
+      data: (value) {
+        final reversed = value.status == 'refund';
+        return ListView(
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
           ),
-          const SizedBox(height: 16),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Fact('Received on', _date(value.receivedAt)),
-                  _Fact('Tender', value.tenderLabel),
-                  if (value.referenceNo != null)
-                    _Fact('Reference', value.referenceNo!),
-                  _Fact('Received', formatMoney(value.amountTendered)),
-                  _Fact('Applied', formatMoney(value.amountApplied)),
-                  _Fact('Withholding', formatMoney(value.withholdingApplied)),
-                  _Fact('Change', formatMoney(value.changeAmount)),
-                  _Fact(
-                    'Balance after',
-                    formatMoney(value.balanceDueAfter),
-                    strong: true,
-                  ),
-                  if (value.status == 'refund')
-                    const _Fact('Status', 'Reversed'),
-                ],
+          children: [
+            Semantics(
+              header: true,
+              child: SummaryHeader(
+                centered: true,
+                label: value.receiptNo.isEmpty
+                    ? value.receiptLabel
+                    : '${value.receiptLabel} ${value.receiptNo}',
+                amount: value.amountApplied,
+                status: reversed ? 'Reversed' : null,
+                statusTone: reversed ? StatusTone.danger : null,
+                caption:
+                    'Applied to the invoice · ${_date(value.receivedAt)} · '
+                    '${value.tenderLabel}',
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Semantics(
-            header: true,
-            child: Text(
-              'Saved receipt PDF',
-              style: theme.textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _ReceiptPdfs(invoiceId: invoiceId, paymentId: paymentId),
-        ],
-      ),
+            const SizedBox(height: AppSpacing.s16),
+            const AppGroupLabel('Payment'),
+            FactGroup([
+              Fact('Received on', _date(value.receivedAt)),
+              Fact('Tender', value.tenderLabel),
+              if (value.referenceNo != null)
+                Fact('Reference', value.referenceNo!),
+              if (reversed) const Fact('Status', 'Reversed'),
+            ], plain: true),
+            const SizedBox(height: AppSpacing.s16),
+            const AppGroupLabel('Amounts'),
+            FactGroup([
+              Fact('Received', formatMoney(value.amountTendered)),
+              Fact('Applied', formatMoney(value.amountApplied)),
+              Fact('Withholding', formatMoney(value.withholdingApplied)),
+              Fact('Change', formatMoney(value.changeAmount)),
+              Fact(
+                'Balance after',
+                formatMoney(value.balanceDueAfter),
+                strong: true,
+              ),
+            ], plain: true),
+            const SizedBox(height: AppSpacing.s16),
+            const AppGroupLabel('Saved receipt PDF'),
+            _ReceiptPdfs(invoiceId: invoiceId, paymentId: paymentId),
+          ],
+        );
+      },
     );
   }
 }
@@ -263,14 +360,20 @@ class _ReceiptPdfs extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
     final documents = ref.watch(receiptDocumentsProvider(paymentId));
+    Widget note(String text) => Container(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      decoration: AppSurfaces.card(theme.colorScheme),
+      child: Text(text, style: AppTypography.helper(theme)),
+    );
     return switch (documents) {
-      AsyncValue(:final value?) when value.isEmpty => const Text(
+      AsyncValue(:final value?) when value.isEmpty => note(
         'No receipt PDF is saved yet. It is prepared by the server; the '
         'payment itself is recorded.',
       ),
-      AsyncValue(:final value?) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      AsyncValue(:final value?) => GroupedListCard(
+        dividerIndent: 68,
         children: [
           for (final document in value)
             Semantics(
@@ -279,23 +382,52 @@ class _ReceiptPdfs extends ConsumerWidget {
                   'Receipt PDF ${document.documentNumber}, '
                   '${document.status.label}',
               excludeSemantics: document.status != DocumentStatus.ready,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  document.documentNumber.isEmpty
-                      ? 'Receipt PDF'
-                      : document.documentNumber,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s12,
+                  AppSpacing.s8,
+                  AppSpacing.s12,
                 ),
-                // A pending or failed PDF is only a document status: the
-                // payment is recorded and nothing here pays again (P13).
-                subtitle: Text(
-                  document.status == DocumentStatus.ready
-                      ? document.status.label
-                      : '${document.status.label}. The payment is recorded; '
-                            'nothing needs to be paid again.',
-                ),
-                trailing: document.status == DocumentStatus.ready
-                    ? TextButton(
+                child: Row(
+                  children: [
+                    if (MediaQuery.textScalerOf(context).scale(1) <= 1.5) ...[
+                      AppAvatar(
+                        icon: document.status == DocumentStatus.ready
+                            ? Icons.picture_as_pdf_outlined
+                            : document.status == DocumentStatus.pending
+                            ? Icons.hourglass_empty
+                            : Icons.error_outline,
+                      ),
+                      const SizedBox(width: AppSpacing.s12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            document.documentNumber.isEmpty
+                                ? 'Receipt PDF'
+                                : document.documentNumber,
+                            style: AppTypography.rowTitle(theme),
+                          ),
+                          // A pending or failed PDF is only a document
+                          // status: the payment is recorded and nothing
+                          // here pays again (P13).
+                          Text(
+                            document.status == DocumentStatus.ready
+                                ? document.status.label
+                                : '${document.status.label}. The payment is '
+                                      'recorded; nothing needs to be paid '
+                                      'again.',
+                            style: AppTypography.helper(theme),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (document.status == DocumentStatus.ready)
+                      TextButton(
                         style: TextButton.styleFrom(
                           minimumSize: const Size(48, 48),
                         ),
@@ -303,63 +435,25 @@ class _ReceiptPdfs extends ConsumerWidget {
                           '/invoices/$invoiceId/documents/${document.id}',
                         ),
                         child: const Text('Open'),
-                      )
-                    : null,
+                      ),
+                  ],
+                ),
               ),
             ),
         ],
       ),
-      AsyncValue(:final error?) when _refused(error) => const Text(
+      AsyncValue(:final error?) when _refused(error) => note(
         'This receipt PDF is not available to your account here.',
       ),
-      AsyncValue(hasError: true) => Row(
-        children: [
-          const Expanded(
-            child: Text('The saved receipt PDF could not be loaded.'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () =>
-                ref.invalidate(receiptDocumentsProvider(paymentId)),
-            child: const Text('Retry'),
-          ),
-        ],
-      ),
-      _ => const Text('Loading the saved receipt PDF…'),
-    };
-  }
-}
-
-class _Fact extends StatelessWidget {
-  const _Fact(this.label, this.value, {this.strong = false});
-
-  final String label;
-  final String value;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      container: true,
-      label: '$label $value',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 8,
-          children: [
-            Text(label),
-            Text(
-              value,
-              style: strong
-                  ? theme.textTheme.titleMedium
-                  : theme.textTheme.titleSmall,
-            ),
-          ],
+      AsyncValue(hasError: true) => ErrorLine(
+        'The saved receipt PDF could not be loaded.',
+        action: TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () => ref.invalidate(receiptDocumentsProvider(paymentId)),
+          child: const Text('Retry'),
         ),
       ),
-    );
+      _ => note('Loading the saved receipt PDF…'),
+    };
   }
 }

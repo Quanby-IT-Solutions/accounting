@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 
-/// One cell of a [UnifiedKpiCard]: a kicker label, a server value and a
-/// one-line helper.
+/// One cell of a [UnifiedKpiCard]: a sentence-case label, a server value
+/// and a one-line helper.
 class KpiItem {
   const KpiItem({
     required this.label,
@@ -22,8 +22,10 @@ class KpiItem {
   final String? helper;
 }
 
-/// 2xN KPI cells inside one soft card, split by hairlines (spec 2.4).
-/// One column when narrower than 320 or text is larger than 150 %.
+/// 2xN metric cells in one hairline card, split by hairlines (UIUX-P5; the
+/// flat metric grids of Stripe and Xero): the label first, quiet, then the
+/// value at 22. One column when narrower than 320 or text is larger than
+/// 150 %.
 class UnifiedKpiCard extends StatelessWidget {
   const UnifiedKpiCard({super.key, required this.items});
 
@@ -75,10 +77,7 @@ class UnifiedKpiCard extends StatelessWidget {
           );
         }
         return Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainer,
-            borderRadius: AppRadii.cardRadius,
-          ),
+          decoration: AppSurfaces.card(theme.colorScheme),
           child: Column(mainAxisSize: MainAxisSize.min, children: rows),
         );
       },
@@ -100,12 +99,8 @@ class _KpiCell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          item.label.toUpperCase(),
-          style: AppTypography.kicker(theme),
-          semanticsLabel: item.label,
-        ),
-        const SizedBox(height: AppSpacing.s8),
+        Text(item.label, style: AppTypography.helper(theme)),
+        const SizedBox(height: AppSpacing.s4),
         AmountText(item.value, style: AppTypography.moneyKpi(theme)),
       ],
     );
@@ -130,7 +125,7 @@ class _KpiCell extends StatelessWidget {
               const SizedBox(height: AppSpacing.s4),
               Text(
                 helper,
-                style: AppTypography.helper(theme),
+                style: AppTypography.helper(theme).copyWith(fontSize: 12),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

@@ -12,6 +12,7 @@ import 'package:mobile/features/account/presentation/widgets/profile_section.dar
 import 'package:mobile/features/account_deletion/presentation/screens/delete_account_screen.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
@@ -34,7 +35,6 @@ class AccountScreen extends ConsumerWidget {
       return const StateView(ViewState.loading);
     }
     final profile = ref.watch(accountProfileProvider);
-    final theme = Theme.of(context);
 
     // `account.profile.manage` is not cut by a read-only workspace in the
     // capability table, so that is checked here (ACC-6 AC4, G08).
@@ -53,25 +53,35 @@ class AccountScreen extends ConsumerWidget {
         userId: userId,
         profile: value,
         canEdit: canEdit,
+        // UIUX-P5 (the account screens of Revolut and Monzo): who you are
+        // first, centred; then the details in labelled hairline groups.
         layout: (context, section, footer, name) => ActionFooterLayout(
           actions: footer,
           builder: (context, inline) => SingleChildScrollView(
-            padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
+            padding: AppLayout.scrollPadding(
+              context,
+              const EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s8,
+                AppSpacing.s16,
+                AppSpacing.s24,
+              ),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _HeaderCard(name: name, email: value.email),
+                _Identity(name: name, email: value.email),
                 if (!canEdit) ...[
-                  const SizedBox(height: 8),
-                  Text(
+                  const SizedBox(height: AppSpacing.s16),
+                  _ViewOnly(
                     disabledReason(availability) ?? accountViewOnlyReason,
-                    style: theme.textTheme.bodySmall,
                   ),
                 ],
-                const SizedBox(height: 16),
-                _SoftCard(child: section),
-                const SizedBox(height: 16),
-                _SoftCard(
+                const SizedBox(height: AppSpacing.s16),
+                section,
+                const SizedBox(height: AppSpacing.s16),
+                const AppGroupLabel('Photo and signature'),
+                _HairlineCard(
                   child: ImageSection(
                     slot: AccountImageSlot.avatar,
                     userId: userId,
@@ -79,11 +89,11 @@ class AccountScreen extends ConsumerWidget {
                     canEdit: canEdit,
                   ),
                 ),
-                const SizedBox(height: 16),
-                _SoftCard(
+                const SizedBox(height: AppSpacing.s16),
+                _HairlineCard(
                   child: _SignatureLoader(userId: userId, canEdit: canEdit),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.s16),
                 const _AccountLinks(),
                 ...inline,
               ],
@@ -100,23 +110,29 @@ class AccountScreen extends ConsumerWidget {
   }
 }
 
-/// One soft card around a block of the account screen.
-class _SoftCard extends StatelessWidget {
-  const _SoftCard({required this.child});
+/// One hairline card around a block of the account screen.
+class _HairlineCard extends StatelessWidget {
+  const _HairlineCard({required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainer,
-    borderRadius: AppRadii.cardRadius,
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: AppSurfaces.cardFill(colors),
+      shape: AppSurfaces.cardShape(colors),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: child,
+      ),
+    );
+  }
 }
 
-/// Who is signed in: initials, name and email.
-class _HeaderCard extends StatelessWidget {
-  const _HeaderCard({required this.name, required this.email});
+/// Who is signed in: a large avatar, then the name and email, centred.
+class _Identity extends StatelessWidget {
+  const _Identity({required this.name, required this.email});
 
   final String name;
   final String email;
@@ -124,37 +140,61 @@ class _HeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final initials = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .take(2)
-        .map((part) => part.characters.first.toUpperCase())
-        .join();
-    return _SoftCard(
+    final shown = name.trim();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        shown.isEmpty
+            ? const AppAvatar(icon: Icons.person_outline, size: 88)
+            : AppAvatar(name: shown, size: 88),
+        const SizedBox(height: AppSpacing.s12),
+        if (shown.isNotEmpty)
+          Text(
+            shown,
+            textAlign: TextAlign.center,
+            style: AppTypography.sectionTitle(theme).copyWith(fontSize: 22),
+          ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          email,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Why nothing here can be changed: a lock and the reason in words.
+class _ViewOnly extends StatelessWidget {
+  const _ViewOnly(this.reason);
+
+  final String reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer,
+        borderRadius: AppRadii.mediumRadius,
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ExcludeSemantics(
-            child: CircleAvatar(
-              radius: 24,
-              backgroundColor: theme.colorScheme.secondaryContainer,
-              foregroundColor: theme.colorScheme.onSecondaryContainer,
-              child: initials.isEmpty
-                  ? const Icon(Icons.person_outline)
-                  : Text(initials, textScaler: TextScaler.noScaling),
+            child: Icon(
+              Icons.lock_outline,
+              size: 20,
+              color: colors.onSurfaceVariant,
             ),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (name.trim().isNotEmpty)
-                  Text(name.trim(), style: AppTypography.rowTitle(theme)),
-                Text(email, style: theme.textTheme.bodyMedium),
-              ],
-            ),
-          ),
+          const SizedBox(width: AppSpacing.s8),
+          Expanded(child: Text(reason, style: theme.textTheme.bodyMedium)),
         ],
       ),
     );
@@ -198,7 +238,14 @@ class _AccountLinks extends ConsumerWidget {
           ),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
-    return GroupedListCard(dividerIndent: 72, children: rows);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppGroupLabel('Account'),
+        GroupedListCard(dividerIndent: 72, children: rows),
+      ],
+    );
   }
 }
 
@@ -222,6 +269,14 @@ class _SignatureLoader extends ConsumerWidget {
       AsyncError() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Semantics(
+            header: true,
+            child: Text(
+              AccountImageSlot.signature.title,
+              style: AppTypography.rowTitle(Theme.of(context)),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s8),
           const Text('Your signature could not be loaded.'),
           TextButton(
             onPressed: () => ref.invalidate(accountSignatureProvider),

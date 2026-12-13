@@ -4,7 +4,8 @@ import 'package:skeletonizer/skeletonizer.dart';
 
 /// What the skeleton stands in for (spec 2.8).
 enum SkeletonLayout {
-  /// Hero, KPI card and three rows (Dashboard).
+  /// The figure panel, its action and the metric grid (Dashboard). No
+  /// outer margin: it stands where the report will, inside the page's own.
   dashboard,
 
   /// Six list rows.
@@ -68,11 +69,16 @@ class AppLoadingSkeleton extends StatelessWidget {
     );
     final children = switch (layout) {
       SkeletonLayout.dashboard => [
-        block(180, radius: AppRadii.hero),
-        const SizedBox(height: 16),
-        block(160, radius: AppRadii.card),
-        const SizedBox(height: 16),
-        for (var i = 0; i < 3; i++) row(),
+        block(232, radius: AppRadii.hero),
+        const SizedBox(height: 12),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: block(48, width: 148, radius: AppRadii.pill),
+        ),
+        const SizedBox(height: 24),
+        block(14, width: 96, radius: 6),
+        const SizedBox(height: 12),
+        block(206, radius: AppRadii.card),
       ],
       SkeletonLayout.list => [for (var i = 0; i < rows; i++) row()],
       SkeletonLayout.form => [
@@ -90,7 +96,9 @@ class AppLoadingSkeleton extends StatelessWidget {
         effect: effect,
         enableSwitchAnimation: !still,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: layout == SkeletonLayout.dashboard
+              ? EdgeInsets.zero
+              : const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,

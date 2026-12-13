@@ -164,7 +164,6 @@ class OfflinePreparationScreen extends ConsumerWidget {
     if (access == null || workspace == null) {
       return const StateView(ViewState.loading);
     }
-    final theme = Theme.of(context);
     final lease = ref.watch(offlineLeaseProvider);
     final state = ref.watch(offlinePreparationProvider);
     var availability = actionAvailability(
@@ -181,38 +180,36 @@ class OfflinePreparationScreen extends ConsumerWidget {
     final prepared = lease.value?.snapshot;
     final ready = ref.watch(offlineCaptureReadyProvider);
 
+    final expired = lease.value?.expired == true;
     final status = ready
         ? 'Offline capture is ready.'
-        : lease.value?.expired == true
+        : expired
         ? 'The offline preparation expired. Prepare again while online.'
         : 'Offline capture is off: this phone is not prepared for this '
               'workspace.';
 
     return ActionFooterLayout(
       actions: [
+        // Why it was refused or can't be asked for: one calm note each.
         if (state.failure case final failure?)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+            child: OfflineNote(
+              failure.message,
+              icon: Icons.error_outline,
+              tone: OfflineTone.caution,
+              live: true,
             ),
           ),
         if (disabledReason(availability) case final reason?)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(reason, style: theme.textTheme.bodySmall),
-            ),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+            child: OfflineNote(reason, live: true),
           ),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, AppSizes.control),
+          ),
           onPressed: enabled
               ? () => ref.read(offlinePreparationProvider.notifier).prepare()
               : null,
@@ -237,41 +234,27 @@ class OfflinePreparationScreen extends ConsumerWidget {
           const EdgeInsets.fromLTRB(16, 16, 16, 24),
         ),
         children: [
-          if (!ready) ...[
-            ClipRRect(
-              borderRadius: AppRadii.tileRadius,
-              child: AppOfflineBanner(message: status),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Material(
-            color: theme.colorScheme.surfaceContainer,
-            borderRadius: AppRadii.cardRadius,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (ready) ...[
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(status, style: theme.textTheme.titleMedium),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Text(
-                    'Prepare while online to keep drafting invoices during '
-                    'an outage. Only drafts can be captured offline; nothing '
-                    'is issued on this phone. The preparation lasts 24 hours '
-                    'or until your session ends, whichever is earlier.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
+          OfflineStatusCard(
+            icon: ready
+                ? Icons.cloud_done_outlined
+                : expired
+                ? Icons.timer_off_outlined
+                : Icons.cloud_off_outlined,
+            tone: ready
+                ? OfflineTone.ready
+                : expired
+                ? OfflineTone.caution
+                : OfflineTone.neutral,
+            title: status,
+            live: true,
+            lines: const [
+              'Prepare while online to keep drafting invoices during an '
+                  'outage.',
+            ],
           ),
           if (prepared != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.s24),
+            const OfflineSectionTitle('This preparation'),
             OfflineFactsCard([
               ('User', _snapshotName(prepared) ?? workspace.userId),
               ('Company', workspace.companyName),
@@ -284,6 +267,16 @@ class OfflinePreparationScreen extends ConsumerWidget {
               ('Revision', '${prepared.revision}'),
             ]),
           ],
+          const SizedBox(height: AppSpacing.s24),
+          const OfflineSectionTitle('What offline covers'),
+          const OfflineFactsCard([
+            ('Works offline', 'Draft invoices only'),
+            ('Issued on this phone', 'Nothing'),
+            (
+              'Lasts',
+              '24 hours or until your session ends, whichever is earlier',
+            ),
+          ]),
           ...inline,
         ],
       ),

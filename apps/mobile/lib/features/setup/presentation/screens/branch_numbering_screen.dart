@@ -14,6 +14,9 @@ import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 
 /// Branch & Numbering (SET-5, M19): the company's branches and each one's
 /// document series. Opening it only reads.
@@ -50,7 +53,6 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
     if (access == null || workspace == null) {
@@ -70,30 +72,7 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
     );
     final registry = ref.watch(branchRegistryProvider);
     return switch (registry) {
-      AsyncData(:final value) => RefreshIndicator(
-        color: BrandColors.accentInk(Theme.of(context).colorScheme),
-        onRefresh: () => ref.refresh(branchRegistryProvider.future),
-        child: ListView(
-          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
-          children: [
-            Text(
-              'The series code numbers a branch’s documents. The TIN branch '
-              'suffix is the one registered with the BIR.',
-              style: AppTypography.helper(theme),
-            ),
-            if (value.actorBranchId != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Showing the selected branch only. Choose All branches to see '
-                'every branch.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 12),
-            ..._body(context, value, availability),
-          ],
-        ),
-      ),
+      AsyncData(:final value) => _list(context, value, availability),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(branchRegistryProvider),
@@ -102,18 +81,28 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
     };
   }
 
-  List<Widget> _body(
+  /// UIUX-P5: search first (long lists only), each branch one hairline
+  /// group that opens on its name and state, and the one primary action in
+  /// the bar under the list.
+  Widget _list(
     BuildContext context,
     BranchRegistry registry,
     ActionAvailability availability,
   ) {
-    final small = Theme.of(context).textTheme.bodySmall;
+    final theme = Theme.of(context);
     final offered =
         registry.ready &&
         registry.canWrite &&
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
     final enabled = offered && availability == ActionAvailability.enabled;
+    final reason = enabled
+        ? null
+        : !registry.ready
+        ? 'The server database needs an update before branches and '
+              'series can be saved.'
+        : disabledReason(availability) ??
+              'Your account can view branches but not change them.';
     final searchable = registry.branches.length > _searchAbove;
     final query = searchable ? _search.text.trim().toLowerCase() : '';
     final shown = [
@@ -123,71 +112,105 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
             branch.code.contains(query))
           branch,
     ];
-    return [
-      if (offered)
-        FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          onPressed: enabled
-              ? () => _open(context, const BranchFormScreen())
-              : null,
-          icon: const Icon(Icons.add),
-          label: const Text('Add branch'),
-        ),
-      if (!enabled) ...[
-        const SizedBox(height: 8),
-        Text(
-          !registry.ready
-              ? 'The server database needs an update before branches and '
-                    'series can be saved.'
-              : disabledReason(availability) ??
-                    'Your account can view branches but not change them.',
-          style: small,
-        ),
-      ],
-      if (searchable) ...[
-        const SizedBox(height: 12),
-        ListSearchField(
-          controller: _search,
-          labelText: 'Search branches',
-          onChanged: (_) => setState(() {}),
-        ),
-      ],
-      const SizedBox(height: 16),
-      if (registry.branches.isEmpty)
-        const AppEmptyState(kind: EmptyKind.noData, message: 'No branches yet.')
-      else if (shown.isEmpty)
-        AppEmptyState(
-          kind: EmptyKind.noMatch,
-          message: 'No branches match.',
-          onClearFilters: () => setState(_search.clear),
-        ),
-      for (final branch in shown)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _BranchCard(
-            key: ValueKey('branch-${branch.id}'),
-            branch: branch,
-            series: registry.seriesFor(branch.code),
-            onEdit: enabled
-                ? () => _open(context, BranchFormScreen(branch: branch))
+    return ActionFooterLayout(
+      actions: [
+        if (offered)
+          SetupAddBar(
+            label: 'Add branch',
+            onPressed: enabled
+                ? () => _open(context, const BranchFormScreen())
                 : null,
-            // The head office keeps the company series, which the server
-            // never creates or resets from here.
-            onAddSeries: enabled && branch.code != headOfficeSeriesCode
-                ? () => _open(context, SeriesFormScreen(branch: branch))
-                : null,
-            onEditSeries: enabled
-                ? (row) => _open(
-                    context,
-                    SeriesFormScreen(branch: branch, series: row),
-                  )
-                : null,
+            reason: reason,
           ),
+      ],
+      builder: (context, inline) => RefreshIndicator(
+        color: BrandColors.accentInk(theme.colorScheme),
+        onRefresh: () => ref.refresh(branchRegistryProvider.future),
+        child: ListView(
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.all(AppSpacing.s16),
+          ),
+          children: [
+            // Large text or a short screen: the action leads the list.
+            ...inline.reversed,
+            if (searchable) ...[
+              ListSearchField(
+                controller: _search,
+                labelText: 'Search branches',
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: AppSpacing.s12),
+            ],
+            if (reason != null && !offered) ...[
+              SetupNote(reason),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            if (registry.actorBranchId != null) ...[
+              const SetupNote(
+                'Showing the selected branch only. Choose All branches to see '
+                'every branch.',
+              ),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            if (registry.branches.isEmpty)
+              const AppEmptyState(
+                kind: EmptyKind.noData,
+                icon: Icons.store_mall_directory_outlined,
+                message: 'No branches yet.',
+              )
+            else if (shown.isEmpty)
+              AppEmptyState(
+                kind: EmptyKind.noMatch,
+                message: 'No branches match.',
+                onClearFilters: () => setState(_search.clear),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                child: Text(
+                  countNoun(shown.length, 'branch', 'branches'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            for (final branch in shown)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s24),
+                child: _BranchCard(
+                  key: ValueKey('branch-${branch.id}'),
+                  branch: branch,
+                  series: registry.seriesFor(branch.code),
+                  onEdit: enabled
+                      ? () => _open(context, BranchFormScreen(branch: branch))
+                      : null,
+                  // The head office keeps the company series, which the
+                  // server never creates or resets from here.
+                  onAddSeries: enabled && branch.code != headOfficeSeriesCode
+                      ? () => _open(context, SeriesFormScreen(branch: branch))
+                      : null,
+                  onEditSeries: enabled
+                      ? (row) => _open(
+                          context,
+                          SeriesFormScreen(branch: branch, series: row),
+                        )
+                      : null,
+                ),
+              ),
+            if (shown.isNotEmpty)
+              Text(
+                'The series code numbers a branch’s documents. The TIN branch '
+                'suffix is the one registered with the BIR.',
+                style: AppTypography.helper(theme),
+              ),
+          ],
         ),
-    ];
+      ),
+    );
   }
 }
 
+/// One branch as a hairline group: its name and state first, then its
+/// identifiers, its document series as rows, and its quiet actions last.
 class _BranchCard extends StatelessWidget {
   const _BranchCard({
     super.key,
@@ -204,7 +227,10 @@ class _BranchCard extends StatelessWidget {
   final VoidCallback? onAddSeries;
   final void Function(RegistrySeries row)? onEditSeries;
 
-  static const _pad = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
+  static const _pad = EdgeInsets.symmetric(
+    horizontal: AppSpacing.s16,
+    vertical: AppSpacing.s12,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -214,29 +240,47 @@ class _BranchCard extends StatelessWidget {
       if (branch.isActive != null) branch.isActive! ? 'Active' : 'Inactive',
     ];
     return GroupedListCard(
-      title: branch.name,
-      trailing: StatusPill('${series.length} series', tone: StatusTone.tag),
       children: [
+        EntityRowTile(
+          icon: branch.isHeadOffice
+              ? Icons.apartment_outlined
+              : Icons.store_mall_directory_outlined,
+          title: branch.name,
+          subtitle: facts.isEmpty ? null : facts.join(' · '),
+          status: '${series.length} series',
+          statusTone: StatusTone.tag,
+        ),
         Padding(
           padding: _pad,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (facts.isNotEmpty) Text(facts.join(' · ')),
-              const SizedBox(height: 4),
               Text('Series code: ${branch.code}'),
+              const SizedBox(height: AppSpacing.s4),
               Text(
                 'TIN branch suffix: '
                 '${branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix}',
               ),
-              Text(branch.address, style: AppTypography.helper(theme)),
+              if (branch.address.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s4),
+                Text(branch.address, style: AppTypography.helper(theme)),
+              ],
             ],
           ),
         ),
         if (series.isEmpty)
-          const Padding(padding: _pad, child: Text('No document series yet.')),
+          Padding(
+            padding: _pad,
+            child: Text(
+              'No document series yet.',
+              style: AppTypography.helper(theme),
+            ),
+          ),
         for (final row in series)
           ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s16,
+            ),
             onTap: row.isCompanySeries || onEditSeries == null
                 ? null
                 : () => onEditSeries!(row),
@@ -257,22 +301,27 @@ class _BranchCard extends StatelessWidget {
           ),
         if (onEdit != null)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s8,
+              vertical: AppSpacing.s4,
+            ),
             child: Wrap(
-              spacing: 8,
+              spacing: AppSpacing.s8,
               children: [
-                TextButton(
+                TextButton.icon(
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: onEdit,
-                  child: const Text('Edit branch'),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit branch'),
                 ),
                 if (onAddSeries != null)
-                  TextButton(
+                  TextButton.icon(
                     style: TextButton.styleFrom(
                       minimumSize: const Size(48, 48),
                     ),
                     onPressed: onAddSeries,
-                    child: const Text('Add series'),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add series'),
                   ),
               ],
             ),

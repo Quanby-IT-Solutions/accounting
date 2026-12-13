@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/delivery/data/invoice_scan.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -133,55 +135,166 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final camera = ref.watch(qrCameraProvider);
-    final search = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _number,
-              focusNode: _numberFocus,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _searchByNumber(),
-              decoration: const InputDecoration(
-                labelText: 'Invoice number',
-                border: OutlineInputBorder(),
-              ),
+    final framed = _phase == _Phase.scanning && !_cameraDenied;
+    // UIUX-P5: the number search is a panel that never leaves the bottom
+    // of the screen (the scan screens of GCash and Maya); without the
+    // camera it is the whole screen.
+    final search = DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppSurfaces.cardFill(colors),
+        border: Border(top: AppSurfaces.hairline(colors)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          AppSpacing.s8,
+          AppSpacing.s16,
+          AppSpacing.s16,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Always the first child, so the field under it keeps its
+            // place (and its focus) when the camera view comes and goes.
+            if (framed)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Can’t scan the code?',
+                    style: AppTypography.groupLabel(theme),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: _numberFocus.requestFocus,
+                    child: const Text(enterNumberLabel),
+                  ),
+                ],
+              )
+            else
+              const SizedBox(height: AppSpacing.s8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _number,
+                    focusNode: _numberFocus,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _searchByNumber(),
+                    decoration: const InputDecoration(
+                      labelText: 'Invoice number',
+                      prefixIcon: Icon(Icons.tag),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.s8),
+                IconButton.filled(
+                  tooltip: 'Search invoices',
+                  constraints: const BoxConstraints(
+                    minWidth: AppSizes.control,
+                    minHeight: AppSizes.control,
+                  ),
+                  onPressed: _searchByNumber,
+                  icon: const Icon(Icons.search),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(
-            tooltip: 'Search invoices',
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: _searchByNumber,
-            icon: const Icon(Icons.search),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
     Widget result(ViewState state, String message) =>
         StateView(state, message: message, onRetry: _again);
 
+    // On the camera picture: light in both themes.
+    final onCamera = colors.brightness == Brightness.dark
+        ? colors.onSurface
+        : colors.surface;
     final body = switch (_phase) {
-      _Phase.scanning when _cameraDenied => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Semantics(
-          liveRegion: true,
-          child: Text(cameraDeniedMessage, style: theme.textTheme.bodyLarge),
+      _Phase.scanning when _cameraDenied => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s24,
+          AppSpacing.s24,
+          AppSpacing.s24,
+          AppSpacing.s16,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppAvatar(icon: Icons.videocam_off_outlined, size: 56),
+            const SizedBox(height: AppSpacing.s16),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                cameraDeniedMessage,
+                style: theme.textTheme.bodyLarge,
+              ),
+            ),
+          ],
         ),
       ),
       _Phase.scanning => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          AppSpacing.s8,
+          AppSpacing.s16,
+          AppSpacing.s16,
+        ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: AppRadii.heroRadius,
           child: ColoredBox(
-            color: theme.colorScheme.surfaceContainerHighest,
-            child: Semantics(
-              label:
-                  'Camera view. Point it at the QR code on a printed invoice.',
-              child: camera(context, _onCode, _onCameraDenied),
+            color: colors.surfaceContainerHighest,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Semantics(
+                  label:
+                      'Camera view. Point it at the QR code on a printed '
+                      'invoice.',
+                  child: camera(context, _onCode, _onCameraDenied),
+                ),
+                // Where to hold the code: a rounded frame of four corners.
+                IgnorePointer(
+                  child: CustomPaint(painter: _ReticlePainter(onCamera)),
+                ),
+                PositionedDirectional(
+                  start: AppSpacing.s16,
+                  end: AppSpacing.s16,
+                  bottom: AppSpacing.s16,
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.scrim.withValues(alpha: 0.7),
+                        borderRadius: AppRadii.cardRadius,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s16,
+                          vertical: AppSpacing.s8,
+                        ),
+                        child: Text(
+                          scanHintText,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: onCamera,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -197,11 +310,19 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
     };
 
     final title = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        AppSpacing.s16,
+        AppSpacing.s16,
+        AppSpacing.s4,
+      ),
       child: ShellHeading(
         child: Semantics(
           header: true,
-          child: Text('Scan invoice QR', style: theme.textTheme.headlineSmall),
+          child: Text(
+            'Scan invoice QR',
+            style: AppTypography.subScreenTitle(theme),
+          ),
         ),
       ),
     );
@@ -212,22 +333,6 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
     // open) and the camera when the layout switches.
     final keptBody = KeyedSubtree(key: _bodyKey, child: body);
     final keptSearch = KeyedSubtree(key: _searchKey, child: search);
-    final framed = _phase == _Phase.scanning && !_cameraDenied;
-    final hint = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Text(
-        scanHintText,
-        textAlign: TextAlign.center,
-        style: theme.textTheme.bodyMedium,
-      ),
-    );
-    final enterNumber = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: TextButton(
-        onPressed: _numberFocus.requestFocus,
-        child: const Text(enterNumberLabel),
-      ),
-    );
     // Larger text needs more height before the fixed layout fits.
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final compact = compactScanHeight * (scale > 1 ? scale : 1);
@@ -239,9 +344,7 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
                 children: [
                   title,
                   SizedBox(height: box.maxHeight * 0.6, child: keptBody),
-                  if (framed) hint,
                   keptSearch,
-                  if (framed) enterNumber,
                 ],
               ),
             )
@@ -250,11 +353,73 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
               children: [
                 title,
                 Expanded(child: keptBody),
-                if (framed) hint,
                 keptSearch,
-                if (framed) enterNumber,
               ],
             ),
     );
   }
+}
+
+/// The scan frame: the four rounded corners of a square, centred a little
+/// above the middle so the hint under it stays clear. Static; nothing
+/// animates.
+class _ReticlePainter extends CustomPainter {
+  const _ReticlePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = (size.shortestSide * 0.62).clamp(96.0, 260.0);
+    if (size.width < side || size.height < side) return;
+    final rect = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height * 0.44),
+      width: side,
+      height: side,
+    );
+    const radius = 20.0;
+    final arm = side * 0.22;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final path = Path()
+      // Top left.
+      ..moveTo(rect.left, rect.top + arm)
+      ..lineTo(rect.left, rect.top + radius)
+      ..arcToPoint(
+        Offset(rect.left + radius, rect.top),
+        radius: const Radius.circular(radius),
+      )
+      ..lineTo(rect.left + arm, rect.top)
+      // Top right.
+      ..moveTo(rect.right - arm, rect.top)
+      ..lineTo(rect.right - radius, rect.top)
+      ..arcToPoint(
+        Offset(rect.right, rect.top + radius),
+        radius: const Radius.circular(radius),
+      )
+      ..lineTo(rect.right, rect.top + arm)
+      // Bottom right.
+      ..moveTo(rect.right, rect.bottom - arm)
+      ..lineTo(rect.right, rect.bottom - radius)
+      ..arcToPoint(
+        Offset(rect.right - radius, rect.bottom),
+        radius: const Radius.circular(radius),
+      )
+      ..lineTo(rect.right - arm, rect.bottom)
+      // Bottom left.
+      ..moveTo(rect.left + arm, rect.bottom)
+      ..lineTo(rect.left + radius, rect.bottom)
+      ..arcToPoint(
+        Offset(rect.left, rect.bottom - radius),
+        radius: const Radius.circular(radius),
+      )
+      ..lineTo(rect.left, rect.bottom - arm);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ReticlePainter oldDelegate) => oldDelegate.color != color;
 }

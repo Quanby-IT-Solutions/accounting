@@ -1,4 +1,4 @@
-import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -71,50 +71,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     context.go(AppRoutes.login);
   }
 
-  Widget _field({
-    required TextEditingController controller,
-    required String label,
-    required List<String> autofillHints,
-    required bool enabled,
-    TextInputType? keyboardType,
-    TextCapitalization capitalization = TextCapitalization.none,
-    bool obscure = false,
-    bool last = false,
-    Widget? suffixIcon,
-    String? errorText,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: TextField(
-        controller: controller,
-        enabled: enabled,
-        obscureText: obscure,
-        keyboardType: keyboardType,
-        textCapitalization: capitalization,
-        autocorrect: false,
-        autofillHints: autofillHints,
-        textInputAction: last ? TextInputAction.done : TextInputAction.next,
-        onChanged: (_) => setState(() {}),
-        onSubmitted: last ? (_) => _submit() : null,
-        decoration: InputDecoration(
-          labelText: label,
-          errorText: errorText,
-          border: const OutlineInputBorder(),
-          suffixIcon: suffixIcon,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final saving = ref.watch(registrationProvider);
+    final theme = Theme.of(context);
     final failure = _failure;
     final mismatch =
         _confirm.text.isNotEmpty && _confirm.text != _password.text;
     final offerSignIn =
         failure?.reason == RegistrationFailureReason.emailTaken ||
         failure?.reason == RegistrationFailureReason.unconfirmed;
+    void edited(String _) => setState(() {});
+    void toggle() => setState(() => _hidePassword = !_hidePassword);
 
     return PopScope(
       // Back returns to sign-in, and waits while the account is being created.
@@ -122,72 +90,105 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !saving) _goToSignIn();
       },
+      // UIUX-P5: the sign-in template (Wise's sign-up steps): the heading
+      // and one sentence, the fields 16 apart, the rules under the password.
       child: AuthShell(
-        appBar: AppCompactHeader.sub(
-          title: 'Create account',
+        appBar: authBar(
           leading: BackButton(onPressed: saving ? null : _goToSignIn),
         ),
         children: [
+          const AuthHeading(
+            'Create your account',
+            subtitle: 'You’ll sign in with this email and password.',
+          ),
+          const SizedBox(height: AppSpacing.s32),
           AuthCard(
             children: [
-              _field(
+              AuthField(
                 controller: _name,
                 label: 'Name',
                 enabled: !saving,
                 capitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
+                onChanged: edited,
               ),
-              _field(
+              const SizedBox(height: AppSpacing.s16),
+              AuthField(
                 controller: _email,
                 label: 'Email',
                 enabled: !saving,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
+                onChanged: edited,
               ),
-              _field(
+              const SizedBox(height: AppSpacing.s16),
+              AuthField(
                 controller: _password,
                 label: 'Password',
                 enabled: !saving,
-                obscure: _hidePassword,
+                hidden: _hidePassword,
+                onToggleHidden: toggle,
+                toggleNoun: 'password',
                 autofillHints: const [AutofillHints.newPassword],
-                suffixIcon: IconButton(
-                  tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    _hidePassword ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _hidePassword = !_hidePassword),
-                ),
+                onChanged: edited,
               ),
+              // The rules sit under the field they describe.
+              const SizedBox(height: AppSpacing.s8),
               PasswordChecklist(password: _password.text),
-              const SizedBox(height: 16),
-              _field(
+              const SizedBox(height: AppSpacing.s16),
+              AuthField(
                 controller: _confirm,
                 label: 'Confirm password',
                 enabled: !saving,
-                obscure: _hidePassword,
-                last: true,
+                hidden: _hidePassword,
                 autofillHints: const [AutofillHints.newPassword],
+                action: TextInputAction.done,
+                onChanged: edited,
+                onSubmitted: (_) => _submit(),
                 errorText: mismatch ? 'The passwords do not match.' : null,
               ),
               if (failure != null) ...[
+                const SizedBox(height: AppSpacing.s16),
                 AuthError(registrationFailureMessage(failure)),
                 if (offerSignIn)
-                  TextButton(
-                    style: authLinkStyle,
-                    onPressed: saving
-                        ? null
-                        : () => _goToSignIn(keepEmail: true),
-                    child: const Text('Go to sign in'),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      style: authLinkStyle,
+                      onPressed: saving
+                          ? null
+                          : () => _goToSignIn(keepEmail: true),
+                      child: const Text('Go to sign in'),
+                    ),
                   ),
               ],
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.s24),
           AppButton(
             onPressed: _complete && !saving ? _submit : null,
             isLoading: saving,
             child: const Text('Create account'),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          // The mirror of sign-in's "New here?": the same way back as the
+          // arrow.
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Already have an account?',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              TextButton(
+                style: authLinkStyle,
+                onPressed: saving ? null : _goToSignIn,
+                child: const Text('Sign in'),
+              ),
+            ],
           ),
         ],
       ),

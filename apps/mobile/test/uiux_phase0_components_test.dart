@@ -31,8 +31,10 @@ void main() {
       expect(light.colorScheme.primary, const Color(0xFF1565C0));
       expect(dark.brightness, Brightness.dark);
       expect(light.cardTheme.elevation, 0);
-      expect(light.cardTheme.color, light.colorScheme.surfaceContainer);
-      expect(dark.cardTheme.color, dark.colorScheme.surfaceContainer);
+      // UIUX-P5: a card is the page's colour inside a hairline; dark lifts
+      // it one tonal step.
+      expect(light.cardTheme.color, light.colorScheme.surface);
+      expect(dark.cardTheme.color, dark.colorScheme.surfaceContainerLow);
       expect(light.appBarTheme.scrolledUnderElevation, 0);
       expect(
         light.inputDecorationTheme.enabledBorder?.borderSide.color,
@@ -41,11 +43,11 @@ void main() {
     });
 
     test('radii, spacing and motion', () {
-      expect(AppRadii.card, 22);
+      expect(AppRadii.card, 16); // UIUX-P5
       expect(AppRadii.hero, 24);
       expect(AppRadii.sheet, 28);
       expect(AppRadii.nav, 34);
-      expect(AppRadii.field, 16);
+      expect(AppRadii.field, 14); // UIUX-P5
       expect(AppSpacing.s20, 20);
       expect(AppSpacing.s28, 28);
       expect(AppMotion.durationFast.inMilliseconds, 150);
@@ -54,7 +56,7 @@ void main() {
     });
   });
 
-  testWidgets('AppCard is flat: radius 22, no shadow', (tester) async {
+  testWidgets('AppCard is flat: card radius, no shadow', (tester) async {
     await tester.pumpWidget(_app(const AppCard(child: Text('Card'))));
     final box = tester.widget<AnimatedContainer>(
       find.byType(AnimatedContainer),
@@ -113,8 +115,8 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      final a = tester.getTopLeft(find.text('ORIGINAL INVOICED'));
-      final b = tester.getTopLeft(find.text('POSTED CREDITS'));
+      final a = tester.getTopLeft(find.text('Original invoiced')); // UIUX-P5
+      final b = tester.getTopLeft(find.text('Posted credits')); // UIUX-P5
       expect(a.dy, b.dy);
     });
 
@@ -136,8 +138,8 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      final a = tester.getTopLeft(find.text('ORIGINAL INVOICED'));
-      final b = tester.getTopLeft(find.text('POSTED CREDITS'));
+      final a = tester.getTopLeft(find.text('Original invoiced')); // UIUX-P5
+      final b = tester.getTopLeft(find.text('Posted credits')); // UIUX-P5
       expect(a.dx, b.dx);
       expect(b.dy, greaterThan(a.dy));
     });
@@ -154,7 +156,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('NET INVOICED'), findsOneWidget);
+    expect(find.text('Net invoiced'), findsOneWidget); // UIUX-P5
     expect(find.text('Export CSV'), findsOneWidget);
     expect(find.text('Nothing to export yet.'), findsOneWidget);
     final button = tester.widget<ButtonStyleButton>(
@@ -270,8 +272,8 @@ void main() {
       await tester.tap(find.text('Reset'));
       await tester.pump();
       expect(find.text('Apply'), findsOneWidget);
-      final voided = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, 'Voided'),
+      final voided = tester.widget<FilterOptionRow>(
+        find.widgetWithText(FilterOptionRow, 'Voided'), // UIUX-P5: radio rows
       );
       expect(voided.selected, isFalse);
       await tester.tap(find.byTooltip('Close'));
@@ -388,7 +390,7 @@ void main() {
       expect((shows, saves), (1, 1));
       expect(
         tester.getSize(find.widgetWithText(FilledButton, 'Save')).height,
-        52,
+        56, // UIUX-P5
       );
       // The footer sits at the bottom of the screen.
       expect(

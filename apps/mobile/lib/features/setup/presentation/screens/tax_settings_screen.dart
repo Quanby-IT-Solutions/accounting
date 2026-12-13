@@ -23,6 +23,8 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
@@ -92,7 +94,6 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
     if (access == null || workspace == null) {
@@ -108,14 +109,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     );
     final taxes = ref.watch(taxSettingsProvider);
     return switch (taxes) {
-      AsyncData(:final value) => RefreshIndicator(
-        color: BrandColors.accentInk(Theme.of(context).colorScheme),
-        onRefresh: () => ref.refresh(taxSettingsProvider.future),
-        child: ListView(
-          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
-          children: _content(value, availability, theme),
-        ),
-      ),
+      AsyncData(:final value) => _list(value, availability),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(taxSettingsProvider),
@@ -124,62 +118,116 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     };
   }
 
-  List<Widget> _content(
-    List<TaxConfiguration> all,
-    ActionAvailability availability,
-    ThemeData theme,
-  ) {
+  /// UIUX-P5: the filter line stays above the list, the codes are one
+  /// hairline group of flat rows with the rate at the right, and the one
+  /// primary action sits in the bar under the list. A company has a handful
+  /// of codes, so there is no search.
+  Widget _list(List<TaxConfiguration> all, ActionAvailability availability) {
+    final theme = Theme.of(context);
     final shown = all.where((t) => _showArchived || t.active).toList();
-    final add =
+    final offered =
         availability != ActionAvailability.hidden &&
-            availability != ActionAvailability.readOnly
-        ? FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
+        availability != ActionAvailability.readOnly;
+    final enabled = availability == ActionAvailability.enabled;
+    final reason = enabled
+        ? null
+        : disabledReason(availability) ??
+              'Your account can view tax settings but not change them.';
+    // With nothing to list, the empty card carries the one Add button.
+    final empty = shown.isEmpty;
+    return ActionFooterLayout(
+      actions: [
+        if (offered && !(empty && enabled))
+          SetupAddBar(
+            label: 'Add tax code',
+            onPressed: enabled ? () => _open(null) : null,
+            reason: reason,
+          ),
+      ],
+      builder: (context, inline) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              0,
+              AppSpacing.s16,
+              AppSpacing.s4,
             ),
-            onPressed: availability == ActionAvailability.enabled
-                ? () => _open(null)
-                : null,
-            icon: const Icon(Icons.add),
-            label: const Text('Add tax code'),
-          )
-        : null;
-    return [
-      Text(
-        'Changes apply to new invoices only. Issued invoices keep '
-        'their amounts.',
-        style: AppTypography.helper(theme),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SetupFilterLine(
+                  chips: [
+                    SetupFilterToggle(
+                      label: 'Show archived',
+                      value: _showArchived,
+                      onChanged: (value) =>
+                          setState(() => _showArchived = value),
+                    ),
+                  ],
+                ),
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Text(
+                    countNoun(shown.length, 'tax code'),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              color: BrandColors.accentInk(theme.colorScheme),
+              onRefresh: () => ref.refresh(taxSettingsProvider.future),
+              child: ListView(
+                padding: AppLayout.scrollPadding(
+                  context,
+                  const EdgeInsets.fromLTRB(
+                    AppSpacing.s16,
+                    AppSpacing.s8,
+                    AppSpacing.s16,
+                    AppSpacing.s16,
+                  ),
+                ),
+                children: [
+                  // Large text or a short screen: the action leads the list.
+                  ...inline.reversed,
+                  if (reason != null && !offered) ...[
+                    SetupNote(reason),
+                    const SizedBox(height: AppSpacing.s12),
+                  ],
+                  if (empty)
+                    AppEmptyState(
+                      kind: EmptyKind.noData,
+                      icon: Icons.percent,
+                      message: 'No tax codes yet.',
+                      actionLabel: offered && enabled ? 'Add tax code' : null,
+                      onAction: offered && enabled ? () => _open(null) : null,
+                    )
+                  else
+                    GroupedListCard(
+                      dividerIndent: setupRowIndent(context),
+                      // Under the group, beside the rows it explains.
+                      footer:
+                          'Changes apply to new invoices only. Issued '
+                          'invoices keep their amounts.',
+                      children: [for (final tax in shown) _row(tax)],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 12),
-      // With nothing to list, the one Add button follows the empty card.
-      if (add != null && shown.isNotEmpty) add,
-      if (availability != ActionAvailability.enabled) ...[
-        const SizedBox(height: 8),
-        Text(
-          disabledReason(availability) ??
-              'Your account can view tax settings but not change them.',
-          style: theme.textTheme.bodySmall,
-        ),
-      ],
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Show archived'),
-        value: _showArchived,
-        onChanged: (value) => setState(() => _showArchived = value),
-      ),
-      if (shown.isNotEmpty)
-        GroupedListCard(children: [for (final tax in shown) _row(tax)])
-      else ...[
-        const AppEmptyState(
-          kind: EmptyKind.noData,
-          message: 'No tax codes yet.',
-        ),
-        if (add != null) ...[const SizedBox(height: 12), add],
-      ],
-    ];
+    );
   }
 
   Widget _row(TaxConfiguration tax) => EntityRowTile(
+    icon: Icons.percent,
     title: '${tax.code} · ${tax.name}',
     subtitle: tax.taxType,
     figure: '${formatTrimmed(tax.rate)}%',
@@ -440,7 +488,6 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
@@ -492,10 +539,9 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               ),
         sections: [
           if (availability != ActionAvailability.enabled)
-            Text(
+            SetupNote(
               disabledReason(availability) ??
                   'Your account can view this tax code but not change it.',
-              style: theme.textTheme.bodySmall,
             ),
           FormSection(
             title: 'Code',

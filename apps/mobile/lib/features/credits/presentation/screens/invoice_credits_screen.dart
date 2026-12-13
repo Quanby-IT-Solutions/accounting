@@ -19,10 +19,13 @@ import 'package:mobile/features/credits/presentation/providers/credit_post_provi
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
+import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
-import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 
@@ -96,13 +99,19 @@ class InvoiceCreditsScreen extends ConsumerWidget {
     final pinned =
         actionAvailability(access, request.capability) !=
         ActionAvailability.hidden;
+    final buyer = memos.value?.firstOrNull?.customerName;
+    final title = number == null ? 'Invoice credits' : 'Invoice $number';
+    // UIUX-P5: the invoice first, then its two histories as flat rows. The
+    // request is the one primary action, at the bottom; "Record refund" is a
+    // quiet action beside the history it adds to.
     return ActionFooterLayout(
       actions: [
         if (pinned)
-          _CreditWrites(
+          _CreditWrite(
             invoiceId: invoiceId,
             history: readiness,
-            actions: [request],
+            action: request,
+            primary: true,
           ),
       ],
       builder: (context, inline) => RefreshIndicator(
@@ -116,27 +125,50 @@ class InvoiceCreditsScreen extends ConsumerWidget {
           children: [
             ShellHeading(
               location: '/credit-memos/invoices/$invoiceId',
-              title: number == null ? 'Invoice credits' : 'Invoice $number',
-              child: Semantics(
-                header: true,
-                child: Text(
-                  number == null ? 'Invoice credits' : 'Invoice $number',
-                  style: theme.textTheme.headlineSmall,
-                ),
+              title: title,
+              child: const SizedBox.shrink(),
+            ),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              decoration: AppSurfaces.card(theme.colorScheme),
+              child: Row(
+                children: [
+                  if (MediaQuery.textScalerOf(context).scale(1) <= 1.5) ...[
+                    const AppAvatar(icon: Icons.receipt_long_outlined),
+                    const SizedBox(width: AppSpacing.s12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            style: AppTypography.subScreenTitle(theme).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (buyer != null) ...[
+                          const SizedBox(height: 2),
+                          Text(buyer, style: theme.textTheme.bodyMedium),
+                        ],
+                        const SizedBox(height: 2),
+                        Text(
+                          'Credit memos and refunds for this invoice.',
+                          style: AppTypography.helper(theme),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Credit memos and refunds for this invoice.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            _CreditWrites(
-              invoiceId: invoiceId,
-              history: readiness,
-              actions: _creditWrites.sublist(1),
-              spaced: true,
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.s16),
             _Section<CreditMemo>(
               title: 'Credit memos',
               value: memos,
@@ -145,13 +177,18 @@ class InvoiceCreditsScreen extends ConsumerWidget {
                   ref.invalidate(invoiceCreditMemosProvider(invoiceId)),
               tile: (memo) => _MemoTile(memo: memo),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.s16),
             _Section<CreditRefund>(
               title: 'Refunds',
               value: refunds,
               empty: 'No refunds for this invoice.',
               onRetry: () => ref.invalidate(invoiceRefundsProvider(invoiceId)),
               tile: (refund) => _RefundTile(refund: refund),
+              action: _CreditWrite(
+                invoiceId: invoiceId,
+                history: readiness,
+                action: _creditWrites[1],
+              ),
             ),
             ...inline,
           ],
@@ -161,20 +198,19 @@ class InvoiceCreditsScreen extends ConsumerWidget {
   }
 }
 
-/// The credit writes, each enabled only when granted, both histories are
-/// settled and access is confirmed; otherwise disabled with the reason.
-class _CreditWrites extends ConsumerWidget {
-  const _CreditWrites({
+/// One credit write, enabled only when granted, both histories are settled
+/// and access is confirmed; otherwise disabled with the reason in words.
+/// The [primary] one fills the bottom bar; the other is a quiet pill.
+class _CreditWrite extends ConsumerWidget {
+  const _CreditWrite({
     required this.invoiceId,
     required this.history,
-    required this.actions,
-    this.spaced = false,
+    required this.action,
+    this.primary = false,
   });
 
-  final List<GatedActionSpec> actions;
-
-  /// Leaves room above each button when they sit in the list.
-  final bool spaced;
+  final GatedActionSpec action;
+  final bool primary;
   final int invoiceId;
   final HistoryReadiness history;
 
@@ -182,51 +218,65 @@ class _CreditWrites extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const SizedBox.shrink();
-    final revalidation = ref.watch(resumeRevalidationProvider);
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final action in actions)
-          if (actionAvailability(
-                access,
-                action.capability,
-                revalidation: revalidation,
-                history: history,
-              )
-              case final availability
-              when availability != ActionAvailability.hidden) ...[
-            if (spaced) const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: availability != ActionAvailability.enabled
-                  ? null
-                  : action.ticket == 'CRD-2'
-                  // CRD-2: the request form for this invoice.
-                  ? () => context.push(
-                      '/credit-memos/invoices/$invoiceId/request',
-                    )
-                  : action.ticket == 'CRD-5'
-                  // CRD-5: the refund form; it lists the posted memos.
-                  ? () =>
-                        context.push('/credit-memos/invoices/$invoiceId/refund')
-                  : () => ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        behavior: SnackBarBehavior.floating,
-                        content: Text('${action.label} is not available yet.'),
-                      ),
-                    ),
-              icon: Icon(action.icon),
-              label: Text(action.label),
+    final availability = actionAvailability(
+      access,
+      action.capability,
+      revalidation: ref.watch(resumeRevalidationProvider),
+      history: history,
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final VoidCallback? onPressed = availability != ActionAvailability.enabled
+        ? null
+        : action.ticket == 'CRD-2'
+        // CRD-2: the request form for this invoice.
+        ? () => context.push('/credit-memos/invoices/$invoiceId/request')
+        : action.ticket == 'CRD-5'
+        // CRD-5: the refund form; it lists the posted memos.
+        ? () => context.push('/credit-memos/invoices/$invoiceId/refund')
+        : () => ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('${action.label} is not available yet.'),
             ),
-            if (disabledReason(availability) case final reason?) ...[
-              const SizedBox(height: 8),
-              Semantics(
-                liveRegion: true,
-                child: Text(reason, style: theme.textTheme.bodySmall),
-              ),
-            ],
+          );
+    final reason = disabledReason(availability);
+    if (primary) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (reason != null) ...[
+            ReasonLine(reason),
+            const SizedBox(height: AppSpacing.s8),
           ],
+          FilledButton.icon(
+            style: primaryActionStyle(),
+            onPressed: onPressed,
+            icon: Icon(action.icon),
+            label: Text(action.label),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
+          ),
+          onPressed: onPressed,
+          icon: Icon(action.icon, size: 18),
+          label: Text(action.label),
+        ),
+        if (reason != null) ...[
+          const SizedBox(height: AppSpacing.s4),
+          ReasonLine(reason),
+        ],
       ],
     );
   }
@@ -239,6 +289,7 @@ class _Section<T> extends StatelessWidget {
     required this.empty,
     required this.onRetry,
     required this.tile,
+    this.action,
   });
 
   final String title;
@@ -247,18 +298,19 @@ class _Section<T> extends StatelessWidget {
   final VoidCallback onRetry;
   final Widget Function(T) tile;
 
+  /// The quiet write that adds to this history, under its label.
+  final Widget? action;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final extra = action;
     Widget titled(Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          header: true,
-          child: Text(title, style: AppTypography.sectionTitle(theme)),
-        ),
-        const SizedBox(height: 12),
+        AppGroupLabel(title),
         child,
+        if (extra != null) ...[const SizedBox(height: AppSpacing.s8), extra],
       ],
     );
     // A reload shows the loading state, not the earlier rows: the writes
@@ -266,16 +318,17 @@ class _Section<T> extends StatelessWidget {
     return value.when(
       skipLoadingOnRefresh: false,
       skipLoadingOnReload: false,
-      loading: () => titled(const StateView(ViewState.loading)),
+      loading: () => titled(const AppLoadingSkeleton(rows: 2)),
       error: (error, _) =>
-          titled(StateView(viewStateForError(error), onRetry: onRetry)),
-      data: (rows) => rows.isEmpty
-          ? titled(StateView(ViewState.empty, message: empty))
-          : GroupedListCard(
-              title: title,
-              dividerIndent: 72,
-              children: [for (final row in rows) tile(row)],
-            ),
+          titled(AppErrorState(viewStateForError(error), onRetry: onRetry)),
+      data: (rows) => titled(
+        rows.isEmpty
+            ? AppEmptyState(kind: EmptyKind.noData, message: empty)
+            : GroupedListCard(
+                dividerIndent: 68,
+                children: [for (final row in rows) tile(row)],
+              ),
+      ),
     );
   }
 }
@@ -301,9 +354,15 @@ class _MemoTile extends StatelessWidget {
       icon: memo.hasPdf
           ? Icons.picture_as_pdf_outlined
           : Icons.assignment_return_outlined,
+      // The status stays in the title for the finders that read it there;
+      // the pill under the amount says it again with its icon.
       title: '${memo.displayNo} · ${memo.status.label}',
-      subtitle: '${memo.kindLabel} · $amount',
+      subtitle: memo.reason.trim().isEmpty
+          ? memo.kindLabel
+          : '${memo.kindLabel} · ${memo.reason}',
       thirdLine: 'Source invoice ${memo.sourceInvoiceNo}',
+      amount: memo.amount,
+      status: memo.status.label,
       semanticsLabel:
           'Credit memo ${memo.displayNo}, ${memo.status.label}, '
           '${memo.kindLabel}, $amount, source invoice '
@@ -334,8 +393,10 @@ class _RefundTile extends ConsumerWidget {
       showChevron: true,
       icon: Icons.payments_outlined,
       title: '${refund.refundNo} · ${refund.status.label}',
-      subtitle: '${refund.methodLabel} · $amount$linked',
+      subtitle: '${refund.methodLabel}$linked',
       thirdLine: 'Source invoice ${refund.sourceInvoiceNo}',
+      amount: refund.amount,
+      status: refund.status.label,
       semanticsLabel:
           'Refund ${refund.refundNo}, ${refund.status.label}, '
           '${refund.methodLabel}, $amount, source invoice '
@@ -402,24 +463,39 @@ class CreditMemoDetailScreen extends ConsumerWidget {
   }
 }
 
-/// A record's facts as one grouped card; each row reads as one node.
+/// A record's facts as one hairline group; each row reads as one node.
 class CreditFacts extends StatelessWidget {
   const CreditFacts(this.rows, {super.key});
 
   final List<(String, String)> rows;
 
   @override
-  Widget build(BuildContext context) => GroupedListCard(
-    children: [
-      for (final (label, value) in rows)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          // UIUX-P4 (P1): a status is a word and an icon, not plain text.
-          child: FactRow(label, value, status: label == 'Status'),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) =>
+      FactGroup([for (final (label, value) in rows) Fact(label, value)]);
 }
+
+/// Where a memo or refund stands, from its own status only.
+StepTrack creditStepTrack(CreditStatus status, {required bool posted}) =>
+    StepTrack(
+      rejected: status == CreditStatus.rejected,
+      reached: posted || status == CreditStatus.posted
+          ? 3
+          : status == CreditStatus.approved
+          ? 2
+          : 1,
+    );
+
+/// Whether "Request refund" is offered on [memo]: one that can take a
+/// refund (or whose refunds are still loading), with the refund key.
+bool _refundOffered(
+  Access access,
+  List<CreditRefund>? refunds,
+  CreditMemo memo,
+) =>
+    memo.posted &&
+    (refunds == null || canRefund(memo, refunds)) &&
+    actionAvailability(access, Capability.creditRefundManage) !=
+        ActionAvailability.hidden;
 
 class _MemoDetail extends ConsumerWidget {
   const _MemoDetail({
@@ -434,7 +510,6 @@ class _MemoDetail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
     final canPost =
         memo.status == CreditStatus.approved &&
@@ -442,20 +517,25 @@ class _MemoDetail extends ConsumerWidget {
         access != null &&
         actionAvailability(access, Capability.creditMemoPost) !=
             ActionAvailability.hidden;
-    final rows = <(String, String)>[
+    final canDecide =
+        memo.status == CreditStatus.pending &&
+        !memo.posted &&
+        access != null &&
+        actionAvailability(access, Capability.creditMemoApprove) !=
+            ActionAvailability.hidden;
+    final refundOffered =
+        access != null &&
+        _refundOffered(
+          access,
+          ref.watch(invoiceRefundsProvider(invoiceId)).value,
+          memo,
+        );
+    final record = <(String, String)>[
       ('Status', memo.status.label),
       ('Posting', memo.posted ? 'Posted' : 'Not posted'),
       ('Type', memo.kindLabel),
       ('Source invoice', memo.sourceInvoiceNo),
       if (memo.customerName != null) ('Customer', memo.customerName!),
-      ('Item', memo.itemName),
-      if (!memo.priceReduction)
-        ('Quantity returned', formatTrimmed(memo.quantityReturned)),
-      if (!memo.priceReduction)
-        ('Condition', _conditionLabel(memo.itemCondition)),
-      if (!memo.priceReduction) ('Restock', memo.restock ? 'Yes' : 'No'),
-      ('Amount', formatMoney(memo.amount)),
-      ('Output VAT', formatMoney(memo.vat)),
       ('Reason', memo.reason),
       ('Requested', _instant(memo.requestedAt)),
       if (memo.posted) ('Posted', _instant(memo.postedAt)),
@@ -464,22 +544,37 @@ class _MemoDetail extends ConsumerWidget {
         ('Request reference', memo.returnNo),
       if (memo.linkedRefundRef != null) ('Refund', memo.linkedRefundRef!),
     ];
+    final line = <(String, String)>[
+      ('Item', memo.itemName),
+      if (!memo.priceReduction)
+        ('Quantity returned', formatTrimmed(memo.quantityReturned)),
+      if (!memo.priceReduction)
+        ('Condition', _conditionLabel(memo.itemCondition)),
+      if (!memo.priceReduction) ('Restock', memo.restock ? 'Yes' : 'No'),
+      ('Amount', formatMoney(memo.amount)),
+      ('Output VAT', formatMoney(memo.vat)),
+    ];
+    // UIUX-P5: status and figure first, where the request stands, then the
+    // facts; the one decision this memo can take sits in the bottom bar.
     return ActionFooterLayout(
       actions: [
+        if (canDecide)
+          CreditMemoDecisions(
+            invoiceId: invoiceId,
+            memo: memo,
+            history: history,
+          ),
         if (canPost)
           CreditMemoPostAction(
             invoiceId: invoiceId,
             memo: memo,
             history: history,
           ),
-        if (memo.hasPdf)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
-            onPressed: () => context.push('/credit-memos/memos/${memo.id}/pdf'),
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-            label: const Text('Open credit memo PDF'),
+        if (memo.hasPdf || refundOffered)
+          _PostedMemoActions(
+            invoiceId: invoiceId,
+            memo: memo,
+            history: history,
           ),
       ],
       builder: (context, inline) => ListView(
@@ -491,39 +586,101 @@ class _MemoDetail extends ConsumerWidget {
           ShellHeading(
             location: '/credit-memos/invoices/$invoiceId/memos/${memo.id}',
             title: 'Credit memo ${memo.displayNo}',
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Credit memo ${memo.displayNo}',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
+            child: const SizedBox.shrink(),
           ),
-          const SizedBox(height: 12),
-          CreditFacts(rows),
-          if (memo.posted)
-            CreditMemoRefundAction(
-              invoiceId: invoiceId,
-              memo: memo,
-              history: history,
-            ),
-          if (memo.status == CreditStatus.pending && !memo.posted)
-            CreditMemoDecisions(
-              invoiceId: invoiceId,
-              memo: memo,
-              history: history,
-            ),
+          SummaryHeader(
+            label: 'Credit memo ${memo.displayNo}',
+            amount: memo.amount,
+            status: memo.status.label,
+            caption: [
+              memo.kindLabel,
+              'Invoice ${memo.sourceInvoiceNo}',
+              ?memo.customerName,
+            ].join(' · '),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          creditStepTrack(memo.status, posted: memo.posted),
+          const SizedBox(height: AppSpacing.s16),
+          const AppGroupLabel('Credit memo'),
+          CreditFacts(record),
+          const SizedBox(height: AppSpacing.s16),
+          const AppGroupLabel('Credited line'),
+          CreditFacts(line),
           if (!memo.hasPdf) ...[
-            const SizedBox(height: 24),
-            Text(
+            const SizedBox(height: AppSpacing.s16),
+            const ReasonLine(
               'This credit memo has no PDF. Its document is issued when it '
               'is posted.',
-              style: theme.textTheme.bodyMedium,
+              icon: Icons.description_outlined,
             ),
           ],
           ...inline,
         ],
       ),
+    );
+  }
+}
+
+/// A posted memo's actions (UIUX-P5): its PDF is the primary one; "Request
+/// refund" (CRD-5) sits beside it, outlined. The refund is offered only for
+/// a memo that can take one (`canRefund`: posted, no active refund yet),
+/// with `credit.refund.manage`; disabled with the reason while either
+/// history refreshes or failed. A pending, approved or rejected memo has
+/// none (AC2).
+class _PostedMemoActions extends ConsumerWidget {
+  const _PostedMemoActions({
+    required this.invoiceId,
+    required this.memo,
+    required this.history,
+  });
+
+  final int invoiceId;
+  final CreditMemo memo;
+  final HistoryReadiness history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    final refunds = ref.watch(invoiceRefundsProvider(invoiceId)).value;
+    final availability =
+        access == null || !_refundOffered(access, refunds, memo)
+        ? ActionAvailability.hidden
+        : actionAvailability(
+            access,
+            Capability.creditRefundManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+            history: history,
+          );
+    final refund = availability == ActionAvailability.hidden
+        ? null
+        : OutlinedButton.icon(
+            style: outlinedActionStyle(),
+            onPressed: availability == ActionAvailability.enabled
+                ? () => context.push(
+                    '/credit-memos/invoices/$invoiceId/refund?memo=${memo.id}',
+                  )
+                : null,
+            icon: const Icon(Icons.payments_outlined),
+            label: const Text('Request refund'),
+          );
+    final pdf = !memo.hasPdf
+        ? null
+        : FilledButton.icon(
+            style: primaryActionStyle(),
+            onPressed: () => context.push('/credit-memos/memos/${memo.id}/pdf'),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Open credit memo PDF'),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (disabledReason(availability) case final reason?) ...[
+          ReasonLine(reason),
+          const SizedBox(height: AppSpacing.s8),
+        ],
+        ActionPair(primary: pdf, other: refund),
+      ],
     );
   }
 }
@@ -649,78 +806,60 @@ class CreditMemoDecisions extends ConsumerWidget {
     }
 
     final unknown = state.phase == CreditDecisionPhase.unknown;
+    // UIUX-P5: the bottom bar's pair, Approve filled and Reject outlined;
+    // why either is off, or what went wrong, in words above them.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: 24),
-        Semantics(
-          header: true,
-          child: Text('Decision', style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed:
-                  enabled &&
-                      (!unknown || state.action == CreditDecisionAction.approve)
-                  ? () => run(CreditDecisionAction.approve)
-                  : null,
-              icon: const Icon(Icons.check),
-              label: Text(
-                unknown && state.action == CreditDecisionAction.approve
-                    ? 'Try again: approve'
-                    : 'Approve',
-              ),
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                foregroundColor: theme.colorScheme.error,
-              ),
-              onPressed:
-                  enabled &&
-                      (!unknown || state.action == CreditDecisionAction.reject)
-                  ? () => run(CreditDecisionAction.reject)
-                  : null,
-              icon: const Icon(Icons.block),
-              label: Text(
-                unknown && state.action == CreditDecisionAction.reject
-                    ? 'Try again: reject'
-                    : 'Reject',
-              ),
-            ),
-          ],
-        ),
         if (state.sending)
           const Padding(
-            padding: EdgeInsets.only(top: 8),
+            padding: EdgeInsets.only(bottom: AppSpacing.s8),
             child: LinearProgressIndicator(),
           ),
         if (disabledReason(availability) case final reason?)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(reason, style: theme.textTheme.bodySmall),
-            ),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+            child: ReasonLine(reason),
           ),
         if (state.failure case final failure?)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
+            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+            // An unknown outcome is neutral, never red (P08).
+            child: unknown
+                ? ReasonLine(failure.message, icon: Icons.help_outline)
+                : ErrorLine(failure.message),
+          ),
+        ActionPair(
+          primary: FilledButton.icon(
+            style: primaryActionStyle(),
+            onPressed:
+                enabled &&
+                    (!unknown || state.action == CreditDecisionAction.approve)
+                ? () => run(CreditDecisionAction.approve)
+                : null,
+            icon: const Icon(Icons.check),
+            label: Text(
+              unknown && state.action == CreditDecisionAction.approve
+                  ? 'Try again: approve'
+                  : 'Approve',
             ),
           ),
+          other: OutlinedButton.icon(
+            style: outlinedActionStyle(foreground: theme.colorScheme.error),
+            onPressed:
+                enabled &&
+                    (!unknown || state.action == CreditDecisionAction.reject)
+                ? () => run(CreditDecisionAction.reject)
+                : null,
+            icon: const Icon(Icons.block),
+            label: Text(
+              unknown && state.action == CreditDecisionAction.reject
+                  ? 'Try again: reject'
+                  : 'Reject',
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -786,7 +925,6 @@ class _DecisionDialogState extends State<_DecisionDialog> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: approve ? 'Approval reason' : 'Rejection reason',
-              border: const OutlineInputBorder(),
               errorText: missing ? 'Enter a reason.' : null,
             ),
           ),
@@ -861,7 +999,6 @@ class CreditMemoPostAction extends ConsumerWidget {
         context.push('/credit-memos/memos/${posted.id}/pdf');
       }
     });
-    final theme = Theme.of(context);
     final unknown = state.phase == CreditPostPhase.unknown;
     final enabled =
         availability == ActionAvailability.enabled && !state.sending;
@@ -897,9 +1034,23 @@ class CreditMemoPostAction extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
+        if (disabledReason(availability) case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+            child: ReasonLine(reason),
+          ),
+        if (state.failure case final failure?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+            // An unknown outcome is neutral, never red (P08).
+            child: unknown
+                ? ReasonLine(failure.message, icon: Icons.help_outline)
+                : ErrorLine(failure.message),
+          ),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: primaryActionStyle(),
           onPressed: enabled ? confirmAndPost : null,
           icon: state.sending
               ? const SizedBox.square(
@@ -915,88 +1066,6 @@ class CreditMemoPostAction extends ConsumerWidget {
                 : 'Post credit memo',
           ),
         ),
-        if (disabledReason(availability) case final reason?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(reason, style: theme.textTheme.bodySmall),
-            ),
-          ),
-        if (state.failure case final failure?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                failure.message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// "Request refund" on a posted memo (CRD-5): shown only for a memo that
-/// can take one (`canRefund`: posted, no active refund yet), with
-/// `credit.refund.manage`; disabled with the reason while either history
-/// refreshes or failed. A pending, approved or rejected memo has none (AC2).
-class CreditMemoRefundAction extends ConsumerWidget {
-  const CreditMemoRefundAction({
-    super.key,
-    required this.invoiceId,
-    required this.memo,
-    required this.history,
-  });
-
-  final int invoiceId;
-  final CreditMemo memo;
-  final HistoryReadiness history;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final access = ref.watch(accessProvider).value;
-    final refunds = ref.watch(invoiceRefundsProvider(invoiceId)).value;
-    if (access == null) return const SizedBox.shrink();
-    if (refunds != null && !canRefund(memo, refunds)) {
-      return const SizedBox.shrink();
-    }
-    final availability = actionAvailability(
-      access,
-      Capability.creditRefundManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
-      history: history,
-    );
-    if (availability == ActionAvailability.hidden) {
-      return const SizedBox.shrink();
-    }
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 24),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: availability == ActionAvailability.enabled
-              ? () => context.push(
-                  '/credit-memos/invoices/$invoiceId/refund?memo=${memo.id}',
-                )
-              : null,
-          icon: const Icon(Icons.payments_outlined),
-          label: const Text('Request refund'),
-        ),
-        if (disabledReason(availability) case final reason?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(reason, style: theme.textTheme.bodySmall),
-            ),
-          ),
       ],
     );
   }

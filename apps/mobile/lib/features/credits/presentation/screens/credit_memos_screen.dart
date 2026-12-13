@@ -7,12 +7,15 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
-import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/core/theme/app_styles.dart';
-import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
@@ -168,17 +171,23 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
 
     // Scrolls with the rows; the search stays pinned above.
     // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
+    // UIUX-P5: the request is the first row, not a filled button over the
+    // list; the sentence about the list sits under the list's own label.
     final header = <Widget>[
-      DestinationActions(
-        shellDestinations.firstWhere((d) => d.id == 'credit-memos'),
-        handlers: {Capability.creditMemoRequest: _pickInvoice},
+      _RequestAction(onPressed: _pickInvoice),
+      const AppGroupLabel('Issued invoices'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s4,
+          0,
+          AppSpacing.s4,
+          AppSpacing.s12,
+        ),
+        child: Text(
+          'Choose an issued invoice to see its credit memos and refunds.',
+          style: AppTypography.helper(theme),
+        ),
       ),
-      const SizedBox(height: 16),
-      Text(
-        'Choose an issued invoice to see its credit memos and refunds.',
-        style: theme.textTheme.bodyMedium,
-      ),
-      const SizedBox(height: 12),
     ];
 
     final data = sources.isLoading ? null : sources.value;
@@ -277,7 +286,11 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                     if (index < lead.length) return lead[index];
                     index -= lead.length;
                     if (index < rows.length) {
-                      return _SourceTile(row: rows[index]);
+                      return GroupSlice(
+                        first: index == 0,
+                        last: index == rows.length - 1,
+                        child: _SourceTile(row: rows[index]),
+                      );
                     }
                     return footer!;
                   },
@@ -294,6 +307,116 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
 /// Empty pages auto-loaded in a row before the button takes over.
 const _maxEmptyPages = 3;
 
+/// The tab's one write (UIUX-P5): a row that opens the invoice picker,
+/// with the same availability as before. Disabled, it says why in words.
+class _RequestAction extends ConsumerWidget {
+  const _RequestAction({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final action = shellDestinations
+        .firstWhere((d) => d.id == 'credit-memos')
+        .actions
+        .first;
+    final availability = actionAvailability(
+      access,
+      action.capability,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final enabled = availability == ActionAvailability.enabled;
+    final reason = disabledReason(availability);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s4, bottom: AppSpacing.s8),
+      child: Material(
+        color: AppSurfaces.cardFill(colors),
+        shape: AppSurfaces.cardShape(colors),
+        clipBehavior: Clip.antiAlias,
+        child: MergeSemantics(
+          child: Semantics(
+            button: true,
+            enabled: enabled,
+            child: InkWell(
+              onTap: enabled ? onPressed : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s16,
+                    vertical: AppSpacing.s12,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: AppSizes.avatar,
+                        height: AppSizes.avatar,
+                        decoration: BoxDecoration(
+                          color: enabled
+                              ? colors.primary
+                              : colors.surfaceContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        child: ExcludeSemantics(
+                          child: Icon(
+                            action.icon,
+                            size: 20,
+                            color: enabled
+                                ? colors.onPrimary
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              action.label,
+                              style: AppTypography.rowTitle(theme).copyWith(
+                                color: enabled ? null : colors.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              reason ??
+                                  'Pick the invoice, then the line to credit.',
+                              style: AppTypography.helper(theme),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (enabled)
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.chevron_right,
+                            size: 20,
+                            color: colors.outline,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One issued invoice (UIUX-P5): the buyer and the total on the first line,
+/// the number, the date and the status on the second. The number is never
+/// cut (UX-002): it wraps with the date at large text.
 class _SourceTile extends StatelessWidget {
   const _SourceTile({required this.row, this.onTap});
 
@@ -304,27 +427,142 @@ class _SourceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final buyer = row.buyer ?? 'No buyer name';
     final date = row.date?.label ?? 'No date';
     final total = formatMoney(row.total);
     void open() =>
         context.push('/credit-memos/invoices/${row.id}', extra: row.number);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      margin: const EdgeInsets.only(bottom: AppSpacing.s8),
-      child: EntityRowTile(
-        identifier: true,
-        icon: Icons.receipt_long_outlined,
-        title: 'Invoice ${row.number}',
-        subtitle: buyer,
-        thirdLine: date,
-        amount: row.total,
-        status: row.statusLabel,
-        showChevron: true,
-        semanticsLabel:
-            'Invoice ${row.number}, $buyer, $date, ${row.statusLabel}, '
-            'total $total. Open its credit memos and refunds.',
-        onTap: onTap ?? open,
+    // Large text: one column, no avatar, so nothing is squeezed.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final name = Text(
+      buyer,
+      maxLines: stacked ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.rowTitle(theme),
+    );
+    final number = Text(
+      'Invoice ${row.number}',
+      style: AppTypography.helper(
+        theme,
+      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    );
+    final issued = Text(date, style: AppTypography.helper(theme));
+    final amount = AmountText(
+      row.total,
+      alignment: stacked
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
+    );
+    final status = StatusPill(row.statusLabel);
+    final chevron = ExcludeSemantics(
+      child: Icon(Icons.chevron_right, size: 20, color: colors.outline),
+    );
+    final Widget content = stacked
+        ? Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    name,
+                    number,
+                    issued,
+                    const SizedBox(height: AppSpacing.s8),
+                    amount,
+                    const SizedBox(height: AppSpacing.s4),
+                    status,
+                  ],
+                ),
+              ),
+              chevron,
+            ],
+          )
+        : Row(
+            children: [
+              row.buyer == null
+                  ? const AppAvatar(icon: Icons.receipt_long_outlined)
+                  : AppAvatar(name: buyer),
+              const SizedBox(width: AppSpacing.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: name),
+                        const SizedBox(width: AppSpacing.s12),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 140),
+                          child: amount,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: AppSpacing.s8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              number,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 3,
+                                    height: 3,
+                                    decoration: BoxDecoration(
+                                      color: colors.onSurfaceVariant,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.s8),
+                                  Flexible(child: issued),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s12),
+                        status,
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.s4),
+              chevron,
+            ],
+          );
+    final tap = onTap ?? open;
+    return Semantics(
+      container: true,
+      button: true,
+      label:
+          'Invoice ${row.number}, $buyer, $date, ${row.statusLabel}, '
+          'total $total. Open its credit memos and refunds.',
+      excludeSemantics: true,
+      onTap: tap,
+      child: InkWell(
+        onTap: tap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 72),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s12,
+              AppSpacing.s12,
+              AppSpacing.s12,
+            ),
+            child: content,
+          ),
+        ),
       ),
     );
   }
@@ -384,8 +622,15 @@ class _InvoicePickerState extends ConsumerState<_InvoicePicker> {
               kind: EmptyKind.noData,
               message: 'No invoices can be credited yet.',
             ),
-          for (final row in rows)
-            _SourceTile(row: row, onTap: () => Navigator.of(context).pop(row)),
+          for (final (index, row) in rows.indexed)
+            GroupSlice(
+              first: index == 0,
+              last: index == rows.length - 1,
+              child: _SourceTile(
+                row: row,
+                onTap: () => Navigator.of(context).pop(row),
+              ),
+            ),
           if (state.hasMore)
             TextButton(
               onPressed: state.loadingMore
@@ -405,7 +650,10 @@ class _InvoicePickerState extends ConsumerState<_InvoicePicker> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Semantics(
             header: true,
-            child: Text('Choose an invoice', style: theme.textTheme.titleLarge),
+            child: Text(
+              'Choose an invoice',
+              style: AppTypography.subScreenTitle(theme),
+            ),
           ),
         ),
         Padding(

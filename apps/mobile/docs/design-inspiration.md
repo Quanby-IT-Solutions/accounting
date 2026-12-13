@@ -183,3 +183,71 @@ No verified reference was found for a status timeline, so none was added.
 | [Shopify POS: offline](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/selling-offline/offline-features)                                                                                       | What needs a connection is greyed out and says why; offline records get a provisional number; signing out can lose them | **Kept:** disabled with the reason; the OFF reference; the sign-out choice (OFF-4) |
 | [Toast POS: offline mode](https://support.toasttab.com/en/article/Offline-Mode-Overview-1492794307880)                                                                                                       | A banner for the condition; "Pending" on each item; nothing replayed by hand                                            | **Kept** (P12)                                                                     |
 | [Google Docs: offline](https://support.google.com/docs/answer/6388102), [Notion: offline](https://www.notion.com/help/guides/working-offline-in-notion-everything-you-need-to-know)                          | A per-item indicator of its sync state                                                                                  | **New:** the status pill with its icon on each mapping                             |
+
+## UIUX-P5: the rebuild
+
+UIUX-P4 kept almost every layout. P5 rebuilds the screens
+(`docs/uiux-p5-spec.md`), and this section lists what it took from where.
+
+**How these were gathered (2026-12-13):**
+
+- **Seen as pictures:** the current App Store listing screenshots of 23
+  apps, fetched through Apple's public lookup API
+  (`https://apps.apple.com/us/app/id<ID>`): Stripe 978516833, Mercury
+  1491984028, Wise 612261027, Revolut Business 1436969262, Square Invoices
+  1405254630, Square POS 335393788, Xero 441880705, QuickBooks 584606479,
+  Zoho Invoice 413017364, Zoho Books 710446064, Invoice2go 540236748,
+  Copilot 1447330651, Ramp 1628197245, Qonto 1214811644, Monzo 1052238659,
+  FreshBooks 1052884030, Wave 881629660, Shopify 371294472, Cash App
+  711923939, N26 956857223, Maya 991673877. No picture is kept in the
+  repository.
+- **Read as text only:** help and documentation pages, and third-party
+  written descriptions of screens. The entry, settings, form and offline
+  references below are of this kind; their layout details were not seen.
+- **Not reached:** Mobbin, Page Flows, Refero, Dribbble, Behance,
+  wise.design and m3.material.io gave no usable page this time (the browser
+  extension was not connected). No sign-in, sign-up or purchase anywhere.
+
+### Across the app
+
+| Source | Pattern | In this app |
+| --- | --- | --- |
+| Stripe, Square POS, Xero, Mercury (pictures) | Flat lists with hairlines outnumber a card per row | Rows in one hairline group; no grey slab per row |
+| Mercury, Monzo, Cash App, Revolut Business, Square Invoices (pictures) | The biggest figure is 34 to 48, left-aligned on a home screen, centred on one transaction; the cents smaller | Hero 44, record 36 (`SummaryHeader`); cents at 62 % |
+| Wave, Qonto, Shopify, Zoho Invoice (pictures) | Status as a tinted pill: a soft wash and darker text of one hue | `BrandColors.status`: six hues, each with its word and icon |
+| Wise, Cash App, Square (pictures) | Pill-shaped buttons; one filled action at the bottom | Stadium buttons, 56 dp primary in a bottom bar |
+| Revolut Business, Wise, Stripe (pictures) | A round avatar or icon leading every row | `AppAvatar`; the row tile's round tint |
+| Revolut Business, Mercury, Shopify (pictures) | Dark: near-black page, cards one step lighter, no border glare | Dark cards on `surfaceContainerLow` |
+| Revolut Business, Wise, Shopify, Maya (pictures) | A floating capsule as the tab bar | Kept and strengthened |
+| [SAP Fiori: profile and settings](https://www.sap.com/design-system/fiori-design-android/v26-4/patterns/profile-and-settings/usage) (text) | Groups of 3 to 7 rows under a heading; sign-out alone at the end | The More hub's groups |
+
+### By screen
+
+| Screen | Source | Pattern | In this app |
+| --- | --- | --- | --- |
+| Sign-in | [Wise login, described](https://www.saasframe.io/examples/wise-login); [16 login screens reviewed](https://uxcam.com/blog/login-screen-examples.md) (text) | Logo, a bold left-aligned greeting, two fields, the forgot link by the password, one wide button, the sign-up link last | Rebuilt that way; "Keep me signed in" stays, pre-set on |
+| Password rules | [Mailchimp's live checklist](https://goodux.appcues.com/blog/mailchimps-real-time-password-checker); [NN/g](https://www.nngroup.com/articles/password-creation/) (text) | Each rule checked off as it is met | The checklist changes icon and words |
+| Two-factor | [web.dev OTP form](https://web.dev/articles/sms-otp-form); [Twilio](https://www.twilio.com/en-us/blog/developers/best-practices/best-practices-for-otp-input-forms-in-android) (text) | One real field, numeric, autofill; resend behind a wait | One code field in large tabular digits |
+| Header and switcher | Xero "Foxglove Studios ▾", Mercury "Skyscape Systems ▾" (pictures) | The company's name is the header and opens the switcher | The workspace header: avatar, company, branch, Switch |
+| Dashboard | Mercury, Stripe, Square POS, Xero, Qonto (pictures) | The figure first with its period; a flat metric grid; period control near the figure | Hero first; search moves to the list it filters; flat grid. **Gap:** their trend charts (the report has no series; it needs a new read route) |
+| Invoices | Xero invoices, Wave, Shopify orders, Stripe payments (pictures) | Row: who, amount at the right, number and date under, a tinted state | Buyer first, total right, number and date under, pill. **Gap:** grouping by status or date |
+| Invoice detail | Square Invoices, Zoho Books, Zoho Invoice, QuickBooks, Invoice2go (pictures) | A status-coloured header with the amount, a row of round actions, then sections | `SummaryHeader`, `QuickActionRow`, hairline groups. **Gap:** an activity timeline (no such feed from the server) |
+| Receipts | Revolut Business transfer detail, Square balance rows, Stripe payouts (pictures) | Centred amount, grouped label and value rows; a running balance under each amount | The receipt and "Balance after" rows |
+| Credits | Ramp requests (pictures) | A request with its facts and Approve over a quieter second action | Decisions in the bottom bar: filled approve or post, outlined reject |
+| Editor | [Square Invoices: create](https://squareup.com/help/us/en/article/6635-create-invoices-from-the-square-invoices-app); [FreshBooks Android](https://support.freshbooks.com/hc/en-us/articles/227483868) (text) | Customer first, lines as rows, the commit as the one bottom button, draft in the overflow | Customer first; lines as rows; the pinned primary |
+| Sheets | [eBay Playbook: bottom sheet](https://playbook.ebay.com/design-system/components/bottom-sheet); [NN/g](https://www.nngroup.com/articles/bottom-sheet/) (text) | Handle, title and close, footer; never stacked | Pickers and line sheets |
+| Collection | [Wise send flow, described](https://www.saasframe.io/examples/wise-send-a-payment) (text) | The amount first and largest; review before the commit | The amount received leads. **Gap:** a custom keypad (fails large text and screen readers) |
+| Offline | [Square: offline payments](https://squareup.com/help/us/en/article/7777-process-offline-payments); [Shopify POS: offline](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/selling-offline/offline-features) (text) | One banner with the state and deadline; pending marked on each item; unavailable actions say why | One status card with one action; the reason once |
+| Buyer view | [Stripe hosted invoice page](https://docs.stripe.com/invoicing/hosted-invoice-page) (text) | Status, amount, PDF; a calm page for an expired link | The buyer view |
+| Scanner | [Expensify](https://help.expensify.com/articles/new-expensify/reports-and-expenses/Create-an-Expense); [ML Kit document scanner](https://developers.google.com/ml-kit/vision/doc-scanner) (text) | Capture, confirm, then prefilled details; plain failure copy with a manual route | The review sheet lists fields to check first |
+
+### Packages (the earlier suggestions)
+
+| Package | Decision | Why |
+| --- | --- | --- |
+| `animations` | In use since P4 | Screen and tab transitions |
+| `fl_chart` | Not added | The dashboard report returns totals only. A trend needs a new read route (per-day net invoiced); ready to add with it |
+| `flutter_animate` | Not added | It starts a timer when a widget is built, which fails every widget test that shows a screen for one frame; built-in tweens are used instead |
+| `flutter_slidable` | Not added | Swipe-only actions are invisible to screen-reader users; the row menu holds the same actions |
+| `wolt_modal_sheet` | Not added | The Material sheets are restyled (handle, title, pinned footer) and keep their tests and semantics |
+| `toastification` | Not added | Its overlays also run on timers; money results get a state on the record, small results the restyled SnackBar |

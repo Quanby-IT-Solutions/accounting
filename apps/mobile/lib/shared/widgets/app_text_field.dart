@@ -30,7 +30,8 @@ class AppTextField extends StatelessWidget {
     this.hintText,
   });
 
-  /// The app's outlined field (theme border), with the error under it.
+  /// The app's outlined field (UIUX-P5: the theme's 56 dp field, radius
+  /// 14), with the error under it.
   @override
   Widget build(BuildContext context) => TextFormField(
     controller: controller,
@@ -44,7 +45,6 @@ class AppTextField extends StatelessWidget {
       hintText: hintText,
       prefixIcon: prefixIcon,
       suffixIcon: suffixIcon,
-      border: const OutlineInputBorder(),
       errorMaxLines: 3,
     ),
     validator: validator,

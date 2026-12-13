@@ -15,7 +15,9 @@ import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
@@ -794,8 +796,10 @@ class DestinationActions extends ConsumerWidget {
   }
 }
 
-/// More: Setup, offline and downtime, and Account, each entry shown only
-/// when allowed; pull to re-read grants; sign out.
+/// More (UIUX-P5; the settings hubs of SAP Fiori, Revolut and Monzo): who
+/// is signed in, then Setup, offline and downtime, and Account, each entry
+/// shown only when allowed; the licences; and Sign out on its own. Pull to
+/// re-read grants.
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
@@ -812,6 +816,15 @@ class MoreScreen extends ConsumerWidget {
       return const SingleChildScrollView(child: AppLoadingSkeleton(rows: 5));
     }
     final theme = Theme.of(context);
+    // Only the session already in memory: this screen never starts a
+    // session check of its own.
+    final user =
+        ref.exists(authStateProvider) || ref.exists(currentUserProvider)
+        ? ref.watch(currentUserProvider)
+        : null;
+    final account = shellDestinations
+        .where((d) => d.id == 'account' && d.visible(access))
+        .firstOrNull;
     // Its own (transparent) Material: the page transition paints a
     // ColoredBox between the shell's Material and these rows, which would
     // hide their ink.
@@ -823,27 +836,36 @@ class MoreScreen extends ConsumerWidget {
         child: ListView(
           padding: AppLayout.scrollPadding(
             context,
-            const EdgeInsets.all(AppSpacing.s16),
+            const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s8,
+              AppSpacing.s16,
+              AppSpacing.s16,
+            ),
           ),
           children: [
+            if (user != null) ...[
+              _IdentityCard(
+                name: user.name,
+                email: user.email,
+                onTap: account == null ? null : () => context.go(account.path),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             for (final section in _sections.entries)
               if (shellDestinations
-                      .where((d) => d.group == section.key && d.visible(access))
+                      .where(
+                        (d) =>
+                            d.group == section.key &&
+                            d.visible(access) &&
+                            // The identity card above is the way to Account.
+                            !(user != null && d == account),
+                      )
                       .toList()
                   case final destinations when destinations.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      section.value.toUpperCase(),
-                      semanticsLabel: section.value,
-                      style: AppTypography.kicker(theme),
-                    ),
-                  ),
-                ),
+                AppGroupLabel(section.value),
                 GroupedListCard(
-                  dividerIndent: 72,
+                  dividerIndent: 68,
                   children: [
                     for (final destination in destinations)
                       EntityRowTile(
@@ -858,6 +880,7 @@ class MoreScreen extends ConsumerWidget {
               ],
             // BRAND-3: the fonts' licence (and every package's), for every
             // signed-in user. Over the shell: the page has its own app bar.
+            const AppGroupLabel('About'),
             GroupedListCard(
               children: [
                 EntityRowTile(
@@ -872,11 +895,11 @@ class MoreScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.s16),
+            const SizedBox(height: AppSpacing.s24),
             GroupedListCard(
               children: [
                 EntityRowTile(
-                  icon: Icons.logout,
+                  icon: LucideIcons.logOut,
                   title: 'Sign out',
                   foreground: theme.colorScheme.error,
                   onTap: () => signOutWithDraftCheck(context, ref),
@@ -885,6 +908,81 @@ class MoreScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Who is signed in, at the top of More: initials, name and email. With
+/// the Account destination allowed it opens Account.
+class _IdentityCard extends StatelessWidget {
+  const _IdentityCard({
+    required this.name,
+    required this.email,
+    required this.onTap,
+  });
+
+  final String name;
+  final String email;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final shown = name.trim().isEmpty ? email : name.trim();
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final content = Padding(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Row(
+        children: [
+          if (!large) ...[
+            AppAvatar(name: shown, size: 52),
+            const SizedBox(width: AppSpacing.s16),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  shown,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.rowTitle(theme).copyWith(fontSize: 18),
+                ),
+                if (shown != email) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    email,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.helper(theme),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (onTap != null)
+            Icon(Icons.chevron_right, size: 20, color: colors.outline),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      label: [
+        if (onTap != null) 'Account',
+        shown,
+        if (shown != email) email,
+      ].join(', '),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: AppSurfaces.cardFill(colors),
+        shape: AppSurfaces.cardShape(colors),
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null ? content : InkWell(onTap: onTap, child: content),
       ),
     );
   }

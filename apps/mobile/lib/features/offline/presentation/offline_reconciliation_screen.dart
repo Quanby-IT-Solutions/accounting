@@ -16,6 +16,7 @@ import 'package:mobile/features/offline/data/offline_reconciliation.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
@@ -118,31 +119,15 @@ class OfflineReconciliationScreen extends ConsumerWidget {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          Material(
-            color: theme.colorScheme.surfaceContainer,
-            borderRadius: AppRadii.cardRadius,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(_readOnlyNote, style: theme.textTheme.bodyMedium),
-                  const SizedBox(height: 8),
-                  Semantics(
-                    container: true,
-                    child: Text(
-                      scope,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // Whose records these are, in one line above the rows.
+          OfflineNote(scope, icon: Icons.account_tree_outlined),
           if (mappings) ..._mappingSections(context, ref),
           if (numbers) ..._blockSection(context, ref),
+          const SizedBox(height: AppSpacing.s24),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
+            child: Text(_readOnlyNote, style: AppTypography.helper(theme)),
+          ),
         ],
       ),
     );
@@ -151,7 +136,7 @@ class OfflineReconciliationScreen extends ConsumerWidget {
   List<Widget> _mappingSections(BuildContext context, WidgetRef ref) {
     final read = ref.watch(offlineReconciliationReadProvider);
     return [
-      const SizedBox(height: AppSpacing.s28),
+      const SizedBox(height: AppSpacing.s24),
       ...read.when(
         skipLoadingOnRefresh: false,
         loading: () => [const StateView(ViewState.loading)],
@@ -177,7 +162,7 @@ class OfflineReconciliationScreen extends ConsumerWidget {
                 items: data.mappings,
                 rowBuilder: _MappingFacts.new,
               ),
-            const SizedBox(height: AppSpacing.s28),
+            const SizedBox(height: AppSpacing.s24),
             OfflineSectionTitle('Adjustment notices (${data.notices.length})'),
             if (data.notices.isEmpty)
               const _None('No adjustment notices in this scope.')
@@ -195,13 +180,8 @@ class OfflineReconciliationScreen extends ConsumerWidget {
   List<Widget> _blockSection(BuildContext context, WidgetRef ref) {
     final read = ref.watch(offlineNumberBlocksProvider);
     return [
-      const SizedBox(height: AppSpacing.s28),
+      const SizedBox(height: AppSpacing.s24),
       const OfflineSectionTitle('Historical reserved number blocks'),
-      const Text(
-        'Retained as history. New reservations stay closed; the server '
-        'assigns each official number when a draft syncs.',
-      ),
-      const SizedBox(height: 8),
       ...read.when(
         skipLoadingOnRefresh: false,
         loading: () => [const StateView(ViewState.loading)],
@@ -224,6 +204,20 @@ class OfflineReconciliationScreen extends ConsumerWidget {
           ];
         },
       ),
+      // What the group is, under it (UIUX-P5 rule 1).
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s4,
+          AppSpacing.s8,
+          AppSpacing.s4,
+          0,
+        ),
+        child: Text(
+          'Retained as history. New reservations stay closed; the server '
+          'assigns each official number when a draft syncs.',
+          style: AppTypography.helper(Theme.of(context)),
+        ),
+      ),
     ];
   }
 }
@@ -238,6 +232,30 @@ class _None extends StatelessWidget {
       AppEmptyState(kind: EmptyKind.noData, message: text);
 }
 
+/// A serial exactly as the server recorded it: tabular figures, read with
+/// its label.
+class _Serial extends StatelessWidget {
+  const _Serial(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: '$label, $value',
+    excludeSemantics: true,
+    child: Text(
+      value,
+      style: AppTypography.rowTitle(
+        Theme.of(context),
+      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    ),
+  );
+}
+
+/// One mapping as a flat row: "OFF-… → serial" with its status pill, then
+/// when it was captured and received, and what else the server recorded.
 class _MappingFacts extends StatelessWidget {
   const _MappingFacts(this.row);
 
@@ -245,21 +263,55 @@ class _MappingFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final serial = row.finalNumber ?? row.invoiceNo;
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final pill = StatusPill(row.status);
+    final reason = row.reason;
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.s16),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          OfflineFact('Offline reference', row.provisionalNumber),
-          OfflineFact('Server serial', serial ?? 'Not assigned yet'),
-          OfflineFact('Status', row.status, status: true),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.s8,
+                  runSpacing: AppSpacing.s4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _Serial('Offline reference', row.provisionalNumber ?? '—'),
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.arrow_forward,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    _Serial('Server serial', serial ?? 'Not assigned yet'),
+                  ],
+                ),
+              ),
+              if (!stacked) ...[const SizedBox(width: AppSpacing.s12), pill],
+            ],
+          ),
+          if (stacked) ...[const SizedBox(height: AppSpacing.s8), pill],
+          const SizedBox(height: AppSpacing.s8),
           OfflineFact('Captured on device', _when(row.offlineCreatedAt)),
           OfflineFact('Received by server', _when(row.syncedAt)),
           OfflineFact('Device', row.deviceId),
           if (row.renumberedAt != null)
             OfflineFact('Serial changed', _when(row.renumberedAt)),
-          OfflineFact('Reason', row.reason),
+          if (reason != null && reason.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(reason, style: AppTypography.helper(theme)),
+          ],
         ],
       ),
     );
@@ -273,6 +325,7 @@ class _NoticeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => EntityRowTile(
+    icon: Icons.description_outlined,
     title: notice.documentNo,
     subtitle: '${notice.provisionalNumber} → ${notice.finalNumber ?? '—'}',
     thirdLine: '${notice.outcome} · ${_when(notice.syncedAt)}',
@@ -281,27 +334,58 @@ class _NoticeTile extends StatelessWidget {
   );
 }
 
+/// One historical block as a flat row: its number and reserved range, then
+/// what the server recorded for it.
 class _BlockFacts extends StatelessWidget {
   const _BlockFacts(this.block);
 
   final OfflineNumberBlock block;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(AppSpacing.s16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        OfflineFact('Block', '#${block.id}'),
-        OfflineFact('Reserved range', '${block.startNo}–${block.endNo}'),
-        OfflineFact('Recorded cursor', '${block.nextNo}'),
-        OfflineFact('Recorded unused', '${block.unused}'),
-        OfflineFact('Branch code', block.branchCode),
-        OfflineFact('Device', block.deviceId),
-        OfflineFact('Document type', block.documentType),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            container: true,
+            label:
+                'Block #${block.id}, reserved range '
+                '${block.startNo}–${block.endNo}',
+            excludeSemantics: true,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.s12,
+              runSpacing: AppSpacing.s4,
+              children: [
+                Text(
+                  'Block #${block.id}',
+                  style: AppTypography.rowTitle(theme),
+                ),
+                Text(
+                  '${block.startNo}–${block.endNo}',
+                  style: AppTypography.moneyRow(theme),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          OfflineFact('Recorded cursor', '${block.nextNo}'),
+          OfflineFact('Recorded unused', '${block.unused}'),
+          OfflineFact('Branch code', block.branchCode),
+          OfflineFact('Device', block.deviceId),
+          OfflineFact('Document type', block.documentType),
+        ],
+      ),
+    );
+  }
 }
 
 /// One adjustment notice: its facts and the server's PDF. Print and share
@@ -341,48 +425,31 @@ class OfflineNoticeScreen extends ConsumerWidget {
       data: (bytes) {
         final filename = '${notice?.documentNo ?? 'notice-$noticeId'}.pdf';
         return CappedHeader(
-          header: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (notice != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      OfflineSectionTitle(notice.documentName),
-                      OfflineFactsCard([
-                        ('Notice', notice.documentNo),
-                        ('Offline reference', notice.provisionalNumber),
-                        ('Server serial', notice.finalNumber),
-                        ('Reason', notice.reason),
-                        ('Outcome', notice.outcome),
-                      ]),
-                    ],
-                  ),
+          header: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (notice != null) ...[
+                  OfflineSectionTitle(notice.documentName),
+                  OfflineFactsCard([
+                    ('Notice', notice.documentNo),
+                    ('Offline reference', notice.provisionalNumber),
+                    ('Server serial', notice.finalNumber),
+                    ('Reason', notice.reason),
+                    ('Outcome', notice.outcome),
+                  ]),
+                  const SizedBox(height: AppSpacing.s12),
+                ],
+                OfflinePdfActions(
+                  onShare: () =>
+                      ref.read(pdfPlatformProvider).share(bytes, filename),
+                  onPrint: () =>
+                      ref.read(pdfPlatformProvider).print(bytes, filename),
                 ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 8,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () =>
-                          ref.read(pdfPlatformProvider).share(bytes, filename),
-                      icon: const Icon(Icons.ios_share),
-                      label: const Text('Share or save'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () =>
-                          ref.read(pdfPlatformProvider).print(bytes, filename),
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('Print'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           body: PdfPages(bytes: bytes),
         );

@@ -6,13 +6,18 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/delivery/data/buyer_delivery.dart';
+import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'buyer_email_section.g.dart';
@@ -273,12 +278,29 @@ class BuyerEmail extends _$BuyerEmail {
   }
 }
 
-/// "Email to buyer" and the delivery history for an issued invoice (DLV-2).
-/// Sending takes `invoice.delivery.send` and waits for the history (P11);
-/// the history needs only the invoice grant. The caller decides eligibility
-/// (`canShareWithBuyer`).
-class BuyerEmailSection extends ConsumerWidget {
-  const BuyerEmailSection({super.key, required this.invoiceId});
+/// Whether sending is available for [invoiceId] here: `invoice.delivery.send`
+/// and the history read (P11). The history needs only the invoice grant.
+ActionAvailability _sendAvailability(WidgetRef ref, Access access, int id) {
+  final history = ref.watch(buyerDeliveryHistoryProvider(id));
+  final readiness = history.isLoading
+      ? HistoryReadiness.loading
+      : history.hasError
+      ? HistoryReadiness.failed
+      : HistoryReadiness.ready;
+  return actionAvailability(
+    access,
+    Capability.invoiceDeliverySend,
+    revalidation: ref.watch(resumeRevalidationProvider),
+    history: readiness,
+  );
+}
+
+/// "Email to buyer" for an issued invoice (DLV-2), one of the record's
+/// quick actions (UIUX-P5). Sending is confirmed first. After a lost
+/// answer it becomes "Check again"; nothing is resent on its own (AC3).
+/// The caller decides eligibility (`canShareWithBuyer`).
+class BuyerEmailAction extends ConsumerWidget {
+  const BuyerEmailAction({super.key, required this.invoiceId});
 
   final int invoiceId;
 
@@ -288,23 +310,13 @@ class BuyerEmailSection extends ConsumerWidget {
     if (access == null || !access.can(Capability.invoiceRegisterView)) {
       return const SizedBox.shrink();
     }
-    final history = ref.watch(buyerDeliveryHistoryProvider(invoiceId));
-    final readiness = history.isLoading
-        ? HistoryReadiness.loading
-        : history.hasError
-        ? HistoryReadiness.failed
-        : HistoryReadiness.ready;
-    final availability = actionAvailability(
-      access,
-      Capability.invoiceDeliverySend,
-      revalidation: ref.watch(resumeRevalidationProvider),
-      history: readiness,
-    );
+    final availability = _sendAvailability(ref, access, invoiceId);
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
     final provider = buyerEmailProvider(invoiceId);
     final state = ref.watch(provider);
-    final theme = Theme.of(context);
-    final enabled =
-        availability == ActionAvailability.enabled && !state.sending;
+    final style = quickActionButtonStyle(Theme.of(context));
 
     Future<void> confirmAndSend() async {
       final ok = await showDialog<bool>(
@@ -332,128 +344,195 @@ class BuyerEmailSection extends ConsumerWidget {
       if (ok == true) await ref.read(provider.notifier).send();
     }
 
+    if (state.unknown) {
+      return FilledButton(
+        style: style,
+        onPressed: () => ref.read(provider.notifier).checkAgain(),
+        child: const QuickActionFace(
+          icon: Icons.refresh,
+          label: 'Check again',
+          enabled: true,
+        ),
+      );
+    }
+    final enabled =
+        availability == ActionAvailability.enabled && !state.sending;
+    return FilledButton(
+      style: style,
+      onPressed: enabled ? confirmAndSend : null,
+      child: QuickActionFace(
+        icon: Icons.email_outlined,
+        label: state.sending ? 'Sending…' : 'Email to buyer',
+        enabled: enabled,
+        busy: state.sending,
+      ),
+    );
+  }
+}
+
+/// What [BuyerEmailAction] has to say, under the row of actions: why it
+/// waits, what the server answered, and after an unknown outcome that
+/// Check again found nothing, "Send again". Nothing when there is nothing.
+class BuyerEmailNotes extends ConsumerWidget {
+  const BuyerEmailNotes({super.key, required this.invoiceId});
+
+  final int invoiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null || !access.can(Capability.invoiceRegisterView)) {
+      return const SizedBox.shrink();
+    }
+    final availability = _sendAvailability(ref, access, invoiceId);
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    final provider = buyerEmailProvider(invoiceId);
+    final state = ref.watch(provider);
+    final colors = Theme.of(context).colorScheme;
+    // Grant and context reasons are the same key as the buyer link action
+    // beside it, which already shows them; only the history's own reasons
+    // are shown here.
+    final historyReason =
+        const {
+          ActionAvailability.historyLoading,
+          ActionAvailability.historyFailed,
+        }.contains(availability)
+        ? disabledReason(availability)
+        : null;
+    final outcome = state.phase == BuyerEmailPhase.answered
+        ? state.outcome
+        : null;
+    final failure = state.failure;
+    final sendAgain = state.unknown && state.checked;
+    Widget gap(Widget child) => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s8),
+      child: child,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (availability != ActionAvailability.hidden) ...[
-          const SizedBox(height: 12),
-          if (state.unknown) ...[
-            FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () => ref.read(provider.notifier).checkAgain(),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Check again'),
+        if (historyReason != null) gap(ActionNote(historyReason, live: true)),
+        if (outcome != null)
+          gap(ActionNote('${outcome.label}: ${outcome.meaning}', live: true)),
+        if (failure != null)
+          gap(
+            ActionNote(
+              failure.message,
+              live: true,
+              // An unknown outcome is its own neutral state, never red.
+              tone:
+                  const {
+                    BuyerEmailFailure.unknown,
+                    BuyerEmailFailure.nothingYet,
+                    BuyerEmailFailure.paused,
+                  }.contains(failure)
+                  ? ActionNoteTone.unknown
+                  : ActionNoteTone.danger,
+              trailing: !sendAgain
+                  ? null
+                  : OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, AppSizes.controlSmall),
+                        foregroundColor: colors.onSurface,
+                        side: BorderSide(color: colors.outline),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: availability == ActionAvailability.enabled
+                          ? () => ref.read(provider.notifier).sendAgain()
+                          : null,
+                      icon: const Icon(Icons.send_outlined),
+                      label: const Text('Send again'),
+                    ),
             ),
-            if (state.checked) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: availability == ActionAvailability.enabled
-                    ? () => ref.read(provider.notifier).sendAgain()
-                    : null,
-                icon: const Icon(Icons.send_outlined),
-                label: const Text('Send again'),
-              ),
-            ],
-          ] else
-            FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: enabled ? confirmAndSend : null,
-              icon: state.sending
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.email_outlined),
-              label: Text(state.sending ? 'Sending…' : 'Email to buyer'),
-            ),
-          // Grant and context reasons are the same key as the buyer link
-          // button just above, which already shows them; only the history's
-          // own reasons are shown here.
-          if (const {
-                ActionAvailability.historyLoading,
-                ActionAvailability.historyFailed,
-              }.contains(availability) &&
-              disabledReason(availability) != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  disabledReason(availability)!,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            ),
-          if (state.phase == BuyerEmailPhase.answered && state.outcome != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  '${state.outcome!.label}: ${state.outcome!.meaning}',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            ),
-          if (state.failure case final failure?)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  failure.message,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            ),
-        ],
-        const SizedBox(height: 16),
-        Semantics(
-          header: true,
-          child: Text('Email history', style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 4),
+          ),
+      ],
+    );
+  }
+}
+
+/// The delivery history of an issued invoice (DLV-2): one hairline group
+/// of attempts under its label, always fresh. It needs only the invoice
+/// grant. Sending is [BuyerEmailAction].
+class BuyerEmailSection extends ConsumerWidget {
+  const BuyerEmailSection({super.key, required this.invoiceId});
+
+  final int invoiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null || !access.can(Capability.invoiceRegisterView)) {
+      return const SizedBox.shrink();
+    }
+    final history = ref.watch(buyerDeliveryHistoryProvider(invoiceId));
+    final theme = Theme.of(context);
+    Widget quiet(Widget child) => Container(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      decoration: AppSurfaces.card(theme.colorScheme),
+      child: child,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppGroupLabel('Email history'),
         history.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: LinearProgressIndicator(),
+          loading: () => quiet(
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.s8),
+              child: LinearProgressIndicator(),
+            ),
           ),
           error: (error, _) => error is DeliveryNotGranted
-              ? Text(
-                  'Your account can’t see this invoice’s email history.',
-                  style: theme.textTheme.bodyMedium,
+              ? quiet(
+                  Text(
+                    'Your account can’t see this invoice’s email history.',
+                    style: AppTypography.helper(theme),
+                  ),
                 )
-              : Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text(
-                      'The email history could not be loaded.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    TextButton(
-                      onPressed: () => ref.invalidate(
-                        buyerDeliveryHistoryProvider(invoiceId),
+              : Container(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.s16,
+                    AppSpacing.s8,
+                    AppSpacing.s8,
+                    AppSpacing.s8,
+                  ),
+                  decoration: AppSurfaces.card(theme.colorScheme),
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.s8,
+                    children: [
+                      Text(
+                        'The email history could not be loaded.',
+                        style: theme.textTheme.bodyMedium,
                       ),
-                      child: const Text('Try again'),
-                    ),
-                  ],
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () => ref.invalidate(
+                          buyerDeliveryHistoryProvider(invoiceId),
+                        ),
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
                 ),
           data: (events) {
             final attempts = attemptsOf(events);
             if (attempts.isEmpty) {
-              return Text(
-                'This invoice has not been emailed yet.',
-                style: theme.textTheme.bodyMedium,
+              return quiet(
+                Text(
+                  'This invoice has not been emailed yet.',
+                  style: AppTypography.helper(theme),
+                ),
               );
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            return GroupedListCard(
+              dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
               children: [
                 for (final attempt in attempts) _AttemptTile(attempt: attempt),
               ],
@@ -472,6 +551,7 @@ class _AttemptTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final status = attempt.status;
     final when = formatManilaInstant(attempt.startedAt);
     final to = attempt.latest.recipient;
@@ -490,21 +570,50 @@ class _AttemptTile extends StatelessWidget {
       DeliveryStatus.failed => Icons.error_outline,
       DeliveryStatus.unknown => Icons.help_outline,
     };
+    // The pill says what the mail server did; nothing reads "delivered".
+    final tone = switch (status) {
+      DeliveryStatus.smtpAccepted => StatusTone.info,
+      DeliveryStatus.pending => StatusTone.outlined,
+      DeliveryStatus.failed => StatusTone.danger,
+      DeliveryStatus.unknown => StatusTone.neutral,
+    };
+    final helper = AppTypography.helper(theme);
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     return Semantics(
       container: true,
       label: 'Email attempt, ${status.label}. $detail',
       excludeSemantics: true,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(icon),
-        title: Text(status.label),
-        subtitle: Text(
-          [
-            status.meaning,
-            if (reason != null) reason,
-            if (to != null) 'To $to',
-            when,
-          ].join('\n'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!large) ...[
+              AppAvatar(icon: icon),
+              const SizedBox(width: AppSpacing.s12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StatusPill(status.label, tone: tone),
+                  const SizedBox(height: AppSpacing.s8),
+                  if (to != null)
+                    Text('To $to', style: theme.textTheme.bodyMedium),
+                  Text(
+                    [status.meaning, if (reason != null) reason].join(' '),
+                    style: helper,
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(when, style: helper),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -112,27 +112,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         children: [
           // BRAND-1: the logo is the heading. Its own clear space keeps the
           // subtitle and any error away from it.
-          const Center(child: BrandLogo(header: true)),
-          const SizedBox(height: AppSpacing.s8),
-          Text(
-            'Sign in with your accounting account',
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            textAlign: TextAlign.center,
+          // UIUX-P5: logo, then one greeting, from the left (Wise, Revolut).
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: BrandLogo(header: true),
           ),
-          const SizedBox(height: AppSpacing.s24),
+          const SizedBox(height: AppSpacing.s32),
+          const AuthHeading(
+            'Welcome back',
+            subtitle: 'Sign in with your accounting account',
+          ),
+          const SizedBox(height: AppSpacing.s32),
           if (_justRegistered) ...[
+            // A calm notice: an icon and words on a neutral wash.
             Semantics(
               liveRegion: true,
-              child: Text(
-                'Your account was created, but you are not signed in '
-                'yet. Sign in to continue.',
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
+              container: true,
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.s12),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainer,
+                  borderRadius: AppRadii.mediumRadius,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.check_circle_outline,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        'Your account was created, but you are not signed in '
+                        'yet. Sign in to continue.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: AppSpacing.s16),
+            const SizedBox(height: AppSpacing.s24),
           ],
           const AccountDeletionNotice(),
           AuthCard(
@@ -182,46 +206,76 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 },
                 onFieldSubmitted: (_) => _handleSignIn(),
               ),
-              const SizedBox(height: AppSpacing.s8),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Keep me signed in'),
-                subtitle: const Text(
-                  'Turn off on a shared phone: you are signed out when '
-                  'the app closes.',
+              // Beside the field it belongs to (Stripe, GitHub).
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  style: authLinkStyle,
+                  onPressed: isLoading
+                      ? null
+                      : () => context.push(
+                          '/forgot-password',
+                          extra: _emailController.text.trim(),
+                        ),
+                  child: const Text('Forgot password?'),
                 ),
-                value: _rememberMe,
-                onChanged: isLoading
-                    ? null
-                    : (value) => setState(() => _rememberMe = value),
+              ),
+              // The one setting of the form, as a row in a hairline card.
+              Material(
+                color: AppSurfaces.cardFill(theme.colorScheme),
+                shape: AppSurfaces.cardShape(theme.colorScheme),
+                clipBehavior: Clip.antiAlias,
+                child: SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s16,
+                    vertical: AppSpacing.s4,
+                  ),
+                  title: Text(
+                    'Keep me signed in',
+                    style: AppTypography.rowTitle(theme),
+                  ),
+                  subtitle: Text(
+                    'Turn off on a shared phone: you are signed out when '
+                    'the app closes.',
+                    style: AppTypography.helper(theme),
+                  ),
+                  value: _rememberMe,
+                  onChanged: isLoading
+                      ? null
+                      : (value) => setState(() => _rememberMe = value),
+                ),
               ),
               if (error != null) ...[
-                const SizedBox(height: AppSpacing.s8),
+                const SizedBox(height: AppSpacing.s16),
                 AuthError(error),
               ],
             ],
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: AppSpacing.s24),
           AppButton(
             onPressed: isLoading ? null : _handleSignIn,
             isLoading: isLoading,
             child: const Text('Sign in'),
           ),
-          const SizedBox(height: AppSpacing.s8),
-          TextButton(
-            style: authLinkStyle,
-            onPressed: isLoading
-                ? null
-                : () => context.push(
-                    '/forgot-password',
-                    extra: _emailController.text.trim(),
-                  ),
-            child: const Text('Forgot password?'),
-          ),
-          TextButton(
-            style: authLinkStyle,
-            onPressed: isLoading ? null : () => context.go(AppRoutes.register),
-            child: const Text('Create account'),
+          const SizedBox(height: AppSpacing.s16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'New here?',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              TextButton(
+                style: authLinkStyle,
+                onPressed: isLoading
+                    ? null
+                    : () => context.go(AppRoutes.register),
+                child: const Text('Create account'),
+              ),
+            ],
           ),
         ],
       ),

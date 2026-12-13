@@ -297,7 +297,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, const MoreScreen());
-    expect(find.text('SETUP'), findsOneWidget);
+    expect(find.text('Setup'), findsOneWidget); // UIUX-P5
     expect(find.byType(EntityRowTile), findsWidgets);
     expect(find.text('Sign out'), findsOneWidget);
   });

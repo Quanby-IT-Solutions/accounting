@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 
 /// INV-9: the help under the CWT entry (AC3).
 const withholdingHelpText =
@@ -60,41 +62,51 @@ class InvoiceTaxReviewSection extends StatelessWidget {
       sellerVatRegistrationType,
     );
     final lines = controller.lines;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final helper = AppTypography.helper(theme);
+    const inset = EdgeInsets.symmetric(horizontal: AppSpacing.s16);
+    return EditorGroup(
+      title: 'Tax and discounts',
+      flush: true,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Tax and discounts',
-              style: theme.textTheme.titleMedium,
+        if (loading)
+          Padding(
+            padding: inset.copyWith(top: AppSpacing.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const LinearProgressIndicator(
+                  semanticsLabel: taxOptionsLoadingText,
+                ),
+                const SizedBox(height: AppSpacing.s4),
+                Text(taxOptionsLoadingText, style: helper),
+              ],
+            ),
+          )
+        else if (failed)
+          Padding(
+            padding: inset.copyWith(top: AppSpacing.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(taxOptionsFailedText, style: helper),
+                if (onRetry != null)
+                  TextButton(
+                    onPressed: onRetry,
+                    child: const Text('Retry tax treatments'),
+                  ),
+              ],
             ),
           ),
-        ),
-        if (loading) ...[
-          const LinearProgressIndicator(semanticsLabel: taxOptionsLoadingText),
-          const SizedBox(height: 4),
-          Text(taxOptionsLoadingText, style: theme.textTheme.bodySmall),
-        ] else if (failed) ...[
-          Text(taxOptionsFailedText, style: theme.textTheme.bodySmall),
-          if (onRetry != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: onRetry,
-                child: const Text('Retry tax treatments'),
-              ),
-            ),
-        ],
         if (lines.isEmpty)
-          Text(
-            'Add an item to review its tax treatment.',
-            style: theme.textTheme.bodyMedium,
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            child: Text(
+              'Add an item to review its tax treatment.',
+              style: helper,
+            ),
           )
         else
-          for (final (index, line) in lines.indexed)
+          for (final (index, line) in lines.indexed) ...[
             _LineTax(
               key: ValueKey('invoice-tax-line-${controller.lineKey(index)}'),
               controller: controller,
@@ -104,22 +116,25 @@ class InvoiceTaxReviewSection extends StatelessWidget {
               nonVatSeller: nonVat,
               server: _serverLine(controller.preview, index),
             ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const ValueKey('invoice-withholding'),
-          controller: withholdingController,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [_decimalInput],
-          onChanged: controller.setWithholdingTax,
-          decoration: InputDecoration(
-            labelText: 'Creditable withholding tax (CWT, optional)',
-            helperText: withholdingHelpText,
-            helperMaxLines: 3,
-            border: const OutlineInputBorder(),
-            errorText: controller.withholdingErrors.isEmpty
-                ? null
-                : controller.withholdingErrors.join(' '),
-            errorMaxLines: 3,
+          ],
+        const EditorDivider(indent: 0),
+        Padding(
+          padding: const EdgeInsets.all(AppSpacing.s16),
+          child: TextField(
+            key: const ValueKey('invoice-withholding'),
+            controller: withholdingController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [_decimalInput],
+            onChanged: controller.setWithholdingTax,
+            decoration: InputDecoration(
+              labelText: 'Creditable withholding tax (CWT, optional)',
+              helperText: withholdingHelpText,
+              helperMaxLines: 3,
+              errorText: controller.withholdingErrors.isEmpty
+                  ? null
+                  : controller.withholdingErrors.join(' '),
+              errorMaxLines: 3,
+            ),
           ),
         ),
       ],
@@ -192,92 +207,102 @@ class _LineTaxState extends State<_LineTax> {
       ...controller.lineFieldErrors(index, 'taxConfigId'),
     ];
     final server = widget.server;
-    return Card(
-      color: theme.colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Line ${index + 1}: ${line.label}',
-              style: theme.textTheme.titleSmall,
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String?>(
-              key: ValueKey('line-$index-tax'),
-              initialValue: selected?.id,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: 'Tax treatment',
-                border: const OutlineInputBorder(),
-                errorText: taxErrors.isEmpty ? null : taxErrors.join(' '),
-                errorMaxLines: 3,
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(itemTaxSettingLabel),
-                ),
-                for (final tax in widget.allowed)
-                  DropdownMenuItem<String?>(
-                    value: tax.id,
-                    child: Text(
-                      taxOptionLabel(tax, nonVatSeller: widget.nonVatSeller),
-                    ),
-                  ),
-              ],
-              onChanged: (id) => controller.setLineTax(index, id),
-            ),
-            if (!widget.nonVatSeller && vatable)
-              SwitchListTile(
-                key: ValueKey('line-$index-vat-inclusive'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Price includes VAT'),
-                subtitle: Text(
-                  line.vatInclusive
-                      ? 'The unit price already includes VAT.'
-                      : 'VAT is added on top of the unit price.',
-                ),
-                value: line.vatInclusive,
-                onChanged: (value) =>
-                    controller.setLineVatInclusive(index, value),
-              ),
-            const SizedBox(height: 8),
-            TextField(
-              key: ValueKey('line-$index-discount'),
-              controller: _discount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [_decimalInput],
-              onChanged: (v) => controller.setLineDiscount(index, v),
-              decoration: InputDecoration(
-                labelText: 'Discount (optional)',
-                helperText:
-                    'An ordinary discount on this line, not a '
-                    'statutory benefit.',
-                helperMaxLines: 2,
-                border: const OutlineInputBorder(),
-                errorText: discountErrors.isEmpty
-                    ? null
-                    : discountErrors.join(' '),
-                errorMaxLines: 3,
-              ),
-            ),
-            if (server != null && server.taxType.isNotEmpty) ...[
-              const SizedBox(height: 8),
+    final helper = AppTypography.helper(theme);
+    // UIUX-P5: a flat block in the group, under a hairline.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (index > 0) const EditorDivider(indent: 0),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            AppSpacing.s16,
+            AppSpacing.s16,
+            AppSpacing.s16,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text(
-                'Server: ${lineTaxTypeLabel(server.taxType)}'
-                '${_noDiscount(server.discountAmount) ? '' : ' \u00b7 discount ${server.discountAmount}'}'
-                ' \u00b7 VAT ${server.vatAmount} \u00b7 net ${server.netAmount}',
-                key: ValueKey('line-$index-server-tax'),
-                style: theme.textTheme.bodySmall,
+                'Line ${index + 1}: ${line.label}',
+                style: AppTypography.rowTitle(theme),
               ),
+              const SizedBox(height: AppSpacing.s12),
+              DropdownButtonFormField<String?>(
+                key: ValueKey('line-$index-tax'),
+                initialValue: selected?.id,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Tax treatment',
+                  errorText: taxErrors.isEmpty ? null : taxErrors.join(' '),
+                  errorMaxLines: 3,
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(itemTaxSettingLabel),
+                  ),
+                  for (final tax in widget.allowed)
+                    DropdownMenuItem<String?>(
+                      value: tax.id,
+                      child: Text(
+                        taxOptionLabel(tax, nonVatSeller: widget.nonVatSeller),
+                      ),
+                    ),
+                ],
+                onChanged: (id) => controller.setLineTax(index, id),
+              ),
+              if (!widget.nonVatSeller && vatable)
+                SwitchListTile(
+                  key: ValueKey('line-$index-vat-inclusive'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Price includes VAT'),
+                  subtitle: Text(
+                    line.vatInclusive
+                        ? 'The unit price already includes VAT.'
+                        : 'VAT is added on top of the unit price.',
+                  ),
+                  value: line.vatInclusive,
+                  onChanged: (value) =>
+                      controller.setLineVatInclusive(index, value),
+                )
+              else
+                const SizedBox(height: AppSpacing.s16),
+              TextField(
+                key: ValueKey('line-$index-discount'),
+                controller: _discount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [_decimalInput],
+                onChanged: (v) => controller.setLineDiscount(index, v),
+                decoration: InputDecoration(
+                  labelText: 'Discount (optional)',
+                  helperText:
+                      'An ordinary discount on this line, not a '
+                      'statutory benefit.',
+                  helperMaxLines: 2,
+                  errorText: discountErrors.isEmpty
+                      ? null
+                      : discountErrors.join(' '),
+                  errorMaxLines: 3,
+                ),
+              ),
+              if (server != null && server.taxType.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'Server: ${lineTaxTypeLabel(server.taxType)}'
+                  '${_noDiscount(server.discountAmount) ? '' : ' \u00b7 discount ${server.discountAmount}'}'
+                  ' \u00b7 VAT ${server.vatAmount} \u00b7 net ${server.netAmount}',
+                  key: ValueKey('line-$index-server-tax'),
+                  style: helper,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

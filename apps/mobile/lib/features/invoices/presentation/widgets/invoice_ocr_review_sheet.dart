@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
@@ -18,6 +20,9 @@ import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 const reviewTitle = 'Review the scan';
 const applySelectedLabel = 'Apply selected';
 const closeReviewLabel = 'Close';
+
+/// UIUX-P5: the tag on an entry the scan did not read with confidence.
+const checkTagLabel = 'Check';
 const findCustomerLabel = 'Find customer';
 const pickLineItemLabel = 'Pick item';
 const replaceTitle = 'Replace current entries?';
@@ -188,11 +193,29 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
     });
     final theme = Theme.of(context);
     final p = widget.proposal;
+    final helper = AppTypography.helper(theme);
     final error = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.error,
     );
     final customer = _customer;
     final canApply = !_choice.isEmpty;
+    // Read-only: the server numbers the invoice; these identify the paper
+    // source. UIUX-P5: what needs checking comes first.
+    final source = [p.invoiceNumber, p.documentDate, p.total];
+    final sourceFields = [
+      ...source.where(_needsCheck),
+      ...source.where((f) => !_needsCheck(f)),
+    ];
+    final problems = [
+      if (p.missing.isNotEmpty)
+        Text(
+          'Not found on the scan: ${p.missing.join(', ')}.',
+          key: const ValueKey('ocr-review-missing'),
+        ),
+      if (p.hasHandwriting)
+        const Text('Handwriting was found. Check every value.'),
+      for (final warning in p.blockingWarnings) Text(warning),
+    ];
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.9,
@@ -200,65 +223,63 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
           actions: [
             FilledButton(
               key: const ValueKey('ocr-apply'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
+              style: primaryActionStyle,
               onPressed: canApply ? _apply : null,
               child: const Text(applySelectedLabel),
             ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text(closeReviewLabel),
-            ),
           ],
           builder: (context, inline) => ListView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              0,
+              AppSpacing.s16,
+              AppSpacing.s16,
+            ),
             children: [
-              Semantics(
-                header: true,
-                child: Text(reviewTitle, style: theme.textTheme.titleLarge),
+              SheetHeader(
+                title: reviewTitle,
+                subtitle:
+                    'Overall ${confidenceLabel(p.overallConfidence)}. Tick what '
+                    'to use; nothing is applied until you confirm.',
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Overall ${confidenceLabel(p.overallConfidence)}. Tick what to '
-                'use; nothing is applied until you confirm.',
-                style: theme.textTheme.bodySmall,
+              if (problems.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s12),
+                EditorCallout(
+                  children: [
+                    for (final (index, problem) in problems.indexed)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: index == 0 ? 0 : AppSpacing.s4,
+                        ),
+                        child: problem,
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: AppSpacing.s8),
+              EditorGroup(
+                title: 'On the paper invoice',
+                flush: true,
+                children: [
+                  for (final (index, f) in sourceFields.indexed) ...[
+                    if (index > 0) const EditorDivider(),
+                    _ReadOnlyField(field: f),
+                  ],
+                ],
               ),
-              if (p.missing.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Not found on the scan: ${p.missing.join(', ')}.',
-                    key: const ValueKey('ocr-review-missing'),
-                    style: error,
-                  ),
-                ),
-              if (p.hasHandwriting)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Handwriting was found. Check every value.',
-                    style: error,
-                  ),
-                ),
-              for (final warning in p.blockingWarnings)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(warning, style: error),
-                ),
-              const Divider(height: 24),
-              // Read-only: the server numbers the invoice; these identify the
-              // paper source.
-              for (final f in [p.invoiceNumber, p.documentDate, p.total])
-                _ReadOnlyField(field: f),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.s16),
               FormSection(
                 title: 'Buyer',
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (p.buyerName.found)
+                      if (p.buyerName.found) ...[
+                        if (!p.buyerName.confident)
+                          const Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: _CheckTag(),
+                          ),
                         CheckboxListTile(
                           key: const ValueKey('ocr-use-buyer'),
                           contentPadding: EdgeInsets.zero,
@@ -279,19 +300,29 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                             '${confidenceLabel(p.buyerName.confidence)}. Typed name '
                             'only; no customer record is chosen.',
                           ),
-                        )
-                      else
-                        Text('Buyer name: not found', style: error),
+                        ),
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Buyer name: not found',
+                                style: error,
+                              ),
+                            ),
+                            const _CheckTag(),
+                          ],
+                        ),
                       if (p.buyerTin.found)
                         Text(
                           'Scanned TIN: ${p.buyerTin.value} '
                           '(${confidenceLabel(p.buyerTin.confidence)})',
-                          style: theme.textTheme.bodySmall,
+                          style: helper,
                         ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AppSpacing.s8),
                       Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FilledButton.tonalIcon(
                           key: const ValueKey('ocr-find-customer'),
                           onPressed: _findCustomer,
                           icon: const Icon(Icons.person_search_outlined),
@@ -299,7 +330,7 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                         ),
                       ),
                       if (customer != null) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: AppSpacing.s8),
                         Text(
                           'Customer chosen: ${customer.name} (${customer.customerNo})',
                           key: const ValueKey('ocr-chosen-customer'),
@@ -308,10 +339,18 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                           p.buyerTin.value,
                           customer.text('tin'),
                         ))
-                          Text(
-                            tinDiffersText,
-                            key: const ValueKey('ocr-tin-differs'),
-                            style: error,
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.s8),
+                            child: EditorCallout(
+                              hue: StatusHue.caution,
+                              icon: Icons.flag_outlined,
+                              children: const [
+                                Text(
+                                  tinDiffersText,
+                                  key: ValueKey('ocr-tin-differs'),
+                                ),
+                              ],
+                            ),
                           ),
                       ],
                     ],
@@ -319,12 +358,15 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                 ],
               ),
               if (p.sourceNote != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpacing.s16),
                 Material(
-                  color: theme.colorScheme.surfaceContainer,
-                  borderRadius: AppRadii.cardRadius,
+                  color: AppSurfaces.cardFill(theme.colorScheme),
+                  shape: AppSurfaces.cardShape(theme.colorScheme),
+                  clipBehavior: Clip.antiAlias,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s16,
+                    ),
                     child: CheckboxListTile(
                       key: const ValueKey('ocr-use-note'),
                       contentPadding: EdgeInsets.zero,
@@ -340,7 +382,7 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.s16),
               FormSection(
                 title: 'Lines',
                 children: [
@@ -357,8 +399,8 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(keptEntriesText, style: theme.textTheme.bodySmall),
+              const SizedBox(height: AppSpacing.s12),
+              Text(keptEntriesText, style: helper),
               ...inline,
             ],
           ),
@@ -366,6 +408,19 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
       ),
     );
   }
+}
+
+/// Whether the user should check [field] against the paper: not read, or
+/// read below the confidence the app applies on its own.
+bool _needsCheck(OcrProposedField field) => !field.found || !field.confident;
+
+/// "Check": an icon and the word, on the caution wash.
+class _CheckTag extends StatelessWidget {
+  const _CheckTag();
+
+  @override
+  Widget build(BuildContext context) =>
+      const EditorTag(checkTagLabel, icon: Icons.flag_outlined);
 }
 
 class _ReadOnlyField extends StatelessWidget {
@@ -377,17 +432,30 @@ class _ReadOnlyField extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        field.found
-            ? '${field.label}: ${field.value} '
-                  '(${confidenceLabel(field.confidence)})'
-            : '${field.label}: not found',
-        style: field.found
-            ? theme.textTheme.bodyMedium
-            : theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              field.found
+                  ? '${field.label}: ${field.value} '
+                        '(${confidenceLabel(field.confidence)})'
+                  : '${field.label}: not found',
+              style: field.found
+                  ? theme.textTheme.bodyMedium
+                  : theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+            ),
+          ),
+          if (_needsCheck(field)) ...[
+            const SizedBox(width: AppSpacing.s8),
+            const _CheckTag(),
+          ],
+        ],
       ),
     );
   }
@@ -412,72 +480,67 @@ class _LineChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
     final figures = [
       'Qty ${line.quantity ?? 'not read'}',
       'Unit price ${line.unitPrice ?? 'not read'}',
       'Amount ${line.amount ?? 'not read'}',
     ].join(' · ');
     final picked = item;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Checkbox(
-                  value: selected && picked != null,
-                  onChanged: picked == null
-                      ? null
-                      : (v) => onSelected(v ?? false),
-                ),
-                Expanded(
-                  child: Text(
-                    line.description,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-              ],
+            Checkbox(
+              value: selected && picked != null,
+              onChanged: picked == null ? null : (v) => onSelected(v ?? false),
             ),
-            Text(figures, style: theme.textTheme.bodySmall),
-            if (!line.usable)
-              Text(
-                'Amounts not read. Enter them on the line after adding it.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+            Expanded(
+              child: Text(
+                line.description,
+                style: AppTypography.rowTitle(theme),
               ),
-            if (line.unitPrice == null)
-              Text(
-                'No unit price was read: the item\u2019s saved price is used.',
-                style: theme.textTheme.bodySmall,
-              ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                OutlinedButton(
-                  onPressed: onPick,
-                  child: Text(
-                    picked == null ? pickLineItemLabel : 'Change item',
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    picked == null
-                        ? 'Pick the catalog item for this line.'
-                        : 'Item: ${picked.name}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              ],
+            ),
+            if (!line.usable) ...[
+              const SizedBox(width: AppSpacing.s8),
+              const _CheckTag(),
+            ],
+          ],
+        ),
+        Text(figures, style: helper),
+        if (!line.usable)
+          Text(
+            'Amounts not read. Enter them on the line after adding it.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        if (line.unitPrice == null)
+          Text(
+            'No unit price was read: the item\u2019s saved price is used.',
+            style: helper,
+          ),
+        const SizedBox(height: AppSpacing.s8),
+        Wrap(
+          spacing: AppSpacing.s8,
+          runSpacing: AppSpacing.s4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.tonal(
+              onPressed: onPick,
+              child: Text(picked == null ? pickLineItemLabel : 'Change item'),
+            ),
+            Text(
+              picked == null
+                  ? 'Pick the catalog item for this line.'
+                  : 'Item: ${picked.name}',
+              style: helper,
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }

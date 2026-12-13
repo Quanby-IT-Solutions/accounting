@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// What the end of a long list shows (list UX spec, section 3.2).
 enum ListFooterState {
@@ -44,29 +46,60 @@ class ListFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final Widget child = switch (state) {
-      ListFooterState.loading => const Center(
-        child: CircularProgressIndicator(semanticsLabel: 'Loading more'),
+      ListFooterState.loading => Center(
+        child: SizedBox.square(
+          dimension: 24,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.5,
+            color: BrandColors.accentInk(colors),
+            semanticsLabel: 'Loading more',
+          ),
+        ),
       ),
       ListFooterState.error => Row(
         children: [
-          Expanded(child: Text(errorText, style: theme.textTheme.bodyMedium)),
+          ExcludeSemantics(
+            child: Icon(
+              Icons.cloud_off_outlined,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.s8),
+          Expanded(child: Text(errorText, style: AppTypography.helper(theme))),
           TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: BrandColors.accentInk(colors),
+              shape: const StadiumBorder(),
+            ),
             onPressed: onRetry,
             child: const Text('Retry'),
           ),
         ],
       ),
-      ListFooterState.hasMore => OutlinedButton(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-        onPressed: onLoadMore,
-        child: Text(loadMoreLabel),
+      // UIUX-P5: a quiet pill, centred; the list is the content.
+      ListFooterState.hasMore => Center(
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(140, AppSizes.controlSmall),
+            foregroundColor: colors.onSurface,
+            side: AppSurfaces.hairline(colors),
+            shape: const StadiumBorder(),
+            textStyle: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          onPressed: onLoadMore,
+          child: Text(loadMoreLabel),
+        ),
       ),
       ListFooterState.end when endText != null => Text(
         endText!,
         textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall,
+        style: AppTypography.helper(theme),
       ),
       _ => const SizedBox(height: 24),
     };

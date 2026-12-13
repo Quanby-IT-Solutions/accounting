@@ -371,7 +371,8 @@ void main() {
       expect(find.text(collectionUnknownMessage), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Cash received'), findsNothing);
       expect(collect(), findsNothing);
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Try again'));
+      // UIUX-P5: Try again is the bottom bar's filled primary action.
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
       await tester.pumpAndSettle();
       expect(posts(), hasLength(3));
       expect(

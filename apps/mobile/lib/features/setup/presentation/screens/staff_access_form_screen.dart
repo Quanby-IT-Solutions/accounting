@@ -23,6 +23,11 @@ import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_person_header.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 /// One staff member's assigned branch and page checklist (SET-10, M23).
 class StaffAccessFormScreen extends ConsumerStatefulWidget {
@@ -263,7 +268,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
             const SizedBox(height: 8),
             FilledButton(
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
+                minimumSize: const Size.fromHeight(AppSizes.control),
               ),
               onPressed: canEdit && branches.hasValue && _dirty
                   ? () => _save(branches.requireValue)
@@ -288,7 +293,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
             KeyedSubtree(key: _branchAnchor, child: _branch(branches, canEdit)),
           ],
         ),
-        FormSection(title: 'Pages', children: [_checklist(theme, canEdit)]),
+        _checklist(theme, canEdit),
       ],
     ];
     return UnsavedChangesGuard(
@@ -304,7 +309,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var i = 0; i < sections.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 16),
+                  if (i > 0) const SizedBox(height: AppSpacing.s24),
                   sections[i],
                 ],
                 ...inline,
@@ -316,61 +321,79 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
     );
   }
 
-  Widget _header(ThemeData theme) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Semantics(
-        header: true,
-        child: Text(_saved.name, style: AppTypography.sectionTitle(theme)),
-      ),
-      Text(_saved.email, style: AppTypography.helper(theme)),
+  /// Who the access belongs to: avatar, name, email and role.
+  Widget _header(ThemeData theme) => SetupPersonHeader(
+    name: _saved.name,
+    email: _saved.email,
+    tags: [
+      StatusPill(_saved.role.label, tone: StatusTone.tag),
+      if (_saved.isSuspended) const StatusPill('Inactive'),
     ],
   );
 
+  /// The page grants, one hairline group per area (the web's categories).
+  /// A row is its page, with the box at the right; the whole row toggles.
   Widget _checklist(ThemeData theme, bool canEdit) {
     final colors = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (category, pages) in staffPageGroups) ...[
-          Semantics(
-            header: true,
-            child: Text(category, style: theme.textTheme.titleSmall),
+        Semantics(
+          header: true,
+          child: Text(
+            'Pages',
+            style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
           ),
-          for (final page in pages)
-            // Dashboard is a lock row: not tappable, at normal contrast
-            // (UIUX P11), not the greyed disabled look.
-            CheckboxListTile(
-              key: ValueKey('page-${page.route}'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(page.label),
-              subtitle: page.route == dashboardPage
-                  ? const Text('Always included')
-                  : null,
-              secondary: page.route == dashboardPage
-                  ? ExcludeSemantics(
-                      child: Icon(
-                        Icons.lock_outline,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    )
-                  : null,
-              enabled: page.route == dashboardPage ? true : null,
-              fillColor: page.route == dashboardPage
-                  ? WidgetStatePropertyAll(BrandColors.accentInk(colors))
-                  : null,
-              checkColor: page.route == dashboardPage ? colors.surface : null,
-              value: _pages.contains(page.route),
-              onChanged: canEdit && page.route != dashboardPage
-                  ? (on) => setState(() {
-                      on == true
-                          ? _pages.add(page.route)
-                          : _pages.remove(page.route);
-                    })
-                  : null,
-            ),
-          const SizedBox(height: 8),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          'The pages this person can open.',
+          style: AppTypography.helper(theme),
+        ),
+        for (final (category, pages) in staffPageGroups) ...[
+          const SizedBox(height: AppSpacing.s8),
+          AppGroupLabel(category),
+          GroupedListCard(
+            children: [
+              for (final page in pages)
+                // Dashboard is a lock row: not tappable, at normal contrast
+                // (UIUX P11), not the greyed disabled look.
+                CheckboxListTile(
+                  key: ValueKey('page-${page.route}'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s16,
+                  ),
+                  controlAffinity: ListTileControlAffinity.trailing,
+                  title: Text(page.label),
+                  subtitle: page.route == dashboardPage
+                      ? const Text('Always included')
+                      : null,
+                  secondary: page.route == dashboardPage
+                      ? ExcludeSemantics(
+                          child: Icon(
+                            Icons.lock_outline,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        )
+                      : null,
+                  enabled: page.route == dashboardPage ? true : null,
+                  fillColor: page.route == dashboardPage
+                      ? WidgetStatePropertyAll(BrandColors.accentInk(colors))
+                      : null,
+                  checkColor: page.route == dashboardPage
+                      ? colors.surface
+                      : null,
+                  value: _pages.contains(page.route),
+                  onChanged: canEdit && page.route != dashboardPage
+                      ? (on) => setState(() {
+                          on == true
+                              ? _pages.add(page.route)
+                              : _pages.remove(page.route);
+                        })
+                      : null,
+                ),
+            ],
+          ),
         ],
       ],
     );
@@ -409,6 +432,5 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         _ => const LinearProgressIndicator(),
       };
 
-  Widget _note(String text) =>
-      Text(text, style: AppTypography.helper(Theme.of(context)));
+  Widget _note(String text) => SetupNote(text);
 }

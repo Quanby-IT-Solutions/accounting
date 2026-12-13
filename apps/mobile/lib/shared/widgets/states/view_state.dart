@@ -145,13 +145,15 @@ class StateView extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 title ?? copy.title,
-                style: theme.textTheme.titleMedium,
+                style: AppTypography.subScreenTitle(theme),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
                 message ?? copy.message,
-                style: theme.textTheme.bodyMedium,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
                 textAlign: TextAlign.center,
               ),
               if (onRetry != null && !loading) ...[
@@ -179,11 +181,11 @@ class _StateIcon extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final tile = DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
+        color: colors.surfaceContainer,
         shape: BoxShape.circle,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.s16),
+        padding: const EdgeInsets.all(AppSpacing.s20),
         child: Icon(icon, size: 32, color: colors.onSurfaceVariant),
       ),
     );
@@ -326,20 +328,17 @@ class _StateCard extends StatelessWidget {
       container: true,
       liveRegion: true,
       child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(22),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        decoration: AppSurfaces.card(colors),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 48,
-              height: 48,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(12),
+                color: colors.surfaceContainer,
+                shape: BoxShape.circle,
               ),
               child: ExcludeSemantics(
                 child: Icon(icon, color: colors.onSurfaceVariant),

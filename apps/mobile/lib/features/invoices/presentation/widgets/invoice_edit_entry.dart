@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
@@ -33,20 +34,41 @@ class InvoiceEditEntry extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     if (const {'posted', 'paid', 'partially_paid'}.contains(invoice.status)) {
+      // UIUX-P5: one quiet helper note, not a heading and a paragraph.
+      final helper = AppTypography.helper(theme);
       return Padding(
         key: const ValueKey('invoice-credit-memo-note'),
-        padding: const EdgeInsets.only(top: 12),
-        child: Column(
+        padding: const EdgeInsets.only(top: AppSpacing.s12),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              DraftEditBlock.posted.title,
-              style: theme.textTheme.titleSmall,
+            ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.lock_outline,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              DraftEditBlock.posted.message,
-              style: theme.textTheme.bodyMedium,
+            const SizedBox(width: AppSpacing.s8),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '${DraftEditBlock.posted.title} ',
+                      style: helper.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    TextSpan(text: DraftEditBlock.posted.message),
+                  ],
+                ),
+                style: helper,
+              ),
             ),
           ],
         ),
@@ -55,9 +77,13 @@ class InvoiceEditEntry extends ConsumerWidget {
     if (!canEditDraft(invoice, ref.watch(accessProvider).value)) {
       return const SizedBox.shrink();
     }
-    return OutlinedButton.icon(
+    // A draft's one primary action (56 dp), in the screen's footer.
+    return FilledButton.icon(
       key: const ValueKey('invoice-edit-draft'),
-      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(AppSizes.control),
+        shape: const StadiumBorder(),
+      ),
       onPressed: () => context.push(editInvoiceRoute(invoice.id)),
       icon: const Icon(Icons.edit_outlined),
       label: const Text(editDraftLabel),

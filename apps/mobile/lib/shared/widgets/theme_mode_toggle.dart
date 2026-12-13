@@ -74,7 +74,7 @@ class ThemeModeSwitch extends ConsumerWidget {
 class ThemeModeIconButton extends ConsumerWidget {
   const ThemeModeIconButton({super.key, this.size, this.showTooltip = true});
 
-  /// The size of the icon. Defaults to 24.0.
+  /// The size of the icon. Defaults to 22.
   final double? size;
 
   /// Whether to show a tooltip with the current mode name.
@@ -103,8 +103,17 @@ class ThemeModeIconButton extends ConsumerWidget {
     // REL-2: the label sits on the button's own semantics node (TalkBack and
     // VoiceOver read it); a wrapping Tooltip widget does not label it.
     final label = 'Theme: $displayName. Tap to change';
+    // UIUX-P5: a round tonal button, 44 dp inside a 48 dp target.
+    final colors = Theme.of(context).colorScheme;
     final button = IconButton(
-      icon: Icon(icon, size: size),
+      icon: Icon(icon, size: size ?? 22),
+      style: ButtonStyle(
+        backgroundColor: WidgetStatePropertyAll(colors.surfaceContainerHigh),
+        foregroundColor: WidgetStatePropertyAll(colors.onSurface),
+        fixedSize: const WidgetStatePropertyAll(Size.square(44)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+      ),
       tooltip: showTooltip ? label : null,
       onPressed: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(nextMode);

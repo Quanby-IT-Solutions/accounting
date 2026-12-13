@@ -71,13 +71,13 @@ class ListFilterBar extends StatelessWidget {
       for (final chip in filters) ...[chip, const SizedBox(width: 8)],
       if (onClearFilters != null)
         TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+          style: clearFiltersStyle(theme),
           onPressed: onClearFilters,
           child: const Text('Clear filters'),
         ),
     ];
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -87,6 +87,7 @@ class ListFilterBar extends StatelessWidget {
             search
           else
             Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(child: search),
                 const SizedBox(width: AppSpacing.s8),
@@ -119,7 +120,7 @@ class ListFilterBar extends StatelessWidget {
               child: Semantics(
                 liveRegion: true,
                 container: true,
-                child: Text(countText!, style: theme.textTheme.bodySmall),
+                child: Text(countText!, style: AppTypography.helper(theme)),
               ),
             ),
         ],
@@ -146,6 +147,17 @@ class ListFilterBar extends StatelessWidget {
 
   /// Below this height (logical pixels, keyboard excluded) the bar scrolls.
   static const compactHeight = 480.0;
+
+  /// The quiet "Clear filters" link at the end of a chip row (UIUX-P5).
+  static ButtonStyle clearFiltersStyle(ThemeData theme) => TextButton.styleFrom(
+    minimumSize: const Size(48, 48),
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
+    foregroundColor: BrandColors.accentInk(theme.colorScheme),
+    shape: const StadiumBorder(),
+    textStyle: theme.textTheme.labelLarge?.copyWith(
+      fontWeight: FontWeight.w600,
+    ),
+  );
 }
 
 /// A filter chip for [ListFilterBar]. Unset it shows just its [label]
@@ -169,10 +181,26 @@ class ListFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final set = value != null;
+    // UIUX-P5: a pill on a hairline; set, it takes the soft brand wash and
+    // a check, so its state is never colour only.
+    final (wash, ink) = BrandColors.avatar(colors);
     final chip = FilterChip(
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      selected: value != null,
-      label: Text(value == null ? label : '$label: $value'),
+      selected: set,
+      showCheckmark: true,
+      checkmarkColor: ink,
+      backgroundColor: AppSurfaces.cardFill(colors),
+      selectedColor: wash,
+      shape: const StadiumBorder(),
+      side: set ? BorderSide.none : AppSurfaces.hairline(colors),
+      labelStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: set ? ink : colors.onSurface,
+      ),
+      label: Text(set ? '$label: $value' : label),
       onSelected: (_) => onTap(),
     );
     if (semanticsLabel == null) return chip;
@@ -213,12 +241,12 @@ Future<({T? value})?> showListFilterSheet<T>(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Semantics(
                 header: true,
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: AppTypography.sectionTitle(Theme.of(context)),
                 ),
               ),
             ),
@@ -235,8 +263,8 @@ Future<({T? value})?> showListFilterSheet<T>(
 String countNoun(int count, String singular, [String? plural]) =>
     '$count ${count == 1 ? singular : (plural ?? '${singular}s')}';
 
-/// The pinned search field (spec 2.3, C9): filled surfaceContainer, a 1 dp
-/// outlineVariant border, a magnifier, and a 48 dp clear ✕ while it holds
+/// The pinned search field (spec 2.3, C9; UIUX-P5): 52 dp, radius 14, a soft
+/// fill inside a hairline, a magnifier, and a 48 dp clear ✕ while it holds
 /// text. Each screen keeps its own [labelText] and [hintText].
 class ListSearchField extends StatelessWidget {
   const ListSearchField({
@@ -285,8 +313,18 @@ class ListSearchField extends StatelessWidget {
           labelText: labelText,
           hintText: hintText,
           filled: true,
-          fillColor: colors.surfaceContainer,
-          prefixIcon: const Icon(Icons.search),
+          fillColor: colors.surfaceContainerLow,
+          // 52 dp at normal text: shorter than a form field (56).
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: 14,
+          ),
+          prefixIcon: Icon(Icons.search, color: colors.onSurfaceVariant),
+          prefixIconConstraints: const BoxConstraints(
+            minWidth: 48,
+            minHeight: 48,
+          ),
           border: border,
           enabledBorder: border,
           focusedBorder: border.copyWith(

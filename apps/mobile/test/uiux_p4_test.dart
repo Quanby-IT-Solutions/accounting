@@ -11,7 +11,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
-import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -428,11 +427,9 @@ void main() {
         );
         final fill = button.style!.backgroundColor!.resolve({})!;
         final text = button.style!.foregroundColor!.resolve({})!;
-        // UX-AUDIT (PR #48 theme): the dark brand hero is the deep forest, so
-        // the card and ink come from the theme, not primary/onPrimary.
-        final (card, ink) = BrandColors.hero(colors);
+        // UIUX-P5: the action is a tonal pill on the page, under the figure.
+        final (card, ink) = (colors.surface, colors.onSurface); // UIUX-P5
         expect(text, ink);
-        // The fill is a wash of the card's own colour, not a second surface.
         final shown = Color.alphaBlend(fill, card);
         expect(_contrast(text, shown), greaterThanOrEqualTo(4.5));
         expect(

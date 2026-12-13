@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/features/invoices/data/ocr_upload.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 
@@ -183,21 +186,21 @@ class _InvoiceScanSheetState extends ConsumerState<InvoiceScanSheet> {
       },
       child: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            0,
+            AppSpacing.s16,
+            AppSpacing.s16,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  'Scan a paper invoice',
-                  style: theme.textTheme.titleLarge,
-                ),
+              const SheetHeader(
+                title: 'Scan a paper invoice',
+                subtitle: scanRulesText,
               ),
-              const SizedBox(height: 4),
-              Text(scanRulesText, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.s16),
               if (busy) ...[
                 Semantics(
                   liveRegion: true,
@@ -205,14 +208,18 @@ class _InvoiceScanSheetState extends ConsumerState<InvoiceScanSheet> {
                     _Phase.checking => scanCheckingText,
                     _Phase.processing => scanReadingText,
                     _ => 'Uploading ${(_sent * 100).floor()}%',
-                  }),
+                  }, style: AppTypography.rowTitle(theme)),
                 ),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(
-                  key: const ValueKey('ocr-scan-progress'),
-                  value: _phase == _Phase.uploading ? _sent : null,
+                const SizedBox(height: AppSpacing.s12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.circle),
+                  child: LinearProgressIndicator(
+                    key: const ValueKey('ocr-scan-progress'),
+                    minHeight: 6,
+                    value: _phase == _Phase.uploading ? _sent : null,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.s16),
                 if (scanning)
                   OutlinedButton.icon(
                     key: const ValueKey('ocr-scan-cancel'),
@@ -225,41 +232,44 @@ class _InvoiceScanSheetState extends ConsumerState<InvoiceScanSheet> {
                   Semantics(
                     liveRegion: true,
                     child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        _error!,
-                        key: const ValueKey('ocr-scan-error'),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
+                      padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                      child: EditorCallout(
+                        children: [
+                          Text(_error!, key: const ValueKey('ocr-scan-error')),
+                        ],
                       ),
                     ),
                   ),
                 if (_notice != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      _notice!,
-                      key: const ValueKey('ocr-scan-notice'),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                    child: EditorCallout(
+                      hue: StatusHue.neutral,
+                      icon: Icons.info_outline,
+                      children: [
+                        Text(_notice!, key: const ValueKey('ocr-scan-notice')),
+                      ],
                     ),
                   ),
+                // One primary source, 56 dp; the others are quieter.
                 FilledButton.icon(
                   key: const ValueKey('ocr-take-photo'),
+                  style: primaryActionStyle,
                   onPressed: () => _run((p) => p.takePhoto()),
                   icon: const Icon(Icons.photo_camera_outlined),
                   label: const Text(takePhotoLabel),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
+                const SizedBox(height: AppSpacing.s8),
+                FilledButton.tonalIcon(
                   key: const ValueKey('ocr-choose-photo'),
                   onPressed: () => _run((p) => p.choosePhoto()),
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text(choosePhotoLabel),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.s8),
                 // Always offered: a refused camera or a bad photo never
                 // blocks a file upload (AC4).
-                OutlinedButton.icon(
+                FilledButton.tonalIcon(
                   key: const ValueKey('ocr-choose-file'),
                   onPressed: () => _run((p) => p.chooseFile()),
                   icon: const Icon(Icons.upload_file_outlined),
@@ -274,6 +284,29 @@ class _InvoiceScanSheetState extends ConsumerState<InvoiceScanSheet> {
   }
 }
 
+/// The editor's quiet way into a scan (UIUX-P5): a compact tonal pill
+/// beside the heading (under it when they don't share a line), never a
+/// full-width button above the form. 40 dp tall with a 48 dp target.
+class InvoiceScanButton extends StatelessWidget {
+  const InvoiceScanButton({super.key, required this.onScan});
+
+  final VoidCallback onScan;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.tonalIcon(
+    key: const ValueKey('invoice-scan'),
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      textStyle: Theme.of(context).textTheme.labelLarge,
+    ),
+    onPressed: onScan,
+    icon: const Icon(Icons.document_scanner_outlined, size: 18),
+    label: const Text(scanDocumentLabel),
+  );
+}
+
 /// The editor's scan section: opens the sheet, and shows that a scan came
 /// back. The invoice entries are never changed here; INV-13 reviews the
 /// result and applies what the user confirms.
@@ -285,7 +318,12 @@ class InvoiceScanSection extends StatelessWidget {
     this.autoApplied = false,
     this.appliedFields = 0,
     this.onReview,
+    this.showButton = true,
   });
+
+  /// `false` when the screen shows [InvoiceScanButton] itself (beside its
+  /// heading) and this section only says what came back.
+  final bool showButton;
 
   final VoidCallback onScan;
 
@@ -305,40 +343,45 @@ class InvoiceScanSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final scan = lastScan;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        OutlinedButton.icon(
-          key: const ValueKey('invoice-scan'),
-          onPressed: onScan,
-          icon: const Icon(Icons.document_scanner_outlined),
-          label: const Text(scanDocumentLabel),
-        ),
+        if (showButton)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: InvoiceScanButton(onScan: onScan),
+          ),
         if (scan != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                autoApplied
-                    ? autoAppliedText
-                    : appliedFields > 0
-                    ? scanAppliedSummary(appliedFields)
-                    : scanSummary(scan),
-                key: const ValueKey('invoice-scan-summary'),
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          ),
-        if (scan != null && onReview != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const ValueKey('invoice-scan-review'),
-              onPressed: onReview,
-              child: const Text(reviewScanLabel),
+            padding: const EdgeInsets.only(top: AppSpacing.s12),
+            child: EditorCallout(
+              hue: StatusHue.neutral,
+              icon: Icons.document_scanner_outlined,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    autoApplied
+                        ? autoAppliedText
+                        : appliedFields > 0
+                        ? scanAppliedSummary(appliedFields)
+                        : scanSummary(scan),
+                    key: const ValueKey('invoice-scan-summary'),
+                  ),
+                ),
+                if (onReview != null)
+                  TextButton(
+                    key: const ValueKey('invoice-scan-review'),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: onReview,
+                    child: const Text(reviewScanLabel),
+                  ),
+              ],
             ),
           ),
       ],

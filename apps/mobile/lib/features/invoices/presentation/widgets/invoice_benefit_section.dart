@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
 /// Explains the section under its heading.
@@ -51,15 +54,16 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
     final codes = lineStatutoryCodes(draft.lines);
     final locked = draft.locked;
     final cue = benefitCue(benefit, codes);
-    final error = TextStyle(color: theme.colorScheme.error);
+    final helper = AppTypography.helper(theme);
+    const gap = SizedBox(height: AppSpacing.s12);
     String? group;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // UIUX-P5: one hairline group. With no beneficiary it is a single
+    // choice; picking one opens the verification under it.
+    return EditorGroup(
+      title: 'Statutory benefit',
       children: [
-        Text('Statutory benefit', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(benefitHelpText, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 8),
+        Text(benefitHelpText, style: helper),
+        gap,
         DropdownButtonFormField<String>(
           key: ValueKey('benefit-type-${benefit.type}'),
           initialValue: benefit.type,
@@ -78,6 +82,7 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
               : (value) => draft.setBeneficiaryType(value ?? ''),
         ),
         if (benefit.selected) ...[
+          gap,
           TextField(
             key: const ValueKey('benefit-id'),
             controller: _text('idNo', benefit.idNo),
@@ -87,6 +92,7 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
             ),
             onChanged: draft.setBeneficiaryIdNo,
           ),
+          gap,
           TextField(
             key: const ValueKey('benefit-name'),
             controller: _text('name', benefit.name),
@@ -94,6 +100,7 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
             decoration: const InputDecoration(labelText: 'Beneficiary name'),
             onChanged: draft.setBeneficiaryName,
           ),
+          gap,
           TextField(
             key: const ValueKey('benefit-address'),
             controller: _text('address', benefit.address),
@@ -101,17 +108,21 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
             decoration: const InputDecoration(labelText: 'Beneficiary address'),
             onChanged: draft.setBeneficiaryAddress,
           ),
-          const SizedBox(height: 8),
           for (final field in benefitFields(benefit, codes)) ...[
             if (field.group != null && field.group != group) ...[
-              const SizedBox(height: 8),
-              Text(group = field.group!, style: theme.textTheme.labelLarge),
+              const SizedBox(height: AppSpacing.s16),
+              Semantics(
+                header: true,
+                child: Text(
+                  group = field.group!,
+                  style: AppTypography.groupLabel(theme),
+                ),
+              ),
             ],
             if (field.isCheck)
               CheckboxListTile(
                 key: ValueKey('benefit-${field.key}'),
                 value: benefit.flag(field.key),
-                dense: true,
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(field.label),
@@ -120,7 +131,8 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
                     : (ticked) =>
                           draft.setBenefitFlag(field.key, ticked ?? false),
               )
-            else if (field.kind == BenefitFieldKind.date)
+            else if (field.kind == BenefitFieldKind.date) ...[
+              gap,
               CalendarDateField(
                 fieldKey: ValueKey('benefit-${field.key}'),
                 label: field.label,
@@ -129,8 +141,9 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
                 clearable: true,
                 lastDate: DateTime.now(),
                 onChanged: (value) => draft.setBenefitText(field.key, value),
-              )
-            else
+              ),
+            ] else ...[
+              gap,
               TextField(
                 key: ValueKey('benefit-${field.key}'),
                 controller: _text(field.key, benefit.text(field.key)),
@@ -153,29 +166,45 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
                 decoration: InputDecoration(labelText: field.label),
                 onChanged: (value) => draft.setBenefitText(field.key, value),
               ),
+            ],
           ],
-          const SizedBox(height: 8),
+          if (draft.lines.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s16),
+            Semantics(
+              header: true,
+              child: Text(
+                'Line classification',
+                style: AppTypography.groupLabel(theme),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s4),
+          ],
           for (final (index, line) in draft.lines.indexed)
-            Text(
-              'Line ${index + 1}, ${line.label}: ${line.item.statutoryLabel}',
-              key: ValueKey('benefit-line-$index'),
-              style: theme.textTheme.bodySmall,
-            ),
-          if (draft.reverificationRequired)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(reverifyText, style: error),
+              padding: const EdgeInsets.only(top: AppSpacing.s4),
+              child: Text(
+                'Line ${index + 1}, ${line.label}: ${line.item.statutoryLabel}',
+                key: ValueKey('benefit-line-$index'),
+                style: helper,
+              ),
             ),
+          if (draft.reverificationRequired) ...[
+            gap,
+            Semantics(
+              liveRegion: true,
+              child: const EditorCallout(
+                hue: StatusHue.caution,
+                icon: Icons.verified_user_outlined,
+                children: [Text(reverifyText)],
+              ),
+            ),
+          ],
           if (cue != null)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(cue, style: theme.textTheme.bodySmall),
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: Text(cue, style: helper),
             ),
-          for (final reason in draft.benefitErrors)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(reason, style: error),
-            ),
+          EditorReasons(draft.benefitErrors),
         ],
       ],
     );

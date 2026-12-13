@@ -390,7 +390,9 @@ void main() {
         (d) => d.id == 'offline-queue',
       );
       await pump(tester, home: OfflineQueueScreen(queue), database: reopened);
-      expect(find.text(reference), findsNothing);
+      // UIUX-P5: the reference is the row's own title, no longer one line of
+      // a text block.
+      expect(find.text(reference), findsOneWidget); // UIUX-P5
       expect(find.textContaining(reference), findsOneWidget);
       expect(find.text(draftNotIssued), findsOneWidget);
     });

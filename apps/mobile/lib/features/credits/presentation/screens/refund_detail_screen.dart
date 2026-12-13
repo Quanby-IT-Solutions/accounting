@@ -11,6 +11,9 @@ import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/refund_decision_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -92,29 +95,31 @@ class _RefundDetail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value;
-    final canPost =
-        canPostRefund(refund) &&
+    final managed =
         access != null &&
         actionAvailability(access, Capability.creditRefundManage) !=
             ActionAvailability.hidden;
+    final canPost = canPostRefund(refund) && managed;
+    final canDecide = canRejectRefund(refund) && managed;
     final requested = refund.requestedAt;
+    final memoNo = memoNumberFor(
+      ref.watch(invoiceCreditMemosProvider(invoiceId)).value,
+      refund.linkedReturnRef,
+    );
     final rows = <(String, String)>[
       ('Status', refund.status.label),
       ('Posting', refund.posted ? 'Posted' : 'Not posted'),
       ('Method', refund.methodLabel),
       ('Amount', formatMoney(refund.amount)),
       ('Source invoice', refund.sourceInvoiceNo),
-      if (memoNumberFor(
-            ref.watch(invoiceCreditMemosProvider(invoiceId)).value,
-            refund.linkedReturnRef,
-          )
-          case final memoNo?)
-        ('Credit memo', memoNo),
+      if (memoNo != null) ('Credit memo', memoNo),
       ('Reason', refund.reason),
       ('Requested', requested == null ? '—' : formatManilaInstant(requested)),
     ];
+    // UIUX-P5: status and figure first, where the refund stands, its facts,
+    // then the decisions in the bottom bar: the step forward filled, Reject
+    // outlined.
     return ActionFooterLayout(
       actions: [
         if (canPost)
@@ -122,6 +127,17 @@ class _RefundDetail extends ConsumerWidget {
             invoiceId: invoiceId,
             refund: refund,
             history: history,
+          ),
+        if (canDecide)
+          Padding(
+            padding: EdgeInsets.only(top: canPost ? AppSpacing.s8 : 0),
+            child: RefundDecisions(
+              invoiceId: invoiceId,
+              refund: refund,
+              history: history,
+              // The post action above already says why both are off.
+              showReason: !canPost,
+            ),
           ),
       ],
       builder: (context, inline) => ListView(
@@ -133,27 +149,27 @@ class _RefundDetail extends ConsumerWidget {
           ShellHeading(
             location: '/credit-memos/invoices/$invoiceId/refunds/${refund.id}',
             title: 'Refund ${refund.refundNo}',
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Refund ${refund.refundNo}',
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
+            child: const SizedBox.shrink(),
           ),
-          const SizedBox(height: 12),
+          SummaryHeader(
+            label: 'Refund ${refund.refundNo}',
+            amount: refund.amount,
+            status: refund.status.label,
+            caption: [
+              refund.methodLabel,
+              'Invoice ${refund.sourceInvoiceNo}',
+              if (memoNo != null) 'for $memoNo',
+            ].join(' · '),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          creditStepTrack(refund.status, posted: refund.posted),
+          const SizedBox(height: AppSpacing.s16),
+          const AppGroupLabel('Refund'),
           CreditFacts(rows),
-          if (canRejectRefund(refund))
-            RefundDecisions(
-              invoiceId: invoiceId,
-              refund: refund,
-              history: history,
-            ),
-          const SizedBox(height: 24),
-          Text(
+          const SizedBox(height: AppSpacing.s16),
+          const ReasonLine(
             'A refund is a record. This app never moves money through a bank '
             'or card provider.',
-            style: theme.textTheme.bodySmall,
           ),
           ...inline,
         ],
@@ -162,33 +178,28 @@ class _RefundDetail extends ConsumerWidget {
   }
 }
 
+/// Why the actions are off, and what went wrong, in words above them. An
+/// unknown outcome is neutral, never red (P08).
 Widget _messages(
-  ThemeData theme,
   ActionAvailability availability,
-  String? failure,
-) => Column(
+  String? failure, {
+  bool unknown = false,
+  bool showReason = true,
+}) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
+  mainAxisSize: MainAxisSize.min,
   children: [
-    if (disabledReason(availability) case final reason?)
+    if (disabledReason(availability) case final reason? when showReason)
       Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Semantics(
-          liveRegion: true,
-          child: Text(reason, style: theme.textTheme.bodySmall),
-        ),
+        padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+        child: ReasonLine(reason),
       ),
     if (failure != null)
       Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Semantics(
-          liveRegion: true,
-          child: Text(
-            failure,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ),
+        padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+        child: unknown
+            ? ReasonLine(failure, icon: Icons.help_outline)
+            : ErrorLine(failure),
       ),
   ],
 );
@@ -201,11 +212,15 @@ class RefundDecisions extends ConsumerWidget {
     required this.invoiceId,
     required this.refund,
     required this.history,
+    this.showReason = true,
   });
 
   final int invoiceId;
   final CreditRefund refund;
   final HistoryReadiness history;
+
+  /// Off when another action beside it already gives the same reason.
+  final bool showReason;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -257,47 +272,42 @@ class RefundDecisions extends ConsumerWidget {
     String label(RefundDecisionAction action, String text) =>
         unknown && state.action == action ? 'Try again: $text' : text;
 
+    final reject = OutlinedButton.icon(
+      style: outlinedActionStyle(foreground: theme.colorScheme.error),
+      onPressed: allowed(RefundDecisionAction.reject)
+          ? () => run(RefundDecisionAction.reject)
+          : null,
+      icon: const Icon(Icons.block),
+      label: Text(label(RefundDecisionAction.reject, 'Reject')),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: 24),
-        Semantics(
-          header: true,
-          child: Text('Decision', style: theme.textTheme.titleMedium),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            if (canApproveRefund(refund))
-              FilledButton.icon(
-                style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: allowed(RefundDecisionAction.approve)
-                    ? () => run(RefundDecisionAction.approve)
-                    : null,
-                icon: const Icon(Icons.check),
-                label: Text(label(RefundDecisionAction.approve, 'Approve')),
-              ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                foregroundColor: theme.colorScheme.error,
-              ),
-              onPressed: allowed(RefundDecisionAction.reject)
-                  ? () => run(RefundDecisionAction.reject)
-                  : null,
-              icon: const Icon(Icons.block),
-              label: Text(label(RefundDecisionAction.reject, 'Reject')),
-            ),
-          ],
-        ),
         if (state.sending)
           const Padding(
-            padding: EdgeInsets.only(top: 8),
+            padding: EdgeInsets.only(bottom: AppSpacing.s8),
             child: LinearProgressIndicator(),
           ),
-        _messages(theme, availability, state.failure?.message),
+        _messages(
+          availability,
+          state.failure?.message,
+          unknown: unknown,
+          showReason: showReason,
+        ),
+        ActionPair(
+          primary: canApproveRefund(refund)
+              ? FilledButton.icon(
+                  style: primaryActionStyle(),
+                  onPressed: allowed(RefundDecisionAction.approve)
+                      ? () => run(RefundDecisionAction.approve)
+                      : null,
+                  icon: const Icon(Icons.check),
+                  label: Text(label(RefundDecisionAction.approve, 'Approve')),
+                )
+              : null,
+          other: reject,
+        ),
       ],
     );
   }
@@ -362,7 +372,6 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: approve ? 'Approval reason' : 'Rejection reason',
-              border: const OutlineInputBorder(),
               errorText: missing ? 'Enter a reason.' : null,
             ),
           ),
@@ -430,7 +439,6 @@ class RefundPostAction extends ConsumerWidget {
           );
       }
     });
-    final theme = Theme.of(context);
     final unknown = state.phase == RefundPostPhase.unknown;
     final enabled =
         availability == ActionAvailability.enabled && !state.sending;
@@ -466,9 +474,11 @@ class RefundPostAction extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
+        _messages(availability, state.failure?.message, unknown: unknown),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: primaryActionStyle(),
           onPressed: enabled ? confirmAndPost : null,
           icon: state.sending
               ? const SizedBox.square(
@@ -484,7 +494,6 @@ class RefundPostAction extends ConsumerWidget {
                 : 'Post refund',
           ),
         ),
-        _messages(theme, availability, state.failure?.message),
       ],
     );
   }

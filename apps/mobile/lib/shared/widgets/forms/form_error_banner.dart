@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The older forms' line when fields are marked (spec 2.7). Only used when
 /// at least one field is truly in error.
@@ -19,9 +20,9 @@ String formErrorBannerCopy({
   return reason.startsWith('Not saved.') ? reason : 'Not saved. $reason';
 }
 
-/// The in-flow error banner at the top of a form (spec 2.7):
-/// errorContainer, alert icon, a live region, and Show (48 dp) that jumps
-/// to the first error.
+/// The in-flow error banner at the top of a form (spec 2.7; UIUX-P5): an
+/// alert icon and the words on the danger wash, a live region, and Show
+/// (48 dp) that jumps to the first error.
 class FormErrorBanner extends StatelessWidget {
   const FormErrorBanner({super.key, required this.message, this.onShow});
 
@@ -33,27 +34,37 @@ class FormErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final (wash, ink) = BrandColors.status(theme.colorScheme, StatusHue.danger);
     return Semantics(
       container: true,
       liveRegion: true,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        constraints: const BoxConstraints(minHeight: AppSizes.control),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          AppSpacing.s4,
+          onShow == null ? AppSpacing.s16 : AppSpacing.s4,
+          AppSpacing.s4,
+        ),
         decoration: BoxDecoration(
-          color: colors.errorContainer,
-          borderRadius: AppRadii.mediumRadius,
+          color: wash,
+          borderRadius: AppRadii.fieldRadius,
         ),
         child: Row(
           children: [
             ExcludeSemantics(
-              child: Icon(Icons.error_outline, color: colors.onErrorContainer),
+              child: Icon(Icons.error_outline, size: 20, color: ink),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpacing.s12),
             Expanded(
-              child: Text(
-                message,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onErrorContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
+                child: Text(
+                  message,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: ink,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -61,7 +72,7 @@ class FormErrorBanner extends StatelessWidget {
               TextButton(
                 style: TextButton.styleFrom(
                   minimumSize: const Size(48, 48),
-                  foregroundColor: colors.onErrorContainer,
+                  foregroundColor: ink,
                 ),
                 onPressed: onShow,
                 child: const Text('Show'),

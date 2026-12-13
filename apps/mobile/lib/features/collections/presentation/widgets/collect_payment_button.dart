@@ -5,6 +5,8 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 
 /// "Collect payment" on an issued charge invoice's detail (COL-1). Disabled
 /// with the reason in a read-only or All branches workspace, or while access
@@ -24,11 +26,15 @@ class PaymentsAndReceiptsButton extends ConsumerWidget {
             ActionAvailability.hidden) {
       return const SizedBox.shrink();
     }
-    return TextButton.icon(
-      style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+    // UIUX-P5: one of the record's quick actions.
+    return TextButton(
+      style: quickActionButtonStyle(Theme.of(context)),
       onPressed: () => context.push('/invoices/$invoiceId/receipts'),
-      icon: const Icon(Icons.receipt_long_outlined),
-      label: const Text('Payments and receipts'),
+      child: const QuickActionFace(
+        icon: Icons.receipt_long_outlined,
+        label: 'Payments and receipts',
+        enabled: true,
+      ),
     );
   }
 }
@@ -55,8 +61,12 @@ class CollectPaymentButton extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // UIUX-P5: the record's one primary action, a 56 dp pill.
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.control),
+            shape: const StadiumBorder(),
+          ),
           onPressed: availability == ActionAvailability.enabled
               ? () => context.push('/invoices/$invoiceId/collect')
               : null,
@@ -65,8 +75,8 @@ class CollectPaymentButton extends ConsumerWidget {
         ),
         if (reason != null)
           Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(reason, style: Theme.of(context).textTheme.bodySmall),
+            padding: const EdgeInsets.only(top: AppSpacing.s8),
+            child: ActionNote(reason),
           ),
       ],
     );

@@ -585,7 +585,8 @@ void main() {
         find.widgetWithText(TextField, 'Reason'),
       );
       expect(reason.enabled, isFalse);
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Try again'));
+      // UIUX-P5: Try again is the bottom bar's filled primary action.
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
       await tester.pumpAndSettle();
       expect(posts(), hasLength(3));
       final keys = posts().map((p) => p.headers['Idempotency-Key']).toSet();

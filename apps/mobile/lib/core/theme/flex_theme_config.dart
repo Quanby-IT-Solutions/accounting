@@ -96,7 +96,9 @@ class FlexThemeConfig {
     );
     final navigation = base.navigationBarTheme;
     return base.copyWith(
-      textButtonTheme: TextButtonThemeData(style: buttonInk),
+      textButtonTheme: TextButtonThemeData(
+        style: buttonInk.merge(base.textButtonTheme.style),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: buttonInk.merge(base.outlinedButtonTheme.style),
       ),
@@ -185,8 +187,11 @@ class FlexThemeConfig {
   /// FlexScheme palette (and dark mode) stays exactly as it is.
   static ThemeData withComponentThemes(ThemeData base) {
     final colors = base.colorScheme;
-    final fieldShape = RoundedRectangleBorder(
-      borderRadius: AppRadii.fieldRadius,
+    // UIUX-P5: every button is a pill (Wise, Cash App, Square).
+    const buttonShape = StadiumBorder();
+    final buttonText = base.textTheme.labelLarge?.copyWith(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
     );
     OutlineInputBorder outline(Color color, [double width = 1]) =>
         OutlineInputBorder(
@@ -196,12 +201,14 @@ class FlexThemeConfig {
     return base.copyWith(
       // UIUX-P4 (P6): shared axis into a screen, none with reduced motion.
       pageTransitionsTheme: AppPageTransitions.theme,
+      // UIUX-P5: the page's colour inside a hairline, never a grey slab.
       cardTheme: CardThemeData(
         elevation: 0,
-        color: colors.surfaceContainer,
+        margin: EdgeInsets.zero,
+        color: AppSurfaces.cardFill(colors),
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: AppRadii.cardRadius),
+        shape: AppSurfaces.cardShape(colors),
       ),
       // Outlined fields; the border is `outline` (>= 3:1), never lighter.
       inputDecorationTheme: InputDecorationTheme(
@@ -214,13 +221,35 @@ class FlexThemeConfig {
         // Solid, so helper text stays readable in Dark (UX-026, UX-014).
         helperStyle: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
         helperMaxLines: 3,
+        // UIUX-P5: 56 dp fields with room around the text.
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: 17,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          shape: buttonShape,
+          textStyle: buttonText,
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: colors.outlineVariant,
+        thickness: 1,
+        space: 1,
+      ),
+      listTileTheme: base.listTileTheme.copyWith(
+        iconColor: colors.onSurfaceVariant,
+        minVerticalPadding: 10,
       ),
       filledButtonTheme: FilledButtonThemeData(
         // A disabled action stays readable: neutral grey, solid ink
         // (UX-026).
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
-          shape: fieldShape,
+          shape: buttonShape,
+          textStyle: buttonText,
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurfaceVariant,
         ),
@@ -229,7 +258,8 @@ class FlexThemeConfig {
         style:
             OutlinedButton.styleFrom(
               minimumSize: const Size(48, 48),
-              shape: fieldShape,
+              shape: buttonShape,
+              textStyle: buttonText,
               disabledForegroundColor: colors.onSurfaceVariant,
             ).copyWith(
               side: WidgetStateProperty.resolveWith(

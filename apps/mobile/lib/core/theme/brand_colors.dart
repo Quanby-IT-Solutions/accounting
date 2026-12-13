@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+/// The hue of a status tint ([BrandColors.status]).
+enum StatusHue { neutral, positive, info, caution, danger, accent }
+
 /// The invoices.ph palette (BRAND-1, brand guidelines 04). This is the only
 /// file in `lib/` that names a colour value: everything else reads a
 /// [ColorScheme] role from the theme.
@@ -102,6 +105,46 @@ class BrandColors {
   );
 
   static bool isBrand(ColorScheme s) => s == light || s == dark;
+
+  /// The tinted fill and ink of a status (UIUX-P5): a soft wash and a dark
+  /// ink of the same hue, each pair at least 4.5:1. The word and its icon
+  /// still say the status; the tint only helps the eye find it.
+  static (Color fill, Color ink) status(ColorScheme s, StatusHue hue) {
+    final dark = s.brightness == Brightness.dark;
+    return switch (hue) {
+      StatusHue.neutral =>
+        dark
+            ? (const Color(0xFF22262E), const Color(0xFFC4C9D0))
+            : (const Color(0xFFF1F2F4), const Color(0xFF374151)),
+      StatusHue.positive =>
+        dark
+            ? (const Color(0xFF12301F), const Color(0xFF86EFAC))
+            : (const Color(0xFFDCFCE7), const Color(0xFF14532D)),
+      StatusHue.info =>
+        dark
+            ? (const Color(0xFF14294A), const Color(0xFF93C5FD))
+            : (const Color(0xFFDBEAFE), const Color(0xFF1E3A8A)),
+      StatusHue.caution =>
+        dark
+            ? (const Color(0xFF3A2A0B), const Color(0xFFFCD34D))
+            : (const Color(0xFFFEF3C7), const Color(0xFF78350F)),
+      StatusHue.danger =>
+        dark
+            ? (const Color(0xFF3B1414), const Color(0xFFFCA5A5))
+            : (const Color(0xFFFEE2E2), const Color(0xFF7F1D1D)),
+      StatusHue.accent =>
+        dark
+            ? (const Color(0xFF2A1F47), const Color(0xFFC4B5FD))
+            : (const Color(0xFFEDE9FE), const Color(0xFF4C1D95)),
+    };
+  }
+
+  /// The soft tile behind a leading icon or initials: the forest at a low
+  /// alpha on the page, so rows carry a hint of the brand without a wash.
+  static (Color fill, Color ink) avatar(ColorScheme s) =>
+      s.brightness == Brightness.dark
+      ? (const Color(0xFF1B2A25), sage)
+      : (const Color(0xFFE8F1EE), forest);
 
   /// The colour of small accents (links, checks, focus rings): neutral ink
   /// in the brand schemes, where green is kept for the hero, the primary

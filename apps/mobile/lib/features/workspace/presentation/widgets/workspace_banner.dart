@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -237,10 +240,13 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
     _ => '$count invoices',
   };
 
-  /// One radio-style row: a check and a secondaryContainer tint when
-  /// selected. Tapping the current workspace drops the pick.
+  bool get _largeText => MediaQuery.textScalerOf(context).scale(1) > 1.5;
+
+  /// One radio-style row: a filled check and a soft tint when it is the
+  /// current or the picked one, an empty ring otherwise. Tapping the
+  /// current workspace drops the pick.
   Widget _row({
-    required IconData icon,
+    required Widget leading,
     required String title,
     required String? subtitle,
     required bool current,
@@ -253,16 +259,33 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
         pick.companyId == target.companyId &&
         pick.branchId == target.branchId &&
         pick.allBranches == target.allBranches;
+    final (tint, _) = BrandColors.avatar(colors);
     return ListTile(
-      leading: Icon(icon),
+      // At large text the words take the row: the picture goes, as in the
+      // app's other rows.
+      leading: _largeText ? null : leading,
       title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
+      subtitle: subtitle == null || subtitle.isEmpty ? null : Text(subtitle),
       selected: picked || (pick == null && current),
-      selectedColor: colors.onSecondaryContainer,
-      selectedTileColor: colors.secondaryContainer,
+      selectedColor: colors.onSurface,
+      selectedTileColor: tint,
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: _largeText ? 0 : AppSpacing.s4,
+      ),
+      // Filled on the row that would be open after Switch; the current
+      // workspace keeps an outlined check while another row is picked.
       trailing: current || picked
-          ? Icon(Icons.check, semanticLabel: current ? 'Current' : 'Selected')
-          : null,
+          ? Icon(
+              picked || pick == null
+                  ? Icons.check_circle
+                  : Icons.check_circle_outline,
+              color: BrandColors.accentInk(colors),
+              semanticLabel: current ? 'Current' : 'Selected',
+            )
+          : ExcludeSemantics(
+              child: Icon(Icons.radio_button_unchecked, color: colors.outline),
+            ),
       onTap: current
           ? (pick == null ? null : () => setState(() => _pick = null))
           : () => setState(() => _pick = target),
@@ -272,6 +295,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
   @override
   Widget build(BuildContext context) {
     final workspace = widget.workspace;
+    final theme = Theme.of(context);
     return FutureBuilder<SwitchOptions>(
       future: _options,
       builder: (context, snapshot) {
@@ -307,15 +331,53 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
             Flexible(
               child: ListView(
                 shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  0,
+                  AppSpacing.s16,
+                  AppSpacing.s16,
+                ),
                 children: [
-                  if (companies.isNotEmpty)
+                  // The title scrolls with the rows, and steps aside at large
+                  // text, where a short screen needs its room for them.
+                  if (!_largeText)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.s4,
+                        0,
+                        AppSpacing.s4,
+                        AppSpacing.s4,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'Switch workspace',
+                              style: AppTypography.sectionTitle(theme),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.s4),
+                          Text(
+                            'You’re in ${workspace.companyName}, '
+                            '${workspace.branchBannerLabel}.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.helper(theme),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (companies.isNotEmpty) ...[
+                    const AppGroupLabel('Seller'),
                     GroupedListCard(
-                      title: 'Seller',
+                      dividerIndent: 88,
                       children: [
                         for (final company in companies)
                           _row(
-                            icon: Icons.storefront_outlined,
+                            leading: AppAvatar(name: company.displayName),
                             title: company.displayName,
                             subtitle: [
                               if (company.isHome) 'Your firm',
@@ -329,35 +391,47 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
                           ),
                       ],
                     ),
+                  ],
                   if (branches != null) ...[
-                    if (companies.isNotEmpty) const SizedBox(height: 16),
-                    GroupedListCard(
-                      title: 'Branch of ${workspace.companyName}',
-                      children: [
-                        for (final branch in branches.branches)
-                          _row(
-                            icon: Icons.account_tree_outlined,
-                            title: branch.label,
-                            subtitle: branch.isHeadOffice
-                                ? 'Head office'
-                                : null,
-                            current: branch.id == workspace.branchId,
-                            target: _Target.branch(
-                              workspace.companyId,
-                              branch.id,
-                              branch.label,
+                    if (companies.isNotEmpty)
+                      const SizedBox(height: AppSpacing.s8),
+                    AppGroupLabel('Branch of ${workspace.companyName}'),
+                    if (branches.branches.isNotEmpty)
+                      GroupedListCard(
+                        dividerIndent: 72,
+                        children: [
+                          for (final branch in branches.branches)
+                            _row(
+                              leading: const Icon(Icons.account_tree_outlined),
+                              title: branch.label,
+                              subtitle: branch.isHeadOffice
+                                  ? 'Head office'
+                                  : null,
+                              current: branch.id == workspace.branchId,
+                              target: _Target.branch(
+                                workspace.companyId,
+                                branch.id,
+                                branch.label,
+                              ),
                             ),
-                          ),
-                        if (options.offersAllBranches)
+                        ],
+                      ),
+                    // Set apart: it opens reports, never an invoice (P04).
+                    if (options.offersAllBranches) ...[
+                      if (branches.branches.isNotEmpty)
+                        const SizedBox(height: AppSpacing.s12),
+                      GroupedListCard(
+                        children: [
                           _row(
-                            icon: Icons.bar_chart,
+                            leading: const Icon(Icons.bar_chart),
                             title: 'All branches (reporting)',
                             subtitle: 'Reports only. Invoices need one branch.',
                             current: workspace.branchId == null,
                             target: _Target.allBranches(workspace.companyId),
                           ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -365,7 +439,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
             StickyActionBar(
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
+                  minimumSize: const Size.fromHeight(AppSizes.control),
                 ),
                 onPressed: pick == null
                     ? null

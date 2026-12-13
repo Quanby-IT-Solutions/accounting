@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// The earliest and latest dates the calendar offers.
 final calendarFirstDate = DateTime(1900);
@@ -170,7 +171,9 @@ class _CalendarDateFieldState extends State<CalendarDateField> {
         helperMaxLines: widget.helperMaxLines,
         errorText: widget.errorText,
         errorMaxLines: widget.errorMaxLines,
-        border: const OutlineInputBorder(),
+        // UIUX-P5: the theme's field (56 dp, radius 14); the buttons keep
+        // their 48 dp targets inside it.
+        constraints: const BoxConstraints(minHeight: AppSizes.control),
         suffixIcon: ListenableBuilder(
           listenable: controller,
           builder: (context, _) => Row(
@@ -179,7 +182,7 @@ class _CalendarDateFieldState extends State<CalendarDateField> {
               if (widget.clearable && _editable && controller.text.isNotEmpty)
                 IconButton(
                   tooltip: 'Clear ${widget.label}',
-                  icon: const Icon(Icons.clear),
+                  icon: const Icon(Icons.clear, size: 20),
                   onPressed: _clear,
                 ),
               IconButton(
@@ -187,6 +190,7 @@ class _CalendarDateFieldState extends State<CalendarDateField> {
                 icon: const Icon(Icons.calendar_month_outlined),
                 onPressed: _editable ? _pick : null,
               ),
+              const SizedBox(width: AppSpacing.s4),
             ],
           ),
         ),
