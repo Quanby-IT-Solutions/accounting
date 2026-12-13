@@ -58,6 +58,14 @@ import {
 type ItemCategory = "Supplies/Materials" | "Semi-Expendable" | "PPE"
 type LifecycleStatus = "Active" | "Unserviceable" | "Lost" | "Damaged" | "Transferred" | "Disposed"
 type StockStatus = "In Stock" | "Low Stock" | "Out of Stock"
+const itemLifecycles: LifecycleStatus[] = [
+	"Active",
+	"Unserviceable",
+	"Lost",
+	"Damaged",
+	"Transferred",
+	"Disposed",
+]
 const reorderPriority: Record<StockStatus, number> = {
 	"Out of Stock": 0,
 	"Low Stock": 1,
@@ -501,7 +509,10 @@ export default function Page() {
 
 	const requestedTab = searchParams.get("tab")
 	const activeTab =
-		requestedTab === "ledger" || requestedTab === "issued" || requestedTab === "reorder"
+		requestedTab === "masterfile" ||
+		requestedTab === "ledger" ||
+		requestedTab === "issued" ||
+		requestedTab === "reorder"
 			? requestedTab
 			: "available"
 	function setActiveTab(tab: string) {
@@ -519,6 +530,10 @@ export default function Page() {
 	const [movementPage, setMovementPage] = useState(1)
 	const [reorderFilter, setReorderFilter] = useState<StockStatus | "All">("All")
 	const [reorderPage, setReorderPage] = useState(1)
+	const [masterfileSearch, setMasterfileSearch] = useState("")
+	const [masterfileLifecycle, setMasterfileLifecycle] = useState<LifecycleStatus | "All">("All")
+	const [masterfilePage, setMasterfilePage] = useState(1)
+	const [masterfilePageSize, setMasterfilePageSize] = useState(10)
 
 	const [search, setSearch] = useState("")
 	const [categoryFilter, setCategoryFilter] = useState<ItemCategory | "All">("All")
@@ -598,14 +613,30 @@ export default function Page() {
 				const minStock = Number(item.minStock || 0)
 				const status: StockStatus =
 					available === 0 ? "Out of Stock" : available <= minStock ? "Low Stock" : "In Stock"
-				return { item, available, minStock, status }
+				const lifecycle = item.lifecycleStatus ?? "Active"
+				return { item, available, minStock, status, lifecycle }
 			}),
 		[items, normalizedUnits]
 	)
+	const masterfileRows = useMemo(() => {
+		const term = masterfileSearch.trim().toLowerCase()
+		return inventoryLevels
+			.filter(
+				({ item, lifecycle }) =>
+					(masterfileLifecycle === "All" || lifecycle === masterfileLifecycle) &&
+					[item.itemCode, item.description, item.officeWarehouse]
+						.join(" ")
+						.toLowerCase()
+						.includes(term)
+			)
+			.sort((a, b) => a.item.itemCode.localeCompare(b.item.itemCode))
+	}, [inventoryLevels, masterfileSearch, masterfileLifecycle])
+	const masterfilePages = Math.max(1, Math.ceil(masterfileRows.length / masterfilePageSize))
+	const currentMasterfilePage = Math.min(masterfilePage, masterfilePages)
 	const reorderLevels = useMemo(
 		() =>
 			inventoryLevels
-				.filter(({ item }) => (item.lifecycleStatus ?? "Active") === "Active")
+				.filter(({ lifecycle }) => lifecycle === "Active")
 				.sort(
 					(a, b) =>
 						reorderPriority[a.status] - reorderPriority[b.status] ||
@@ -1323,12 +1354,17 @@ export default function Page() {
 		})
 		return all
 	}, [unitViewerItem, unitsByItem, unitStatusFilter])
-	const moveRows = movements.filter(row =>
-		[row.itemCode, row.description, row.referenceDoc, row.party]
-			.join(" ")
-			.toLowerCase()
-			.includes(movementSearch.trim().toLowerCase())
-	)
+	const moveRows = useMemo(() => {
+		const term = movementSearch.trim().toLowerCase()
+		return movements
+			.filter(row =>
+				[row.itemCode, row.description, row.referenceDoc, row.party]
+					.join(" ")
+					.toLowerCase()
+					.includes(term)
+			)
+			.sort((a, b) => (b.date ?? "").slice(0, 10).localeCompare((a.date ?? "").slice(0, 10)))
+	}, [movements, movementSearch])
 	const movementPages = Math.max(1, Math.ceil(moveRows.length / 20))
 	const currentMovementPage = Math.min(movementPage, movementPages)
 	const ledgerRows = (rows: StockMovement[]) =>
@@ -1490,6 +1526,12 @@ export default function Page() {
 				<Tabs value={activeTab} onValueChange={setActiveTab}>
 					<TabsList className="h-auto w-full flex-wrap justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
+							value="masterfile"
+							className="min-w-0 py-2.5 text-xs whitespace-normal sm:text-sm"
+						>
+							Item Masterfile
+						</TabsTrigger>
+						<TabsTrigger
 							value="available"
 							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground min-w-0 rounded-none border-b-2 border-b-transparent bg-transparent px-1.5 pt-2.5 pb-3 text-xs font-medium text-slate-500 data-[state=active]:text-slate-900 sm:px-5 sm:text-sm dark:text-slate-400"
 						>
@@ -1520,6 +1562,165 @@ export default function Page() {
 							Reorder Levels
 						</TabsTrigger>
 					</TabsList>
+
+					<TabsContent value="masterfile" className="mt-0">
+						<div className="bg-background rounded-lg border p-4">
+							<div className="mb-3 flex flex-wrap gap-2">
+								<input
+									aria-label="Search item masterfile"
+									placeholder="Search item code, description, or office"
+									value={masterfileSearch}
+									onChange={event => {
+										setMasterfileSearch(event.target.value)
+										setMasterfilePage(1)
+									}}
+									className="min-w-0 flex-1 rounded-md border px-3 py-2 text-sm"
+								/>
+								<select
+									aria-label="Filter item masterfile by lifecycle"
+									value={masterfileLifecycle}
+									onChange={event => {
+										setMasterfileLifecycle(event.target.value as LifecycleStatus | "All")
+										setMasterfilePage(1)
+									}}
+									className="rounded-md border px-3 py-2 text-sm"
+								>
+									<option value="All">All Lifecycle Statuses</option>
+									{itemLifecycles.map(status => (
+										<option key={status} value={status}>
+											{status}
+										</option>
+									))}
+								</select>
+							</div>
+							<RecordTableViewport
+								appearance="source-document"
+								sizing="natural"
+								stackOnSmallScreens
+								label="Item masterfile records"
+							>
+								<table className="w-full text-left text-sm" aria-label="Inventory item masterfile">
+									<thead className="bg-muted/80">
+										<tr>
+											<th scope="col" className="px-3 py-2.5">
+												Item
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Category and Unit
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Office / Warehouse
+											</th>
+											<th scope="col" className="px-3 py-2.5 text-right">
+												Unit Cost
+											</th>
+											<th scope="col" className="px-3 py-2.5 text-right">
+												Available
+											</th>
+											<th scope="col" className="px-3 py-2.5">
+												Lifecycle
+											</th>
+											<th scope="col" className="px-3 py-2.5 text-right">
+												Actions
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{itemsReady && masterfileRows.length > 0 ? (
+											masterfileRows
+												.slice(
+													(currentMasterfilePage - 1) * masterfilePageSize,
+													currentMasterfilePage * masterfilePageSize
+												)
+												.map(({ item, available, lifecycle }) => (
+													<tr key={item.id} className="hover:bg-muted border-b">
+														<td data-label="Item" className="px-3 py-2">
+															<div>
+																<p className="font-medium">{item.description}</p>
+																<p className="text-muted-foreground font-mono text-xs">
+																	{item.itemCode}
+																</p>
+															</div>
+														</td>
+														<td data-label="Category and Unit" className="px-3 py-2">
+															<div>
+																<p>{item.category}</p>
+																<p className="text-muted-foreground text-xs">{item.uom}</p>
+															</div>
+														</td>
+														<td data-label="Office / Warehouse" className="px-3 py-2">
+															<div>
+																<p>{item.officeWarehouse}</p>
+																{item.fundCluster?.trim() && (
+																	<p className="text-muted-foreground text-xs">
+																		Fund cluster {item.fundCluster}
+																	</p>
+																)}
+															</div>
+														</td>
+														<td
+															data-label="Unit Cost"
+															className="px-3 py-2 text-right whitespace-nowrap tabular-nums"
+														>
+															{Number.isFinite(item.unitCost)
+																? `₱${item.unitCost.toLocaleString("en-PH", { minimumFractionDigits: 2 })}`
+																: "—"}
+														</td>
+														<td
+															data-label="Available"
+															className="px-3 py-2 text-right tabular-nums"
+														>
+															{reorderReady ? available : "—"}
+														</td>
+														<td data-label="Lifecycle" className="px-3 py-2">
+															<span
+																className={`inline-flex rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${lifecycleClass(lifecycle)}`}
+															>
+																{lifecycle}
+															</span>
+														</td>
+														<td data-label="Actions" className="px-3 py-2 text-right">
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																aria-label={`Edit ${item.itemCode}`}
+																onClick={() => openEditItem(item)}
+															>
+																Edit
+															</Button>
+														</td>
+													</tr>
+												))
+										) : (
+											<tr>
+												<td colSpan={7} className="text-muted-foreground px-3 py-8 text-center">
+													{itemsError
+														? "Unable to load the item masterfile."
+														: itemsReady
+															? "No inventory items match these filters."
+															: "Loading inventory items…"}
+												</td>
+											</tr>
+										)}
+									</tbody>
+								</table>
+							</RecordTableViewport>
+							{itemsReady && masterfileRows.length > 0 && (
+								<ModulePagination
+									page={currentMasterfilePage}
+									totalPages={masterfilePages}
+									totalItems={masterfileRows.length}
+									pageSize={masterfilePageSize}
+									onPageChange={setMasterfilePage}
+									onPageSizeChange={size => {
+										setMasterfilePageSize(size)
+										setMasterfilePage(1)
+									}}
+								/>
+							)}
+						</div>
+					</TabsContent>
 
 					<TabsContent value="reorder" className="mt-0">
 						<div className="bg-background rounded-lg border p-4">
