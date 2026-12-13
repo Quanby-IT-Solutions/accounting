@@ -2000,6 +2000,9 @@ export function ReceiptsPage() {
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const sourceSearch = searchParams.get("search") ?? ""
+	const linkedPaymentId = Number(searchParams.get("paymentId"))
+	const initialPaymentId =
+		Number.isSafeInteger(linkedPaymentId) && linkedPaymentId > 0 ? linkedPaymentId : null
 	const [search, setSearch] = useState(sourceSearch)
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
@@ -2007,7 +2010,8 @@ export function ReceiptsPage() {
 		"all" | "official_receipt" | "collection_receipt" | "acknowledgement_receipt"
 	>("all")
 	const [unappliedOpen, setUnappliedOpen] = useState(false)
-	const [selectedId, setSelectedId] = useState<number | null>(null)
+	const [selectedId, setSelectedId] = useState<number | null>(initialPaymentId)
+	useEffect(() => setSelectedId(initialPaymentId), [initialPaymentId])
 	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
@@ -2036,7 +2040,7 @@ export function ReceiptsPage() {
 	const companyInvoices = (salesInvoicesQuery.data ?? []).filter(
 		invoice => !sessionCompanyId || invoice.companyId === sessionCompanyId
 	)
-	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
+	const detailQuery = usePaymentQuery(selectedId, !isPending && typeof selectedId === "number")
 	const matchingPayment =
 		(detailQuery.data?.id === selectedId ? detailQuery.data : null) ??
 		paymentsQuery.data?.find(payment => payment.id === selectedId) ??
@@ -2805,7 +2809,7 @@ export function ReceiptsPage() {
 													<td className="px-4 py-3 align-top">
 														<div className="font-medium">{payment.paymentCode}</div>
 														<div className="text-muted-foreground text-xs">
-															{formatDateTime(payment.createdAt)}
+															{formatDateTime(payment.receivedAt ?? payment.createdAt)}
 														</div>
 													</td>
 													<td className="px-4 py-3 align-top">
@@ -3318,6 +3322,11 @@ export function ReceiptsPage() {
 							<DialogTitle>Payment Detail</DialogTitle>
 							<DialogDescription>View the selected payment record.</DialogDescription>
 						</DialogHeader>
+						{detailQuery.isError && !detail ? (
+							<p role="alert" className="text-destructive text-sm">
+								Payment details could not be loaded.
+							</p>
+						) : null}
 						{detailQuery.isLoading && !detail ? (
 							<div
 								role="status"
@@ -3404,7 +3413,9 @@ export function ReceiptsPage() {
 										<div className="[&>div]:border-border [&>div]:bg-muted/25 grid gap-3 !border-0 !bg-transparent !p-0 !shadow-none sm:col-span-2 sm:grid-cols-2 [&>div]:rounded-lg [&>div]:border [&>div]:p-3 [&>div]:shadow-sm">
 											<div>
 												<div className="text-muted-foreground text-xs">Payment Date</div>
-												<div className="font-medium">{formatDateTime(detail.createdAt)}</div>
+												<div className="font-medium">
+													{formatDateTime(detail.receivedAt ?? detail.createdAt)}
+												</div>
 											</div>
 											<div>
 												<div className="text-muted-foreground text-xs">Notes</div>
@@ -3477,6 +3488,23 @@ export function ReceiptsPage() {
 							) : null}
 						</div>
 						<DialogFooter>
+							{detail?.salesInvoiceId ? (
+								<Button
+									type="button"
+									variant="outline"
+									nativeButton={false}
+								render={
+										<Link
+											href={{
+												pathname: "/accounting/accounts-receivable",
+												query: { search: detail.saleReference, invoiceId: detail.salesInvoiceId },
+											}}
+										/>
+									}
+								>
+									View receivable
+								</Button>
+							) : null}
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
 								Close
 							</Button>

@@ -98,9 +98,12 @@ function mount({
 	agingState = {},
 	detailState = {},
 	companyId = "company-a",
+	view,
+	invoiceId,
 } = {}) {
 	const states = [],
-		requests = []
+		requests = [],
+		exports = []
 	let index = 0,
 		tree,
 		refresh
@@ -139,6 +142,16 @@ function mount({
 		"apps/web/app/(site)/(workspace)/accounting/accounts-receivable/page.tsx",
 		{
 			"react": hooks,
+			"next/navigation": {
+				useSearchParams: () =>
+					new URLSearchParams({ ...(view ? { view } : {}), ...(invoiceId ? { invoiceId } : {}) }),
+			},
+			"sonner": { toast: { error() {} } },
+			"@/features/accounting-fmis/lib/accounting-report-download": {
+				downloadAccountingCsv: (fileName, columns, rows) =>
+					exports.push(clone({ fileName, columns, rows })),
+				downloadAccountingPdf: async report => exports.push(clone(report)),
+			},
 			"@/features/accounting-fmis/components/finance-summary-strip": {
 				FinanceSummaryStrip: ({ items }) =>
 					jsx("section", { children: items.flatMap(item => [item.label, item.value]) }),
@@ -194,6 +207,7 @@ function mount({
 	render()
 	return {
 		requests,
+		exports,
 		list,
 		aging,
 		detail,
@@ -221,6 +235,59 @@ function mount({
 		dialog: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 	}
 }
+
+test("aging uses the same current-date snapshot for open rows, bucket totals and report downloads", async () => {
+	const overdue = invoice({
+		id: 702,
+		invoiceNo: "OPEN-702",
+		transactionNo: "AR-702",
+		invoiceDate: "2026-10-01",
+		dueDate: "2026-11-01",
+		balanceDue: "60.00",
+		amountPaid: "0.00",
+		status: "posted",
+		paymentStatus: "unpaid",
+		receivableStatus: "Overdue",
+		agingBucket: "31-60 Days",
+		daysOverdue: 42,
+	})
+	const page = mount({
+		view: "aging",
+		invoices: [invoice(), overdue],
+		agingState: {
+			dataUpdatedAt: Date.parse("2026-12-12T16:01:00Z"),
+			data: [
+				{ bucket: "Current", count: 0, totalOutstanding: "0.00", invoices: [] },
+				{ bucket: "31-60 Days", count: 1, totalOutstanding: "60.00", invoices: [overdue] },
+			],
+		},
+	})
+	assert.ok(page.row(702))
+	assert.equal(page.row(503), undefined)
+	assert.match(page.text(), /Open Invoices1Open Balance₱60\.00/)
+	assert.match(page.text(), /Outstanding Sales Invoices/)
+	assert.ok(
+		page.nodes().some(node => node.props.description?.includes("Dec 13, 2026 (Asia/Manila)"))
+	)
+	assert.ok(
+		page.nodes().some(node => node.props.href === "/accounting/sales-invoice?search=AR-702")
+	)
+	assert.equal(page.requests.find(request => request.kind === "list")?.enabled, false)
+	await page.refresh()
+	assert.ok(page.requests.some(request => request.kind === "retry-aging"))
+	assert.ok(!page.requests.some(request => request.kind === "retry-list"))
+	await page.click("Export CSV")
+	await page.click("Export PDF")
+	const [csv, pdf] = page.exports
+	assert.equal(csv.fileName, "receivables-aging-2026-12-13")
+	assert.deepEqual(csv.rows, [
+		["2026-12-13", "Current", 0, "0.00"],
+		["2026-12-13", "31-60 Days", 1, "60.00"],
+	])
+	assert.deepEqual(pdf.rows, csv.rows)
+	assert.deepEqual(pdf.columns, csv.columns)
+	assert.match(pdf.subtitle, /as of Dec 13, 2026/)
+})
 
 test("receivables display canonical credited settlement and only link to source workflows", async () => {
 	const page = mount()
@@ -417,7 +484,21 @@ test("read-only details preserve source collection and refund records with their
 	assert.match(detail, /PHP -40\.00/)
 	assert.match(detail, /Jan 02, 2025|02 Jan 2025/)
 	assert.match(detail, /Jan 03, 2025|03 Jan 2025/)
+	const links = nodes(page.dialog()).filter(node => node.type === "Link" && text(node) === "View receipt")
+	assert.deepEqual(
+		clone(links.map(link => link.props.href)),
+		[701, 702].map(paymentId => ({
+			pathname: "/accounting/receipts",
+			query: { search: invoice().transactionNo, paymentId },
+		}))
+	)
 	assert.ok(page.requests.every(request => ["list", "aging", "detail"].includes(request.kind)))
+})
+
+test("a linked receipt can open the exact receivable even when it is missing from the current list", () => {
+	const page = mount({ invoiceId: "503", invoices: [], detailState: { data: invoice() } })
+	assert.ok(page.requests.some(request => request.kind === "detail" && request.salesInvoiceId === 503))
+	assert.match(text(page.dialog()), /Canonical service/)
 })
 
 for (const [path, hook, ownKey] of [
