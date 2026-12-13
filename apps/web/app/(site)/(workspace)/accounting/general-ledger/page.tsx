@@ -4,15 +4,7 @@ import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react"
 import type { Route } from "next"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import {
-	Add01Icon,
-	Alert02Icon,
-	CheckmarkCircle02Icon,
-	Download01Icon,
-	File01Icon,
-	SearchIcon,
-	TimeQuarterPassIcon,
-} from "@hugeicons/core-free-icons"
+import { Add01Icon, Alert02Icon, Download01Icon, SearchIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
@@ -217,22 +209,32 @@ function GeneralLedgerContent() {
 	}, [submittedFilters])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
+	const bookAccountCode = accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode
+	const bookMonthLabel = bookMonth ? String(bookMonth).padStart(2, "0") : undefined
+	const canReadBook = hasAccess && !showSubsidiary && bookYear >= 1900 && bookYear <= 9999
+	const balanceQuery = useGlAccountLedgerQuery(
+		{
+			accountCode: bookAccountCode,
+			dateFrom: `${bookYear}-${bookMonthLabel ?? "01"}-01`,
+			dateTo: bookMonth
+				? `${bookYear}-${bookMonthLabel}-${new Date(Date.UTC(bookYear, bookMonth, 0)).getUTCDate()}`
+				: `${bookYear}-12-31`,
+		},
+		canReadBook
+	)
 	const bookFilters = {
 		year: bookYear,
 		month: bookMonth ?? undefined,
-		accountCode: accountCode === ALL_ACCOUNTS_VALUE ? undefined : accountCode,
+		accountCode: bookAccountCode,
 		search: search.trim() || undefined,
 		hideInactive: accountCode === ALL_ACCOUNTS_VALUE,
 	}
-	const bookQuery = useGlLedgerBookQuery(
-		bookFilters,
-		hasAccess && !showSubsidiary && bookYear >= 1900 && bookYear <= 9999
-	)
+	const bookQuery = useGlLedgerBookQuery(bookFilters, canReadBook)
 	const bookPdfParams = new URLSearchParams()
 	for (const [key, value] of Object.entries(bookFilters)) {
 		if (value !== undefined) bookPdfParams.set(key, String(value))
 	}
-	const bookMonthSuffix = bookMonth ? `-${String(bookMonth).padStart(2, "0")}` : ""
+	const bookMonthSuffix = bookMonthLabel ? `-${bookMonthLabel}` : ""
 	const bookFileName = `general-ledger-${bookFilters.accountCode ?? "all-accounts"}-${bookYear}${bookMonthSuffix}`
 	const createEntryMutation = useCreateGlJournalEntryMutation()
 
@@ -270,31 +272,16 @@ function GeneralLedgerContent() {
 		setPage(current => Math.min(current, totalPages))
 	}, [totalPages])
 
-	const metrics = useMemo(
-		() => [
-			{
-				label: "Beginning Balance",
-				value: formatCurrency(ledger?.beginningBalance),
-				icon: File01Icon,
-			},
-			{
-				label: "Total Debits",
-				value: formatCurrency(ledger?.totalDebit),
-				icon: TimeQuarterPassIcon,
-			},
-			{
-				label: "Total Credits",
-				value: formatCurrency(ledger?.totalCredit),
-				icon: TimeQuarterPassIcon,
-			},
-			{
-				label: "Ending Balance",
-				value: formatCurrency(ledger?.endingBalance),
-				icon: CheckmarkCircle02Icon,
-			},
-		],
-		[ledger]
-	)
+	const balances = balanceQuery.data
+	const metrics = [
+		{ label: "Beginning Balance", value: balances?.beginningBalance },
+		{ label: "Period Debits", value: balances?.totalDebit },
+		{ label: "Period Credits", value: balances?.totalCredit },
+		{ label: "Ending Balance", value: balances?.endingBalance },
+	].map(({ label, value }) => ({
+		label,
+		value: value === undefined ? "—" : formatCurrency(value),
+	}))
 
 	function applyLedgerPeriod(value: string | null) {
 		if (!value) return
@@ -672,10 +659,23 @@ function GeneralLedgerContent() {
 						</Button>
 					</div>
 				) : null}
-				<FinanceSummaryStrip
-					variant="cards"
-					items={metrics.map(metric => ({ ...metric, value: ledger ? metric.value : "—" }))}
-				/>
+				{balanceQuery.isError ? (
+					<Alert variant="destructive">
+						<HugeiconsIcon icon={Alert02Icon} className="size-4" />
+						<AlertTitle>Ledger balances could not be loaded.</AlertTitle>
+						<AlertDescription>
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => void balanceQuery.refetch()}
+								disabled={balanceQuery.isFetching}
+							>
+								Retry balances
+							</Button>
+						</AlertDescription>
+					</Alert>
+				) : null}
+				<FinanceSummaryStrip variant="cards" items={metrics} />
 
 				<form onSubmit={handleFetchLedger} className="space-y-3">
 					{search ? (
