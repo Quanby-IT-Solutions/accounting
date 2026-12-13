@@ -441,6 +441,8 @@ export default function Page() {
 	const searchParams = useSearchParams()
 	const {
 		value: items,
+		isHydrating: itemsLoading,
+		error: itemsError,
 		setValue: setItems,
 		reload: reloadItems,
 	} = useGamCollectionState<InventoryItem[]>({
@@ -466,6 +468,8 @@ export default function Page() {
 	})
 	const {
 		value: units,
+		isHydrating: unitsLoading,
+		error: unitsError,
 		setValue: setUnits,
 		reload: reloadUnits,
 	} = useGamCollectionState<InventoryUnitRecord[]>({
@@ -475,6 +479,8 @@ export default function Page() {
 	})
 	const {
 		value: batchLots,
+		isHydrating: batchesLoading,
+		error: batchesError,
 		setValue: setBatchLots,
 		reload: reloadBatches,
 	} = useGamCollectionState<BatchRow[]>({
@@ -539,22 +545,29 @@ export default function Page() {
 
 	const normalizedUnits = useMemo(() => normalizeUnits(units), [units])
 	const unitsByItem = useMemo(() => groupUnitsByItem(normalizedUnits), [normalizedUnits])
+	// A collection's initial empty state must never be written back as inventory data.
+	const unitsReady = !unitsLoading && !unitsError
+	const batchesReady = !batchesLoading && !batchesError
+	const itemsReady = !itemsLoading && !itemsError
 
 	useEffect(() => {
+		if (!unitsReady || !batchesReady) return
 		const normalizedFromBatches = upsertMissingUnitsFromBatches(normalizedUnits, batchLots)
 		if (hasUnitDiff(normalizedFromBatches, normalizedUnits)) {
-			setUnits(normalizedFromBatches)
+			setUnits(current => upsertMissingUnitsFromBatches(current, batchLots))
 		}
-	}, [normalizedUnits, batchLots, setUnits])
+	}, [unitsReady, batchesReady, normalizedUnits, batchLots, setUnits])
 
 	useEffect(() => {
+		if (!unitsReady || !itemsReady) return
 		const syncedItems = syncItemsFromUnits(items, normalizedUnits)
 		if (hasItemsDiff(syncedItems, items)) {
 			setItems(syncedItems)
 		}
-	}, [items, normalizedUnits, setItems])
+	}, [unitsReady, itemsReady, items, normalizedUnits, setItems])
 
 	useEffect(() => {
+		if (!unitsReady || !batchesReady) return
 		const syncedBatches = syncBatchOnHandFromUnits(batchLots, normalizedUnits).map(batch => ({
 			...batch,
 			status: batch.onHand === 0 ? "Depleted" : computeBatchStatus(batch.expiryDate),
@@ -562,7 +575,7 @@ export default function Page() {
 		if (hasBatchOnHandDiff(syncedBatches, batchLots)) {
 			setBatchLots(syncedBatches)
 		}
-	}, [batchLots, normalizedUnits, setBatchLots])
+	}, [unitsReady, batchesReady, batchLots, normalizedUnits, setBatchLots])
 
 	const metrics = useMemo(() => {
 		const totalValue = items.reduce(
@@ -1427,7 +1440,7 @@ export default function Page() {
 					/>
 					<ModuleMetricCard
 						label="Issued Units"
-						value={metrics.issuedUnits}
+						value={unitsReady ? metrics.issuedUnits : "—"}
 						icon={<HugeiconsIcon icon={AlertCircleIcon} className="size-5" />}
 					/>
 					<ModuleMetricCard
