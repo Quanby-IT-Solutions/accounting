@@ -18,6 +18,8 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
+import 'support/date_field.dart';
+
 const _record = <String, Object?>{
   'id': 'c1',
   'referenceNo': 'CP-2026-0001',
@@ -191,6 +193,7 @@ void main() {
       .decoration
       ?.errorText;
   Future<void> enter(WidgetTester tester, String label, String value) async {
+    if (await setDate(tester, field(label), value)) return;
     await tester.enterText(field(label), value);
     await tester.pump();
   }

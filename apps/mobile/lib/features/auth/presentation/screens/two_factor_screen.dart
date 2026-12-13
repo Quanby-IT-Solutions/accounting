@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The emailed sign-in code for an account with two-factor (ACC-1, M01, G02).
 ///
@@ -147,12 +149,12 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         : 'Resend code';
 
     return AuthShell(
-      appBar: AppBar(title: const Text('Verify it’s you')),
+      appBar: const AppCompactHeader.sub(title: 'Verify it’s you'),
       children: [
         Icon(
           Icons.mark_email_read_outlined,
           size: 56,
-          color: theme.colorScheme.primary,
+          color: BrandColors.accentInk(theme.colorScheme),
           semanticLabel: 'Email',
         ),
         const SizedBox(height: 16),

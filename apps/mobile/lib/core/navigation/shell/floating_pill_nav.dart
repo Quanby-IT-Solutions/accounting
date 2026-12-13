@@ -65,9 +65,12 @@ class FloatingPillBottomNav extends StatelessWidget {
     );
     bar = DecoratedBox(
       decoration: BoxDecoration(
-        color: blur
-            ? colors.surface.withValues(alpha: 0.8)
-            : colors.surfaceContainer,
+        // The pill's own neutral fill; only the pill, never a bar behind it.
+        color: !blur
+            ? colors.surfaceContainer
+            : colors.brightness == Brightness.dark
+            ? colors.surfaceContainer.withValues(alpha: 0.88)
+            : colors.surface.withValues(alpha: 0.8),
         borderRadius: AppRadii.navRadius,
         border: Border.all(color: colors.outlineVariant),
       ),

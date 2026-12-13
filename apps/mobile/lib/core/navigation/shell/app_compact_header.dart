@@ -39,13 +39,39 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.showBack,
     required this.refreshing,
     this.toolbarHeight = kToolbarHeight,
-  });
+  }) : leading = null,
+       actions = const [],
+       implyLeading = false,
+       isSub = false;
 
+  /// The bar of a screen that owns its header: ← and one title, with the
+  /// same top gap as the shell's (UX-006). [leading] replaces the implied ←.
+  const AppCompactHeader.sub({
+    super.key,
+    required this.title,
+    this.leading,
+    this.actions = const [],
+    this.implyLeading = true,
+  }) : tabRoot = false,
+       showBack = false,
+       refreshing = false,
+       toolbarHeight = kToolbarHeight,
+       isSub = true;
+
+  final Widget? leading;
+  final List<Widget> actions;
+  final bool implyLeading;
+
+  /// A screen's own bar, with no refreshing line under it.
+  final bool isSub;
   final bool tabRoot;
   final String title;
   final bool showBack;
   final bool refreshing;
   final double toolbarHeight;
+
+  /// The breathing room between the status bar and the bar's content.
+  static const double topGap = 12;
 
   /// The bar grows with large text so the two-line pill never clips.
   static double toolbarHeightFor(BuildContext context) {
@@ -55,24 +81,26 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Size get preferredSize => Size.fromHeight(toolbarHeight + 4);
+  Size get preferredSize =>
+      Size.fromHeight(topGap + toolbarHeight + (isSub ? 0 : 4));
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AppBar(
+    final media = MediaQuery.of(context);
+    final bar = AppBar(
       toolbarHeight: toolbarHeight,
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
       backgroundColor: theme.colorScheme.surface,
-      automaticallyImplyLeading: false,
+      automaticallyImplyLeading: implyLeading,
       titleSpacing: tabRoot ? AppSpacing.s16 : null,
       leading: showBack
           ? BackButton(
               onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
             )
-          : null,
+          : leading,
       title: tabRoot
           ? const WorkspacePill()
           : Text(
@@ -81,11 +109,21 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
               overflow: TextOverflow.ellipsis,
               style: AppTypography.subScreenTitle(theme),
             ),
-      actions: tabRoot ? const [ThemeModeIconButton()] : const [],
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(4),
-        child: RefreshingIndicator(active: refreshing),
+      actions: tabRoot ? const [ThemeModeIconButton()] : actions,
+      bottom: isSub
+          ? null
+          : PreferredSize(
+              preferredSize: const Size.fromHeight(4),
+              child: RefreshingIndicator(active: refreshing),
+            ),
+    );
+    // The AppBar insets its content by the top padding and paints behind
+    // it, so adding the gap there keeps one surface up to the screen edge.
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(top: media.padding.top + topGap),
       ),
+      child: bar,
     );
   }
 }
@@ -286,5 +324,67 @@ class AppScreenTitle extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Titles that screens under the shell give its bar, by location: the ones
+/// that need loaded data, such as "Invoice 000001" (UX-001).
+class ShellTitles extends ValueNotifier<Map<String, String>> {
+  ShellTitles() : super(const {});
+
+  void set(String location, String title) {
+    if (value[location] == title) return;
+    value = {...value, location: title};
+  }
+
+  void clear() => value = const {};
+}
+
+/// Provided by the shell to the screens inside it.
+class ShellTitleScope extends InheritedWidget {
+  const ShellTitleScope({
+    super.key,
+    required this.titles,
+    required super.child,
+  });
+
+  final ShellTitles titles;
+
+  static ShellTitles? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellTitleScope>()?.titles;
+
+  @override
+  bool updateShouldNotify(ShellTitleScope oldWidget) =>
+      titles != oldWidget.titles;
+}
+
+/// A screen's heading, shown once (UX-001, UX-018): inside the shell the
+/// bar carries it, so nothing is drawn here; elsewhere [child] shows.
+class ShellHeading extends StatelessWidget {
+  const ShellHeading({
+    super.key,
+    required this.child,
+    this.location,
+    this.title,
+  });
+
+  final Widget child;
+
+  /// With [title], names the bar at this location.
+  final String? location;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = ShellTitleScope.of(context);
+    if (titles == null) return child;
+    final at = location;
+    final name = title;
+    if (at != null && name != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) titles.set(at, name);
+      });
+    }
+    return const SizedBox.shrink();
   }
 }

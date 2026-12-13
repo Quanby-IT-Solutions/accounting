@@ -232,7 +232,10 @@ class OfflinePreparationScreen extends ConsumerWidget {
         ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        ),
         children: [
           if (!ready) ...[
             ClipRRect(

@@ -23,6 +23,7 @@ import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The dashboard (DSH-1, M05): the server's invoice totals and counts for a
 /// period, branch, status, email status and search. Every number comes from
@@ -55,7 +56,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
     final picked = await showDateRangePicker(
       context: context,
-      initialEntryMode: DatePickerEntryMode.input,
+      initialEntryMode: DatePickerEntryMode.calendar,
       firstDate: DateTime.utc(2000),
       lastDate: today.toUtcMidnight(),
       initialDateRange: DateTimeRange(
@@ -186,6 +187,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
 
     return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(dashboardReportProvider.future),
       child: _Page(
         children: [
@@ -286,7 +288,7 @@ class _Page extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, AppLayout.navClearance),
+    padding: EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context)),
     children: children,
   );
 }
@@ -709,10 +711,11 @@ class _PreviewRow extends StatelessWidget {
       if (!row.includedInTotals) 'Not in sales totals',
     ].join(', ');
     return EntityRowTile(
+      identifier: true,
       icon: Icons.description_outlined,
       title: row.invoiceNo,
-      subtitle: '${row.issueDate.label} · $customer',
-      thirdLine: branch,
+      subtitle: customer,
+      thirdLine: [row.issueDate.label, ?branch].join(' · '),
       amount: row.netAmount,
       amountPrefix: 'Net ',
       status: row.status.label,
@@ -720,27 +723,21 @@ class _PreviewRow extends StatelessWidget {
       onTap: canOpen
           ? () => context.go('/invoices/${row.id}', extra: row.customerName)
           : null,
-      footer: [
-        const SizedBox(height: AppSpacing.s4),
-        Wrap(
-          spacing: AppSpacing.s12,
-          runSpacing: AppSpacing.s4,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            if (!row.includedInTotals)
-              const StatusPill('Not in sales totals', tone: StatusTone.tag),
-            Text(
-              'Outstanding ${formatMoney(row.outstanding)}',
-              style: AppTypography.helper(theme),
-            ),
-            // Shown apart, never netted against the amount above (M05).
-            if (hasRefunds)
-              Text(
-                'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
-                style: AppTypography.helper(theme),
-              ),
-          ],
+      tags: [
+        if (!row.includedInTotals)
+          const StatusPill('Not in sales totals', tone: StatusTone.tag),
+      ],
+      amountNotes: [
+        Text(
+          'Outstanding ${formatMoney(row.outstanding)}',
+          style: AppTypography.helper(theme),
         ),
+        // Shown apart, never netted against the amount above (M05).
+        if (hasRefunds)
+          Text(
+            'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
+            style: AppTypography.helper(theme),
+          ),
       ],
     );
   }

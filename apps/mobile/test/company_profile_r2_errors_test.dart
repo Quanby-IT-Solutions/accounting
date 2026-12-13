@@ -17,6 +17,8 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
+import 'support/date_field.dart';
+
 const _record = {
   'id': 'c1',
   'referenceNo': 'CP-2026-0001',
@@ -192,6 +194,7 @@ void main() {
   Finder field(String label) => find.widgetWithText(TextFormField, label);
 
   Future<void> edit(WidgetTester tester, String label, String value) async {
+    if (await setDate(tester, field(label), value)) return;
     await tester.enterText(field(label), value);
     await tester.pump();
   }
@@ -366,7 +369,10 @@ void main() {
         'TIN', (tester) async {
       server.record = {...server.record, 'tin': '123-456-701'};
       await pump(tester);
-      expect(tester.widget<TextFormField>(field('TIN')).controller!.text, '123-456-701');
+      expect(
+        tester.widget<TextFormField>(field('TIN')).controller!.text,
+        '123-456-701',
+      );
       await edit(tester, 'Trade name', 'Example Trading Plus');
       await tapSave(tester);
       expect(draftOf(server)['tin'], '123-456-701-00000');

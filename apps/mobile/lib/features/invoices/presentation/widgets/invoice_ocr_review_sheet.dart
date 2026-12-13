@@ -38,6 +38,9 @@ Future<OcrApplyChoice?> showOcrReviewSheet(
   required BuyerPick currentBuyer,
   required String currentNotes,
 }) => showModalBottomSheet<OcrApplyChoice>(
+  useRootNavigator: true,
+  useSafeArea: true,
+
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

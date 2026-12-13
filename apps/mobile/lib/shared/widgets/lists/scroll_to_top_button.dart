@@ -24,7 +24,15 @@ class ScrollToTopButton extends StatefulWidget {
       PositionedDirectional(
         end: 16,
         bottom: 16,
-        child: ScrollToTopButton(controller: controller),
+        // Above the floating pill where the list runs under it.
+        child: Builder(
+          builder: (context) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.paddingOf(context).bottom,
+            ),
+            child: ScrollToTopButton(controller: controller),
+          ),
+        ),
       ),
     ],
   );
@@ -60,9 +68,7 @@ class _ScrollToTopButtonState extends State<ScrollToTopButton> {
   void _update() {
     final c = widget.controller;
     final visible =
-        c.hasClients &&
-        c.positions.length == 1 &&
-        c.offset > widget.threshold;
+        c.hasClients && c.positions.length == 1 && c.offset > widget.threshold;
     if (visible != _visible) setState(() => _visible = visible);
   }
 

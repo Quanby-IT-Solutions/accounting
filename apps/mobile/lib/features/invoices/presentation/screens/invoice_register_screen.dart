@@ -26,6 +26,7 @@ import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// An action a register row may offer. Only issued electronic invoices ever
 /// offer any (AC3); each still needs its key and arrives with its ticket.
@@ -130,7 +131,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final current = _current;
     final picked = await showDateRangePicker(
       context: context,
-      initialEntryMode: DatePickerEntryMode.input,
+      initialEntryMode: DatePickerEntryMode.calendar,
       firstDate: DateTime.utc(2000),
       lastDate: today.toUtcMidnight(),
       initialDateRange: current.from == null || current.to == null
@@ -292,6 +293,18 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
 
     // Scrolls with the rows; the search and filters stay pinned above.
     // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
+    // Dates, filter chips and the count scroll away; only search stays
+    // pinned (UX-008).
+    List<Widget> filterRows(String? count) => [
+      _FilterRows(
+        filters: filters,
+        search: _search,
+        countText: count,
+        onPickPeriod: _pickPeriod,
+        onChanged: _setFilters,
+        onClear: _clearFilters,
+      ),
+    ];
     final header = <Widget>[
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'invoices'),
@@ -309,20 +322,16 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final errorState = error == null ? null : viewStateForError(error);
     List<RegisterRow>? rows;
     Widget? notice;
-    Widget pinned(Widget body, {String? count}) => Column(
+    Widget pinned(Widget body) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Filters(
           filters: filters,
           search: _search,
-          countText: count,
-          onPickPeriod: _pickPeriod,
           onOpenFilters: _openFilters,
           filterFocus: _filterFocus,
           onSearchChanged: _onSearchChanged,
           onSubmitSearch: _submitSearch,
-          onChanged: _setFilters,
-          onClear: _clearFilters,
         ),
         Expanded(child: body),
       ],
@@ -330,8 +339,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     Widget plain(Widget state) => pinned(
       ListView(
         controller: _scroll,
-        padding: _padding,
-        children: [...header, state],
+        padding: _padding(context),
+        children: [...header, ...filterRows(null), state],
       ),
     );
     if (errorState == ViewState.denied || error is RegisterNotGranted) {
@@ -367,12 +376,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     if (rows.isEmpty && live) {
       return pinned(
         RefreshIndicator(
+          color: BrandColors.accentInk(Theme.of(context).colorScheme),
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
             controller: _scroll,
-            padding: _padding,
+            padding: _padding(context),
             children: [
               ...header,
+              ...filterRows(null),
               if (filters.isDefault)
                 const AppEmptyState(
                   kind: EmptyKind.noData,
@@ -414,13 +425,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
                 ref.read(invoiceRegisterProvider.notifier).loadMore(),
           )
         : const SizedBox(height: 24);
+    final top = [...header, ...filterRows(count)];
     return pinned(
-      count: count,
       ScrollToTopButton.overlay(
         controller: _scroll,
         list: NotificationListener<ScrollNotification>(
           onNotification: live ? _onScroll : null,
           child: RefreshIndicator(
+            color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () {
               _filledFor = null;
               return ref.refresh(invoiceRegisterProvider.future);
@@ -428,12 +440,12 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
             child: ListView.builder(
               controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: _padding,
+              padding: _padding(context),
               itemCount:
-                  header.length + (notice == null ? 0 : 1) + shown.length + 1,
+                  top.length + (notice == null ? 0 : 1) + shown.length + 1,
               itemBuilder: (context, index) {
-                if (index < header.length) return header[index];
-                index -= header.length;
+                if (index < top.length) return top[index];
+                index -= top.length;
                 if (notice != null) {
                   if (index == 0) return notice;
                   index -= 1;
@@ -480,7 +492,8 @@ class _Notice extends StatelessWidget {
   );
 }
 
-const _padding = EdgeInsets.fromLTRB(16, 8, 16, AppLayout.navClearance);
+EdgeInsets _padding(BuildContext context) =>
+    EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context));
 
 List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   FilterSheetSection<Object?>(
@@ -503,18 +516,49 @@ List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   ),
 ];
 
-/// The pinned search, filter button and date chip (spec 2.3). The date chip
-/// keeps the label `Invoice dates, <period>. Change`.
+/// The pinned search and filter button (spec 2.3).
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filters,
     required this.search,
-    required this.countText,
-    required this.onPickPeriod,
     required this.onOpenFilters,
     required this.filterFocus,
     required this.onSearchChanged,
     required this.onSubmitSearch,
+  });
+
+  final RegisterFilters filters;
+  final TextEditingController search;
+  final VoidCallback onOpenFilters;
+  final FocusNode filterFocus;
+  final ValueChanged<String> onSearchChanged;
+  final ValueChanged<String> onSubmitSearch;
+
+  @override
+  Widget build(BuildContext context) => ListFilterBar(
+    search: ListSearchField(
+      controller: search,
+      labelText: 'Search',
+      hintText: 'Invoice number or buyer',
+      maxLength: 100,
+      onChanged: onSearchChanged,
+      onSubmitted: onSubmitSearch,
+      onCleared: () => onSubmitSearch(''),
+    ),
+    onOpenFilters: onOpenFilters,
+    activeFilterCount: activeFilterCount(_sections(filters)),
+    filterButtonFocusNode: filterFocus,
+  );
+}
+
+/// The date chip, active filter chips and count, which scroll with the
+/// rows. The date chip keeps the label `Invoice dates, <period>. Change`.
+class _FilterRows extends StatelessWidget {
+  const _FilterRows({
+    required this.filters,
+    required this.search,
+    required this.countText,
+    required this.onPickPeriod,
     required this.onChanged,
     required this.onClear,
   });
@@ -523,10 +567,6 @@ class _Filters extends StatelessWidget {
   final TextEditingController search;
   final String? countText;
   final VoidCallback onPickPeriod;
-  final VoidCallback onOpenFilters;
-  final FocusNode filterFocus;
-  final ValueChanged<String> onSearchChanged;
-  final ValueChanged<String> onSubmitSearch;
   final ValueChanged<RegisterFilters> onChanged;
   final VoidCallback onClear;
 
@@ -536,39 +576,52 @@ class _Filters extends StatelessWidget {
     final period = dated
         ? '${filters.from!.label} – ${filters.to!.label}'
         : 'Any date';
-    return ListFilterBar(
-      search: ListSearchField(
-        controller: search,
-        labelText: 'Search',
-        hintText: 'Invoice number or buyer',
-        maxLength: 100,
-        onChanged: onSearchChanged,
-        onSubmitted: onSubmitSearch,
-        onCleared: () => onSubmitSearch(''),
-      ),
-      onOpenFilters: onOpenFilters,
-      activeFilterCount: activeFilterCount(_sections(filters)),
-      filterButtonFocusNode: filterFocus,
-      period: ListFilterChip(
-        label: 'Dates',
-        value: dated ? period : null,
-        semanticsLabel: 'Invoice dates, $period. Change',
-        onTap: onPickPeriod,
-      ),
-      activeChips: [
-        if (filters.status case final status?)
-          ActiveFilterChip(
-            label: 'Status: ${status.label}',
-            onRemove: () => onChanged(filters.copyWith(status: () => null)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ListFilterChip(
+                label: 'Dates',
+                value: dated ? period : null,
+                semanticsLabel: 'Invoice dates, $period. Change',
+                onTap: onPickPeriod,
+              ),
+              if (filters.status case final status?)
+                ActiveFilterChip(
+                  label: 'Status: ${status.label}',
+                  onRemove: () =>
+                      onChanged(filters.copyWith(status: () => null)),
+                ),
+              if (filters.source case final source?)
+                ActiveFilterChip(
+                  label: 'Source: ${source.label}',
+                  onRemove: () =>
+                      onChanged(filters.copyWith(source: () => null)),
+                ),
+              if (!filters.isDefault || search.text.isNotEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onClear,
+                  child: const Text('Clear filters'),
+                ),
+            ],
           ),
-        if (filters.source case final source?)
-          ActiveFilterChip(
-            label: 'Source: ${source.label}',
-            onRemove: () => onChanged(filters.copyWith(source: () => null)),
-          ),
-      ],
-      onClearFilters: filters.isDefault && search.text.isEmpty ? null : onClear,
-      countText: countText,
+          if (countText != null)
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(
+                countText!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -618,33 +671,27 @@ class _RowTile extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.only(bottom: AppSpacing.s8),
       child: EntityRowTile(
+        identifier: true,
         icon: Icons.receipt_long_outlined,
         title: row.number,
-        subtitle: '$date · ${row.buyer ?? 'No buyer name'}',
-        thirdLine: branch,
+        subtitle: row.buyer ?? 'No buyer name',
+        thirdLine: [date, ?branch].join(' · '),
         amount: row.total,
         amountPrefix: 'Total ',
         status: row.statusLabel,
         semanticsLabel: summary,
         onTap: () => context.go('/invoices/${row.id}', extra: row.buyer),
-        footer: [
-          const SizedBox(height: AppSpacing.s4),
-          Wrap(
-            spacing: AppSpacing.s12,
-            runSpacing: AppSpacing.s4,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              StatusPill(row.source.label, tone: StatusTone.tag),
-              Text(
-                'Balance ${formatMoney(row.balance)}',
-                style: AppTypography.helper(theme),
-              ),
-            ],
+        tags: [StatusPill(row.source.label, tone: StatusTone.tag)],
+        amountNotes: [
+          Text(
+            'Balance ${formatMoney(row.balance)}',
+            style: AppTypography.helper(theme),
           ),
         ],
         trailing: actions.isEmpty
             ? null
             : PopupMenuButton<RowAction>(
+                useRootNavigator: true,
                 tooltip: 'Actions for invoice ${row.number}',
                 itemBuilder: (context) => [
                   for (final (action, availability) in actions)
@@ -660,7 +707,7 @@ class _RowTile extends ConsumerWidget {
                                 'DLV-1' =>
                                   'Creates a link that expires in 7 days.',
                                 'CRD-2' => 'For a returned or repriced line.',
-                                _ => 'Arrives with ${action.ticket}.',
+                                _ => 'Opens the invoice to send it by email.',
                               },
                         ),
                       ),
@@ -677,14 +724,9 @@ class _RowTile extends ConsumerWidget {
                         row.id,
                         messageOnFailure: true,
                       )
-                    : ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          behavior: SnackBarBehavior.floating,
-                          content: Text(
-                            '${action.label} arrives with ${action.ticket}.',
-                          ),
-                        ),
-                      ),
+                    // DLV-2: the invoice screen holds the send and its
+                    // confirmation.
+                    : context.go('/invoices/${row.id}', extra: row.buyer),
               ),
       ),
     );

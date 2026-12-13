@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -9,6 +10,8 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// Opens [StaffAccessScreen] from User Management; nothing without that page.
 class StaffAccessEntry extends ConsumerWidget {
@@ -73,16 +76,20 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
   Widget build(BuildContext context) {
     final access = ref.watch(accessProvider).value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Pages and branch access')),
+      appBar: const AppCompactHeader.sub(title: 'Pages and branch access'),
       body: access == null
           ? const StateView(ViewState.loading)
           : !access.grant(GrantRoutes.userManagement)
           ? const StateView(ViewState.denied)
           : switch (ref.watch(staffUsersProvider)) {
               AsyncData(:final value) => RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () => ref.refresh(staffUsersProvider.future),
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   children: _rows(value),
                 ),
               ),
@@ -136,6 +143,7 @@ class _StaffAccessScreenState extends ConsumerState<StaffAccessScreen> {
                 initials: _initials(user.name),
                 title: user.name,
                 subtitle: user.email,
+                subtitleLines: 2,
                 thirdLine: [
                   user.role.label,
                   if (user.isSuspended) 'Inactive',

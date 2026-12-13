@@ -18,6 +18,7 @@ import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// Whether [error] means the server refused (403 or 404), or the key is
 /// missing: the denied state, nothing else shown.
@@ -121,6 +122,29 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     });
   }
 
+  /// UX-003: choose the invoice, then the same request form its own screen
+  /// opens. The search typed in the sheet is put back afterwards.
+  Future<void> _pickInvoice() async {
+    final before = ref.read(creditSourceSearchProvider);
+    final search = ref.read(creditSourceSearchProvider.notifier);
+    final row = await showModalBottomSheet<RegisterRow>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => const FractionallySizedBox(
+        heightFactor: 0.9,
+        child: _InvoicePicker(),
+      ),
+    );
+    if (!mounted) return;
+    search.set(before);
+    if (row != null) {
+      context.push('/credit-memos/invoices/${row.id}/request');
+    }
+  }
+
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.vertical &&
         notification.metrics.extentAfter < 400 &&
@@ -147,6 +171,7 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     final header = <Widget>[
       DestinationActions(
         shellDestinations.firstWhere((d) => d.id == 'credit-memos'),
+        handlers: {Capability.creditMemoRequest: _pickInvoice},
       ),
       const SizedBox(height: 16),
       Text(
@@ -230,6 +255,7 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   _emptyStreak = 0;
                   return ref.refresh(creditSourceInvoicesProvider.future);
@@ -238,11 +264,11 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     16,
                     8,
                     16,
-                    AppLayout.navClearance,
+                    AppLayout.clearance(context),
                   ),
                   itemCount: itemCount,
                   itemBuilder: (context, index) {
@@ -269,9 +295,12 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
 const _maxEmptyPages = 3;
 
 class _SourceTile extends StatelessWidget {
-  const _SourceTile({required this.row});
+  const _SourceTile({required this.row, this.onTap});
 
   final RegisterRow row;
+
+  /// What tapping does; by default the invoice's histories open.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -284,17 +313,130 @@ class _SourceTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.only(bottom: AppSpacing.s8),
       child: EntityRowTile(
+        identifier: true,
         icon: Icons.receipt_long_outlined,
         title: 'Invoice ${row.number}',
-        subtitle: '$date · $buyer',
+        subtitle: buyer,
+        thirdLine: date,
         amount: row.total,
         status: row.statusLabel,
         showChevron: true,
         semanticsLabel:
             'Invoice ${row.number}, $buyer, $date, ${row.statusLabel}, '
             'total $total. Open its credit memos and refunds.',
-        onTap: open,
+        onTap: onTap ?? open,
       ),
+    );
+  }
+}
+
+/// The issued invoices a credit memo can be requested on (UX-003): the
+/// Credit Memos list's own source, without refunded ones.
+class _InvoicePicker extends ConsumerStatefulWidget {
+  const _InvoicePicker();
+
+  @override
+  ConsumerState<_InvoicePicker> createState() => _InvoicePickerState();
+}
+
+class _InvoicePickerState extends ConsumerState<_InvoicePicker> {
+  late final _search = TextEditingController(
+    text: ref.read(creditSourceSearchProvider),
+  );
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _set(String value) {
+    _debounce?.cancel();
+    ref.read(creditSourceSearchProvider.notifier).set(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sources = ref.watch(creditSourceInvoicesProvider);
+    final List<Widget> body = sources.when(
+      skipLoadingOnRefresh: false,
+      loading: () => const [AppLoadingSkeleton()],
+      error: (error, _) => [
+        if (isCreditRefusal(error))
+          const AppErrorState(ViewState.denied)
+        else
+          AppErrorState(
+            viewStateForError(error),
+            onRetry: () => ref.invalidate(creditSourceInvoicesProvider),
+          ),
+      ],
+      data: (state) {
+        final rows = [
+          for (final row in state.rows)
+            if (row.status != 'refunded') row,
+        ];
+        return [
+          if (rows.isEmpty && !state.hasMore)
+            const AppEmptyState(
+              kind: EmptyKind.noData,
+              message: 'No invoices can be credited yet.',
+            ),
+          for (final row in rows)
+            _SourceTile(row: row, onTap: () => Navigator.of(context).pop(row)),
+          if (state.hasMore)
+            TextButton(
+              onPressed: state.loadingMore
+                  ? null
+                  : () => ref
+                        .read(creditSourceInvoicesProvider.notifier)
+                        .loadMore(),
+              child: const Text('Show more invoices'),
+            ),
+        ];
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Semantics(
+            header: true,
+            child: Text('Choose an invoice', style: theme.textTheme.titleLarge),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ListSearchField(
+            controller: _search,
+            labelText: 'Search invoices',
+            hintText: 'Invoice number or buyer',
+            maxLength: 100,
+            onChanged: (value) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 400), () {
+                if (mounted) _set(value.trim());
+              });
+            },
+            onSubmitted: (value) => _set(value.trim()),
+            onCleared: () => _set(''),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            children: body,
+          ),
+        ),
+      ],
     );
   }
 }

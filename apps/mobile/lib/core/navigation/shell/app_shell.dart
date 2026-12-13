@@ -21,6 +21,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -51,8 +52,33 @@ class _AppShellState extends ConsumerState<AppShell> {
     canRequestFocus: false,
   );
 
+  final _titles = ShellTitles();
+
+  /// Whether the tab root's list is scrolled, so its title is put away
+  /// (UX-008). [_scrolledAt] is the screen it belongs to.
+  final _scrolled = ValueNotifier(false);
+  String? _scrolledAt;
+
+  /// Collapses past this offset, and only when the list is long enough to
+  /// stay scrolled once the title's height is given back to it.
+  static const _collapseAfter = 24.0;
+  static const _collapseRoom = 200.0;
+
+  bool _onScroll(ScrollNotification n, String location) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n.metrics.pixels <= 0) {
+      _scrolled.value = false;
+    } else if (n.metrics.pixels > _collapseAfter &&
+        n.metrics.maxScrollExtent > _collapseRoom) {
+      _scrolled.value = isTabRoot(location);
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _scrolled.dispose();
+    _titles.dispose();
     _focusRoot.dispose();
     super.dispose();
   }
@@ -80,9 +106,18 @@ class _AppShellState extends ConsumerState<AppShell> {
       final now = next.value;
       if (now != null && !next.isLoading) _leaveIfDenied(previous?.value, now);
     });
+    // A title set for one workspace never names a screen of another (P03).
+    ref.listen(
+      currentWorkspaceProvider.select((w) => w?.generation),
+      (_, _) => _titles.clear(),
+    );
     final access = ref.watch(accessProvider);
     final location = shellLocation(context);
     final current = access.value;
+    if (_scrolledAt != location) {
+      _scrolledAt = location;
+      _scrolled.value = false;
+    }
 
     final tabs = current == null
         ? const <Destination>[]
@@ -192,44 +227,71 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Forms and editors hide the pill (spec 2.1, U2): more room, and no
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
+    final phase = ref.watch(resumeRevalidationProvider).phase;
+    // With a form open the notice is the first thing under the status bar;
+    // otherwise the bar above (or the form's own) takes that inset.
+    final noticeOnTop = formOpen && phase == RevalidationPhase.unconfirmed;
     return Scaffold(
-      // The phase 0 pill sits in the bottom slot (the body ends above it),
-      // so no existing screen needs the 118 dp clearance yet.
-      appBar: AppCompactHeader(
-        toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
-        tabRoot: tabRoot || location == '/',
-        // A sub-screen shows its destination's name (U1).
-        title: destinationFor(location)?.label ?? 'More',
-        // A sub-screen of More shows ←, which works like system Back (U1).
-        // While a form is open on top, the form's own ← is the only one.
-        showBack: showsShellBack(location) && !formOpen,
-        refreshing:
-            (access.isLoading && current != null) ||
-            ref.watch(resumeRevalidationProvider).phase ==
-                RevalidationPhase.checking,
-      ),
+      // The body runs under the pill, so only the pill is painted over the
+      // page. Scroll views clear it with AppLayout.scrollPadding.
+      extendBody: true,
+      // A pushed form owns the only bar (UX-005).
+      appBar: formOpen
+          ? null
+          : _ShellHeader(
+              titles: _titles,
+              location: location,
+              toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
+              tabRoot: tabRoot || location == '/',
+              refreshing:
+                  (access.isLoading && current != null) ||
+                  phase == RevalidationPhase.checking,
+            ),
       body: SafeArea(
+        top: !formOpen,
+        bottom: !showNav,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _UnconfirmedAccessNotice(),
+            SafeArea(
+              top: noticeOnTop,
+              bottom: false,
+              left: false,
+              right: false,
+              child: const _UnconfirmedAccessNotice(),
+            ),
             // Always in the tree (empty off a tab root), so the page below
             // keeps its place and its state when the title comes and goes.
-            TabRootTitleSlot(location),
+            _CollapsingTitle(
+              collapsed: _scrolled,
+              child: TabRootTitleSlot(location),
+            ),
             Expanded(
               // Its own semantics container: the nested navigator's route
               // blocks the semantics of whatever is painted before it in the
               // same container, which would hide the title from screen
               // readers (WSP-1).
-              child: Semantics(
-                container: true,
-                // A new subtree per context generation: nothing built for
-                // the previous workspace survives a switch (P03).
-                child: KeyedSubtree(
-                  key: ValueKey(
-                    ref.watch(currentWorkspaceProvider)?.generation,
+              child: Builder(
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeTop: noticeOnTop,
+                  child: Semantics(
+                    container: true,
+                    // A new subtree per context generation: nothing built
+                    // for the previous workspace survives a switch (P03).
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        ref.watch(currentWorkspaceProvider)?.generation,
+                      ),
+                      child: ShellTitleScope(
+                        titles: _titles,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (n) => _onScroll(n, location),
+                          child: body,
+                        ),
+                      ),
+                    ),
                   ),
-                  child: body,
                 ),
               ),
             ),
@@ -250,6 +312,71 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
+/// The shell's bar: the location's title, or the one its screen gave.
+class _ShellHeader extends StatelessWidget implements PreferredSizeWidget {
+  const _ShellHeader({
+    required this.titles,
+    required this.location,
+    required this.toolbarHeight,
+    required this.tabRoot,
+    required this.refreshing,
+  });
+
+  final ShellTitles titles;
+  final String location;
+  final double toolbarHeight;
+  final bool tabRoot;
+  final bool refreshing;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(AppCompactHeader.topGap + toolbarHeight + 4);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: titles,
+    builder: (context, named, _) => AppCompactHeader(
+      toolbarHeight: toolbarHeight,
+      tabRoot: tabRoot,
+      title:
+          named[location] ??
+          routeTitle(location) ??
+          destinationFor(location)?.label ??
+          'More',
+      // A sub-screen shows ←, which works like system Back (U1).
+      showBack: showsShellBack(location),
+      refreshing: refreshing,
+    ),
+  );
+}
+
+/// Puts [child] away while [collapsed] is true. It stays in the tree.
+class _CollapsingTitle extends StatelessWidget {
+  const _CollapsingTitle({required this.collapsed, required this.child});
+
+  final ValueListenable<bool> collapsed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: collapsed,
+    child: child,
+    builder: (context, hidden, child) => ClipRect(
+      child: AnimatedAlign(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        alignment: Alignment.bottomCenter,
+        heightFactor: hidden ? 0 : 1,
+        child: ExcludeFocus(
+          excluding: hidden,
+          child: ExcludeSemantics(excluding: hidden, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
 /// The tab root's large title, or nothing off a tab root. The Dashboard
 /// carries today's Manila date; Invoices carries its "⋯" menu.
 class TabRootTitleSlot extends ConsumerWidget {
@@ -261,33 +388,83 @@ class TabRootTitleSlot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = tabRootTitle(location);
     if (t == null) return const SizedBox.shrink();
-    final scan =
-        location == '/invoices' &&
-        (ref.watch(accessProvider).value?.can(Capability.invoiceRegisterView) ??
-            false);
+    final menu = location == '/invoices'
+        ? _invoiceMenu(ref)
+        : const <PopupMenuEntry<String>>[];
     return AppScreenTitle(
       lead: t.lead,
       emphasis: t.emphasis,
       dateline: location == '/dashboard'
           ? manilaDateline(ref.watch(dashboardClockProvider)())
           : null,
-      trailing: scan
-          ? PopupMenuButton<String>(
+      trailing: menu.isEmpty
+          ? null
+          : PopupMenuButton<String>(
+              useRootNavigator: true,
               tooltip: 'More actions',
               icon: const Icon(Icons.more_horiz),
               onSelected: (path) => context.push(path),
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: '/invoices/scan',
-                  child: ListTile(
-                    leading: Icon(Icons.qr_code_scanner),
-                    title: Text('Scan invoice QR'),
-                  ),
-                ),
-              ],
-            )
-          : null,
+              itemBuilder: (context) => menu,
+            ),
     );
+  }
+
+  /// The Invoices "⋯" items: the destination's overflow actions, gated like
+  /// its buttons with the reason under a disabled one (UX-021), then the QR
+  /// scan.
+  List<PopupMenuEntry<String>> _invoiceMenu(WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const [];
+    final actions = shellDestinations
+        .firstWhere((d) => d.id == 'invoices')
+        .actions
+        .where((action) => action.overflow);
+    // Setup readiness is asked only for a key the user holds, as for the
+    // buttons; a blocked action still shows, disabled.
+    final readiness =
+        actions.any(
+          (action) =>
+              issuingCapabilities.contains(action.capability) &&
+              access.can(action.capability),
+        )
+        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        : IssueReadiness.notApplicable;
+    final items = <PopupMenuEntry<String>>[];
+    for (final action in actions) {
+      final availability = actionAvailability(
+        access,
+        action.capability,
+        revalidation: ref.watch(resumeRevalidationProvider),
+        readiness: readiness,
+      );
+      if (availability == ActionAvailability.hidden) continue;
+      final enabled = availability == ActionAvailability.enabled;
+      final reason = disabledReason(availability);
+      items.add(
+        PopupMenuItem(
+          value: action.route,
+          enabled: enabled,
+          child: ListTile(
+            enabled: enabled,
+            leading: Icon(action.icon),
+            title: Text(action.label),
+            subtitle: reason == null ? null : Text(reason),
+          ),
+        ),
+      );
+    }
+    if (access.can(Capability.invoiceRegisterView)) {
+      items.add(
+        const PopupMenuItem(
+          value: '/invoices/scan',
+          child: ListTile(
+            leading: Icon(Icons.qr_code_scanner),
+            title: Text('Scan invoice QR'),
+          ),
+        ),
+      );
+    }
+    return items;
   }
 }
 
@@ -480,7 +657,7 @@ class DestinationPage extends ConsumerWidget {
     if (!destination.visible(access)) return const StateView(ViewState.denied);
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: AppLayout.scrollPadding(context, const EdgeInsets.all(24)),
       children: [
         Semantics(
           header: true,
@@ -488,7 +665,7 @@ class DestinationPage extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'This screen arrives with ${destination.ticket}.',
+          'This screen is not available yet.',
           style: theme.textTheme.bodyMedium,
         ),
         DestinationActions(destination),
@@ -502,9 +679,20 @@ class DestinationPage extends ConsumerWidget {
 /// (read-only, All branches, or access being rechecked, WSP-4), hidden
 /// otherwise. Until each action's ticket lands it says when it arrives.
 class DestinationActions extends ConsumerWidget {
-  const DestinationActions(this.destination, {super.key});
+  const DestinationActions(
+    this.destination, {
+    super.key,
+    this.handlers = const {},
+    this.blocked = const {},
+  });
 
   final Destination destination;
+
+  /// What an action without a route does, by capability (UX-003).
+  final Map<String, VoidCallback> handlers;
+
+  /// Actions the screen can't run yet, with the reason shown (UX-013).
+  final Map<String, String> blocked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -523,7 +711,7 @@ class DestinationActions extends ConsumerWidget {
         : IssueReadiness.notApplicable;
     final theme = Theme.of(context);
     final shown = [
-      for (final action in destination.actions)
+      for (final action in destination.actions.where((a) => !a.overflow))
         if (actionAvailability(
               access,
               action.capability,
@@ -534,32 +722,49 @@ class DestinationActions extends ConsumerWidget {
             when availability != ActionAvailability.hidden)
           (action, availability),
     ];
-    Widget button(GatedActionSpec action, ActionAvailability availability) =>
-        (action == destination.actions.first
-        ? FilledButton.icon
-        : FilledButton.tonalIcon)(
-          onPressed: availability != ActionAvailability.enabled
-              ? null
-              : action.route != null
-              ? () => context.push(action.route!)
-              : () => ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    content: Text(
-                      '${action.label} arrives with '
-                      '${action.ticket ?? destination.ticket}.',
+    String? reasonFor(
+      GatedActionSpec action,
+      ActionAvailability availability,
+    ) => disabledReason(availability) ?? blocked[action.capability];
+    Widget button(
+      GatedActionSpec action,
+      ActionAvailability availability,
+    ) => FilledButton.icon(
+      // UX-021: only the first action is filled; the others are quiet,
+      // without looking disabled.
+      style: action == destination.actions.first
+          // UX-021: the one primary beside an overflow menu is 52 tall.
+          ? destination.actions.any((a) => a.overflow)
+                ? FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))
+                : null
+          : FilledButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              disabledBackgroundColor: Colors.transparent,
+              foregroundColor: theme.colorScheme.onSurface,
+            ),
+      onPressed:
+          availability != ActionAvailability.enabled ||
+              blocked.containsKey(action.capability)
+          ? null
+          : action.route != null
+          ? () => context.push(action.route!)
+          : () => handlers[action.capability] != null
+                ? handlers[action.capability]!()
+                : ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      content: Text('${action.label} is not available yet.'),
                     ),
                   ),
-                ),
-          icon: Icon(action.icon),
-          label: Text(action.label),
-        );
+      icon: Icon(action.icon),
+      label: Text(action.label),
+    );
     // UIUX-P4 (P2): two ready actions share one row, the main one first, so
     // the list starts higher. With a reason to show, or at large text, each
     // keeps its own line.
     final sideBySide =
         shown.length == 2 &&
-        shown.every((entry) => disabledReason(entry.$2) == null) &&
+        shown.every((entry) => reasonFor(entry.$1, entry.$2) == null) &&
         MediaQuery.textScalerOf(context).scale(1) <= 1.3;
     if (sideBySide) {
       return Padding(
@@ -579,7 +784,7 @@ class DestinationActions extends ConsumerWidget {
         for (final (action, availability) in shown) ...[
           const SizedBox(height: 12),
           button(action, availability),
-          if (disabledReason(availability) case final reason?) ...[
+          if (reasonFor(action, availability) case final reason?) ...[
             const SizedBox(height: 8),
             Text(reason, style: theme.textTheme.bodySmall),
           ],
@@ -613,9 +818,13 @@ class MoreScreen extends ConsumerWidget {
     return Material(
       type: MaterialType.transparency,
       child: RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(accessProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.s16),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.all(AppSpacing.s16),
+          ),
           children: [
             for (final section in _sections.entries)
               if (shellDestinations
@@ -689,8 +898,29 @@ class MoreScreen extends ConsumerWidget {
 /// that sub-screen is popped, which left its title and ← on the tab root
 /// (P37-N1).
 String shellLocation(BuildContext context) {
-  final router = GoRouter.of(context);
-  return router.routerDelegate.currentConfiguration.uri.path;
+  final config = GoRouter.of(context).routerDelegate.currentConfiguration;
+  // `push` leaves the configuration's URI on the screen underneath, so a
+  // pushed screen is read from its own match (UX-001).
+  final last = config.matches.isEmpty ? null : config.last;
+  return last is ImperativeRouteMatch ? last.matchedLocation : config.uri.path;
+}
+
+/// The bar's title for a screen that needs more than its destination's name
+/// (UX-001, UX-018). Screens whose title needs data set it themselves
+/// through [ShellHeading].
+String? routeTitle(String location) {
+  final parts = location.split('/').where((p) => p.isNotEmpty).toList();
+  return switch (parts) {
+    ['invoices', 'new'] => 'New invoice',
+    ['invoices', 'scan'] => 'Scan invoice QR',
+    ['invoices', _, 'collect'] => 'Collect payment',
+    ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
+    ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
+    ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
+    ['more', 'account', 'security'] => 'Security',
+    ['more', 'offline-queue', 'new'] => 'New offline draft',
+    _ => null,
+  };
 }
 
 /// Whether the shell app bar shows ← on [location] (U1, U1b): a More

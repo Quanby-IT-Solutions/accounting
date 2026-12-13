@@ -356,6 +356,7 @@ class _DowntimePaperRecordScreenState
     int? maxLength,
     int maxLines = 1,
     String? hint,
+    String? helper,
   }) => TextField(
     controller: controller,
     enabled: !ref.watch(downtimePaperRecordSendProvider).locked,
@@ -364,7 +365,12 @@ class _DowntimePaperRecordScreenState
         : null,
     maxLength: maxLength,
     maxLines: maxLines,
-    decoration: InputDecoration(labelText: label, hintText: hint),
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      helperText: helper,
+      helperMaxLines: 2,
+    ),
     onChanged: (_) {
       ref.read(downtimePaperRecordSendProvider.notifier).edit();
       // Also so the discard guard sees the input (U2).
@@ -400,7 +406,7 @@ class _DowntimePaperRecordScreenState
     if (send.phase == PaperRecordPhase.recorded) {
       final result = send.result!;
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         children: [
           Semantics(
             liveRegion: true,
@@ -474,8 +480,9 @@ class _DowntimePaperRecordScreenState
           ),
           _field(
             _time,
-            'Printed time, HH:MM (leave blank if unknown)',
-            hint: 'Unknown: the record stays date-only',
+            'Printed time',
+            hint: 'HH:MM',
+            helper: 'Leave blank if unknown: the record stays date-only.',
           ),
         ],
       ),
@@ -548,7 +555,10 @@ class _DowntimePaperRecordScreenState
         actions: actions,
         builder: (context, inline) => ListView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             for (final (i, section) in sections.indexed) ...[

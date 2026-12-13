@@ -15,6 +15,7 @@ class GatedActionSpec {
     this.icon, {
     this.ticket,
     this.route,
+    this.overflow = false,
   });
 
   final String label;
@@ -27,6 +28,9 @@ class GatedActionSpec {
   /// The screen an enabled action opens, once its ticket has built one.
   /// Without it the action only says when it arrives.
   final String? route;
+
+  /// Listed in the tab title's "⋯" menu instead of as a button (UX-021).
+  final bool overflow;
 }
 
 /// A navigation destination: its route, who may see it, and the ticket that
@@ -99,6 +103,7 @@ const shellDestinations = <Destination>[
         Icons.send,
         ticket: 'INV-6',
         route: '/invoices/new',
+        overflow: true,
       ),
     ],
   ),

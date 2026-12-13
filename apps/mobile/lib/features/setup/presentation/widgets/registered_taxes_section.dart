@@ -95,8 +95,6 @@ class RegisteredTaxesSection extends StatelessWidget {
                                 label: label,
                                 initialValue: row[key],
                                 enabled: enabled,
-                                maxLength: maxLength,
-                                helperText: 'YYYY-MM-DD',
                                 errorText:
                                     errors['registeredTaxTypes.$index.$key'],
                                 errorMaxLines: 3,

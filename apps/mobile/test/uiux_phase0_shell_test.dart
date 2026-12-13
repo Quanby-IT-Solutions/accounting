@@ -214,6 +214,28 @@ void main() {
     );
   });
 
+  testWidgets('the body runs under the pill, with no bar behind it', (
+    tester,
+  ) async {
+    await pump(tester, '/dashboard');
+
+    final scaffold = tester.widget<Scaffold>(
+      find.ancestor(
+        of: find.byType(FloatingPillBottomNav),
+        matching: find.byType(Scaffold),
+      ),
+    );
+    // No wrapper around the pill, so nothing opaque spans the width.
+    expect(scaffold.extendBody, isTrue);
+    expect(scaffold.bottomNavigationBar, isA<FloatingPillBottomNav>());
+
+    // The page reaches under the pill and is told how much it covers.
+    final page = find.text('Dashboard page');
+    final covered = MediaQuery.paddingOf(tester.element(page)).bottom;
+    expect(covered, tester.getSize(find.byType(FloatingPillBottomNav)).height);
+    expect(covered, greaterThan(0));
+  });
+
   testWidgets('tapping a tab still navigates', (tester) async {
     final router = await pump(tester, '/dashboard');
     await tester.tap(inNav(find.text('Credit Memos')));

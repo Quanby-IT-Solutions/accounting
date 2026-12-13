@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The pinned bar above a long list (list UX spec, section 3.1): the
 /// search field first, then optional extra rows (tabs, switches), a
@@ -194,6 +195,8 @@ Future<({T? value})?> showListFilterSheet<T>(
   required T? selected,
   required List<(T?, String)> options,
 }) => showModalBottomSheet<({T? value})>(
+  useRootNavigator: true,
+  useSafeArea: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
@@ -287,7 +290,10 @@ class ListSearchField extends StatelessWidget {
           border: border,
           enabledBorder: border,
           focusedBorder: border.copyWith(
-            borderSide: BorderSide(color: colors.primary, width: 2),
+            borderSide: BorderSide(
+              color: BrandColors.accentInk(colors),
+              width: 2,
+            ),
           ),
           suffixIcon: value.text.isEmpty
               ? null

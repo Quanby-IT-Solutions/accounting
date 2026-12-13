@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,8 @@ import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 final _amount = RegExp(r'^\d{1,14}(\.\d{1,2})?$');
 
@@ -277,6 +280,7 @@ class _ProductsServicesScreenState
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   setState(_chunks.reset);
                   return ref.refresh(catalogProvider.future);
@@ -285,7 +289,10 @@ class _ProductsServicesScreenState
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   itemCount: header.length + shown.length + 1,
                   itemBuilder: (context, index) {
                     if (index < header.length) return header[index];
@@ -556,13 +563,13 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ? widget.newTypes
         : {saved.type, ...widget.newTypes}.toList();
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'item',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add item' : 'Item'),
+        title: saved == null ? 'Add item' : 'Item',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,
@@ -577,7 +584,14 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
                     : saved == null
                     ? 'Add item'
                     : 'Save item',
-                onPrimary: canEdit ? _save : null,
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null
                     ? null
                     : archived

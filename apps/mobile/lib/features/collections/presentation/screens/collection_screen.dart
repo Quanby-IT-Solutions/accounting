@@ -1,3 +1,5 @@
+import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +15,7 @@ import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _deniedMessage =
     'Your account can’t take collections on this invoice in this '
@@ -237,13 +240,18 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Collect payment',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Collect payment',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -262,6 +270,8 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
                 'Withholding on the invoice',
                 formatMoney(invoice.withholding),
               ),
+              if (balanceAdjustment(invoice) case final adjustment?)
+                _Fact(adjustmentLabel, adjustment),
               _Fact('Balance due', formatMoney(invoice.balance), strong: true),
               const SizedBox(height: 4),
               Text('Collections recorded', style: theme.textTheme.labelLarge),
@@ -447,7 +457,10 @@ class _Recorded extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      ),
       children: [
         Semantics(
           header: true,

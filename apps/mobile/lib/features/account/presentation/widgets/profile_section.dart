@@ -18,7 +18,7 @@ const _labels = <String, (String, String?, TextInputType)>{
   'phoneNumber': ('Phone number', null, TextInputType.phone),
   'address': ('Address', null, TextInputType.streetAddress),
   'nationality': ('Nationality', null, TextInputType.text),
-  'birthdate': ('Birth date', 'YYYY-MM-DD', TextInputType.datetime),
+  'birthdate': ('Birth date', '', TextInputType.datetime),
   'gender': ('Gender', null, TextInputType.text),
 };
 
@@ -162,9 +162,7 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
               label: _labels[key]!.$1,
               controller: _text[key]!,
               enabled: enabled,
-              helperText: _labels[key]!.$2,
               errorText: _errors[key],
-              clearable: true,
               lastDate: DateTime.now(),
               onChanged: (_) => _edited(key),
             )

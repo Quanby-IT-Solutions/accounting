@@ -22,6 +22,8 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/services/api/session_interceptor.dart';
 
+import 'support/date_field.dart';
+
 /// A 1x1 PNG, so previews decode.
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -231,7 +233,7 @@ void main() {
 
   Finder field(String label) => find.widgetWithText(TextFormField, label);
   String textOf(WidgetTester tester, String label) =>
-      tester.widget<TextFormField>(field(label)).controller!.text;
+      fieldValue(tester, field(label));
 
   Future<void> tap(WidgetTester tester, String text) async {
     await tester.ensureVisible(find.text(text));
@@ -240,6 +242,7 @@ void main() {
   }
 
   Future<void> edit(WidgetTester tester, String label, String value) async {
+    if (await setDate(tester, field(label), value)) return;
     await tester.enterText(field(label), value);
     await tester.pump();
   }

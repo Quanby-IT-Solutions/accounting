@@ -1,3 +1,5 @@
+import 'package:mobile/core/format/trim_number.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +22,7 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
@@ -43,11 +46,11 @@ Map<String, String> validateTaxDraft(Map<String, String> draft) {
     errors['rate'] = 'Rate must be a valid non-negative percentage.';
   }
   if (!_realDate(v('effectiveFrom'))) {
-    errors['effectiveFrom'] = 'Enter the effective-from date as YYYY-MM-DD.';
+    errors['effectiveFrom'] = 'Pick the effective-from date.';
   }
   final to = v('effectiveTo');
   if (to.isNotEmpty && !_realDate(to)) {
-    errors['effectiveTo'] = 'Enter the effective-to date as YYYY-MM-DD.';
+    errors['effectiveTo'] = 'Pick the effective-to date.';
   } else if (to.isNotEmpty &&
       errors['effectiveFrom'] == null &&
       to.compareTo(v('effectiveFrom')) <= 0) {
@@ -106,9 +109,10 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     final taxes = ref.watch(taxSettingsProvider);
     return switch (taxes) {
       AsyncData(:final value) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: () => ref.refresh(taxSettingsProvider.future),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           children: _content(value, availability, theme),
         ),
       ),
@@ -178,14 +182,18 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   Widget _row(TaxConfiguration tax) => EntityRowTile(
     title: '${tax.code} · ${tax.name}',
     subtitle: tax.taxType,
-    figure: '${tax.rate}%',
+    figure: '${formatTrimmed(tax.rate)}%',
     status: tax.active ? 'Active' : tax.status,
     statusTone: tax.active ? StatusTone.info : StatusTone.neutral,
     footer: [
       if (tax.isDefault)
-        const Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: StatusPill('Default', tone: StatusTone.tag),
+        const Padding(
+          // Clear of the status pill above it (UX-019).
+          padding: EdgeInsets.only(top: 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: StatusPill('Default', tone: StatusTone.tag),
+          ),
         ),
     ],
     onTap: () => _open(tax),
@@ -196,7 +204,7 @@ const _textFields = <(String, String, TextInputType)>[
   ('code', 'Tax code', TextInputType.text),
   ('name', 'Tax name', TextInputType.text),
   ('rate', 'Rate (%)', TextInputType.numberWithOptions(decimal: true)),
-  ('effectiveFrom', 'Effective from (YYYY-MM-DD)', TextInputType.datetime),
+  ('effectiveFrom', 'Effective from', TextInputType.datetime),
   ('effectiveTo', 'Effective to (optional)', TextInputType.datetime),
   ('discountVatRule', 'Discount VAT rule', TextInputType.text),
   ('taxNotes', 'Notes', TextInputType.multiline),
@@ -444,13 +452,13 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'tax code',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add tax code' : 'Tax code'),
+        title: saved == null ? 'Add tax code' : 'Tax code',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,
@@ -470,7 +478,9 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                     : saved == null
                     ? 'Add tax code'
                     : 'Save tax code',
-                onPrimary: canEdit ? _save : null,
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null
                     ? null
                     : saved.active

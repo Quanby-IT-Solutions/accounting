@@ -19,6 +19,8 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
+import 'support/date_field.dart';
+
 const _record = {
   'id': 'c1',
   'referenceNo': 'CP-2026-0001',
@@ -193,12 +195,13 @@ void main() {
 
   Finder field(String label) => find.widgetWithText(TextFormField, label);
   String textOf(WidgetTester tester, String label) =>
-      tester.widget<TextFormField>(field(label)).controller!.text;
+      fieldValue(tester, field(label));
   FilledButton saveButton(WidgetTester tester) => tester.widget<FilledButton>(
     find.widgetWithText(FilledButton, 'Save company profile'),
   );
 
   Future<void> edit(WidgetTester tester, String label, String value) async {
+    if (await setDate(tester, field(label), value)) return;
     await tester.enterText(field(label), value);
     await tester.pump();
   }

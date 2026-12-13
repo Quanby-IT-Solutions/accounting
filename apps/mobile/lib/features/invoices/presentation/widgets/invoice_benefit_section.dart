@@ -128,9 +128,6 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
                 readOnly: locked,
                 clearable: true,
                 lastDate: DateTime.now(),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
-                ],
                 onChanged: (value) => draft.setBenefitText(field.key, value),
               )
             else

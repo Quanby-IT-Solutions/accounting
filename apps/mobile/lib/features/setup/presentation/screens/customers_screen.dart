@@ -1,3 +1,5 @@
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +22,8 @@ import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
 /// sending. The server checks them again (SET-7 AC1); its answer wins.
@@ -231,6 +235,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   setState(_chunks.reset);
                   return ref.refresh(customersProvider.future);
@@ -239,7 +244,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   itemCount: header.length + shown.length + 1,
                   itemBuilder: (context, index) {
                     if (index < header.length) return header[index];
@@ -275,9 +283,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         subtitle: tin.isEmpty
             ? customer.customerNo
             : '${customer.customerNo} · $tin',
-        thirdLine:
-            '${customer.type} · AR: ${customer.arStatus} · '
-            'Credit limit ${customer.creditLimit}',
+        thirdLine: '${customer.type} · AR: ${customer.arStatus}',
         status: !customer.active
             ? customer.status
             : customer.protected
@@ -285,6 +291,19 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             : null,
         statusTone: StatusTone.tag,
         footer: [
+          // On its own line, never cut short (UX-016).
+          Padding(
+            padding: EdgeInsets.only(
+              left: MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0 : 56,
+              top: 2,
+            ),
+            child: Text(
+              customer.creditLimit.isEmpty
+                  ? 'No credit limit'
+                  : 'Credit limit ${formatMoney(customer.creditLimit)}',
+              style: AppTypography.helper(Theme.of(context)),
+            ),
+          ),
           if (customer.protected && !customer.active)
             const Align(
               alignment: AlignmentDirectional.centerEnd,
@@ -514,13 +533,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       if (_protected) ...['customerNo', 'name'],
     };
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'customer',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add customer' : 'Customer'),
+        title: saved == null ? 'Add customer' : 'Customer',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,
@@ -535,7 +554,14 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     : saved == null
                     ? 'Add customer'
                     : 'Save customer',
-                onPrimary: canEdit ? _save : null,
+                status: saved == null
+                    ? null
+                    : _guardDirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved',
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null || _protected
                     ? null
                     : saved.active

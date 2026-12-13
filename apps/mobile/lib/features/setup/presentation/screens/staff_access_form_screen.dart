@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// One staff member's assigned branch and page checklist (SET-10, M23).
 class StaffAccessFormScreen extends ConsumerStatefulWidget {
@@ -57,7 +59,7 @@ class _StaffAccessFormScreenState extends ConsumerState<StaffAccessFormScreen> {
     final access = ref.watch(accessProvider).value;
     final provider = staffAccessUserProvider(widget.userId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Pages and branch')),
+      appBar: const AppCompactHeader.sub(title: 'Pages and branch'),
       body: access == null
           ? const StateView(ViewState.loading)
           : !access.grant(GrantRoutes.userManagement)
@@ -263,7 +265,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: canEdit && branches.hasValue
+              onPressed: canEdit && branches.hasValue && _dirty
                   ? () => _save(branches.requireValue)
                   : null,
               child: Text(_busy ? 'Saving…' : 'Save access'),
@@ -295,7 +297,7 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         actions: footer,
         // Not lazy: the whole checklist is laid out and read in order.
         builder: (context, inline) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             Column(
@@ -356,9 +358,9 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
                   : null,
               enabled: page.route == dashboardPage ? true : null,
               fillColor: page.route == dashboardPage
-                  ? WidgetStatePropertyAll(colors.primary)
+                  ? WidgetStatePropertyAll(BrandColors.accentInk(colors))
                   : null,
-              checkColor: page.route == dashboardPage ? colors.onPrimary : null,
+              checkColor: page.route == dashboardPage ? colors.surface : null,
               value: _pages.contains(page.route),
               onChanged: canEdit && page.route != dashboardPage
                   ? (on) => setState(() {

@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -427,9 +428,12 @@ void main() {
         );
         final fill = button.style!.backgroundColor!.resolve({})!;
         final text = button.style!.foregroundColor!.resolve({})!;
-        expect(text, colors.onPrimary);
+        // UX-AUDIT (PR #48 theme): the dark brand hero is the deep forest, so
+        // the card and ink come from the theme, not primary/onPrimary.
+        final (card, ink) = BrandColors.hero(colors);
+        expect(text, ink);
         // The fill is a wash of the card's own colour, not a second surface.
-        final shown = Color.alphaBlend(fill, colors.primary);
+        final shown = Color.alphaBlend(fill, card);
         expect(_contrast(text, shown), greaterThanOrEqualTo(4.5));
         expect(
           tester
@@ -458,14 +462,18 @@ void main() {
       }
     });
 
-    test('a dialog’s title is the heading face, on the surface', () {
+    test('a dialog’s title is the heading face, on its surface', () {
       for (final theme in [_light, _dark]) {
         final dialog = theme.dialogTheme;
-        expect(dialog.backgroundColor, theme.colorScheme.surface);
+        // UX-AUDIT: dark dialogs sit on surfaceContainerHigh.
+        final surface = theme.brightness == Brightness.dark
+            ? theme.colorScheme.surfaceContainerHigh
+            : theme.colorScheme.surface;
+        expect(dialog.backgroundColor, surface);
         expect(dialog.titleTextStyle!.fontFamily, 'Parkinsans');
         expect(dialog.titleTextStyle!.fontWeight, FontWeight.w700);
         expect(
-          _contrast(dialog.contentTextStyle!.color!, theme.colorScheme.surface),
+          _contrast(dialog.contentTextStyle!.color!, surface),
           greaterThanOrEqualTo(4.5),
         );
       }

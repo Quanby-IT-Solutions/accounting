@@ -128,7 +128,7 @@ class StateView extends StatelessWidget {
     final loading = state == ViewState.loading;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(24)),
         child: Semantics(
           liveRegion: true,
           container: true,

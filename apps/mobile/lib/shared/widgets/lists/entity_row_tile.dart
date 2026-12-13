@@ -25,7 +25,25 @@ class EntityRowTile extends StatelessWidget {
     this.footer = const [],
     this.foreground,
     this.figure,
+    this.identifier = false,
+    this.subtitleLines = 1,
+    this.tags = const [],
+    this.amountNotes = const [],
   });
+
+  /// Lines the subtitle may take, for a long email (UX-017).
+  final int subtitleLines;
+
+  /// The title is a number that tells rows apart (UX-002): it gets the full
+  /// line, scaled down rather than cut, and the status and amount move to a
+  /// row under the text.
+  final bool identifier;
+
+  /// With [identifier]: pills beside the status.
+  final List<Widget> tags;
+
+  /// With [identifier]: lines under the amount, such as the balance.
+  final List<Widget> amountNotes;
 
   final String title;
   final String? subtitle;
@@ -60,6 +78,9 @@ class EntityRowTile extends StatelessWidget {
   /// A right-column figure that is not money (a tax rate).
   final String? figure;
 
+  static bool _large(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) > 1.2;
+
   /// The most the amount and status column takes.
   static const double _figuresWidth = 140;
 
@@ -67,7 +88,7 @@ class EntityRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final twoLine = subtitle != null || thirdLine != null;
+    final twoLine = identifier || subtitle != null || thirdLine != null;
     final money = amount;
     final state = status;
     // Large text: amount and status go under the title, and the icon goes.
@@ -77,7 +98,7 @@ class EntityRowTile extends StatelessWidget {
         AmountText(
           money,
           prefix: amountPrefix,
-          alignment: stacked
+          alignment: stacked && !identifier
               ? AlignmentDirectional.centerStart
               : AlignmentDirectional.centerEnd,
         ),
@@ -86,18 +107,41 @@ class EntityRowTile extends StatelessWidget {
         const SizedBox(height: AppSpacing.s4),
       if (state != null) StatusPill(state, tone: statusTone),
     ];
-    final titleText = Text(
-      title,
-      maxLines: stacked ? 3 : 1,
-      overflow: TextOverflow.ellipsis,
-      style: AppTypography.rowTitle(theme).copyWith(color: foreground),
-    );
+    final Widget titleText = identifier
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              style: AppTypography.rowTitle(theme).copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          )
+        : Text(
+            title,
+            maxLines: stacked ? 3 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.rowTitle(theme).copyWith(color: foreground),
+          );
     final lines = [
-      for (final line in [subtitle, thirdLine])
+      for (final (index, line) in [subtitle, thirdLine].indexed)
         if (line != null)
           Text(
             line,
-            maxLines: stacked ? 3 : 1,
+            // An identifier row's last line holds the date and branch,
+            // which are never cut short.
+            maxLines: stacked
+                ? 3
+                : identifier && (index == 1 || _large(context))
+                ? 2
+                : index == 0
+                ? subtitleLines
+                : 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.helper(theme),
           ),
@@ -115,7 +159,7 @@ class EntityRowTile extends StatelessWidget {
     bool cut(double width) {
       if (stacked || figures.isEmpty || lines.isEmpty) return false;
       final painter = TextPainter(
-        text: TextSpan(text: title, style: titleText.style),
+        text: TextSpan(text: title, style: AppTypography.rowTitle(theme)),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: 1,
@@ -169,9 +213,10 @@ class EntityRowTile extends StatelessWidget {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, box) {
-                      // UIUX-P4 (P1): a long name (an invoice number) is
-                      // never cut by the amount beside it.
-                      final titleFirst = cut(box.maxWidth);
+                      // UIUX-P4 (P1): a long name is never cut by the amount
+                      // beside it. Identifier rows (UX-002) already give the
+                      // title the whole line.
+                      final titleFirst = !identifier && cut(box.maxWidth);
                       final text = Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -195,11 +240,14 @@ class EntityRowTile extends StatelessWidget {
                             )
                           else ...[
                             ...lines,
-                            if (stacked) ...figures,
+                            if (stacked && !identifier) ...figures,
                           ],
                         ],
                       );
-                      if (stacked || titleFirst || figures.isEmpty) {
+                      if (identifier ||
+                          stacked ||
+                          titleFirst ||
+                          figures.isEmpty) {
                         return text;
                       }
                       return Row(
@@ -221,6 +269,34 @@ class EntityRowTile extends StatelessWidget {
                   ),
               ],
             ),
+            if (identifier) ...[
+              const SizedBox(height: AppSpacing.s8),
+              // Wraps the amount under the pills when both can't share a line.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: AppSpacing.s12,
+                runSpacing: AppSpacing.s8,
+                children: [
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      if (state != null) StatusPill(state, tone: statusTone),
+                      ...tags,
+                    ],
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (money != null) figures.first,
+                      ...amountNotes,
+                    ],
+                  ),
+                ],
+              ),
+            ],
             ...footer,
           ],
         ),

@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -197,9 +198,11 @@ class _InvoiceScanScreenState extends ConsumerState<InvoiceScanScreen> {
 
     final title = Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      child: Semantics(
-        header: true,
-        child: Text('Scan invoice QR', style: theme.textTheme.headlineSmall),
+      child: ShellHeading(
+        child: Semantics(
+          header: true,
+          child: Text('Scan invoice QR', style: theme.textTheme.headlineSmall),
+        ),
       ),
     );
     // REL-2: with large text or the keyboard up there may be too little

@@ -335,10 +335,10 @@ void main() {
       tester,
     ) async {
       await pump(tester, access: _access(readOnly: true));
-      final button = tester.widget<FilledButton>(
+      final button = tester.widget<OutlinedButton>(
         find.ancestor(
           of: find.text('Create buyer link'),
-          matching: find.byType(FilledButton),
+          matching: find.byType(OutlinedButton),
         ),
       );
       expect(button.onPressed, isNull);

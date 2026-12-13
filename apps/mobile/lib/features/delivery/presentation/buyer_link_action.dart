@@ -116,8 +116,8 @@ class BuyerLinkButton extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.tonalIcon(
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed:
               availability != ActionAvailability.enabled || state.creating
               ? null
@@ -178,6 +178,9 @@ Future<void> createAndShowBuyerLink(
     return;
   }
   await showModalBottomSheet<void>(
+    useRootNavigator: true,
+    useSafeArea: true,
+
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

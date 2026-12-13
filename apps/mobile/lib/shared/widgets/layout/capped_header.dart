@@ -94,3 +94,23 @@ class _ViewHeightBuilderState extends State<ViewHeightBuilder>
     KeyedSubtree(key: _child, child: widget.child),
   );
 }
+
+/// Hides [child] while the keyboard is up, so a pinned footer keeps only its
+/// primary action (UX-001). The words stay readable to a screen reader.
+class HiddenWithKeyboard extends StatelessWidget {
+  const HiddenWithKeyboard({super.key, required this.child, this.label});
+
+  final Widget child;
+
+  /// What a screen reader hears while [child] is hidden.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => ViewHeightBuilder(
+    child: child,
+    builder: (context, _, child) =>
+        MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0
+        ? Semantics(label: label, child: const SizedBox.shrink())
+        : child,
+  );
+}

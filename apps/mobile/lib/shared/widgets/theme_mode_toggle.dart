@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// A simple switch widget for toggling between light and dark mode.
 ///
@@ -25,7 +26,7 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.light_mode,
             size: 18,
             color: !isDark
-                ? Theme.of(context).colorScheme.primary
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
                 : Theme.of(
                     context,
                   ).colorScheme.onSurface.withValues(alpha: 0.5),
@@ -46,7 +47,7 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.dark_mode,
             size: 18,
             color: isDark
-                ? Theme.of(context).colorScheme.primary
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
                 : Theme.of(
                     context,
                   ).colorScheme.onSurface.withValues(alpha: 0.5),
@@ -312,49 +313,55 @@ class ThemeModeListTile extends ConsumerWidget {
     ThemeMode currentMode,
   ) {
     showModalBottomSheet<void>(
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
       context: context,
       builder: (BuildContext context) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Select Theme Mode',
-                  style: Theme.of(context).textTheme.titleLarge,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'Select Theme Mode',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              ),
-              const Divider(height: 0.5, thickness: 0.5),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.system,
-                'System',
-                'Follow device settings',
-                Icons.brightness_auto,
-                currentMode == ThemeMode.system,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.light,
-                'Light',
-                'Always use light theme',
-                Icons.light_mode,
-                currentMode == ThemeMode.light,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.dark,
-                'Dark',
-                'Always use dark theme',
-                Icons.dark_mode,
-                currentMode == ThemeMode.dark,
-              ),
-              const SizedBox(height: 8),
-            ],
+                const Divider(height: 0.5, thickness: 0.5),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.system,
+                  'System',
+                  'Follow device settings',
+                  Icons.brightness_auto,
+                  currentMode == ThemeMode.system,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.light,
+                  'Light',
+                  'Always use light theme',
+                  Icons.light_mode,
+                  currentMode == ThemeMode.light,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.dark,
+                  'Dark',
+                  'Always use dark theme',
+                  Icons.dark_mode,
+                  currentMode == ThemeMode.dark,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
@@ -373,7 +380,10 @@ class ThemeModeListTile extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
-      leading: Icon(icon, color: isSelected ? colorScheme.primary : null),
+      leading: Icon(
+        icon,
+        color: isSelected ? BrandColors.accentInk(colorScheme) : null,
+      ),
       title: Text(
         title,
         style: TextStyle(
@@ -382,7 +392,7 @@ class ThemeModeListTile extends ConsumerWidget {
       ),
       subtitle: Text(subtitle),
       trailing: isSelected
-          ? Icon(Icons.check_circle, color: colorScheme.primary)
+          ? Icon(Icons.check_circle, color: BrandColors.accentInk(colorScheme))
           : null,
       onTap: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(mode);

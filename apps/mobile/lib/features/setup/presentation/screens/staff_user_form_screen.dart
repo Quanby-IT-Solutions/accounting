@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -323,7 +324,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: canEdit ? _save : null,
+              onPressed: canEdit && (user == null || _dirty) ? _save : null,
               child: Text(
                 _busy
                     ? 'Saving…'
@@ -404,12 +405,12 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     return UnsavedChangesGuard(
       dirty: canEdit && _dirty,
       child: Scaffold(
-        appBar: AppBar(title: Text(user == null ? 'Add user' : 'User')),
+        appBar: AppCompactHeader.sub(title: user == null ? 'Add user' : 'User'),
         body: ActionFooterLayout(
           actions: footer,
           // Not lazy: a field scrolled away must keep its place.
           builder: (context, inline) => ListView(
-            padding: const EdgeInsets.all(16),
+            padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               Column(

@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:mobile/core/format/trim_number.dart';
+import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +30,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The label every draft preview carries (AC5).
 const draftNotIssued = 'DRAFT – NOT ISSUED';
@@ -78,26 +82,37 @@ class InvoiceDetailScreen extends ConsumerWidget {
         // edit, or an issued invoice's buyer link (DLV-1).
         final actions = <Widget>[
           if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
-          if (shareable &&
-              actionAvailability(access, Capability.invoiceDeliverySend) !=
-                  ActionAvailability.hidden)
-            BuyerLinkButton(invoiceId: invoice.id),
           // COL-1: an issued charge invoice with a balance takes a
           // collection; the form reads the balance fresh again.
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
             CollectPaymentButton(invoiceId: invoice.id),
+          if (shareable &&
+              actionAvailability(access, Capability.invoiceDeliverySend) !=
+                  ActionAvailability.hidden)
+            BuyerLinkButton(invoiceId: invoice.id),
+        ];
+        // UX-009: stacked actions never touch.
+        final spaced = [
+          for (final (index, action) in actions.indexed) ...[
+            if (index > 0) const SizedBox(height: 12),
+            action,
+          ],
         ];
         return ActionFooterLayout(
-          actions: actions,
+          actions: spaced,
           builder: (context, inline) => RefreshIndicator(
+            color: BrandColors.accentInk(Theme.of(context).colorScheme),
             onRefresh: () async {
               ref.invalidate(invoiceDocumentsProvider(id));
               final _ = await ref.refresh(invoiceDetailProvider(id).future);
             },
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              padding: AppLayout.scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              ),
               children: [
                 _Hero(invoice: invoice, buyerHint: buyerHint),
                 // INV-8: why a posted invoice can't be edited.
@@ -161,11 +176,15 @@ class _Hero extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Invoice ${invoice.number}',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              location: '/invoices/${invoice.id}',
+              title: 'Invoice ${invoice.number}',
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Invoice ${invoice.number}',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -229,6 +248,8 @@ class _Facts extends StatelessWidget {
         if (invoice.withholding != '0.00')
           ('Withholding tax', formatMoney(invoice.withholding)),
         ('Paid', formatMoney(invoice.paidShown)),
+        if (balanceAdjustment(invoice) case final adjustment?)
+          (adjustmentLabel, adjustment),
       ])
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -260,7 +281,7 @@ class _Lines extends StatelessWidget {
           child: _Row(
             '${line.lineNo}. '
             '${line.description.isEmpty ? 'Item' : line.description}'
-            ' (${line.quantity} × ${formatMoney(line.unitPrice)})',
+            ' (${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)})',
             formatMoney(line.netAmount),
           ),
         ),
@@ -601,9 +622,9 @@ class PdfViewerScreen extends ConsumerWidget {
         ? 'draft-invoice-$invoiceId.pdf'
         : 'invoice-$invoiceId-${documentId!.substring(0, 8)}.pdf';
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: BackButton(onPressed: back),
-        title: Text(title),
+        title: title,
         actions: [
           if (ready != null) ...[
             IconButton(
@@ -765,7 +786,7 @@ class _PdfPagesState extends ConsumerState<PdfPages> {
     return ColoredBox(
       color: theme.colorScheme.surfaceContainerLow,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: AppLayout.scrollPadding(context, const EdgeInsets.all(16)),
         itemCount: _pages.length + (_done ? 0 : 1),
         itemBuilder: (context, index) {
           if (index == _pages.length) {

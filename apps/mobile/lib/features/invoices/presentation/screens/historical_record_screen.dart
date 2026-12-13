@@ -1,3 +1,4 @@
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 /// INV-14: the historical mode of the invoice editor.
 
@@ -140,24 +143,6 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
     super.dispose();
   }
 
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final initial = DateTime.tryParse(_date.text.trim()) ?? now;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial.isAfter(now) ? now : initial,
-      firstDate: DateTime(2000),
-      lastDate: now,
-    );
-    if (picked == null || !mounted) return;
-    final text =
-        '${picked.year.toString().padLeft(4, '0')}-'
-        '${picked.month.toString().padLeft(2, '0')}-'
-        '${picked.day.toString().padLeft(2, '0')}';
-    _date.text = text;
-    _record.setOriginalDate(text);
-  }
-
   void _startOver() {
     _date.clear();
     _record.startOver();
@@ -191,7 +176,10 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
           actions: [if (!unknown) save(footer: true)],
           builder: (context, inline) => ListView(
             key: ValueKey('historical-form-$_generation'),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            padding: AppLayout.scrollPadding(
+              context,
+              const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            ),
             children: [
               Semantics(
                 header: true,
@@ -210,11 +198,7 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _EvidenceSection(
-                        controller: _record,
-                        date: _date,
-                        onPickDate: _pickDate,
-                      ),
+                      _EvidenceSection(controller: _record, date: _date),
                       const SizedBox(height: 16),
                       _SourceCustomerSection(controller: _record),
                       const SizedBox(height: 16),
@@ -284,15 +268,10 @@ class _SourceCustomerSection extends StatelessWidget {
 }
 
 class _EvidenceSection extends StatelessWidget {
-  const _EvidenceSection({
-    required this.controller,
-    required this.date,
-    required this.onPickDate,
-  });
+  const _EvidenceSection({required this.controller, required this.date});
 
   final HistoricalRecordController controller;
   final TextEditingController date;
-  final VoidCallback onPickDate;
 
   @override
   Widget build(BuildContext context) {
@@ -331,19 +310,12 @@ class _EvidenceSection extends StatelessWidget {
           ),
           onChanged: controller.setOriginalInvoiceNo,
         ),
-        TextField(
-          key: const ValueKey('historical-original-date'),
+        CalendarDateField(
+          label: 'Original invoice date *',
+          fieldKey: const ValueKey('historical-original-date'),
           controller: date,
-          keyboardType: TextInputType.datetime,
-          decoration: InputDecoration(
-            labelText: 'Original invoice date *',
-            hintText: 'YYYY-MM-DD',
-            suffixIcon: IconButton(
-              tooltip: 'Pick the date',
-              icon: const Icon(Icons.calendar_today_outlined),
-              onPressed: onPickDate,
-            ),
-          ),
+          firstDate: DateTime(2000),
+          lastDate: DateTime.now(),
           onChanged: controller.setOriginalDate,
         ),
         DropdownButtonFormField<HistoricalSellerVat>(
@@ -674,12 +646,15 @@ class HistoricalSavedView extends StatelessWidget {
     String confirmed(bool value) => value ? 'Confirmed' : 'Unconfirmed';
     return ListView(
       key: const ValueKey('historical-saved'),
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      ),
       children: [
         Icon(
           Icons.inventory_2_outlined,
           size: 48,
-          color: theme.colorScheme.primary,
+          color: BrandColors.accentInk(theme.colorScheme),
         ),
         const SizedBox(height: 12),
         Semantics(

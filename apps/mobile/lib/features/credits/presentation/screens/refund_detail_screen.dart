@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -13,6 +14,7 @@ import 'package:mobile/features/credits/presentation/screens/credit_memos_screen
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _refusedMessage =
     'This refund is not in your current workspace, or your account does not '
@@ -104,8 +106,12 @@ class _RefundDetail extends ConsumerWidget {
       ('Method', refund.methodLabel),
       ('Amount', formatMoney(refund.amount)),
       ('Source invoice', refund.sourceInvoiceNo),
-      if (refund.linkedReturnRef != null)
-        ('Credit memo', refund.linkedReturnRef!),
+      if (memoNumberFor(
+            ref.watch(invoiceCreditMemosProvider(invoiceId)).value,
+            refund.linkedReturnRef,
+          )
+          case final memoNo?)
+        ('Credit memo', memoNo),
       ('Reason', refund.reason),
       ('Requested', requested == null ? '—' : formatManilaInstant(requested)),
     ];
@@ -119,13 +125,20 @@ class _RefundDetail extends ConsumerWidget {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Refund ${refund.refundNo}',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            location: '/credit-memos/invoices/$invoiceId/refunds/${refund.id}',
+            title: 'Refund ${refund.refundNo}',
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Refund ${refund.refundNo}',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 12),

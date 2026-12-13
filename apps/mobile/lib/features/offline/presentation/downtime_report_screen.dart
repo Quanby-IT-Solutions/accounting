@@ -18,6 +18,7 @@ import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'downtime_report_screen.g.dart';
 
@@ -133,7 +134,7 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
     );
     final picked = await showDateRangePicker(
       context: context,
-      initialEntryMode: DatePickerEntryMode.input,
+      initialEntryMode: DatePickerEntryMode.calendar,
       firstDate: DateTime.utc(2000),
       lastDate: today.toUtcMidnight(),
       initialDateRange: DateTimeRange(
@@ -256,9 +257,13 @@ class _DowntimeReportScreenState extends ConsumerState<DowntimeReportScreen> {
     final periodText = '${filters.from.label} – ${filters.to.label}';
 
     return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () => ref.refresh(downtimeReportProvider.future),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Material(
             color: theme.colorScheme.surfaceContainer,

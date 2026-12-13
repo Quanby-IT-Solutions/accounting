@@ -1,3 +1,6 @@
+import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/core/format/trim_number.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +24,7 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 const _refusedMessage =
     'This invoice’s credits are not in your current workspace, or your '
@@ -102,15 +106,23 @@ class InvoiceCreditsScreen extends ConsumerWidget {
           ),
       ],
       builder: (context, inline) => RefreshIndicator(
+        color: BrandColors.accentInk(Theme.of(context).colorScheme),
         onRefresh: reload,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                number == null ? 'Invoice credits' : 'Invoice $number',
-                style: theme.textTheme.headlineSmall,
+            ShellHeading(
+              location: '/credit-memos/invoices/$invoiceId',
+              title: number == null ? 'Invoice credits' : 'Invoice $number',
+              child: Semantics(
+                header: true,
+                child: Text(
+                  number == null ? 'Invoice credits' : 'Invoice $number',
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -201,9 +213,7 @@ class _CreditWrites extends ConsumerWidget {
                   : () => ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         behavior: SnackBarBehavior.floating,
-                        content: Text(
-                          '${action.label} arrives with ${action.ticket}.',
-                        ),
+                        content: Text('${action.label} is not available yet.'),
                       ),
                     ),
               icon: Icon(action.icon),
@@ -291,28 +301,30 @@ class _MemoTile extends StatelessWidget {
       icon: memo.hasPdf
           ? Icons.picture_as_pdf_outlined
           : Icons.assignment_return_outlined,
-      title: '${memo.returnNo} · ${memo.status.label}',
+      title: '${memo.displayNo} · ${memo.status.label}',
       subtitle: '${memo.kindLabel} · $amount',
       thirdLine: 'Source invoice ${memo.sourceInvoiceNo}',
       semanticsLabel:
-          'Credit memo ${memo.returnNo}, ${memo.status.label}, '
+          'Credit memo ${memo.displayNo}, ${memo.status.label}, '
           '${memo.kindLabel}, $amount, source invoice '
           '${memo.sourceInvoiceNo}. $pdf. Open for details.',
     );
   }
 }
 
-class _RefundTile extends StatelessWidget {
+class _RefundTile extends ConsumerWidget {
   const _RefundTile({required this.refund});
 
   final CreditRefund refund;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final memoNo = memoNumberFor(
+      ref.watch(invoiceCreditMemosProvider(refund.salesInvoiceId)).value,
+      refund.linkedReturnRef,
+    );
     final amount = formatMoney(refund.amount);
-    final linked = refund.linkedReturnRef == null
-        ? ''
-        : ' · for ${refund.linkedReturnRef}';
+    final linked = memoNo == null ? '' : ' · for $memoNo';
     // CRD-6: the refund's detail, with approve, reject and post.
     void open() => context.push(
       '/credit-memos/invoices/${refund.salesInvoiceId}/refunds/${refund.id}',
@@ -328,7 +340,7 @@ class _RefundTile extends StatelessWidget {
           'Refund ${refund.refundNo}, ${refund.status.label}, '
           '${refund.methodLabel}, $amount, source invoice '
           '${refund.sourceInvoiceNo}'
-          '${refund.linkedReturnRef == null ? '' : ', for credit memo ${refund.linkedReturnRef}'}. Open for details.',
+          '${memoNo == null ? '' : ', for credit memo $memoNo'}. Open for details.',
     );
   }
 }
@@ -437,8 +449,10 @@ class _MemoDetail extends ConsumerWidget {
       ('Source invoice', memo.sourceInvoiceNo),
       if (memo.customerName != null) ('Customer', memo.customerName!),
       ('Item', memo.itemName),
-      if (!memo.priceReduction) ('Quantity returned', memo.quantityReturned),
-      if (!memo.priceReduction) ('Condition', memo.itemCondition),
+      if (!memo.priceReduction)
+        ('Quantity returned', formatTrimmed(memo.quantityReturned)),
+      if (!memo.priceReduction)
+        ('Condition', _conditionLabel(memo.itemCondition)),
       if (!memo.priceReduction) ('Restock', memo.restock ? 'Yes' : 'No'),
       ('Amount', formatMoney(memo.amount)),
       ('Output VAT', formatMoney(memo.vat)),
@@ -446,6 +460,8 @@ class _MemoDetail extends ConsumerWidget {
       ('Requested', _instant(memo.requestedAt)),
       if (memo.posted) ('Posted', _instant(memo.postedAt)),
       if (memo.documentNo != null) ('Credit memo document', memo.documentNo!),
+      if (memo.documentNo != null && memo.documentNo != memo.returnNo)
+        ('Request reference', memo.returnNo),
       if (memo.linkedRefundRef != null) ('Refund', memo.linkedRefundRef!),
     ];
     return ActionFooterLayout(
@@ -467,13 +483,20 @@ class _MemoDetail extends ConsumerWidget {
           ),
       ],
       builder: (context, inline) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Credit memo ${memo.returnNo}',
-              style: theme.textTheme.headlineSmall,
+          ShellHeading(
+            location: '/credit-memos/invoices/$invoiceId/memos/${memo.id}',
+            title: 'Credit memo ${memo.displayNo}',
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Credit memo ${memo.displayNo}',
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -518,12 +541,12 @@ class CreditMemoPdfScreen extends ConsumerWidget {
     final pdf = ref.watch(creditMemoPdfProvider(memoId));
     final ready = pdf.value;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: BackButton(
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/credit-memos'),
         ),
-        title: const Text('Credit memo PDF'),
+        title: 'Credit memo PDF',
         actions: [
           if (ready != null) ...[
             IconButton(
@@ -741,8 +764,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
       scrollable: true,
       title: Text(
         approve
-            ? 'Approve ${widget.memo.returnNo}?'
-            : 'Reject ${widget.memo.returnNo}?',
+            ? 'Approve ${widget.memo.displayNo}?'
+            : 'Reject ${widget.memo.displayNo}?',
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -850,7 +873,7 @@ class CreditMemoPostAction extends ConsumerWidget {
         context: context,
         builder: (dialog) => AlertDialog(
           scrollable: true,
-          title: Text('Post ${memo.returnNo}?'),
+          title: Text('Post ${memo.displayNo}?'),
           content: Text(
             'Posting issues a numbered credit memo for '
             '${formatMoney(memo.amount)} against invoice '
@@ -977,4 +1000,24 @@ class CreditMemoRefundAction extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// UX-010: a memo has one number on screen, the one printed on its issued
+/// document; before it is issued, the request's own.
+extension CreditMemoNumber on CreditMemo {
+  String get displayNo => documentNo ?? returnNo;
+}
+
+/// The number shown for the memo a refund names by [returnNo].
+String? memoNumberFor(List<CreditMemo>? memos, String? returnNo) =>
+    memos?.where((m) => m.returnNo == returnNo).firstOrNull?.displayNo ??
+    returnNo;
+
+/// UX-020: a stored value in words.
+String _conditionLabel(String wire) {
+  for (final condition in ItemCondition.values) {
+    if (condition.wire == wire) return condition.label;
+  }
+  final words = wire.replaceAll('_', ' ');
+  return words.isEmpty ? words : words[0].toUpperCase() + words.substring(1);
 }

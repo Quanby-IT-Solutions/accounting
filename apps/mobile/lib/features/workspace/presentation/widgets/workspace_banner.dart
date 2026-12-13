@@ -134,6 +134,8 @@ Future<void> openWorkspaceSwitcher(BuildContext context, WidgetRef ref) async {
   final choices = switchChoices(ref, workspace);
   final messenger = ScaffoldMessenger.of(context);
   final target = await showModalBottomSheet<_Target>(
+    useRootNavigator: true,
+
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

@@ -205,7 +205,8 @@ void main() {
         exportDir: dir,
         workspace: testWorkspace(branchId: null),
       );
-      expect(find.text('North Branch'), findsNWidgets(2));
+      // UX-002: the date and branch share the row's third line.
+      expect(find.textContaining('· North Branch'), findsNWidgets(2));
     });
 
     testWidgets('no overflow at 320 px with 200 % text', (tester) async {

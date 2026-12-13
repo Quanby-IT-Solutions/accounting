@@ -55,10 +55,8 @@ class CollectPaymentButton extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: availability == ActionAvailability.enabled
               ? () => context.push('/invoices/$invoiceId/collect')
               : null,

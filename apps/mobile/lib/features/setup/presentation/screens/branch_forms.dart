@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -250,13 +251,13 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           );
     final canEdit = availability == ActionAvailability.enabled && !busy;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: dirty,
           formName: formName,
           child: const BackButton(),
         ),
-        title: Text(title),
+        title: title,
       ),
       body: SectionedFormLayout(
         controller: formScroll,
@@ -267,8 +268,8 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               : dirty
               ? 'Unsaved changes'
               : 'All changes saved',
-          primaryLabel: busy ? 'Saving…' : 'Save',
-          onPrimary: canEdit ? onSave : null,
+          primaryLabel: busy ? 'Saving…' : 'Save $formName',
+          onPrimary: canEdit && (!editing || dirty) ? onSave : null,
         ),
         sections: [
           if (availability != ActionAvailability.enabled)

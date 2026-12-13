@@ -1,3 +1,4 @@
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -122,8 +123,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         if (!didPop && !saving) _goToSignIn();
       },
       child: AuthShell(
-        appBar: AppBar(
-          title: const Text('Create account'),
+        appBar: AppCompactHeader.sub(
+          title: 'Create account',
           leading: BackButton(onPressed: saving ? null : _goToSignIn),
         ),
         children: [

@@ -18,6 +18,7 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'offline_reconciliation_screen.g.dart';
 
@@ -106,12 +107,16 @@ class OfflineReconciliationScreen extends ConsumerWidget {
         : 'Your assigned branch only: the server returns only its offline '
               'invoices and notices.';
     return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () async {
         ref.invalidate(offlineNumberBlocksProvider);
         ref.invalidate(offlineReconciliationReadProvider);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
         children: [
           Material(
             color: theme.colorScheme.surfaceContainer,

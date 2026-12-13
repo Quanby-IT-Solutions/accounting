@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/scroll_to_top_button.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 
 const _productionMessage =
     'An active production terminal needs this. Keep training mode enabled '
@@ -261,6 +264,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
             list: NotificationListener<ScrollNotification>(
               onNotification: _onScroll,
               child: RefreshIndicator(
+                color: BrandColors.accentInk(Theme.of(context).colorScheme),
                 onRefresh: () {
                   setState(_chunks.reset);
                   return ref.refresh(terminalRegistryProvider.future);
@@ -269,7 +273,10 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
                   controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
+                  padding: AppLayout.scrollPadding(
+                    context,
+                    const EdgeInsets.all(16),
+                  ),
                   itemCount: header.length + shown.length + 1,
                   itemBuilder: (context, index) {
                     if (index < header.length) return header[index];
@@ -590,13 +597,13 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     final saved = _saved;
     final archived = saved?.archived == true;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'terminal',
           child: const BackButton(),
         ),
-        title: Text(saved == null ? 'Add terminal' : 'Terminal'),
+        title: saved == null ? 'Add terminal' : 'Terminal',
       ),
       body: SectionedFormLayout(
         controller: _formScroll,
@@ -616,7 +623,9 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
                     : saved == null
                     ? 'Add terminal'
                     : 'Save terminal',
-                onPrimary: canEdit ? _save : null,
+                onPrimary: canEdit && (saved == null || _guardDirty)
+                    ? _save
+                    : null,
                 secondaryLabel: saved == null
                     ? null
                     : archived

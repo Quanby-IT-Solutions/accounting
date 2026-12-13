@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_styles.dart';
+
+import 'package:mobile/core/theme/brand_colors.dart';
 
 class AppButton extends StatelessWidget {
   final VoidCallback? onPressed;
@@ -44,8 +47,13 @@ class AppButton extends StatelessWidget {
           minimumSize: const Size(48, 52),
           backgroundColor: color,
           foregroundColor: onColor,
-          disabledBackgroundColor: color.withValues(alpha: 0.5),
-          disabledForegroundColor: onColor.withValues(alpha: 0.5),
+          // While loading the button keeps its colour under the spinner.
+          disabledBackgroundColor: isLoading
+              ? color
+              : theme.colorScheme.surfaceContainerHighest,
+          disabledForegroundColor: isLoading
+              ? onColor
+              : theme.colorScheme.onSurfaceVariant,
           shape: RoundedRectangleBorder(borderRadius: AppRadii.fieldRadius),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.s24,
@@ -64,7 +72,9 @@ class AppButton extends StatelessWidget {
               )
             : DefaultTextStyle(
                 style: theme.textTheme.bodyLarge!.copyWith(
-                  color: onColor,
+                  color: onPressed == null
+                      ? theme.colorScheme.onSurfaceVariant
+                      : onColor,
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,
@@ -92,7 +102,7 @@ class AppTextButton extends StatelessWidget {
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        foregroundColor: theme.colorScheme.primary,
+        foregroundColor: BrandColors.accentInk(theme.colorScheme),
         minimumSize: const Size(48, 48), // Accessibility minimum
         shape: RoundedRectangleBorder(borderRadius: AppRadii.smallRadius),
         textStyle: theme.textTheme.bodyLarge?.copyWith(

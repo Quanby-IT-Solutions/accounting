@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// One single-select section of a [showFilterBottomSheet] ("Status",
 /// "Source", "Branch"…). [options] pair a value (null = "any") with its
@@ -43,6 +44,8 @@ Future<Map<String, Object?>?> showFilterBottomSheet(
   required List<FilterSheetSection<Object?>> sections,
   String title = 'Filters',
 }) => showModalBottomSheet<Map<String, Object?>>(
+  useRootNavigator: true,
+
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -263,8 +266,8 @@ class FilterButton extends StatelessWidget {
         onPressed: onPressed,
         icon: Badge(
           isLabelVisible: activeCount > 0,
-          backgroundColor: colors.primary,
-          textColor: colors.onPrimary,
+          backgroundColor: BrandColors.accentInk(colors),
+          textColor: colors.surface,
           label: Text('$activeCount'),
           child: const Icon(Icons.tune),
         ),

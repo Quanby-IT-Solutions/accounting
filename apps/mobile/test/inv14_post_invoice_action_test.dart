@@ -75,6 +75,7 @@ void main() {
             builder: (context, state) => Scaffold(
               body: ListView(
                 children: [
+                  const TabRootTitleSlot('/invoices'),
                   DestinationActions(
                     shellDestinations.firstWhere((d) => d.id == 'invoices'),
                   ),
@@ -100,13 +101,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final post = tester.widget<FilledButton>(
+      // UX-021: one button on the screen; Post invoice is in the ⋯ menu.
+      expect(find.text('Post invoice'), findsNothing);
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
+      final post = tester.widget<PopupMenuItem<String>>(
         find.ancestor(
           of: find.text('Post invoice'),
-          matching: find.byType(FilledButton),
+          matching: find.byType(PopupMenuItem<String>),
         ),
       );
-      expect(post.onPressed, isNotNull);
+      expect(post.enabled, isTrue);
       await tester.tap(find.text('Post invoice'));
       await tester.pumpAndSettle();
 
