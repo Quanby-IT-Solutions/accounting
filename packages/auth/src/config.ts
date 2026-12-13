@@ -98,6 +98,9 @@ export const authEnv = createEnv({
 
 		// AUTH-2: unset/"legacy" = today's address extraction; "trusted" = x-auth-client-address from the backend
 		AUTH_CLIENT_ADDRESS_MODE: z.string().optional(),
+
+		RESEND_API_KEY: z.string().optional(),
+		RESEND_FROM_EMAIL: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
@@ -248,7 +251,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	}
 
 	const mail = getMailDeliveryConfiguration(process.env)
-	const transporter = mail ? nodemailer.createTransport(mail.transport) : null
+	const transporter =
+		mail?.resend ?? (mail?.transport ? nodemailer.createTransport(mail.transport) : null)
 
 	// AUTH-4: set only with LOG_FORMAT=json by the backend (auth-logger.ts). Read from
 	// globalThis because tests load this file with a fixed import list. Unset = today.
@@ -641,7 +645,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 						if (!mail || !transporter) throw new Error(MAIL_UNAVAILABLE_MESSAGE)
 						const logoPath = resolveLogoPath()
 						await transporter.sendMail({
-							from: `"${BRAND_NAME}" <${mail.sender}>`,
+							from: mail.resend ? mail.sender : `"${BRAND_NAME}" <${mail.sender}>`,
 							to: user.email,
 							subject: `${BRAND_NAME} - ${title}`,
 							html: `

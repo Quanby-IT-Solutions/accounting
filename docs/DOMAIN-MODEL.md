@@ -152,6 +152,10 @@ Cloud deployments can enable Google sign-in and signup with `GOOGLE_OAUTH_ENABLE
 
 New Google users start onboarding as applicants. Google sign-in uses the provider account identifier and never attaches to an existing account based on its email address. Accounts enrolled in the application's two-factor authentication continue to sign in with their password and second factor.
 
+### Transactional email
+
+Set both Resend keys in the backend environment to deliver password recovery and reset notifications, two-factor codes, and buyer invoices over Resend's HTTPS API. `RESEND_FROM_EMAIL` accepts a display name and an address from a verified sending domain, for example `"Accounting <noreply@example.com>"`. Keep the API key on the backend. Deployments that leave both keys unset or blank keep their existing Gmail or on-premises SMTP settings. The buyer delivery record stores the provider's acceptance identifier when available.
+
 ## Setting keys
 | Key | Where | Default | Ticket |
 |---|---|---|---|
@@ -164,6 +168,7 @@ New Google users start onboarding as applicants. Google sign-in uses the provide
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
 | `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
 
 The app-link association files are served by env-gated web routes (DLV-4, owner decision): `apps/web/app/.well-known/assetlinks.json/route.ts` (Android package, e.g. `com.quanby.einvoicing`, and its signing certificate SHA-256 fingerprints) and `apps/web/app/.well-known/apple-app-site-association/route.ts` (team ID + bundle ID). Both list only `/reset-password`, `/buyer-invoice/*` and `/accounting/sales-invoice/scan/*`, hold public values only, and answer 404 until their keys are set.
 

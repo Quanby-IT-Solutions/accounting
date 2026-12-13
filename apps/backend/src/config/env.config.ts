@@ -110,6 +110,10 @@ export const env = createEnv({
 
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+
+		// Transactional email (optional)
+		RESEND_API_KEY: z.string().optional(),
+		RESEND_FROM_EMAIL: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",
