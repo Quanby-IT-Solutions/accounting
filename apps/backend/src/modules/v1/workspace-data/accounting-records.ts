@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm"
 
 import { roleHasCapability, toAppRole } from "@repo/contracts"
+import { payrollPeriodRange } from "@repo/contracts/src/payroll-period"
 import { createDBClient } from "@repo/db/client"
 import { auditLogs, gamPageCollections, userPageAccess, users } from "@repo/db/schema"
 
+import { canWriteCompanyAccounting, type CurrentActor } from "@/common/security/actor-policy"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceUser } from "@/common/security/workspace-user"
 
@@ -37,6 +39,17 @@ class RecordRequestError extends Error {
 	}
 }
 
+function assertPayrollPlanningWriter(
+	actor: Pick<CurrentActor, "companyId" | "isAdmin" | "role" | "branchId" | "mustChangePassword">
+) {
+	if (
+		actor.mustChangePassword ||
+		!canWriteCompanyAccounting(actor) ||
+		(!actor.isAdmin && actor.branchId != null)
+	)
+		throw new RecordRequestError("Company-wide payroll accounting access is required.", 403)
+}
+
 async function context(session: DataSession, moduleKey: string) {
 	if (!session?.user.id) throw new RecordRequestError("Authentication required.", 401)
 	const module = accountingRecordModule(moduleKey)
@@ -48,6 +61,9 @@ async function context(session: DataSession, moduleKey: string) {
 			role: users.role,
 			name: users.name,
 			companyId: users.companyId,
+			branchId: users.branchId,
+			isAdmin: users.isAdmin,
+			mustChangePassword: users.mustChangePassword,
 			suspended: users.isSuspended,
 			lockedAt: users.lockedAt,
 		})
@@ -182,11 +198,34 @@ export async function SAVE(
 					"This record changed since you opened it. Reload before editing.",
 					409
 				)
+			const updatedFields = existing ? { ...existing, ...fields } : fields
+			if (module === "payroll" && updatedFields.payrollType) {
+				assertPayrollPlanningWriter(actor)
+				if (existing && !fields.payFrequency && fields.payrollPeriod !== existing.payrollPeriod)
+					throw new RecordRequestError("The pay period is set by the saved payroll plan.", 409)
+			}
+			const nextRange =
+				module === "payroll" && updatedFields.payrollType ? payrollPeriodRange(updatedFields) : null
+			if (
+				nextRange &&
+				records.some(record => {
+					if (record.id === existing?.id || record.payrollType !== updatedFields.payrollType)
+						return false
+					const savedRange = payrollPeriodRange(record)
+					return (
+						savedRange && nextRange.start <= savedRange.end && savedRange.start <= nextRange.end
+					)
+				})
+			)
+				throw new RecordRequestError(
+					"A payroll run already exists for this payroll type and an overlapping period. Open the existing run instead.",
+					409
+				)
 			if (!existing && records.length >= 2000)
 				throw new RecordRequestError("This collection has reached its record limit.", 409)
 			const now = new Date()
 			const saved = existing
-				? { ...existing, ...fields, updatedAt: now.toISOString() }
+				? { ...existing, ...updatedFields, updatedAt: now.toISOString() }
 				: newAccountingRecord(module, fields, now)
 			const next = existing
 				? records.map(record => (record.id === existing.id ? saved : record))
@@ -294,6 +333,7 @@ export async function DELETE(
 			const existing = records.find(record => record.id === body.id)
 			if (!existing)
 				throw new RecordRequestError("This record no longer exists in your company workspace.", 404)
+			if (module === "payroll" && existing.payrollType) assertPayrollPlanningWriter(actor)
 			if (body.updatedAt !== existing.updatedAt)
 				throw new RecordRequestError(
 					"This record changed since you opened it. Reload before deleting.",

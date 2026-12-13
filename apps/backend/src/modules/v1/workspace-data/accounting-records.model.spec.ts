@@ -39,6 +39,31 @@ describe("persisted supporting accounting records", () => {
 		payDate: "2026-10-16",
 		status: "For Review",
 	}
+	const payrollPlan = {
+		payFrequency: "Semi-monthly",
+		year: "2028",
+		month: "02",
+		payPeriod: "Second half",
+		payrollType: "Regular",
+	}
+
+	it("preserves omitted payroll plan metadata when a legacy form edits a saved plan", () => {
+		const saved = newAccountingRecord(
+			"payroll",
+			parseAccountingRecord("payroll", { ...payroll, ...payrollPlan })
+		)
+		const legacyEdit = parseAccountingRecord("payroll", {
+			...payroll,
+			id: saved.id,
+			updatedAt: saved.updatedAt,
+			notes: "Revised note",
+		})
+		expect(saved.payrollPeriod).toBe("February 2028 · Second half")
+		expect({ ...saved, ...legacyEdit }).toMatchObject({ ...payrollPlan, notes: "Revised note" })
+		expect(() =>
+			parseAccountingRecord("payroll", { ...payroll, ...payrollPlan, payrollType: "Unrecognized" })
+		).toThrow("Choose a supported payroll type.")
+	})
 
 	it("accepts actual employee hours and payroll totals with their own statuses", () => {
 		expect(parseAccountingRecord("time-sheets", timeSheet)).toMatchObject(timeSheet)

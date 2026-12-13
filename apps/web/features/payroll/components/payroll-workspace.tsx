@@ -62,6 +62,7 @@ type Employee = Workspace["employees"][number]
 type Item = Extract<PayrollCommand, { action: "prepare" }>["run"]["items"][number]
 type SettlementKind = PayrollDeduction | "pay"
 type PayrollTab = "runs" | "employees" | "remittances"
+type PlannedPeriod = { start: string; end: string }
 type RemittanceRow = { run: PayrollRun; kind: PayrollDeduction; total: string }
 const nativeSelectClass =
 	"bg-background border-input focus-visible:ring-ring/50 h-9 w-full rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-2"
@@ -206,12 +207,14 @@ function EmployeeForm({
 function PrepareForm({
 	employees,
 	accounts,
+	plannedPeriod,
 	pending,
 	save,
 	close,
 }: {
 	employees: Employee[]
 	accounts: GlChartAccount[]
+	plannedPeriod?: PlannedPeriod
 	pending: boolean
 	save: (command: PayrollCommand) => void
 	close: () => void
@@ -286,13 +289,13 @@ function PrepareForm({
 		<form onSubmit={submit} className="grid gap-4">
 			<div className="grid gap-3 sm:grid-cols-3">
 				<Field label="Pay period start">
-					<Input type="date" name="periodStart" required />
+					<Input type="date" name="periodStart" defaultValue={plannedPeriod?.start} required />
 				</Field>
 				<Field label="Pay period end">
-					<Input type="date" name="periodEnd" required />
+					<Input type="date" name="periodEnd" defaultValue={plannedPeriod?.end} required />
 				</Field>
 				<Field label="Posting date">
-					<Input type="date" name="postingDate" required />
+					<Input type="date" name="postingDate" defaultValue={plannedPeriod?.end} required />
 				</Field>
 			</div>
 			<div className="flex flex-wrap items-end gap-2">
@@ -745,7 +748,13 @@ function PayrollRecordTable<T>({
 	)
 }
 
-export function PayrollWorkspace({ actorId }: { actorId: string }) {
+export function PayrollWorkspace({
+	actorId,
+	plannedPeriod,
+}: {
+	actorId: string
+	plannedPeriod?: PlannedPeriod
+}) {
 	const searchParams = useSearchParams()
 	const tab = payrollTab(searchParams.get("tab"))
 	const queryClient = useQueryClient()
@@ -757,7 +766,8 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 	const activeEmployees = employees.filter(employee => employee.active).length
 	const remittances = runs.filter(run => run.status === "Posted").flatMap(getRemittanceRows)
 	const [employeeForm, setEmployeeForm] = useState<Employee | "new" | null>(null)
-	const [preparing, setPreparing] = useState(false)
+	const [preparing, setPreparing] = useState(Boolean(plannedPeriod))
+	const [preparePeriod, setPreparePeriod] = useState(plannedPeriod)
 	const [runSelection, setRunSelection] = useState<{
 		id: string
 		settlement?: PayrollDeduction
@@ -777,13 +787,23 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 	const save = (command: PayrollCommand, onSaved?: () => void) =>
 		mutation.mutate(command, { onSuccess: onSaved })
 	const closeEmployee = () => setEmployeeForm(null)
-	const closePrepare = () => setPreparing(false)
+	const closePrepare = () => {
+		setPreparing(false)
+		if (!preparePeriod) return
+		setPreparePeriod(undefined)
+		const url = new URL(window.location.href)
+		url.searchParams.delete("periodStart")
+		url.searchParams.delete("periodEnd")
+		window.history.replaceState(null, "", url)
+	}
 	const closeRun = () => setRunSelection(null)
 
 	function changeTab(value: unknown) {
 		const nextTab = payrollTab(value)
 		if (nextTab === tab) return
 		const url = new URL(window.location.href)
+		url.searchParams.delete("periodStart")
+		url.searchParams.delete("periodEnd")
 		if (nextTab === "runs") url.searchParams.delete("tab")
 		else url.searchParams.set("tab", nextTab)
 		window.history.pushState(null, "", url)
@@ -795,6 +815,14 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 			description="Maintain employees, review payroll, and post payments and statutory remittances."
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						size="sm"
+						variant="outline"
+						nativeButton={false}
+						render={<Link href="/accounting/payroll/planning" />}
+					>
+						Payroll planning
+					</Button>
 					<Button
 						size="sm"
 						variant="outline"
@@ -1100,7 +1128,7 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 				</DialogContent>
 			</Dialog>
 			<Dialog
-				open={preparing}
+				open={preparing && Boolean(payroll.data) && Boolean(accountQuery.data)}
 				onOpenChange={open => {
 					if (!open && !mutation.isPending) closePrepare()
 				}}
@@ -1116,6 +1144,7 @@ export function PayrollWorkspace({ actorId }: { actorId: string }) {
 						<PrepareForm
 							employees={employees}
 							accounts={accounts}
+							plannedPeriod={preparePeriod}
 							pending={mutation.isPending}
 							save={command => save(command, closePrepare)}
 							close={closePrepare}

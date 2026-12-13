@@ -396,6 +396,7 @@ function getQuanbySections(
 			"/accounting/payroll?tab=remittances",
 			"Review posted deductions and record remittances."
 		),
+		routeItem("Payroll Planning", "/accounting/payroll/planning", "Plan and review pay periods."),
 		routeItem("Time Sheets", "/accounting/time-sheets", "Record and review employee time sheets."),
 	].filter(item => item !== null)
 

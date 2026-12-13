@@ -39,6 +39,11 @@ export const accountingRecordModules = {
 		capability: "module.accounting.treasury",
 		fields: [
 			"payrollPeriod",
+			"payFrequency",
+			"year",
+			"month",
+			"payPeriod",
+			"payrollType",
 			"employees",
 			"grossPayroll",
 			"deductions",
@@ -52,6 +57,7 @@ export const accountingRecordModules = {
 } as const
 
 export type AccountingRecordModule = keyof typeof accountingRecordModules
+const payrollPlanningFields = new Set(["payFrequency", "year", "month", "payPeriod", "payrollType"])
 export type SavedAccountingRecord = Record<string, string> & {
 	id: string
 	referenceNo: string
@@ -99,12 +105,13 @@ export function parseAccountingRecord(module: AccountingRecordModule, input: unk
 				"Choose a valid status."
 			),
 	}
-	for (const field of definition.fields)
-		fields[field] = z
+	for (const field of definition.fields) {
+		const schema = z
 			.string()
 			.trim()
 			.max(field === "notes" ? 8000 : 500)
-			.default("")
+		fields[field] = payrollPlanningFields.has(field) ? schema.optional() : schema.default("")
+	}
 	const result = z.object(fields).strict().parse(input) as Record<string, string>
 	for (const field of definition.required) {
 		if (!result[field]) throw new Error(`${field} is required.`)
@@ -124,6 +131,55 @@ export function parseAccountingRecord(module: AccountingRecordModule, input: unk
 		result.overtimeHours = String(nonnegativeDecimal(result.overtimeHours, "Overtime Hours", 4))
 	}
 	if (module === "payroll") {
+		const payrollMetadata = Array.from(payrollPlanningFields, field => result[field])
+		if (payrollMetadata.some(value => value !== undefined)) {
+			if (payrollMetadata.some(value => !value)) {
+				throw new Error(
+					"Pay frequency, year, month, pay period, and payroll type are all required for a payroll run."
+				)
+			}
+			if (!["Monthly", "Semi-monthly", "Bi-weekly", "Weekly"].includes(result.payFrequency!)) {
+				throw new Error("Choose a supported pay frequency.")
+			}
+			if (!["Regular", "Supplemental", "Final Pay", "Other"].includes(result.payrollType!)) {
+				throw new Error("Choose a supported payroll type.")
+			}
+			const year = Number(result.year)
+			const month = Number(result.month)
+			if (!/^\d{4}$/.test(result.year!) || year < 1990 || year > 2100) {
+				throw new Error("Year must be between 1990 and 2100.")
+			}
+			if (!/^\d{1,2}$/.test(result.month!) || month < 1 || month > 12) {
+				throw new Error("Month must be between 1 and 12.")
+			}
+			if (result.payFrequency === "Monthly" && result.payPeriod !== "Full month") {
+				throw new Error("Monthly payroll runs must use the full-month period.")
+			}
+			if (
+				result.payFrequency === "Semi-monthly" &&
+				!["First half", "Second half"].includes(result.payPeriod!)
+			) {
+				throw new Error("Semi-monthly payroll runs must use the first or second half of the month.")
+			}
+			if (["Weekly", "Bi-weekly"].includes(result.payFrequency!)) {
+				const range = /^(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(result.payPeriod!)
+				if (!range) throw new Error("Weekly and bi-weekly runs require a start and end date.")
+				assertCalendarDate(range[1]!, "Period start")
+				assertCalendarDate(range[2]!, "Period end")
+				if (range[1]! > range[2]!) throw new Error("Period end must be on or after period start.")
+				if (!range[1]!.startsWith(`${result.year}-${String(month).padStart(2, "0")}-`)) {
+					throw new Error("The pay period start date must match the selected month and year.")
+				}
+				result.payrollPeriod = result.payPeriod!
+			} else {
+				const monthLabel = new Intl.DateTimeFormat("en", {
+					month: "long",
+					year: "numeric",
+					timeZone: "UTC",
+				}).format(new Date(Date.UTC(year, month - 1, 1)))
+				result.payrollPeriod = `${monthLabel} · ${result.payPeriod}`
+			}
+		}
 		const employees = nonnegativeDecimal(result.employees, "Employees", 4)
 		if (!Number.isInteger(employees)) throw new Error("Employees must be a whole number.")
 		result.employees = String(employees)
