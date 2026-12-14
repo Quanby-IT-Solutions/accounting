@@ -78,6 +78,9 @@ class _ProductsServicesScreenState
   final _search = TextEditingController();
   String _tab = 'Product';
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<CatalogItem>();
 
@@ -136,7 +139,8 @@ class _ProductsServicesScreenState
     };
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty || _showArchived || _status != null;
 
   void _toTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -152,6 +156,7 @@ class _ProductsServicesScreenState
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
     });
     _toTop();
   }
@@ -181,14 +186,20 @@ class _ProductsServicesScreenState
   ) {
     final query = _search.text.trim().toLowerCase();
     final inTab = catalog.items
-        .where((i) => i.type == _tab && (_showArchived || i.active))
+        .where(
+          (i) =>
+              i.type == _tab &&
+              (_status == null
+                  ? _showArchived || i.active
+                  : i.status == _status),
+        )
         .toList();
     final matching = inTab.where((i) {
       if (query.isEmpty) return true;
       return i.name.toLowerCase().contains(query) ||
           i.sku.toLowerCase().contains(query);
     }).toList();
-    _chunks.update(matching, resetKey: (_tab, query, _showArchived));
+    _chunks.update(matching, resetKey: (_tab, query, _showArchived, _status));
     final shown = _chunks.visible;
     final noun = _nouns[_tab] ?? 'item';
     final offered =
@@ -276,6 +287,13 @@ class _ProductsServicesScreenState
               below: [
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived and inactive',
                       value: _showArchived,
@@ -325,14 +343,34 @@ class _ProductsServicesScreenState
                             child: _tile(catalog, shown[index]),
                           );
                         }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            // RON-318: the web's summary figures, under the list.
+                            if (!noData)
+                              SetupCounts([
+                                ('Total', catalog.items.length),
+                                (
+                                  'Active',
+                                  catalog.items.where((i) => i.active).length,
+                                ),
+                                (
+                                  'For Review',
+                                  catalog.items
+                                      .where((i) => i.status == 'For Review')
+                                      .length,
+                                ),
+                              ]),
+                          ],
                         );
                       },
                     ),

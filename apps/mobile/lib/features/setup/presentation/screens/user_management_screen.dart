@@ -1,3 +1,4 @@
+import 'package:mobile/core/format/business_date.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
@@ -256,6 +257,23 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                 if (user.position.isNotEmpty) user.position,
                 if (user.locked) 'Locked',
               ].join(' · '),
+              // RON-318: the web's "Last Login" column and password note.
+              footer: [
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s4),
+                  child: Text(
+                    [
+                      'Last login: ${switch (user.lastLoginAt) {
+                        final at? => formatManilaInstant(at),
+                        null => 'Never',
+                      }}',
+                      if (user.mustChangePassword && !user.isSuspended)
+                        'Password change required',
+                    ].join('\n'),
+                    style: AppTypography.helper(theme),
+                  ),
+                ),
+              ],
               // Only what needs noticing: an active account has no pill.
               status: user.isSuspended ? 'Inactive' : null,
             ),

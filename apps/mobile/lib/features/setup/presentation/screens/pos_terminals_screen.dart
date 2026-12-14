@@ -83,6 +83,9 @@ class PosTerminalsScreen extends ConsumerStatefulWidget {
 class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<Terminal>();
 
@@ -140,12 +143,14 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty || _showArchived || _status != null;
 
   void _clearFilters() {
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
     });
     _toTop();
   }
@@ -168,7 +173,11 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
   ) {
     final query = _search.text.trim().toLowerCase();
     final matching = registry.terminals.where((t) {
-      if (!_showArchived && t.archived) return false;
+      if (_status == null
+          ? !_showArchived && t.archived
+          : t.status != _status) {
+        return false;
+      }
       if (query.isEmpty) return true;
       return [
         t.terminalCode,
@@ -177,7 +186,9 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
         t.serialNo,
       ].any((value) => value.toLowerCase().contains(query));
     }).toList();
-    _chunks.update(matching, resetKey: (query, _showArchived));
+    _chunks.update(matching, resetKey: (query, _showArchived, _status));
+    int counted(String key, String value) =>
+        registry.terminals.where((t) => t.text(key) == value).length;
     final shown = _chunks.visible;
     final offered =
         availability != ActionAvailability.hidden &&
@@ -222,7 +233,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
               onAction: offered && canAdd ? () => _open(registry, null) : null,
             )
           else if (shown.isEmpty)
-            query.isNotEmpty
+            query.isNotEmpty || _status != null
                 ? AppEmptyState(
                     kind: EmptyKind.noMatch,
                     message: 'No terminals match.',
@@ -250,6 +261,13 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
               below: [
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived',
                       value: _showArchived,
@@ -302,14 +320,30 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
                             child: _tile(registry, shown[index]),
                           );
                         }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            // RON-318: the web's summary figures, under the list.
+                            if (!noData)
+                              SetupCounts([
+                                ('Saved', registry.terminals.length),
+                                ('Active', counted('status', 'Active')),
+                                (
+                                  'Training mode',
+                                  counted('trainingMode', 'Enabled'),
+                                ),
+                                ('Online', counted('onlineStatus', 'Online')),
+                              ]),
+                          ],
                         );
                       },
                     ),

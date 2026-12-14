@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/account/data/account_image.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
 import 'package:mobile/features/account/presentation/providers/account_provider.dart';
+import 'package:mobile/features/account/presentation/widgets/signature_pad.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -115,6 +116,23 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// RON-318: a drawn signature is picked like a chosen one. It needs no
+  /// clean-up: the pad draws black strokes on nothing, as the web's canvas.
+  Future<void> _draw() async {
+    if (_busy || !widget.canEdit) return;
+    final drawn = await Navigator.of(context).push<PreparedImage>(
+      MaterialPageRoute(builder: (_) => const SignaturePadScreen()),
+    );
+    if (drawn == null || !mounted) return;
+    setState(() {
+      _picked = drawn;
+      _uploaded = null;
+      _intent = null;
+      _error = null;
+      _notice = null;
+    });
   }
 
   /// Stores [value] (an uploaded file's URL, or `null` to remove).
@@ -239,6 +257,12 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
             spacing: AppSpacing.s8,
             runSpacing: AppSpacing.s8,
             children: [
+              if (_slot == AccountImageSlot.signature)
+                OutlinedButton.icon(
+                  onPressed: enabled ? _draw : null,
+                  icon: const Icon(Icons.draw_outlined),
+                  label: const Text('Draw signature'),
+                ),
               OutlinedButton.icon(
                 onPressed: enabled
                     ? () => _pick((p) => p.takePhoto(_slot.maxSide))

@@ -105,3 +105,11 @@ Every refused field carries `field`, and the message text is unchanged.
 - Backend: `company-profile-save.e2e-spec.ts`, `company-profile-field-errors.spec.ts`,
   `setup-read-only.e2e-spec.ts` (save-step), `mobile-idempotency.e2e-spec.ts`
   (setup.saveCompany).
+
+## Attention list and BIR forms (RON-318)
+
+"N details need attention" opens the web's readiness messages
+(`data/company_readiness.dart`), computed from the values on screen; a tap
+brings the field into view. It blocks nothing. Each registered tax has "Choose
+BIR form" (`data/bir_forms.dart`), which fills the form type, filing frequency
+and due date as the web's dropdown does. A form type can still be typed.

@@ -110,6 +110,9 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
   /// answers (P08, P09).
   String? _key;
   String? _keyBody;
+
+  /// RON-318: "Find a page or category".
+  String _pageSearch = '';
   final _branchAnchor = GlobalKey();
   final _bannerAnchor = GlobalKey();
 
@@ -355,10 +358,45 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         ),
         const SizedBox(height: AppSpacing.s4),
         Text(
-          'The pages this person can open.',
+          'The pages this person can open. ${_pages.length} selected.',
           style: AppTypography.helper(theme),
         ),
-        for (final (category, pages) in staffPageGroups) ...[
+        const SizedBox(height: AppSpacing.s8),
+        TextField(
+          key: const ValueKey('page-search'),
+          decoration: const InputDecoration(
+            labelText: 'Find a page or category',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) => setState(() => _pageSearch = value),
+        ),
+        Wrap(
+          spacing: AppSpacing.s8,
+          children: [
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: canEdit
+                  ? () => setState(() => _pages.addAll(allStaffPages))
+                  : null,
+              child: const Text('Select all'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: canEdit
+                  ? () => setState(
+                      () => _pages
+                        ..clear()
+                        ..add(dashboardPage),
+                    )
+                  : null,
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        if (findStaffPages(_pageSearch).isEmpty)
+          _note('No pages match this search.'),
+        for (final (category, pages) in findStaffPages(_pageSearch)) ...[
           const SizedBox(height: AppSpacing.s8),
           AppGroupLabel(category),
           GroupedListCard(
