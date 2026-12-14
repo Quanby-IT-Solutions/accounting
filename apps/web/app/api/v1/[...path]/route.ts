@@ -7,6 +7,8 @@ const FORWARDED_REQUEST_HEADERS = [
 	"authorization",
 	"content-type",
 	"cookie",
+	// Mobile writes reach the backend through this proxy and rely on it for replay safety.
+	"idempotency-key",
 	"origin",
 	"referer",
 	"user-agent",
