@@ -1042,11 +1042,15 @@ export class SalesInvoiceOfficialReceiptService {
 					).map(row => [row.id, row.name] as const)
 				: []
 		)
-		return invoices.map(invoice => ({
-			...invoice,
-			source: invoiceSourceOf(invoice),
-			buyerName: invoiceBuyerName(invoice, names),
-		}))
+		// The same link, QR and email openings the full list shows.
+		return this.withBuyerDeliveryModes(
+			invoices.map(invoice => ({
+				...invoice,
+				source: invoiceSourceOf(invoice),
+				buyerName: invoiceBuyerName(invoice, names),
+			})),
+			scope
+		)
 	}
 
 	/**
