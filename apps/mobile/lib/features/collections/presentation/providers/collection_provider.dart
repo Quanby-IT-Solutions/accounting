@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/collections/data/collection.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -61,12 +63,25 @@ const collectionUnknownMessage =
     'records once. No other collection can be entered on this invoice until '
     'it is settled.';
 
+/// [collectionUnknownMessage] where the server can't recognise a resend.
+const collectionCheckedUnknownMessage =
+    'No answer from the server, so this collection may or may not be '
+    'recorded. Try again first checks the invoice\u2019s collections, and '
+    'sends it again only when it is not there. No other collection can be '
+    'entered on this invoice until it is settled.';
+
+/// Whether the API passes the `Idempotency-Key` on.
+final idempotencyKeyForwardedProvider = Provider<bool>(
+  (ref) => forwardsIdempotencyKey(ApiConstants.baseUrl),
+);
+
 class CollectionState {
   const CollectionState({
     this.phase = CollectionPhase.editing,
     this.receipt,
     this.failure,
     this.pending,
+    this.checksFirst = false,
   });
 
   final CollectionPhase phase;
@@ -76,6 +91,9 @@ class CollectionState {
   /// The stored body of an unanswered collection, shown while it is
   /// reconciled.
   final Map<String, Object?>? pending;
+
+  /// Try again reads the invoice's collections before it sends anything.
+  final bool checksFirst;
 
   bool get sending => phase == CollectionPhase.sending;
   bool get locked =>
@@ -92,11 +110,22 @@ class Collection extends _$Collection {
   OperationRecord? _operation;
   CacheContext? _context;
 
+  /// The collections already recorded when this one was entered, or `null`
+  /// after the screen was left.
+  Set<int>? _known;
+
+  /// Without a reference number, and without the key, the server would
+  /// record a resend as a second collection.
+  bool _mayRepeat(Map<String, Object?> payload) =>
+      !ref.read(idempotencyKeyForwardedProvider) &&
+      ((payload['referenceNo'] as String?) ?? '').trim().isEmpty;
+
   @override
   CollectionState build(int invoiceId) {
     ref.watch(currentWorkspaceProvider);
     _operation = null;
     _context = null;
+    _known = null;
     return const CollectionState();
   }
 
@@ -120,9 +149,11 @@ class Collection extends _$Collection {
       if (payload['salesInvoiceId'] == invoiceId) {
         _operation = record;
         _context = context;
+        _known = null;
         state = CollectionState(
           phase: CollectionPhase.unknown,
           pending: payload,
+          checksFirst: _mayRepeat(payload),
         );
         return;
       }
@@ -144,6 +175,7 @@ class Collection extends _$Collection {
             payload: draft.payload(),
           );
       _context = context;
+      _known = {for (final entry in draft.source.history) entry.id};
     } catch (_) {
       if (!ref.mounted) return;
       state = const CollectionState(
@@ -160,7 +192,68 @@ class Collection extends _$Collection {
     if (state.phase != CollectionPhase.unknown || _operation == null) return;
     final pending = state.pending;
     state = CollectionState(phase: CollectionPhase.sending, pending: pending);
+    final payload = OperationRecordStore.payloadOf(_operation!);
+    if (_mayRepeat(payload) && await _settledFromHistory(payload)) return;
+    if (!ref.mounted) return;
     await _dispatch();
+  }
+
+  /// Looks for the unanswered collection among the invoice's recorded ones.
+  /// `true` when there is nothing to send: it is there and now settled, or
+  /// the check got no usable answer and it stays unknown.
+  Future<bool> _settledFromHistory(Map<String, Object?> payload) async {
+    final records = ref.read(operationRecordStoreProvider);
+    final operation = _operation!, context = _context!;
+    final CollectionEntry? found;
+    try {
+      final answer = await ref
+          .read(collectionRepositoryProvider)
+          .historyNow(invoiceId);
+      // The record's time is the phone's; move it to the server's clock,
+      // with room for its whole-second rounding.
+      final skew =
+          answer.serverTime?.difference(DateTime.now()) ?? Duration.zero;
+      found = matchingCollection(
+        answer.entries,
+        payload,
+        known: _known,
+        since: operation.createdAt.add(skew - const Duration(minutes: 2)),
+      );
+    } catch (_) {
+      if (ref.mounted) {
+        state = CollectionState(
+          phase: CollectionPhase.unknown,
+          pending: payload,
+          checksFirst: true,
+        );
+      }
+      return true;
+    }
+    if (found == null) return false;
+    await records.settle(
+      context,
+      operation.operationUuid,
+      OperationState.confirmed,
+      serverRecordId: '${found.id}',
+    );
+    if (!ref.mounted) return true;
+    _operation = null;
+    ref
+      ..invalidate(collectionSourceProvider(invoiceId))
+      ..invalidate(invoiceDetailProvider(invoiceId));
+    state = CollectionState(
+      phase: CollectionPhase.recorded,
+      receipt: CollectionReceipt(
+        id: found.id,
+        receiptNo: found.receiptNo,
+        amountTendered: found.amountTendered,
+        amountApplied: found.amountApplied,
+        withholdingApplied: found.withholdingApplied,
+        changeAmount: found.changeAmount,
+        balanceDueAfter: found.balanceDueAfter,
+      ),
+    );
+    return true;
   }
 
   Future<void> _dispatch() async {
@@ -184,14 +277,18 @@ class Collection extends _$Collection {
       await records.settle(context, uuid, OperationState.unknown);
       if (!ref.mounted) return;
       refresh();
-      state = CollectionState(phase: CollectionPhase.unknown, pending: payload);
+      state = CollectionState(
+        phase: CollectionPhase.unknown,
+        pending: payload,
+        checksFirst: _mayRepeat(payload),
+      );
     }
 
     try {
       await records.markAttempt(context, uuid);
       final receipt = await ref
           .read(collectionRepositoryProvider)
-          .record(payload, uuid);
+          .record(payload, uuid, resend: !_mayRepeat(payload));
       await records.settle(
         context,
         uuid,

@@ -172,6 +172,7 @@ class RegisterRow {
     this.documentLabel = '',
     this.transactionNo = '',
     this.emailDelivery,
+    this.openingDelivery = const [],
   });
 
   /// RON-315: the web register's item description (the lines' descriptions),
@@ -181,8 +182,15 @@ class RegisterRow {
   final String transactionNo;
 
   /// The web's delivery badge for the invoice email, or `null` when none is
-  /// recorded. The register page carries no link or QR openings.
+  /// recorded.
   final String? emailDelivery;
+
+  /// The web's link and QR badges, from the server's openings and creations;
+  /// empty when it records none or does not send them.
+  final List<String> openingDelivery;
+
+  /// Every delivery badge, in the web's order.
+  List<String> get deliveryBadges => [?emailDelivery, ...openingDelivery];
 
   /// INV-16: the server's payment status (`unpaid`, `partially_paid`,
   /// `paid`), empty when not sent.
@@ -241,6 +249,17 @@ RegisterRow parseRegisterRow(Object? json) {
     throw const MalformedRegister();
   }
   final date = json['transactionDate'];
+  // The web's `buyerDeliveryModes`: an opening wins over a creation, and an
+  // email opening over the send status.
+  Set<Object?> modes(String key) =>
+      json[key] is List ? (json[key] as List).toSet() : const {};
+  final opened = modes('buyerAccessModes');
+  final created = modes('buyerCreatedModes');
+  String? badge(String mode, String name) => opened.contains(mode)
+      ? '$name accessed'
+      : created.contains(mode)
+      ? '$name created'
+      : null;
   return RegisterRow(
     id: id,
     number:
@@ -271,13 +290,20 @@ RegisterRow parseRegisterRow(Object? json) {
         ? 'Original document type unconfirmed'
         : text('documentLabel') ?? '',
     transactionNo: text('transactionNo') ?? '',
-    emailDelivery: switch (json['buyerDeliveryStatus']) {
-      'sent' => 'Email accepted',
-      'pending' => 'Email sending',
-      'failed' => 'Email failed',
-      'unknown' => 'Legacy delivery',
-      _ => null,
-    },
+    emailDelivery: opened.contains('email')
+        ? 'Email link accessed'
+        : switch (json['buyerDeliveryStatus']) {
+            'sent' => 'Email accepted',
+            'pending' => 'Email sending',
+            'failed' => 'Email failed',
+            'unknown' => 'Legacy delivery',
+            _ => null,
+          },
+    openingDelivery: [
+      ?badge('link', 'Link'),
+      ?badge('qr', 'QR'),
+      if (opened.contains('legacy')) 'Link / QR accessed',
+    ],
   );
 }
 

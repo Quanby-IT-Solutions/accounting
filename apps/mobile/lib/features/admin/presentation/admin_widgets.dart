@@ -6,6 +6,7 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Shows [builder] only to an account [allowed] by the server's session
@@ -18,6 +19,16 @@ class AdminGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // With no workspace there is no access read; a platform administrator
+    // with no company is gated on the session facts that step resolved.
+    final noCompany = ref.watch(currentWorkspaceProvider) == null
+        ? ref.watch(noCompanyProvider)
+        : null;
+    if (noCompany != null) {
+      return allowed(noCompany.facts)
+          ? builder(context)
+          : const StateView(ViewState.denied);
+    }
     final access = ref.watch(accessProvider);
     final facts = access.value?.facts;
     if (facts != null) {

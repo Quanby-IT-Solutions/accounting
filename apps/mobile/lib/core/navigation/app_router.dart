@@ -42,6 +42,7 @@ import 'package:mobile/features/applicant_onboarding/presentation/screens/applic
 import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
 import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
+import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
 import 'package:mobile/features/admin/presentation/release_log_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
@@ -108,6 +109,10 @@ class AppRoutes {
   /// review queue, an application and its documents.
   static const onboardingReview = '/onboarding-review';
 
+  /// The only screens of a platform administrator with no company, outside
+  /// the shell: the web's account-level administration.
+  static const platform = '/platform';
+
   /// Password recovery (ACC-3). Open in any session state.
   static const forgotPassword = '/forgot-password';
 
@@ -166,6 +171,7 @@ String? safeReturnTo(String? location) {
     AppRoutes.resetPassword,
     AppRoutes.applicantOnboarding,
     AppRoutes.onboardingReview,
+    AppRoutes.platform,
   };
   return steps.contains(path) ? null : location;
 }
@@ -212,6 +218,10 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// [onboardingReviewer] is whether it is a dedicated onboarding reviewer:
 /// every route goes to [AppRoutes.onboardingReview]. Once neither holds, both
 /// screens send the user on like a finished sign-in step.
+///
+/// [platformOnly] is whether it is a platform administrator with no company:
+/// every route goes to [AppRoutes.platform] and its sub-screens. Otherwise
+/// those routes send the user on in the same way.
 String? appRedirect({
   required String location,
   required bool sessionChecked,
@@ -221,6 +231,7 @@ String? appRedirect({
   bool passwordChangeRequired = false,
   bool applicantOnboarding = false,
   bool onboardingReviewer = false,
+  bool platformOnly = false,
   String? returnTo,
 }) {
   if (location == AppRoutes.forgotPassword ||
@@ -250,7 +261,11 @@ String? appRedirect({
       : null;
   final signedInHome =
       onboardingHome ??
-      (workspaceReady ? landing : _withReturnTo(AppRoutes.workspace, target));
+      (platformOnly
+          ? AppRoutes.platform
+          : workspaceReady
+          ? landing
+          : _withReturnTo(AppRoutes.workspace, target));
 
   // 1. Session check not answered → wait on the startup screen.
   if (!sessionChecked) {
@@ -300,6 +315,12 @@ String? appRedirect({
       location == AppRoutes.onboardingReview ||
       isUnderReview;
 
+  // 4c. A platform administrator with no company has these screens only.
+  final isOnPlatform =
+      location == AppRoutes.platform ||
+      location.startsWith('${AppRoutes.platform}/');
+  if (platformOnly) return isOnPlatform ? null : AppRoutes.platform;
+
   // 5. Authenticated but on a sign-in step (or an onboarding screen that no
   //    longer applies) → home or the destination, or workspace selection
   //    first.
@@ -307,7 +328,8 @@ String? appRedirect({
       isOnRegister ||
       isOnTwoFactor ||
       isOnChangePassword ||
-      isOnOnboarding) {
+      isOnOnboarding ||
+      isOnPlatform) {
     return signedInHome;
   }
 
@@ -387,6 +409,7 @@ GoRouter appRouter(Ref ref) {
           passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
           applicantOnboarding: needsApplicantOnboarding(authState.value?.user),
           onboardingReviewer: isOnboardingReviewerOnly(authState.value?.user),
+          platformOnly: ref.read(noCompanyProvider) != null,
           returnTo: registeredReturnTo(
             uri.queryParameters[AppRoutes.returnToParameter],
           ),
@@ -447,6 +470,8 @@ GoRouter appRouter(Ref ref) {
           wrap: _reviewerPage,
         ),
       ),
+      // A platform administrator with no company, outside the shell.
+      platformRoute(),
       GoRoute(
         path: AppRoutes.forgotPassword,
         builder: (context, state) => ForgotPasswordScreen(
@@ -744,6 +769,47 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'release-log' => const ReleaseLogScreen(),
   _ => DestinationPage(destination),
 };
+
+/// The account-level screens of a platform administrator with no company.
+/// Incident and operations reports belong to a company, so, as on the web,
+/// they only ask for a workspace.
+GoRoute platformRoute() {
+  const applications = '${AppRoutes.platform}/onboarding-applications';
+  GoRoute page(String path, String title, Widget body) => GoRoute(
+    path: path,
+    builder: (context, state) => _reviewerPage(title, body),
+  );
+  return GoRoute(
+    path: AppRoutes.platform,
+    builder: (context, state) => const PlatformToolsScreen(),
+    routes: [
+      page(
+        'client-workspaces',
+        'Client Workspaces',
+        const ClientWorkspacesScreen(),
+      ),
+      page('release-log', 'Release Log', const ReleaseLogScreen()),
+      page(
+        'incident-reports',
+        'Incident Reports',
+        const ChooseWorkspaceNotice(chooseForIncidentsText),
+      ),
+      page(
+        'operations-report',
+        'Operations Report',
+        const ChooseWorkspaceNotice(chooseForOperationsText),
+      ),
+      GoRoute(
+        path: 'onboarding-applications',
+        builder: (context, state) => _reviewerPage(
+          'Onboarding Applications',
+          const OnboardingApplicationsScreen(basePath: applications),
+        ),
+        routes: onboardingReviewRoutes(applications, wrap: _reviewerPage),
+      ),
+    ],
+  );
+}
 
 /// A dedicated reviewer's screens have no shell, so they bring their own bar.
 Widget _reviewerPage(String title, Widget body) => Scaffold(

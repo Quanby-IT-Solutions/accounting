@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -14,14 +15,15 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_par
 const showLayoutLabel = 'Show printed layout';
 const hideLayoutLabel = 'Hide printed layout';
 const layoutHelpText =
-    'A draft copy from the server, not an invoice. It updates as the totals '
-    'do.';
+    'A draft copy from the server, not an invoice. It updates shortly after '
+    'each edit.';
 const layoutWaitingText = 'The layout shows once the server preview is ready.';
 const layoutFailedText = 'The printed layout could not be loaded.';
 
-/// Closed until asked for. While open it follows the server's totals
-/// preview: each new answer is rendered again, and an older render that
-/// comes back late is dropped.
+/// Closed until asked for. While open it follows the entries: each edit asks
+/// the server for totals once typing pauses (the editor's debounce), and the
+/// layout is rendered again when what it prints changed. One render is in
+/// flight at most: a newer one cancels it.
 class InvoiceLayoutPreviewSection extends ConsumerStatefulWidget {
   const InvoiceLayoutPreviewSection({super.key, required this.controller});
 
@@ -41,6 +43,28 @@ class _InvoiceLayoutPreviewSectionState
   Uint8List? _pdf;
   bool _failed = false;
   int _request = 0;
+  CancelToken? _inFlight;
+
+  /// Cancels the render in flight and ignores whatever it answers.
+  void _drop() {
+    _request++;
+    _inFlight?.cancel();
+    _inFlight = null;
+  }
+
+  /// Back to nothing shown.
+  void _forget() {
+    _drop();
+    _asked = null;
+    _pdf = null;
+    _failed = false;
+  }
+
+  @override
+  void dispose() {
+    _drop();
+    super.dispose();
+  }
 
   Map<String, Object?>? _receipt() {
     final draft = widget.controller;
@@ -70,12 +94,18 @@ class _InvoiceLayoutPreviewSectionState
   }
 
   Future<void> _render(Map<String, Object?> receipt) async {
-    final request = ++_request;
+    _drop();
+    final request = _request;
+    final cancel = _inFlight = CancelToken();
     setState(() => _failed = false);
     try {
-      final pdf = await ref
-          .read(invoiceLayoutRepositoryProvider)
-          .render(receipt);
+      final repository = ref.read(invoiceLayoutRepositoryProvider);
+      final pdf = repository is CancellableLayoutRender
+          ? await (repository as CancellableLayoutRender).renderUntil(
+              receipt,
+              cancel,
+            )
+          : await repository.render(receipt);
       if (!mounted || request != _request) return;
       setState(() => _pdf = pdf);
     } catch (_) {
@@ -98,6 +128,9 @@ class _InvoiceLayoutPreviewSectionState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final helper = AppTypography.helper(theme);
+    // Nothing left to preview (the buyer or the lines were cleared, or the
+    // workspace changed): an earlier layout no longer shows the form.
+    if (widget.controller.phase == PreviewPhase.idle) _forget();
     final receipt = _open ? _receipt() : null;
     if (receipt != null) {
       final asked = jsonEncode(receipt);
@@ -120,12 +153,7 @@ class _InvoiceLayoutPreviewSectionState
             key: const ValueKey('invoice-layout-toggle'),
             onPressed: () => setState(() {
               _open = !_open;
-              if (!_open) {
-                _request++;
-                _asked = null;
-                _pdf = null;
-                _failed = false;
-              }
+              if (!_open) _forget();
             }),
             icon: Icon(
               _open ? Icons.visibility_off_outlined : Icons.article_outlined,

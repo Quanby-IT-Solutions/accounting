@@ -312,7 +312,11 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
             )
           else ...[
             if (unknown) ...[
-              const UnknownOutcomeCard(collectionUnknownMessage),
+              UnknownOutcomeCard(
+                state.checksFirst
+                    ? collectionCheckedUnknownMessage
+                    : collectionUnknownMessage,
+              ),
               const SizedBox(height: AppSpacing.s16),
             ],
             if (waiting)

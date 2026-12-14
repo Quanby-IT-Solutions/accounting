@@ -783,7 +783,7 @@ class _RowTile extends ConsumerWidget {
       if (row.documentLabel.isNotEmpty) row.documentLabel,
       if (row.itemDescription.isNotEmpty) 'Items ${row.itemDescription}',
       if (row.transactionNo.isNotEmpty) 'Transaction ${row.transactionNo}',
-      ?row.emailDelivery,
+      ...row.deliveryBadges,
     ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
 
@@ -840,9 +840,10 @@ class _RowTile extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
             style: helper,
           );
-    final delivery = row.emailDelivery == null
-        ? null
-        : StatusPill(row.emailDelivery!, tone: StatusTone.tag);
+    final delivery = [
+      for (final badge in row.deliveryBadges)
+        StatusPill(badge, tone: StatusTone.tag),
+    ];
     final status = StatusPill(row.statusLabel);
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
     final balance = Text(
@@ -880,7 +881,7 @@ class _RowTile extends ConsumerWidget {
               Wrap(
                 spacing: AppSpacing.s8,
                 runSpacing: AppSpacing.s8,
-                children: [status, source, ?delivery],
+                children: [status, source, ...delivery],
               ),
               const SizedBox(height: AppSpacing.s4),
               balance,
@@ -942,7 +943,7 @@ class _RowTile extends ConsumerWidget {
                           Wrap(
                             spacing: AppSpacing.s8,
                             runSpacing: AppSpacing.s4,
-                            children: [status, source, ?delivery],
+                            children: [status, source, ...delivery],
                           ),
                           balance,
                         ],

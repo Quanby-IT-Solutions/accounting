@@ -1,6 +1,8 @@
+import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/features/workspace/data/branch_preference_store.dart';
+import 'package:mobile/features/workspace/data/platform_account.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/data/workspace_repository.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
@@ -8,6 +10,7 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workspace_provider.g.dart';
@@ -20,6 +23,36 @@ sealed class WorkspaceStep {
 /// Nobody is signed in.
 class NoWorkspace extends WorkspaceStep {
   const NoWorkspace();
+}
+
+/// A platform administrator whose account has no company: there is no
+/// workspace to open, only the screens the web opens without one (client
+/// workspaces, release log, incident and operations notices, and onboarding
+/// review). No workspace header is sent.
+class NoCompany extends WorkspaceStep {
+  const NoCompany({
+    required this.canReviewOnboarding,
+    this.clientWithoutBranch = false,
+  });
+
+  final bool canReviewOnboarding;
+
+  /// The session is in a client that has no branch to open yet.
+  final bool clientWithoutBranch;
+
+  /// The server facts the admin screens' gates read.
+  AccessFacts get facts => AccessFacts(
+    allowedRoutes: const {},
+    isReadOnlyWorkspace: false,
+    isFirmAdmin: false,
+    isAdmin: false,
+    workspaceRole: null,
+    isClientWorkspace: false,
+    hasWorkspace: false,
+    concreteBranch: false,
+    isPlatformAdmin: true,
+    canReviewOnboarding: canReviewOnboarding,
+  );
 }
 
 /// A firm user picks the seller company.
@@ -214,11 +247,37 @@ class WorkspaceController extends _$WorkspaceController {
         rejected: _rejected,
       );
     }
-    return _branchStep(
-      userId,
-      expectedCompanyId: directory.currentCompanyId,
-      canSwitchCompany: false,
-    );
+    // Only an account with no company of its own is asked about here, so
+    // everyone else resolves exactly as before.
+    final platform = directory.homeCompanyId == null
+        ? await ref.read(platformAccountRepositoryProvider).load()
+        : null;
+    if (platform != null && directory.currentCompanyId == null) {
+      _rejected = false;
+      return NoCompany(canReviewOnboarding: platform.canReviewOnboarding);
+    }
+    try {
+      return await _branchStep(
+        userId,
+        expectedCompanyId: directory.currentCompanyId,
+        canSwitchCompany: false,
+      );
+    } on WorkspaceUnavailable {
+      if (platform == null) rethrow;
+      _rejected = false;
+      return NoCompany(
+        canReviewOnboarding: platform.canReviewOnboarding,
+        clientWithoutBranch: true,
+      );
+    }
+  }
+
+  /// "Open workspace" for an account with no company of its own: the server
+  /// session moves to [companyId] and the workspace is resolved again. The
+  /// server decides whether it may (403 is [WorkspaceUnavailable]).
+  Future<void> openClientWorkspace(String companyId) async {
+    await _repository.switchCompany(companyId);
+    switchWorkspace();
   }
 
   Future<WorkspaceStep> _branchStep(
@@ -576,6 +635,14 @@ bool workspaceRoutable(AsyncValue<WorkspaceStep> state) {
   final step = state.value;
   return step is WorkspaceReady || step is SwitchingWorkspace;
 }
+
+/// The [NoCompany] step, or `null` while the account has a workspace path.
+final noCompanyProvider = Provider.autoDispose<NoCompany?>((ref) {
+  final state = ref.watch(workspaceControllerProvider);
+  if (state.isLoading || state.hasError) return null;
+  final step = state.value;
+  return step is NoCompany ? step : null;
+});
 
 /// The resolved workspace, or `null` while none is.
 @riverpod

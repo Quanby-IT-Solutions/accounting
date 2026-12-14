@@ -115,10 +115,17 @@ class InvoiceLayoutRepository {
   final Dio _dio;
 
   /// The PDF of [receipt]. Reading it changes nothing.
-  Future<Uint8List> render(Map<String, Object?> receipt) async {
+  Future<Uint8List> render(Map<String, Object?> receipt) =>
+      _render(receipt, null);
+
+  Future<Uint8List> _render(
+    Map<String, Object?> receipt,
+    CancelToken? cancel,
+  ) async {
     final response = await _dio.post<List<int>>(
       ApiConstants.invoicePdf,
       data: {'receipt': receipt},
+      cancelToken: cancel,
       options: Options(
         responseType: ResponseType.bytes,
         headers: {'Accept': 'application/pdf'},
@@ -134,6 +141,26 @@ class InvoiceLayoutRepository {
   }
 }
 
+/// A renderer whose request can be dropped once a newer one replaces it. The
+/// server stops a render whose request goes away.
+abstract interface class CancellableLayoutRender {
+  Future<Uint8List> renderUntil(
+    Map<String, Object?> receipt,
+    CancelToken cancel,
+  );
+}
+
+class _ServerLayoutRepository extends InvoiceLayoutRepository
+    implements CancellableLayoutRender {
+  _ServerLayoutRepository(super.dio);
+
+  @override
+  Future<Uint8List> renderUntil(
+    Map<String, Object?> receipt,
+    CancelToken cancel,
+  ) => _render(receipt, cancel);
+}
+
 @riverpod
 InvoiceLayoutRepository invoiceLayoutRepository(Ref ref) =>
-    InvoiceLayoutRepository(ref.watch(dioProvider));
+    _ServerLayoutRepository(ref.watch(dioProvider));

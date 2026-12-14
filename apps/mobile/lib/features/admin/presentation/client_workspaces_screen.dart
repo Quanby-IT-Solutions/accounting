@@ -169,6 +169,22 @@ class _ClientListState extends ConsumerState<_ClientList> {
     _reload();
   }
 
+  Future<void> _open(AdminClient client) async {
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(workspaceControllerProvider.notifier)
+          .openClientWorkspace(client.id);
+    } catch (_) {
+      if (!mounted) return;
+      _busy = false;
+      _say('This workspace could not be opened. Try again.', failed: true);
+      _reload();
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _delete(AdminClient client) async {
     var typed = '';
     final repository = ref.read(clientWorkspacesAdminRepositoryProvider);
@@ -233,7 +249,9 @@ class _ClientListState extends ConsumerState<_ClientList> {
   @override
   Widget build(BuildContext context) {
     final workspace = ref.watch(currentWorkspaceProvider);
-    if (workspace == null) return const StateView(ViewState.loading);
+    if (workspace == null && ref.watch(noCompanyProvider) == null) {
+      return const StateView(ViewState.loading);
+    }
     final theme = Theme.of(context);
     final directory = ref.watch(clientDirectoryProvider);
     final paused = adminPausedReason(ref);
@@ -271,6 +289,9 @@ class _ClientListState extends ConsumerState<_ClientList> {
                         .contains(term),
                   )
                   .toList();
+              // An account with no company of its own has no switcher, so
+              // it opens a client from here, as on the web.
+              final noHome = !data.workspaces.any((w) => w.isHome);
               return [
                 if (data.canCreate) ...[
                   Align(
@@ -328,9 +349,9 @@ class _ClientListState extends ConsumerState<_ClientList> {
                           // As on the web: not the workspace you are in.
                           canArchive:
                               client.isArchived ||
-                              client.id != workspace.companyId,
+                              client.id != workspace?.companyId,
                           canDeleteNow:
-                              client.id != workspace.companyId &&
+                              client.id != workspace?.companyId &&
                               client.id != data.activeCompanyId,
                           onStaff: () => context.go(
                             '$clientWorkspacesPath/'
@@ -338,6 +359,13 @@ class _ClientListState extends ConsumerState<_ClientList> {
                           ),
                           onStatus: () => _setStatus(client),
                           onDelete: () => _delete(client),
+                          onOpen:
+                              noHome &&
+                                  client.canEnter &&
+                                  !client.isArchived &&
+                                  client.id != workspace?.companyId
+                              ? () => _open(client)
+                              : null,
                         ),
                     ],
                   ),
@@ -361,9 +389,11 @@ class _ClientRow extends StatelessWidget {
     required this.onStaff,
     required this.onStatus,
     required this.onDelete,
+    required this.onOpen,
   });
 
   final AdminClient client;
+  final VoidCallback? onOpen;
   final bool current;
   final bool manage;
   final bool enabled;
@@ -418,6 +448,17 @@ class _ClientRow extends StatelessWidget {
           ),
           Text('Invoices ${client.invoiceCount}', style: helper),
           Text('Your access: ${client.accessLabel}', style: helper),
+          if (onOpen != null) ...[
+            const SizedBox(height: AppSpacing.s12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AdminAction(
+                label: 'Open workspace',
+                icon: Icons.login,
+                onPressed: enabled ? onOpen : null,
+              ),
+            ),
+          ],
           if (manage || delete) ...[
             const SizedBox(height: AppSpacing.s12),
             Wrap(

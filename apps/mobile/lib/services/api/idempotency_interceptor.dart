@@ -347,6 +347,15 @@ bool responseLost(DioException error) => switch (error.type) {
   _ => false,
 };
 
+/// Whether the API at [baseUrl] passes `Idempotency-Key` on to the backend.
+/// The web proxy in front of the production API (`invoices.ph/api`) drops it,
+/// so there a resend is only safe where the server has its own duplicate
+/// check.
+bool forwardsIdempotencyKey(String baseUrl) => !const {
+  'invoices.ph',
+  'www.invoices.ph',
+}.contains(Uri.tryParse(baseUrl)?.host.toLowerCase());
+
 /// Sends a registered write. If its answer is lost and [operation] is
 /// replay-safe, sends it once more with the same key; the server then
 /// answers with what it stored, so the write still takes effect once (P08).
