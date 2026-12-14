@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -280,6 +283,11 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
       Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _keyBody = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = staffUserRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _keyBody = null;
@@ -320,10 +328,10 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupUserManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final user = _saved;
     final self =

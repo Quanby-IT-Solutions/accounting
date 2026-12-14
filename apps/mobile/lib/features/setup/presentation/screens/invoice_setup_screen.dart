@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -498,6 +501,15 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     } on DioException catch (error) {
       // An answer for another workspace is discarded; that form is gone.
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
+        }
+        return;
+      }
       final refusal = templateRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -616,10 +628,10 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value!;
     final workspace = ref.watch(currentWorkspaceProvider);
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupInvoiceManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final templateGrant = access.grant(_templateRoute);
     final canEdit =

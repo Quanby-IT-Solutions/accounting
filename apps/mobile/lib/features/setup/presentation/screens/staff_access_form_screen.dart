@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -192,6 +195,11 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
       Navigator.of(context).pop('Access saved');
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !stillHere()) return;
+      if (error.error is QueuedOffline) {
+        _keyBody = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = staffUserRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _keyBody = null;
@@ -237,10 +245,10 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupUserManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final fixed = _fixed;
     final canEdit =

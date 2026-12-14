@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -183,6 +186,11 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = branchRefusalOf(error);
       // Shows the server's current numbers beside the kept entries.
       if (refusal != null) ref.invalidate(branchRegistryProvider);
@@ -244,10 +252,10 @@ mixin _RegistryForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupBranchManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !busy;
     return Scaffold(

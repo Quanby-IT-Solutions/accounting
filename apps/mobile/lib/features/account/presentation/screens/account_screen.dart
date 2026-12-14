@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -38,10 +39,10 @@ class AccountScreen extends ConsumerWidget {
 
     // `account.profile.manage` is not cut by a read-only workspace in the
     // capability table, so that is checked here (ACC-6 AC4, G08).
-    var availability = actionAvailability(
+    var availability = queueableAvailability(
       access,
       Capability.accountProfileManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     if (access.readOnly) availability = ActionAvailability.readOnly;
     final canEdit = availability == ActionAvailability.enabled;
@@ -219,11 +220,7 @@ class _AccountLinks extends ConsumerWidget {
     ]..sort((a, b) => (isDelete(a) ? 1 : 0) - (isDelete(b) ? 1 : 0));
     final rows = <Widget>[
       for (final action in actions)
-        if (actionAvailability(
-              access,
-              action.capability,
-              revalidation: revalidation,
-            )
+        if (queueableAvailability(access, action.capability, revalidation)
             case final availability
             when availability != ActionAvailability.hidden)
           EntityRowTile(

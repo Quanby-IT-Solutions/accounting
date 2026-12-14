@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/support/data/service_notices.dart';
 import 'package:mobile/features/support/data/support_tickets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -78,6 +79,7 @@ String? supportWriteMessage(
       'No answer from the server: this may or may not have been saved. The '
           'list was read again; if it isn’t shown there, Try again sends the '
           'same request.',
+    SupportWriteOutcome.queued => queuedMessage,
     SupportWriteOutcome.failed => 'This couldn’t be saved. Try again.',
   };
 }

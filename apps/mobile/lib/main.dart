@@ -8,6 +8,10 @@ import 'package:mobile/core/app_info/app_version.dart';
 import 'package:mobile/core/constants/posthog_constants.dart';
 import 'package:mobile/core/constants/sentry_constants.dart';
 import 'package:mobile/core/theme/brand_typography.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/connection_monitor.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/observability/sentry_scrub.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -91,6 +95,23 @@ Future<void> _bootstrap() async {
   final purge = WorkspacePurge(cacheStore, storage);
   await purge.completePending();
 
+  // Offline, same as web: unsent saves queue and forms open with no network.
+  final queuedWrites = QueuedWriteStore(storage);
+  installOfflineInterceptors(
+    apiClient.dio,
+    before: apiClient.contextGenerationInterceptor,
+    queue: OfflineQueueInterceptor(
+      queuedWrites,
+      pausedOffline: () =>
+          apiClient.contextGenerationInterceptor.writesPaused &&
+          connectionMonitor.value == false,
+    ),
+    read: OfflineReadInterceptor(
+      cacheStore,
+      generation: () => apiClient.contextGenerationInterceptor.generation,
+    ),
+  );
+
   // Before runApp, so the restored session can identify (MOB-4).
   if (PosthogConstants.isEnabled) {
     await AnalyticsService.setup();
@@ -102,6 +123,8 @@ Future<void> _bootstrap() async {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(sharedPreferences),
         secureStorageProvider.overrideWithValue(storage),
+        offlineStorageProvider.overrideWithValue(storage),
+        queuedWriteStoreProvider.overrideWithValue(queuedWrites),
         dioProvider.overrideWithValue(apiClient.dio),
         // Sign-out purges the very jar the client writes to.
         cookieJarProvider.overrideWithValue(apiClient.cookieJar),

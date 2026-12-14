@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -185,6 +186,9 @@ enum SupportWriteOutcome {
   /// The answer was lost: the change may or may not have taken effect.
   unknown,
 
+  /// Kept on the phone to send when the connection returns.
+  queued,
+
   /// Anything else.
   failed,
 }
@@ -192,6 +196,7 @@ enum SupportWriteOutcome {
 /// [error] as a [SupportWriteOutcome], by status and type only.
 SupportWriteOutcome supportWriteOutcomeFor(Object error) {
   if (error is! DioException) return SupportWriteOutcome.failed;
+  if (error.error is QueuedOffline) return SupportWriteOutcome.queued;
   if (error.error is WritesPaused) return SupportWriteOutcome.paused;
   switch (error.type) {
     // Never connected: nothing reached the server.

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
+import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -21,15 +24,40 @@ const templateLoadingMessage = 'Loading this company\u2019s invoice template.';
 /// (WSP-4), setup readiness (WSP-3) and a concrete branch (P04). When the
 /// editor can't open, the reason is shown (AC4). When it can, the seller's
 /// template is loaded first, then [InvoiceDraftScreen] shows it.
-class InvoiceEditorScreen extends ConsumerWidget {
+class InvoiceEditorScreen extends ConsumerStatefulWidget {
   const InvoiceEditorScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<InvoiceEditorScreen> createState() =>
+      _InvoiceEditorScreenState();
+}
+
+class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
+  /// Which form this workspace got, once shown: a connection that comes or
+  /// goes while typing never swaps the form under the user.
+  bool _online = false;
+  bool _offline = false;
+  Object? _workspace;
+
+  @override
+  Widget build(BuildContext context) {
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
     if (access == null || workspace == null) {
       return const StateView(ViewState.loading);
+    }
+    if (_workspace != workspace) {
+      _workspace = workspace;
+      _online = _offline = false;
+    }
+    // No connection and a live offline lease: the offline draft form, which
+    // needs no setup check (the server checks the draft when it syncs).
+    if (!_online &&
+        (_offline ||
+            (ref.watch(serverUnreachableProvider) &&
+                ref.watch(offlineCaptureReadyProvider)))) {
+      _offline = true;
+      return const OfflineDraftScreen(doneLabel: 'Done');
     }
     // Readiness is asked only when the grant is there, as on the shell's
     // New invoice button.
@@ -70,12 +98,14 @@ class InvoiceEditorScreen extends ConsumerWidget {
     final template = ref.watch(invoiceTemplateProvider);
     return switch (template) {
       AsyncData(:final value) when value.companyId == workspace.companyId =>
-        InvoiceDraftScreen(
-          key: ValueKey(
-            'invoice-draft-${workspace.companyId}-${workspace.branchId}-'
-            '${workspace.generation}',
+        _committed(
+          InvoiceDraftScreen(
+            key: ValueKey(
+              'invoice-draft-${workspace.companyId}-${workspace.branchId}-'
+              '${workspace.generation}',
+            ),
+            template: value,
           ),
-          template: value,
         ),
       AsyncError(:final error) when !template.isLoading => StateView(
         viewStateForError(error),
@@ -83,5 +113,10 @@ class InvoiceEditorScreen extends ConsumerWidget {
       ),
       _ => const StateView(ViewState.loading, message: templateLoadingMessage),
     };
+  }
+
+  Widget _committed(Widget form) {
+    _online = true;
+    return form;
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -76,10 +77,10 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     if (!access.grant(GrantRoutes.userManagement)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupUserManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final offered =
         availability != ActionAvailability.hidden &&

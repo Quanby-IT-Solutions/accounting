@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -103,10 +106,10 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     if (!access.grant(GrantRoutes.taxConfiguration)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupTaxManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final taxes = ref.watch(taxSettingsProvider);
     return switch (taxes) {
@@ -385,6 +388,11 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = taxSettingRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -529,10 +537,10 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupTaxManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
@@ -887,6 +895,11 @@ class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
       _applied = (added: added);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = taxSettingRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;

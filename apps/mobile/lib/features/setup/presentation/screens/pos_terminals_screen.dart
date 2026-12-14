@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -117,10 +120,10 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     if (!access.grant(GrantRoutes.posTerminals)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupTerminalManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final registry = ref.watch(terminalRegistryProvider);
     return switch (registry) {
@@ -468,6 +471,11 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = terminalRefusalOf(error);
       // The resend of a lost save was refused: the first one may be saved.
       final mayBeSaved =
@@ -602,10 +610,10 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupTerminalManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;

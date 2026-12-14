@@ -1,4 +1,5 @@
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/features/workspace/data/branch_preference_store.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/data/workspace_repository.dart';
@@ -176,7 +177,26 @@ class WorkspaceController extends _$WorkspaceController {
       _rejected = false;
       return const NoWorkspace();
     }
-    final step = await _resolve(userId);
+    final WorkspaceStep step;
+    try {
+      step = await _resolve(userId);
+    } on WorkspaceLoadFailed {
+      // No answer: the workspace the server last confirmed for this user.
+      // Its headers are still checked by the server on every request.
+      final kept = ref.read(offlineSessionStoreProvider);
+      final saved = (await kept.read(userId: userId))?.workspace;
+      if (saved == null || run != _run) rethrow;
+      kept.usingKept = true;
+      final workspace = saved.rebound(_context.generation);
+      _interceptor.bind(
+        WorkspaceHeaders(
+          userId: workspace.userId,
+          companyId: workspace.companyId,
+          branch: workspace.branchHeader,
+        ),
+      );
+      return WorkspaceReady(workspace);
+    }
     if (run != _run) throw const WorkspaceLoadFailed();
     return step;
   }

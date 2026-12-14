@@ -1,3 +1,6 @@
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -98,10 +101,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     if (!access.grant(GrantRoutes.customers)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupCustomerManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final customers = ref.watch(customersProvider);
     return switch (customers) {
@@ -457,6 +460,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = customerRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -557,10 +565,10 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupCustomerManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;

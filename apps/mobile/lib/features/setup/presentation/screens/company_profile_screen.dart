@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -564,6 +567,15 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       // An answer for another workspace is discarded; that form is gone
       // (RF-2).
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
+        }
+        return;
+      }
       final refused = companyProfileRefusalOf(error);
       final (field, message) = refused == null
           ? (null, '')
@@ -753,10 +765,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value!;
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupCompanyManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final managed = widget.profile.managed;

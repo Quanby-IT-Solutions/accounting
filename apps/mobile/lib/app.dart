@@ -4,6 +4,7 @@ import 'package:mobile/core/app_info/update_required.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
+import 'package:mobile/features/offline/presentation/offline_sync_host.dart';
 
 /// Root widget for the application.
 ///
@@ -29,7 +30,10 @@ class App extends ConsumerWidget {
       // Session and workspace are checked again on resume (WSP-4). A build
       // below the server's minimum sees only the update screen (REL-8).
       builder: (context, child) => UpdateRequiredGate(
-        child: ResumeRevalidationScope(child: child ?? const SizedBox.shrink()),
+        child: ResumeRevalidationScope(
+          // Prepares and sends offline work without the user.
+          child: OfflineSyncHost(child: child ?? const SizedBox.shrink()),
+        ),
       ),
     );
   }

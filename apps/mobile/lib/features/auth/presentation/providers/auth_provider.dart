@@ -4,6 +4,8 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/google_id_token_source.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/session_interceptor.dart';
@@ -41,7 +43,20 @@ class AuthState extends _$AuthState {
   /// A restored session identifies like a sign-in. A [SessionCheckFailed]
   /// changes nothing: no answer is not a sign-out (P01).
   Future<SessionModel?> _checkSession() async {
-    final session = await ref.read(authRepositoryProvider).getSession();
+    final kept = ref.read(offlineSessionStoreProvider);
+    final SessionModel? session;
+    try {
+      session = await ref.read(authRepositoryProvider).getSession();
+    } on SessionCheckFailed {
+      // No answer: open with what the server last confirmed, if it is still
+      // in its lease (owner decision, 2026-12-14).
+      final saved = await kept.read();
+      if (saved == null) rethrow;
+      kept.usingKept = true;
+      _syncIdentity(saved.session);
+      return saved.session;
+    }
+    if (session == null) await kept.clear();
     _syncIdentity(session);
     if (session != null) _sessionEvents.markSignedIn();
     return session;
@@ -97,6 +112,7 @@ class AuthState extends _$AuthState {
     // Server access lost: this user's cached data goes first (WSP-2); their
     // unsynced drafts stay (PRD D3, OFF-4).
     await _purgeCachedData(state.value?.user.id, keepDrafts: true);
+    await ref.read(offlineSessionStoreProvider).clear();
     _syncIdentity(null);
     try {
       await ref.read(authRepositoryProvider).clearRevokedSession();
@@ -277,7 +293,9 @@ class AuthState extends _$AuthState {
     // Everything this user cached goes before the next screen renders
     // (WSP-2). The purge is recorded first, so an app killed half-way
     // finishes it at the next start.
+    final kept = ref.read(offlineSessionStoreProvider);
     await _purgeCachedData(state.value?.user.id, keepDrafts: !discardDrafts);
+    await kept.clear();
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
@@ -301,6 +319,10 @@ class AuthState extends _$AuthState {
     required bool keepDrafts,
   }) async {
     if (userId == null) return;
+    // "Discard" drops the queued saves with the drafts (PRD D3).
+    if (!keepDrafts) {
+      await ref.read(queuedWriteStoreProvider).clear(cacheEnvironment, userId);
+    }
     try {
       final purge = ref.read(workspacePurgeProvider);
       if (keepDrafts) {

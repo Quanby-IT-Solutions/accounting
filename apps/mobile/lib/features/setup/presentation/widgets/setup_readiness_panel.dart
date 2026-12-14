@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
@@ -50,7 +52,9 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
       _keys.remove(intent);
     } on DioException catch (error) {
       if (!responseLost(error)) _keys.remove(intent);
-      _error = error.response?.statusCode == 403
+      _error = error.error is QueuedOffline
+          ? queuedMessage
+          : error.response?.statusCode == 403
           ? 'The server did not accept this change for your account.'
           : responseLost(error)
           ? 'The answer was lost. Check your connection, then try again; '

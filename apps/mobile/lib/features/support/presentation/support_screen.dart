@@ -68,7 +68,8 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
       {'subject': _subject.text.trim(), 'body': _body.text.trim()},
     );
     if (!mounted || outcome == null) return;
-    if (outcome == SupportWriteOutcome.done) {
+    if (outcome == SupportWriteOutcome.done ||
+        outcome == SupportWriteOutcome.queued) {
       _subject.clear();
       _body.clear();
       setState(() => _beforeId = null);
@@ -294,6 +295,7 @@ class _WriteBanner extends StatelessWidget {
         Icons.check_circle_outline,
       ),
       SupportWriteOutcome.unknown => (OfflineTone.neutral, Icons.help_outline),
+      SupportWriteOutcome.queued ||
       SupportWriteOutcome.paused ||
       SupportWriteOutcome.offline => (OfflineTone.caution, Icons.cloud_off),
       _ => (OfflineTone.danger, Icons.error_outline),

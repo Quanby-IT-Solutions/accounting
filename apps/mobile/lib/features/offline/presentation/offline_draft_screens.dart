@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
+import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +20,6 @@ import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
-import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -107,6 +109,10 @@ const _preparePath = '/more/offline-queue/prepare';
 /// Why the queue's other actions wait until this phone is prepared.
 const _prepareFirst = 'Prepare this phone first.';
 
+const _gettingReady =
+    'This phone gets ready by itself while you are online. Keep the app open '
+    'for a moment.';
+
 /// More → Offline Queue (OFF-2 lists, OFF-3 syncs): the phone's offline
 /// state in one card with its one action, the capture and sync actions
 /// under it, and this workspace's offline drafts, each "Draft – not issued".
@@ -172,27 +178,21 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             .length ??
         0;
 
-    // Each action's availability, decided as on every destination: the
-    // grant, the resume check (WSP-4) and setup readiness (WSP-3).
+    // Each action's availability: the grant and the resume check (WSP-4),
+    // which offline does not turn off. Unfinished setup does not stop a
+    // draft, as on the web's offline form; posting stays gated and the server
+    // checks the draft when it syncs.
     final revalidation = ref.watch(resumeRevalidationProvider);
-    final issues = widget.destination.actions.any(
-      (action) =>
-          issuingCapabilities.contains(action.capability) &&
-          access.can(action.capability),
-    );
-    final readiness = issues
-        ? issueReadinessOf(ref.watch(setupReadinessProvider))
-        : IssueReadiness.notApplicable;
+    // The app prepares by itself; the button is only a retry when that
+    // failed (or nothing is preparing).
+    final auto = ref.watch(autoPreparationProvider);
+    final preparesItself = auto == AutoPreparation.on;
     final shown = [
       for (final action in widget.destination.actions.where((a) => !a.overflow))
-        if (actionAvailability(
-              access,
-              action.capability,
-              revalidation: revalidation,
-              readiness: readiness,
-            )
+        if (queueableAvailability(access, action.capability, revalidation)
             case final availability
-            when availability != ActionAvailability.hidden)
+            when availability != ActionAvailability.hidden &&
+                !(preparesItself && action.route == _preparePath))
           (action, availability),
     ];
     final prepare = shown.where((e) => e.$1.route == _preparePath).firstOrNull;
@@ -206,7 +206,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final reasons = <String>{
       if (prepare != null && !prepareEnabled) ?disabledReason(prepare.$2),
       for (final (_, availability) in others)
-        ?(disabledReason(availability) ?? (unprepared ? _prepareFirst : null)),
+        ?(disabledReason(availability) ??
+            (unprepared
+                ? (preparesItself ? _gettingReady : _prepareFirst)
+                : null)),
     };
 
     void open(GatedActionSpec action) {
@@ -250,14 +253,20 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             Icons.timer_off_outlined,
             'Offline preparation ended',
             OfflineTone.caution,
-            'Prepare again while online to capture drafts offline.',
+            preparesItself
+                ? 'It renews by itself when you are online.'
+                : 'Prepare again while online to capture drafts offline.',
           )
         : canPrepare
         ? (
             Icons.cloud_off_outlined,
-            'Not prepared for offline',
+            preparesItself
+                ? 'Getting ready for offline'
+                : 'Not prepared for offline',
             OfflineTone.neutral,
-            'This phone isn’t prepared for offline yet.',
+            preparesItself
+                ? _gettingReady
+                : 'This phone isn’t prepared for offline yet.',
           )
         : (
             Icons.cloud_off_outlined,
@@ -349,6 +358,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s24),
+        const QueuedWritesSection(),
         const OfflineSectionTitle('Offline drafts'),
         drafts.when(
           loading: () => const LinearProgressIndicator(),
@@ -670,7 +680,14 @@ Future<void> removeOfflineDraft(
 /// operation UUID and OFF reference before anything is confirmed. No network
 /// is used.
 class OfflineDraftScreen extends ConsumerStatefulWidget {
-  const OfflineDraftScreen({super.key, this.prefill});
+  const OfflineDraftScreen({
+    super.key,
+    this.prefill,
+    this.doneLabel = 'Back to Offline Queue',
+  });
+
+  /// The button under a saved draft.
+  final String doneLabel;
 
   /// A failed draft's stored payload, to edit as a new draft (OFF-3 AC5).
   final String? prefill;
@@ -846,15 +863,16 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
-          const OfflineStatusCard(
+          OfflineStatusCard(
             icon: Icons.check_circle_outline,
             tone: OfflineTone.ready,
             title: 'Saved offline',
             live: true,
             lines: [
-              'It is saved on this phone only. It will be sent when you sync '
-                  'online, and reviewed and posted online. No invoice number '
-                  'is given here.',
+              'It is saved on this phone only. It will be sent '
+                  '${ref.watch(autoPreparationProvider) == AutoPreparation.off ? 'when you sync online' : 'by itself when you are online'}, '
+                  'and reviewed and posted online. No invoice number is given '
+                  'here.',
             ],
           ),
           const SizedBox(height: AppSpacing.s16),
@@ -867,7 +885,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             onPressed: () => context.canPop()
                 ? context.pop()
                 : context.go('/more/offline-queue'),
-            child: const Text('Back to Offline Queue'),
+            child: Text(widget.doneLabel),
           ),
         ],
       );
@@ -884,6 +902,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       }
       // At the top of the screen with the page's margins, like every
       // other state (UIUX-P5): not a card floating in the middle.
+      final preparesItself =
+          ref.watch(autoPreparationProvider) == AutoPreparation.on;
       return Align(
         alignment: Alignment.topCenter,
         child: SingleChildScrollView(
@@ -894,10 +914,14 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           child: AppEmptyState(
             kind: EmptyKind.noData,
             icon: Icons.install_mobile,
-            title: 'Prepare this phone first',
-            message: off,
-            actionLabel: 'Prepare for offline',
-            onAction: () => context.push('/more/offline-queue/prepare'),
+            title: preparesItself
+                ? 'Getting ready for offline'
+                : 'Prepare this phone first',
+            message: preparesItself ? _gettingReady : off,
+            actionLabel: preparesItself ? null : 'Prepare for offline',
+            onAction: preparesItself
+                ? null
+                : () => context.push('/more/offline-queue/prepare'),
           ),
         ),
       );

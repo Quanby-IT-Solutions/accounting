@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/about/presentation/about_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -437,11 +439,15 @@ class TabRootTitleSlot extends ConsumerWidget {
         : IssueReadiness.notApplicable;
     final items = <PopupMenuEntry<String>>[];
     for (final action in actions) {
-      final availability = actionAvailability(
-        access,
-        action.capability,
-        revalidation: ref.watch(resumeRevalidationProvider),
-        readiness: readiness,
+      final availability = withOfflineCapture(
+        ref,
+        action.route,
+        actionAvailability(
+          access,
+          action.capability,
+          revalidation: ref.watch(resumeRevalidationProvider),
+          readiness: readiness,
+        ),
       );
       if (availability == ActionAvailability.hidden) continue;
       final enabled = availability == ActionAvailability.enabled;
@@ -720,11 +726,15 @@ class DestinationActions extends ConsumerWidget {
     final theme = Theme.of(context);
     final shown = [
       for (final action in destination.actions.where((a) => !a.overflow))
-        if (actionAvailability(
-              access,
-              action.capability,
-              revalidation: revalidation,
-              readiness: readiness,
+        if (withOfflineCapture(
+              ref,
+              action.route,
+              actionAvailability(
+                access,
+                action.capability,
+                revalidation: revalidation,
+                readiness: readiness,
+              ),
             )
             case final availability
             when availability != ActionAvailability.hidden)
@@ -853,6 +863,9 @@ class MoreScreen extends ConsumerWidget {
             ),
           ),
           children: [
+            // Saves waiting on this phone: here for every user, with or
+            // without the Offline Queue's grant.
+            const QueuedWritesSection(),
             if (user != null) ...[
               _IdentityCard(
                 name: user.name,
