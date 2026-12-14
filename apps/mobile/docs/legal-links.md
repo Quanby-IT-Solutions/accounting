@@ -1,16 +1,23 @@
-# Web legal page addresses (ACC-10)
+# Privacy policy and terms links
 
-The privacy and terms links on sign-in, registration and About are STR-3's
-(`lib/core/legal/legal_links.dart`, addresses from `PRIVACY_POLICY_URL` and
-`TERMS_URL`). ACC-10's own footer and More rows were removed when
-`mobile-app` was merged.
+Every privacy policy and terms link in the app opens the same two addresses:
+STR-3's `LegalPage.privacyPolicy` and `LegalPage.terms`
+(`lib/core/legal/legal_links.dart`), set by the `PRIVACY_POLICY_URL` and
+`TERMS_URL` build settings (defaults in `lib/core/constants/legal_constants.dart`).
 
-What remains is the address of the web's own pages, used by the public pages,
-Ask Assistant and the applicant consent:
-`https://<first APP_LINK_HOSTS host>/privacy-policy` and `/terms-of-use`
-(`lib/core/navigation/legal_links.dart`, `legalPageUrl`). With
-`APP_LINK_HOSTS` unset there is no address. The page opens in the browser
-through `linkOpenerProvider`; if nothing can open it, one fixed message says
-so (P14).
+| Where | Link |
+| --- | --- |
+| Sign in, registration, About | STR-3's links |
+| Public pages and Ask Assistant (PUB-1, PUB-2) | The web's copy links to `/privacy-policy` and `/terms-of-use`; the app opens STR-3's addresses for them |
+| Applicant consent (ACC-9) | "Read the privacy policy" opens STR-3's privacy address |
 
-Covered by `test/web_legal_links_test.dart` and `test/public_info_test.dart`.
+ACC-10 first built its own footer and More rows, addressed from the first
+`APP_LINK_HOSTS` host. They were dropped when `mobile-app` was merged
+(2026-12-14) so the app has one address per page. Which address that is
+(quanbyit.com or the web's own `/privacy-policy` and `/terms-of-use` on the
+production web host) is open decision D-7 in `apps/mobile/DEPLOYMENT.md`;
+changing it needs only the build settings.
+
+Pages open in the browser; if nothing can open one, a fixed message says so
+and the address is never shown (P14). Tests: `test/legal_links_test.dart`,
+`test/public_info_test.dart`.

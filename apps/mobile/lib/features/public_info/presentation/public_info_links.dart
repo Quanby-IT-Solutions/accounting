@@ -7,7 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/core/navigation/legal_links.dart';
 
 /// The public pages, outside the shell and open in every session state.
@@ -62,7 +62,12 @@ const _webPages = {
   '/register': '/register',
 };
 
-const _legalPages = {privacyPolicyPath, termsOfUsePath};
+/// The web's legal pages open the app's configured addresses (STR-3), the
+/// same ones as sign-in, registration and About.
+const _legalPages = {
+  privacyPolicyPath: LegalPage.privacyPolicy,
+  termsOfUsePath: LegalPage.terms,
+};
 
 /// The app location for a web path the app has, or null.
 String? appLocationFor(String href) {
@@ -72,10 +77,9 @@ String? appLocationFor(String href) {
   return _webPages[href];
 }
 
-/// Whether a link to [href] can be followed here: a legal page needs a
-/// configured web host (ACC-10).
-bool canFollow(WidgetRef ref, String href) =>
-    !_legalPages.contains(href) || ref.watch(appLinkHostsProvider).isNotEmpty;
+/// Whether a link to [href] can be followed here. Every link can: the legal
+/// pages always have an address (STR-3's defaults or build settings).
+bool canFollow(WidgetRef ref, String href) => true;
 
 /// Follows a link of the public pages.
 Future<void> followPublicLink(
@@ -83,7 +87,9 @@ Future<void> followPublicLink(
   WidgetRef ref,
   String href,
 ) async {
-  if (_legalPages.contains(href)) return openLegalPage(context, ref, href);
+  if (_legalPages[href] case final page?) {
+    return openLegalPage(context, ref, page);
+  }
   final location = appLocationFor(href);
   if (location != null) {
     context.push(location);

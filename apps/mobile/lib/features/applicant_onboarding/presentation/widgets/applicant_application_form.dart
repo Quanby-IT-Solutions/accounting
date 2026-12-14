@@ -1,6 +1,5 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile/core/navigation/legal_links.dart';
-import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -774,7 +773,6 @@ class _ConsentTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final change = onChanged;
-    final linked = ref.watch(appLinkHostsProvider).isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -790,13 +788,12 @@ class _ConsentTile extends ConsumerWidget {
             '$applicantConsentAfter',
           ),
         ),
-        if (linked)
-          TextButton.icon(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () => openLegalPage(context, ref, privacyPolicyPath),
-            icon: const Icon(LucideIcons.externalLink, size: 18),
-            label: const Text('Read the privacy policy'),
-          ),
+        TextButton.icon(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () => openLegalPage(context, ref, LegalPage.privacyPolicy),
+          icon: const Icon(LucideIcons.externalLink, size: 18),
+          label: const Text('Read the privacy policy'),
+        ),
       ],
     );
   }

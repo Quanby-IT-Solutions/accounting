@@ -684,6 +684,7 @@ As a person signing in, registering or applying, I want to open the privacy poli
 
 **In scope:**
 - `lib/core/navigation/legal_links.dart` (`legalPageUrl`, `linkOpenerProvider`, `LegalLinksFooter`, `legalLinkRows`), `url_launcher`, `apps/mobile/docs/legal-links.md`.
+- **Superseded (2026-12-14, merge of `mobile-app`):** STR-3 links the same pages from sign-in, registration and About. ACC-10's footer, More rows and host-based address were removed; every privacy and terms link now opens STR-3's configured address (`apps/mobile/docs/legal-links.md`).
 
 **Out of scope:**
 - A copy of either text inside the app; the other marketing pages.

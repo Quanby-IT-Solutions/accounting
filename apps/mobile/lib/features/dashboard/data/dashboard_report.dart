@@ -248,6 +248,7 @@ class DashboardReport {
 
   /// Whether this workspace may narrow the report to ESP own billing (DSH-4).
   final bool ownBillingAvailable;
+
   /// Null when the server sent none: the dashboard then draws no chart.
   final ReportAnalytics? analytics;
 

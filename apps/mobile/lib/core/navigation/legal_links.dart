@@ -1,29 +1,17 @@
-/// The web's Privacy Policy and Terms of Use pages, opened from the app
-/// (ACC-10).
-///
-/// The app shows no copy of its own: both pages live on the web, in the
-/// marketing footer (`apps/web/features/landing/components/marketing-frame.tsx`),
-/// and the app opens the same addresses in the browser. The address is the
-/// first app link host (`APP_LINK_HOSTS`, the web host that serves the
-/// `.well-known` files), like the staff QR (QR-1). Without a configured host
-/// the app can't know it, and the links are hidden.
+/// Opening outside pages from the public pages (PUB-1, PUB-2) and the web's
+/// paths for its legal pages. The legal pages themselves open at the
+/// addresses STR-3 configures (`core/legal/legal_links.dart`), the same ones
+/// as sign-in, registration and About.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/core/navigation/app_links.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The web's privacy policy page.
+/// The web's path for its privacy policy page (a link in the web's copy).
 const privacyPolicyPath = '/privacy-policy';
 
-/// The web's terms of use page.
+/// The web's path for its terms of use page (a link in the web's copy).
 const termsOfUsePath = '/terms-of-use';
-
-/// The `https` address of the web page at [path], or `null` when no app link
-/// host is configured.
-Uri? legalPageUrl(Set<String> hosts, String path) =>
-    hosts.isEmpty ? null : Uri.https(hosts.first, path);
 
 /// Opens a web page outside the app. Behind a provider so tests use a fake
 /// (like `pdfPlatformProvider`).
@@ -47,19 +35,3 @@ final linkOpenerProvider = Provider<LinkOpener>((ref) => const LinkOpener());
 const linkOpenFailedMessage =
     'The page couldn’t be opened. Check that a browser is installed and try '
     'again.';
-
-/// Opens the web page at [path] and says so when that fails.
-Future<void> openLegalPage(
-  BuildContext context,
-  WidgetRef ref,
-  String path,
-) async {
-  final url = legalPageUrl(ref.read(appLinkHostsProvider), path);
-  if (url == null) return;
-  final opened = await ref.read(linkOpenerProvider).open(url);
-  if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text(linkOpenFailedMessage)));
-  }
-}
