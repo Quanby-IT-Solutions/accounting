@@ -330,6 +330,12 @@ void main() {
           WriteOperation.serviceNoticeAcknowledge,
           // SET-18 (standing decision; approved append).
           WriteOperation.seriesCreate,
+          // RON-320 (approved append).
+          WriteOperation.clientCreate,
+          WriteOperation.clientStatus,
+          WriteOperation.clientDelete,
+          WriteOperation.clientMemberSave,
+          WriteOperation.clientMemberRemove,
         ]);
       },
     );

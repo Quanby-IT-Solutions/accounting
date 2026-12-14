@@ -49,6 +49,8 @@ class AccessRepository {
       isClientWorkspace: user?.isClientWorkspace ?? false,
       hasWorkspace: true,
       concreteBranch: workspace.canIssue,
+      isPlatformAdmin: userJson?['isPlatformAdmin'] == true,
+      canReviewOnboarding: userJson?['canReviewOnboarding'] == true,
     );
     return Access(facts, computeCapabilities(facts));
   }

@@ -246,6 +246,16 @@ const shellDestinations = <Destination>[
     visible: _taxpayerExport,
     ticket: 'SET-17',
   ),
+  // RON-320: firm and platform administrators only, as on the web.
+  Destination(
+    id: 'client-workspaces',
+    label: 'Client Workspaces',
+    icon: LucideIcons.briefcaseBusiness,
+    path: '/more/client-workspaces',
+    group: DestinationGroup.setup,
+    visible: _clientWorkspaces,
+    ticket: 'RON-320',
+  ),
   // More → offline and downtime.
   Destination(
     id: 'offline-queue',
@@ -391,6 +401,8 @@ bool _reconciliation(Access a) =>
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
 bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
+bool _clientWorkspaces(Access a) =>
+    a.facts.isPlatformAdmin || a.facts.isFirmAdmin;
 // The web opens Support and Service Notices in any company workspace.
 bool _companyWorkspace(Access a) => a.facts.hasWorkspace;
 

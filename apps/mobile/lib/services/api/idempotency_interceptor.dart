@@ -253,7 +253,16 @@ enum WriteOperation {
   /// "Save invoice numbering"). Not resent automatically: no replay test has
   /// run for this route; a lost answer is shown, and the next Save tap sends
   /// the same key.
-  seriesCreate('series.create', replaySafe: false);
+  seriesCreate('series.create', replaySafe: false),
+
+  /// RON-320: the client workspace writes (`/client-workspaces`): add,
+  /// archive or restore, delete, assign and remove staff. Online only, never
+  /// resent automatically: no replay test has run for these routes.
+  clientCreate('client.create', replaySafe: false),
+  clientStatus('client.status', replaySafe: false),
+  clientDelete('client.delete', replaySafe: false),
+  clientMemberSave('client.memberSave', replaySafe: false),
+  clientMemberRemove('client.memberRemove', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

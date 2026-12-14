@@ -118,6 +118,8 @@ class AccessFacts {
     required this.isClientWorkspace,
     required this.hasWorkspace,
     required this.concreteBranch,
+    this.isPlatformAdmin = false,
+    this.canReviewOnboarding = false,
   });
 
   final Set<String> allowedRoutes;
@@ -137,6 +139,11 @@ class AccessFacts {
   /// The resolved branch is a branch, not "All branches" (P04).
   final bool concreteBranch;
 
+  /// RON-320 to RON-322: the server's session flags for the admin screens
+  /// (`isPlatformAdmin`, `canReviewOnboarding`). Never derived from a role.
+  final bool isPlatformAdmin;
+  final bool canReviewOnboarding;
+
   /// These facts with some changed (to ask "what if").
   AccessFacts copyWith({bool? isReadOnlyWorkspace, bool? concreteBranch}) =>
       AccessFacts(
@@ -148,6 +155,8 @@ class AccessFacts {
         isClientWorkspace: isClientWorkspace,
         hasWorkspace: hasWorkspace,
         concreteBranch: concreteBranch ?? this.concreteBranch,
+        isPlatformAdmin: isPlatformAdmin,
+        canReviewOnboarding: canReviewOnboarding,
       );
 
   bool grant(String route) => allowedRoutes.contains(route);

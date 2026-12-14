@@ -12,6 +12,8 @@ import 'package:mobile/features/delivery/presentation/public_buyer_invoice_scree
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_routes.dart';
 import 'package:mobile/features/about/presentation/about_screen.dart';
+import 'package:mobile/features/admin/presentation/client_staff_screen.dart';
+import 'package:mobile/features/admin/presentation/client_workspaces_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
@@ -564,6 +566,14 @@ GoRouter appRouter(Ref ref) {
                                 : null,
                           ),
                         ),
+                      // A client's staff access (RON-320).
+                      if (destination.path == clientWorkspacesPath)
+                        GoRoute(
+                          path: ':client/staff',
+                          builder: (context, state) => ClientStaffScreen(
+                            clientId: state.pathParameters['client']!,
+                          ),
+                        ),
                       // Manual invoice record and its copy (OFF-5).
                       if (destination.path == manualHistoryPath)
                         GoRoute(
@@ -701,6 +711,8 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   // Support tickets (SUP-1) and service notices (SUP-2).
   'support' => const SupportScreen(),
   'service-notices' => const ServiceNoticesScreen(),
+  // Client workspaces (RON-320).
+  'client-workspaces' => const ClientWorkspacesScreen(),
   _ => DestinationPage(destination),
 };
 
