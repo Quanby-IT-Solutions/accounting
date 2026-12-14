@@ -3,9 +3,16 @@
 "Delete my account" asks the server to close the login. Nothing is erased on
 the server: BIR rules require the issuer to keep its invoice records (PRD D2).
 
-**The endpoint does not exist yet.** The app is built against the shape below;
-until the backend ships it, the server answers 404 and the app says the feature
-is not available and removes nothing.
+The endpoint is built (ACC-5B): the server suspends the login, ends every
+session, clears the optional profile data (phone, address, nationality,
+birthdate, gender, photo, signature) and keeps the name, email and every
+invoice record. An older server without it answers 404, and the app says the
+feature is not available and removes nothing.
+
+A company administrator can close their account only when another active
+administrator remains, or when they are the company's only active user (409
+otherwise, "Make another user an administrator before closing your
+account."). The company's other administrators get an email.
 
 ## Where
 

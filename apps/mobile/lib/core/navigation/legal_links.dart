@@ -11,9 +11,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/navigation/app_links.dart';
-import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// The web's privacy policy page.
@@ -64,65 +62,4 @@ Future<void> openLegalPage(
       context,
     ).showSnackBar(const SnackBar(content: Text(linkOpenFailedMessage)));
   }
-}
-
-/// "Privacy Policy · Terms of Use" under the sign-in and registration forms.
-/// Hidden when no app link host is configured.
-class LegalLinksFooter extends ConsumerWidget {
-  const LegalLinksFooter({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(appLinkHostsProvider).isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final style = TextButton.styleFrom(
-      foregroundColor: theme.colorScheme.onSurfaceVariant,
-      textStyle: theme.textTheme.bodySmall,
-      minimumSize: const Size(48, 48),
-    );
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        TextButton(
-          style: style,
-          onPressed: () => openLegalPage(context, ref, privacyPolicyPath),
-          child: const Text('Privacy Policy'),
-        ),
-        ExcludeSemantics(
-          child: Text(
-            '·',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        TextButton(
-          style: style,
-          onPressed: () => openLegalPage(context, ref, termsOfUsePath),
-          child: const Text('Terms of Use'),
-        ),
-      ],
-    );
-  }
-}
-
-/// The two rows for More → About. Empty when no app link host is
-/// configured.
-List<Widget> legalLinkRows(BuildContext context, WidgetRef ref) {
-  if (ref.watch(appLinkHostsProvider).isEmpty) return const [];
-  return [
-    EntityRowTile(
-      icon: LucideIcons.shieldCheck,
-      title: 'Privacy Policy',
-      trailing: const Icon(LucideIcons.externalLink, size: 18),
-      onTap: () => openLegalPage(context, ref, privacyPolicyPath),
-    ),
-    EntityRowTile(
-      icon: LucideIcons.fileText,
-      title: 'Terms of Use',
-      trailing: const Icon(LucideIcons.externalLink, size: 18),
-      onTap: () => openLegalPage(context, ref, termsOfUsePath),
-    ),
-  ];
 }

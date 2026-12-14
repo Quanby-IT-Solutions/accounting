@@ -68,6 +68,10 @@ class ApiConstants {
 
   static String get versionedUrl => '$baseUrl/$apiVersion';
 
+  /// The server's software identity and minimum app versions (REL-7,
+  /// REL-8). Public.
+  static String get mobileAppInfo => '$versionedUrl/mobile/app-info';
+
   // Auth endpoints (Better Auth, served by the accounting backend under
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';

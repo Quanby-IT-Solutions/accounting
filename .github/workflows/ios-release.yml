@@ -1,0 +1,91 @@
+name: iOS release (TestFlight)
+
+# STR-9: build on macOS with Xcode 26+ and upload to TestFlight only.
+# App Review submission stays manual. Web releases are tagged v1.*, so mobile
+# releases use mobile-v* (both platforms) or ios-v*.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["mobile-v*", "ios-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    name: Build and upload to TestFlight
+    runs-on: macos-26
+    environment: store-release
+    timeout-minutes: 60
+    env:
+      APP_IDENTIFIER: ${{ vars.APP_IDENTIFIER }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      VERSION_CODE_OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      APP_LINK_HOSTS: ${{ vars.APP_LINK_HOSTS }}
+      APP_STORE_URL: ${{ vars.APP_STORE_URL }}
+      PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
+      TERMS_URL: ${{ vars.TERMS_URL }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      POSTHOG_TOKEN: ${{ vars.POSTHOG_TOKEN }}
+      POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/Gemfile
+      # No update check, changelog or usage report from fastlane.
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_OPT_OUT_USAGE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Xcode 26 or later
+        run: |
+          xcodebuild -version
+          major="$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)"
+          if [ "$major" -lt 26 ]; then echo "Xcode 26+ is required for App Store uploads"; exit 1; fi
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.1
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Setup Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: apps/mobile
+
+      - name: Build and upload to TestFlight
+        working-directory: apps/mobile/ios
+        # The secrets reach this step only.
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+        run: bundle exec fastlane ios beta
+
+      # Also when the upload fails after the build: a build that reached
+      # TestFlight is never without its symbols.
+      - name: Keep Dart debug symbols (private, for crash stack traces)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-debug-info-${{ github.run_number }}
+          path: apps/mobile/build/debug-info-ios
+          retention-days: 90
+          if-no-files-found: warn

@@ -515,7 +515,8 @@ export class UsersService {
 		await assertPasswordNotBreached(password)
 	}
 
-	private async assertAnotherCompanyAdministrator(
+	/** Also used by the self-service account deletion (ACC-5B). */
+	async assertAnotherCompanyAdministrator(
 		tx: DbTransaction,
 		targetUserId: string,
 		companyId: string,
@@ -1525,13 +1526,11 @@ export class UsersService {
 			.where(eq(verifications.identifier, `password-reset:${user.email.toLowerCase()}`))
 	}
 
-	/** Shared database budget avoids a per-worker throttle bypass; identifiers contain only hashes. */
-	private async consumeResetBudget(
-		purpose: string,
-		key: string,
-		limit: number,
-		windowMs = 60 * 60 * 1000
-	) {
+	/**
+	 * Shared database budget avoids a per-worker throttle bypass; identifiers contain only hashes.
+	 * Also used by the self-service account deletion (ACC-5B).
+	 */
+	async consumeResetBudget(purpose: string, key: string, limit: number, windowMs = 60 * 60 * 1000) {
 		const identifier = `security-reset-limit:${createHash("sha256").update(`${purpose}:${key}`).digest("hex")}`
 		return this.db.transaction(async tx => {
 			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${identifier}))`)

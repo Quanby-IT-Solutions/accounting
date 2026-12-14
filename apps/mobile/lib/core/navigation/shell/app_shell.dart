@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
+import 'package:mobile/features/about/presentation/about_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -10,7 +12,6 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
-import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -911,10 +912,12 @@ class MoreScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.s16),
             ],
+            // REL-7: what is installed and the registered software.
             // BRAND-3: the fonts' licence (and every package's), for every
             // signed-in user. Over the shell: the page has its own app bar.
             const AppGroupLabel('About'),
             GroupedListCard(
+              dividerIndent: 68,
               children: [
                 // PUB-1, PUB-2: the web's public pages and Ask Assistant.
                 EntityRowTile(
@@ -924,17 +927,18 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push(PublicInfoRoutes.hub),
                 ),
                 EntityRowTile(
+                  icon: LucideIcons.monitorSmartphone,
+                  title: 'About this app',
+                  showChevron: true,
+                  onTap: () => context.go(aboutRoute),
+                ),
+                EntityRowTile(
                   icon: LucideIcons.scrollText,
                   title: 'Open-source licences',
                   showChevron: true,
-                  onTap: () => showLicensePage(
-                    context: context,
-                    applicationName: 'invoices.ph',
-                    useRootNavigator: true,
-                  ),
+                  onTap: () =>
+                      showAppLicences(context, ref.read(installedAppProvider)),
                 ),
-                // ACC-10: the web's privacy policy and terms of use.
-                ...legalLinkRows(context, ref),
               ],
             ),
             const SizedBox(height: AppSpacing.s24),
@@ -1062,6 +1066,7 @@ String? routeTitle(String location) {
     ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
+    ['more', 'about'] => 'About this app',
     ['more', 'account', 'security'] => 'Security',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',

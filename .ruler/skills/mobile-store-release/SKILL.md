@@ -8,12 +8,12 @@ frameworks:
 languages:
   - dart
 category: release
-updated: 2026-12-09
+updated: 2026-12-14
 ---
 
 # Mobile store release (`apps/mobile`)
 
-Ported from the template's `mobile-store-release` skill and rewritten for accounting (AGT-2). The binding rules are in `mobile-rules.md`; the commands are in `apps/mobile/README.md` "Release builds (MOB-3)".
+Ported from the template's `mobile-store-release` skill and rewritten for accounting (AGT-2). The binding rules are in `mobile-rules.md`; the commands are in `apps/mobile/README.md` "Release builds (MOB-3)", and the release runbook (lanes, workflows, secrets, checklists, troubleshooting) is `apps/mobile/DEPLOYMENT.md` (STR-11).
 
 ## Where things are
 
@@ -22,11 +22,11 @@ Ported from the template's `mobile-store-release` skill and rewritten for accoun
 | Store application ID | Android `applicationId`, iOS bundle ID (Release, Profile): `com.quanby.einvoicing`; debug `com.quanby.einvoicing.dev` | Set (MOB-3). Confirm before the first upload: it can never change afterwards. |
 | iOS privacy manifest | `ios/Runner/PrivacyInfo.xcprivacy` | Done |
 | Manifest guard | `test/privacy_manifest_test.dart` | Done |
-| Release hardening guard | `test/auth_hardening_test.dart`, `scripts/check-apk-assets.sh`, CI `android-release` job | Done (Android). iOS: tests only. |
+| Release hardening guard | `test/auth_hardening_test.dart`, `scripts/check-apk-assets.sh`, `tool/check_16kb_alignment.py`, CI `android-release` job; `test/ios_release_settings_test.dart` | Done (Android: asset and 16 KB checks on the APK and bundle, STR-5. iOS: export compliance and iPhone-only family, STR-4). |
 | Play Data Safety | Play Console (no repo file) | Answer from the table below |
-| Account deletion | **Not built, by decision** (PRD D8) | Accounts are created by administrators; no sign-up screen. See below. |
-| Privacy policy URL | Not in this repo | Needed before the first submission |
-| Release pipeline | None (no fastlane, no deploy workflow) | Releases are manual |
+| Account deletion | In the app: More → Account → Delete my account (ACC-5) calling `POST /api/v1/account-deletion-requests` (ACC-5B). Web page text and support procedure: `apps/mobile/docs/account-deletion-web-page.md` (STR-2) | Built. The login is suspended and the optional profile data cleared; invoice records and the identity on them are kept (BIR retention, D-5). The web page must be live on quanbyit.com before the Data safety form. |
+| Privacy policy URL | `https://quanbyit.com/privacy-policy` (and terms `https://quanbyit.com/terms-of-service`): `PRIVACY_POLICY_URL` / `TERMS_URL` defines, linked from About, sign-in and registration (STR-3); `ios/fastlane/metadata/en-US/privacy_url.txt` | Linked. Product confirms the page covers invoices.ph (D-7). |
+| Release pipeline | fastlane (`apps/mobile/Gemfile`, `android/fastlane`, `ios/fastlane`, STR-6); `.github/workflows/android-release.yml` (Play internal, STR-8), `ios-release.yml` (TestFlight, STR-9), `android-promote.yml` (Play production, manual and reviewed, STR-10) | Built. Tags `mobile-v*`, `android-v*`, `ios-v*` upload to testing only; production is a human step. Needs the STR-12 accounts and secrets. |
 
 ## What the app collects
 
@@ -68,7 +68,7 @@ Both SDKs are opt-in at build time, but one manifest ships for every build, so d
 - Google ML Kit (Android, DLV-3 QR scanning): may send anonymous usage and diagnostics to Google; include it under "Diagnostics" and "App interactions", shared with a service provider, not linked to the user.
 - Collected, not shared (Sentry and PostHog are processors).
 - Encrypted in transit: yes (cleartext denied outside debug).
-- Account deletion: accounts are created and removed by the client's administrators, not self-service (PRD D8). Before a public listing, product must confirm this satisfies Apple Guideline 5.1.1(v) and Play's deletion policy; the app has no sign-up, which is the basis for that answer.
+- Account deletion: in the app (ACC-5, ACC-5B) and by web link (the STR-2 page on quanbyit.com, entered as Play's "delete account URL"). Deleted: the login and the optional profile data. Kept, because the law requires it: the invoice records and the name and email on them (BIR retention).
 
 ## Release build checklist
 
@@ -94,8 +94,8 @@ bash ../../scripts/check-apk-assets.sh build/app/outputs/flutter-apk/app-release
 | `ITMS-91053` | A new pod reads a required-reason API | Add the category and an approved code |
 | `ITMS-91054` | Reason code not valid for that category | Use Apple's per-category codes only |
 | 5.1.1 | Privacy policy missing or unreachable | Publish it and add the URL to both listings |
-| 5.1.1(v) | Reviewer expects in-app deletion | See "Account deletion" above |
+| 5.1.1(v) | Reviewer cannot find in-app deletion | More → Account → Delete my account (ACC-5, ACC-5B); name it in the review notes |
 | 5.1.2 / Data Safety mismatch | Store answers differ from the manifest | Re-answer from the table above |
 | 2.1 | Reviewer cannot sign in | Supply a demo account (created by an administrator, on a non-production company) in review notes |
 
-Not ported from the template: account deletion and its tests (PRD D8), the template privacy-policy page (D20, D21), notification permission notes (no notifications in accounting).
+Not ported from the template: its account deletion code and tests (accounting built its own, ACC-5 and ACC-5B, which keeps records for BIR retention), the template privacy-policy page (D20, D21), notification permission notes (no notifications in accounting).

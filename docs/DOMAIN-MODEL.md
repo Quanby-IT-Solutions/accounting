@@ -135,6 +135,7 @@ These columns are taken from `packages/db/src/schema.ts` at `1047cb56`, and `?` 
 
 **Backend additions in this package (no new tables, no new columns):**
 - **ACC-5:** writes `users.is_suspended = true` and a `security_events` row with `event_type = account_deletion_requested`, using `details` for the reason.
+- **ACC-5B:** builds it as `POST /api/v1/account-deletion-requests` (`v1.accountDeletion.request`, module `account-deletion`; input `{email, password}`, output `{status: "requested"}`; page grant `/account`, `@AuditPageDenial` module `account`, entity "Account deletion request"; a wrong email or password is an audited 403 with reason `credentials_mismatch`). In one transaction it sets `users.is_suspended = true` and `updated_at`, clears `phone_number`, `address`, `nationality`, `birthdate`, `gender` and `image` (D-5), deletes the `user_esigns` row and every `sessions` row of the user, and writes `security_events` `account_deletion_requested` with `details` `{action: "deletion_requested", source: "self_service", companyId}` (no email or name, P14). `account_deletion_requested` is added to `SECURITY_EVENT_TYPES` (`event_type` is `text`: no database change). 409 when the requester is the last active administrator of a company with other active users; the company's only active user may close their account (D-4). 429 after 5 requests per user in 15 minutes (the `verifications` budget). The company's other active administrators get one email after the commit; a failed email does not fail the request.
 - **SET-6:** adds an optional `branchId` to the terminal **request DTO**, mapped to the existing `pos_terminals.branch_id`.
 - **OFF-6 and OFF-7:** add branch predicates to the downtime reads.
 
@@ -175,6 +176,8 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
 | `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
+| `MOBILE_MIN_VERSION_ANDROID`, `MOBILE_MIN_VERSION_IOS` | backend env (`x.y.z`) | unset = every mobile build may write (today); an invalid value counts as unset | REL-8 |
+| `APP_STORE_URL` | mobile `--dart-define` | unset = App Store search for invoices.ph | REL-8 |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
 | `GOOGLE_MOBILE_CLIENT_IDS` | backend, comma-separated Android and iOS OAuth client IDs | unset or blank = Google ID-token sign-in stays off (today); used only while web Google sign-in is on (cloud, `GOOGLE_OAUTH_ENABLED=true`) | ACC-8 |
 | `GOOGLE_SERVER_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | mobile `--dart-define` (public client IDs, not secrets) | unset = no "Continue with Google" button | ACC-8 |

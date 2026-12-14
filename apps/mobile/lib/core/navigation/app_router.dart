@@ -11,6 +11,7 @@ import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_routes.dart';
+import 'package:mobile/features/about/presentation/about_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
@@ -114,6 +115,8 @@ class AppRoutes {
   static final destinations = <String>{
     '/more',
     security,
+    // About this app (REL-7): open to every signed-in user.
+    aboutRoute,
     for (final destination in shellDestinations) destination.path,
   };
 
@@ -531,6 +534,11 @@ GoRouter appRouter(Ref ref) {
             pageBuilder: (context, state) =>
                 _tabPage(state, const MoreScreen()),
             routes: [
+              // About this app (REL-7): no page grant.
+              GoRoute(
+                path: aboutRoute.substring('/more/'.length),
+                builder: (context, state) => const AboutScreen(),
+              ),
               for (final destination in shellDestinations)
                 if (destination.path.startsWith('/more/'))
                   GoRoute(

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/account_deletion/presentation/widgets/account_deletion_notice.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
@@ -10,7 +12,6 @@ import 'package:mobile/features/auth/presentation/widgets/google_sign_in_button.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/navigation/app_router.dart';
-import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/features/registration/presentation/providers/registration_provider.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_text_field.dart';
@@ -146,6 +147,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final googleAvailable = ref.watch(googleIdTokenSourceProvider) != null;
     final theme = Theme.of(context);
     final error = _error;
+    final installed = ref.watch(installedAppProvider);
 
     return Form(
       key: _formKey,
@@ -329,8 +331,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
           // PUB-1, PUB-2: the web's public pages and Ask Assistant.
           const PublicInfoLink(),
-          // ACC-10: the web's privacy policy and terms of use.
-          const LegalLinksFooter(),
+          // STR-3: the privacy policy, reachable before signing in.
+          const Center(child: LegalLink(LegalPage.privacyPolicy)),
+          // REL-7: the installed build, for a support call before sign-in.
+          if (installed != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: Text(
+                'Version ${installed.label}',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
         ],
       ),
     );

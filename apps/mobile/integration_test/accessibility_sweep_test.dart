@@ -608,6 +608,8 @@ void main() {
         '/more/account',
         '/more/account/security',
         '/more/account/delete',
+        // REL-7
+        '/more/about',
       ]) {
         await visit(tester, location);
       }

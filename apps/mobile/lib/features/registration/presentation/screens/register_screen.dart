@@ -2,8 +2,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/core/navigation/app_router.dart';
-import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/features/registration/data/registration_repository.dart';
@@ -171,7 +171,30 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             isLoading: saving,
             child: const Text('Create account'),
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: AppSpacing.s8),
+          // STR-3: the notice beside the data the form collects.
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'By creating an account you agree to the',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const LegalLink(LegalPage.terms),
+              Text(
+                'and',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const LegalLink(LegalPage.privacyPolicy),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s8),
           // The mirror of sign-in's "New here?": the same way back as the
           // arrow.
           Wrap(
@@ -191,8 +214,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               ),
             ],
           ),
-          // ACC-10: the web's privacy policy and terms of use.
-          const LegalLinksFooter(),
         ],
       ),
     );

@@ -1,0 +1,11 @@
+invoices.ph brings your company's e-invoicing to your phone. Sign in with the account your administrator gives you, or create one, and work in the company and branch you are assigned to.
+
+• Browse and search your invoice register, and open each invoice with its saved PDF versions.
+• Create cash and charge invoices, review taxes and discounts, and post them.
+• Collect payments on charge invoices and view payment receipts.
+• Request, approve and post credit memos and linked refunds.
+• Share an invoice with your buyer by secure link or email, and scan invoice QR codes.
+• Prepare draft invoices to capture while offline, then sync them when you are back online.
+• See dashboard totals and downtime reports for your branch.
+
+Your access follows the pages your administrator grants you. Your session is kept in your phone's secure storage, and data on the device is encrypted.

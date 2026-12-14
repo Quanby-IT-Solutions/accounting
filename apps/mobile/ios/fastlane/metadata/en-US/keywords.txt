@@ -1,0 +1,1 @@
+invoice,e-invoice,receipt,billing,accounting,VAT,sales,credit memo,collection,Philippines

@@ -1,188 +1,285 @@
-// ACC-10: the web's Privacy Policy and Terms of Use, opened in the browser
-// from sign-in, registration and More → About. Hidden without an app link
-// host, since the app can't know the web address then.
+// STR-3: the privacy policy and terms of service, linked inside the app.
+// The launcher is replaced: no browser opens in a test.
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/core/access/access_provider.dart';
-import 'package:mobile/core/access/capabilities.dart';
-import 'package:mobile/core/navigation/app_links.dart';
-import 'package:mobile/core/navigation/legal_links.dart';
-import 'package:mobile/core/navigation/shell/app_shell.dart';
-import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/core/app_info/app_update_gate.dart';
+import 'package:mobile/core/app_info/mobile_app_info.dart';
+import 'package:mobile/core/constants/legal_constants.dart';
+import 'package:mobile/core/legal/legal_links.dart';
+import 'package:mobile/core/theme/brand_typography.dart';
+import 'package:mobile/features/about/presentation/about_screen.dart';
+import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/features/auth/data/models/session_model.dart';
+import 'package:mobile/features/auth/data/password_recovery_repository.dart';
+import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
+import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 
-class _FakeOpener implements LinkOpener {
-  _FakeOpener({this.result = true});
-
-  final bool result;
-  final opened = <Uri>[];
+class _Auth implements AuthRepository {
+  @override
+  Future<SessionModel?> getSession() async => null;
 
   @override
-  Future<bool> open(Uri uri) async {
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Recovery extends PasswordRecoveryRepository {
+  _Recovery() : super(Dio());
+}
+
+/// Records each page asked for, and answers [opens] (or throws).
+class _Launcher {
+  _Launcher({this.opens = true, this.fails = false});
+
+  final bool opens;
+  final bool fails;
+  final opened = <Uri>[];
+
+  Future<bool> call(Uri uri) async {
     opened.add(uri);
-    return result;
+    if (fails) throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
+    return opens;
   }
 }
 
-Access _access() {
-  const facts = AccessFacts(
-    allowedRoutes: {},
-    isReadOnlyWorkspace: false,
-    isFirmAdmin: false,
-    isAdmin: false,
-    workspaceRole: null,
-    isClientWorkspace: false,
-    hasWorkspace: true,
-    concreteBranch: true,
+Future<void> _pump(
+  WidgetTester tester,
+  Widget screen,
+  _Launcher launcher, {
+  Size size = const Size(390, 844),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        openLegalPageProvider.overrideWithValue(launcher.call),
+        authRepositoryProvider.overrideWithValue(_Auth()),
+        passwordRecoveryRepositoryProvider.overrideWithValue(_Recovery()),
+        installedAppProvider.overrideWithValue(null),
+        mobileAppInfoProvider.overrideWith(
+          (ref) async => const MobileAppInfo(
+            softwareName: 'Registered Software Name',
+            softwareVersion: '1.0.0',
+            softwareVersionLabel: 'Version 1',
+          ),
+        ),
+      ],
+      child: MaterialApp(home: screen),
+    ),
   );
-  return Access(facts, computeCapabilities(facts));
+  await tester.pumpAndSettle();
 }
 
-Widget _app(
-  Widget child, {
-  required Set<String> hosts,
-  required _FakeOpener opener,
-}) => ProviderScope(
-  overrides: [
-    appLinkHostsProvider.overrideWithValue(hosts),
-    linkOpenerProvider.overrideWithValue(opener),
-    accessProvider.overrideWith((ref) async => _access()),
-  ],
-  child: MaterialApp(
-    theme: FlexThemeConfig.light(AppColorScheme.brand),
-    home: Scaffold(body: SingleChildScrollView(child: child)),
-  ),
-);
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder _link(String label) =>
+    find.descendant(of: find.byType(LegalLink), matching: find.text(label));
 
 void main() {
-  group('legalPageUrl', () {
-    test('is the first app link host with the web path, over https', () {
+  setUpAll(BrandFonts.registerLicence);
+
+  group('addresses', () {
+    test('without defines the Quanby pages are used', () {
       expect(
-        legalPageUrl({'app.example.test', 'other.test'}, privacyPolicyPath),
-        Uri.parse('https://app.example.test/privacy-policy'),
+        LegalConstants.privacyPolicy,
+        Uri.parse('https://quanbyit.com/privacy-policy'),
       );
       expect(
-        legalPageUrl({'app.example.test'}, termsOfUsePath),
-        Uri.parse('https://app.example.test/terms-of-use'),
+        LegalConstants.terms,
+        Uri.parse('https://quanbyit.com/terms-of-service'),
       );
+      expect(LegalConstants.check, returnsNormally);
     });
 
-    test('is null without a configured host', () {
-      expect(legalPageUrl(const {}, privacyPolicyPath), isNull);
+    test('a release build takes only an https:// address', () {
+      expect(
+        LegalConstants.resolve(
+          'TERMS_URL',
+          'https://example.test/terms',
+          release: true,
+        ),
+        Uri.parse('https://example.test/terms'),
+      );
+      for (final bad in [
+        'http://example.test/terms',
+        '',
+        'example.test/terms',
+        'https://',
+        'javascript:alert(1)',
+      ]) {
+        expect(
+          () => LegalConstants.resolve('TERMS_URL', bad, release: true),
+          throwsStateError,
+          reason: bad,
+        );
+      }
+    });
+
+    test('a debug build also takes a local http:// page', () {
+      expect(
+        LegalConstants.resolve(
+          'PRIVACY_POLICY_URL',
+          'http://10.0.2.2:3001/privacy',
+          release: false,
+        ),
+        Uri.parse('http://10.0.2.2:3001/privacy'),
+      );
+      expect(
+        () => LegalConstants.resolve('PRIVACY_POLICY_URL', '', release: false),
+        throwsStateError,
+      );
     });
   });
 
-  group('footer', () {
-    testWidgets('opens each web page in the browser', (tester) async {
-      final opener = _FakeOpener();
-      await tester.pumpWidget(
-        _app(
-          const LegalLinksFooter(),
-          hosts: {'app.example.test'},
-          opener: opener,
-        ),
-      );
-      await tester.tap(find.text('Privacy Policy'));
-      await tester.pump();
-      await tester.tap(find.text('Terms of Use'));
-      await tester.pump();
-      expect(opener.opened, [
-        Uri.parse('https://app.example.test/privacy-policy'),
-        Uri.parse('https://app.example.test/terms-of-use'),
-      ]);
-    });
+  group('the platform launcher', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
 
-    testWidgets('is hidden without a configured host', (tester) async {
-      final opener = _FakeOpener();
-      await tester.pumpWidget(
-        _app(const LegalLinksFooter(), hosts: const {}, opener: opener),
-      );
-      expect(find.text('Privacy Policy'), findsNothing);
-      expect(find.text('Terms of Use'), findsNothing);
-    });
+    test('opens the page in the system browser', () async {
+      final calls = <MethodCall>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    testWidgets('says so, without the address, when nothing opens it', (
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final opened = await container.read(openLegalPageProvider)(
+        LegalPage.privacyPolicy.uri,
+      );
+
+      expect(opened, isTrue);
+      expect(calls, hasLength(1));
+      final arguments = calls.single.arguments as Map<Object?, Object?>;
+      expect(arguments['url'], 'https://quanbyit.com/privacy-policy');
+      // LaunchMode.externalApplication: neither an in-app browser nor a
+      // web view.
+      expect(arguments['useSafariVC'], isFalse);
+      expect(arguments['useWebView'], isFalse);
+    });
+  });
+
+  group('About', () {
+    testWidgets('privacy policy and terms rows open their pages', (
       tester,
     ) async {
-      final opener = _FakeOpener(result: false);
-      await tester.pumpWidget(
-        _app(
-          const LegalLinksFooter(),
-          hosts: {'app.example.test'},
-          opener: opener,
-        ),
+      final launcher = _Launcher();
+      await _pump(tester, const Scaffold(body: AboutScreen()), launcher);
+
+      await _tap(tester, find.text('Privacy policy'));
+      await _tap(tester, find.text('Terms of service'));
+      expect(launcher.opened, [
+        LegalConstants.privacyPolicy,
+        LegalConstants.terms,
+      ]);
+      // Below the licences, in the same card.
+      expect(
+        tester.getTopLeft(find.text('Privacy policy')).dy,
+        greaterThan(tester.getTopLeft(find.text('Open-source licences')).dy),
       );
-      await tester.tap(find.text('Privacy Policy'));
-      await tester.pump();
-      expect(find.text(linkOpenFailedMessage), findsOneWidget);
-      expect(find.textContaining('example.test'), findsNothing);
     });
 
-    testWidgets('each link is a 48 dp target', (tester) async {
-      await tester.pumpWidget(
-        _app(
-          const LegalLinksFooter(),
-          hosts: {'app.example.test'},
-          opener: _FakeOpener(),
-        ),
-      );
-      for (final label in ['Privacy Policy', 'Terms of Use']) {
-        final size = tester.getSize(
-          find.ancestor(
-            of: find.text(label),
-            matching: find.byType(TextButton),
-          ),
-        );
-        expect(size.height, greaterThanOrEqualTo(48));
-        expect(size.width, greaterThanOrEqualTo(48));
+    testWidgets('a page that cannot open says so, without the address', (
+      tester,
+    ) async {
+      for (final launcher in [
+        _Launcher(opens: false),
+        _Launcher(fails: true),
+      ]) {
+        await _pump(tester, const Scaffold(body: AboutScreen()), launcher);
+        await _tap(tester, find.text('Terms of service'));
+        expect(find.text('Couldn’t open the page.'), findsOneWidget);
+        expect(find.textContaining('quanbyit.com'), findsNothing);
+        expect(find.textContaining('https://'), findsNothing);
       }
     });
   });
 
-  group('More → About', () {
-    Future<void> pumpMore(
-      WidgetTester tester, {
-      required Set<String> hosts,
-      required _FakeOpener opener,
-    }) async {
-      tester.view.physicalSize = const Size(360, 1200);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLinkHostsProvider.overrideWithValue(hosts),
-            linkOpenerProvider.overrideWithValue(opener),
-            accessProvider.overrideWith((ref) async => _access()),
-          ],
-          child: const MaterialApp(home: Scaffold(body: MoreScreen())),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
+  group('registration', () {
+    testWidgets('the notice under the button links both pages', (tester) async {
+      final launcher = _Launcher();
+      await _pump(tester, const RegisterScreen(), launcher);
 
-    testWidgets('lists both pages above Sign out and opens them', (
-      tester,
-    ) async {
-      final opener = _FakeOpener();
-      await pumpMore(tester, hosts: {'app.example.test'}, opener: opener);
-      expect(find.text('Privacy Policy'), findsOneWidget);
-      expect(find.text('Terms of Use'), findsOneWidget);
+      final button = find.widgetWithText(FilledButton, 'Create account');
+      final notice = find.text('By creating an account you agree to the');
+      expect(notice, findsOneWidget);
       expect(
-        tester.getTopLeft(find.text('Terms of Use')).dy,
-        lessThan(tester.getTopLeft(find.text('Sign out')).dy),
+        tester.getTopLeft(notice).dy,
+        greaterThan(tester.getBottomLeft(button).dy),
       );
-      await tester.tap(find.text('Terms of Use'));
-      await tester.pump();
-      expect(opener.opened, [
-        Uri.parse('https://app.example.test/terms-of-use'),
+
+      for (final label in ['Terms of service', 'Privacy policy']) {
+        final size = tester.getSize(
+          find.ancestor(of: _link(label), matching: find.byType(TextButton)),
+        );
+        expect(size.width, greaterThanOrEqualTo(48), reason: label);
+        expect(size.height, greaterThanOrEqualTo(48), reason: label);
+      }
+
+      await _tap(tester, _link('Terms of service'));
+      await _tap(tester, _link('Privacy policy'));
+      expect(launcher.opened, [
+        LegalConstants.terms,
+        LegalConstants.privacyPolicy,
       ]);
     });
 
-    testWidgets('has neither row without a configured host', (tester) async {
-      await pumpMore(tester, hosts: const {}, opener: _FakeOpener());
-      expect(find.text('Privacy Policy'), findsNothing);
-      expect(find.text('Open-source licences'), findsOneWidget);
+    testWidgets('each link is one named link for a screen reader', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, const RegisterScreen(), _Launcher());
+      for (final label in ['Terms of service', 'Privacy policy']) {
+        expect(
+          tester.getSemantics(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics &&
+                  widget.properties.link == true &&
+                  widget.properties.label == label,
+            ),
+          ),
+          isSemantics(
+            label: label,
+            hint: 'Opens in the browser',
+            isLink: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      handle.dispose();
+    });
+  });
+
+  group('sign-in', () {
+    testWidgets('a privacy policy link sits under the form', (tester) async {
+      final launcher = _Launcher();
+      await _pump(tester, const LoginScreen(), launcher);
+
+      expect(_link('Privacy policy'), findsOneWidget);
+      expect(_link('Terms of service'), findsNothing);
+      expect(
+        tester.getTopLeft(_link('Privacy policy')).dy,
+        greaterThan(
+          tester.getBottomLeft(find.widgetWithText(FilledButton, 'Sign in')).dy,
+        ),
+      );
+      await _tap(tester, _link('Privacy policy'));
+      expect(launcher.opened, [LegalConstants.privacyPolicy]);
     });
   });
 }

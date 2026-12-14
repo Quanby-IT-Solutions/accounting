@@ -34,6 +34,8 @@ export type PageDenialReason =
 	| "administrator_required"
 	// OFF-2: an offline draft synced into another company workspace.
 	| "other_workspace"
+	// ACC-5B: an account deletion request whose email or password did not match.
+	| "credentials_mismatch"
 
 const REASON_LABEL: Record<PageDenialReason, string> = {
 	page_grant: "page grant",
@@ -41,6 +43,7 @@ const REASON_LABEL: Record<PageDenialReason, string> = {
 	read_only_company_access: "read-only company access",
 	administrator_required: "administrator required",
 	other_workspace: "another company workspace",
+	credentials_mismatch: "email or password did not match",
 }
 
 const logger = new Logger("PageDenialAudit")

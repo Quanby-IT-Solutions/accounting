@@ -82,6 +82,30 @@ Below the totals, "Payment summary — for invoices dated in this period", as on
 - Net invoiced is the loudest thing on the screen. Export CSV is a quiet
   action on the hero card (a wash of the card's own colour); what it does is
   unchanged.
-- The report now carries a daily series (`analytics.daily`); the chart is
-  DSH-3's. DSH-4 adds only the payment summary, quick periods and the ESP
-  own-billing filter.
+- The daily chart sits in the hero, under the figure (DSH-3, below).
+
+## Daily chart (DSH-3)
+
+The hero shows one bar per Philippine day of the selected period, from `analytics.daily` in the same `invoiceReports.overview` answer as the totals. There is no second request and no new period control.
+
+- **Every figure is the server's string.** A bar's height is that day's `netInvoiced` against the tallest day, worked out with whole-number arithmetic on the decimal strings (`DailyBarChart.heights`). That is the only thing the phone derives. It never adds days together and never shows a figure it computed. The label on the dashed line is the tallest day's own string through `formatMoney`.
+- **Days with nothing issued** are not in the server's list. Each is drawn as a 2 dp neutral stub and cannot be picked, because the server sent no figure for it.
+- **Picking a day.** Tap a bar, or drag across the plot. The hero then shows that day's `netInvoiced`, and the caption reads "Dec 9 · 3 invoices issued · ₱1,200.00 collected" (`issuedCount` and that day's `appliedPayments`). Tap the same bar again, or "Show period total", to go back. A new answer from the server drops the picked day.
+- **Summary line.** Under the chart: "Collected ₱10,800.00 · 2 settled · 1 with a balance", from `analytics.appliedPayments`, `fullySettledCount` and `openBalanceCount`.
+- **Long periods.** Bars thin down to 2 dp with a 1 dp gap. If the period still does not fit the width, the chart shows the most recent days that fit and says "Showing the last N days of this period". It never groups days into weeks, because that would mean adding amounts on the phone.
+- **Labels.** Up to 7 days: every day. 8 to 31 days: the first, the last and every 7th. Longer, or text above 130 %: the first and the last.
+- **Parsing is strict.** A malformed `analytics` block (an amount that is not a decimal string, an invalid date, a day listed twice, more than 366 days) makes the whole report "failed".
+
+| State | What shows |
+| --- | --- |
+| No `analytics` (older server) | No chart. The hero is as it was |
+| `daily` is empty | The baseline, the first and last date, and "No invoices issued in this period" |
+| Loading or new filters | The dashboard skeleton (no bars) |
+| Failed or refused | The state only. Bars from an earlier answer are never shown |
+
+**Accessibility.** The chart is one node: "Net invoiced by day, Dec 1 to Dec 10, 2026. 3 days with invoices." Each day with invoices is a node under it ("Dec 9, ₱1,200.00, 3 invoices"); stub days and axis labels are left out. A screen reader steps through the days with the increase and decrease actions (period total, then each day in order), and the hero announces the day it shows. On a phone a bar is narrower than 48 dp, so the bar itself is not a tap target for a screen reader; by touch, the whole height of the plot above a day picks it. Bars are at least 3:1 against the hero panel in light and dark, and the picked day is marked by a vertical rule as well as colour. Bars grow in once (250 ms), and not at all with reduced motion.
+
+**No chart package.** `lib/shared/widgets/cards/daily_bar_chart.dart` is drawn with ordinary Flutter widgets. That keeps per-bar semantics, the touch area, the brand colour rules and "no timers on build" under our control. Tests: `test/dashboard_chart_test.dart`.
+
+DSH-4 adds the payment summary, quick periods and the ESP own-billing filter
+(sections above); it does not read `analytics.daily`.

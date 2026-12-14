@@ -68,6 +68,9 @@ dependencies:
   # ACC-8: native Google sign-in (an ID token for the backend). Off unless the
   # Google client IDs are passed with --dart-define.
   google_sign_in: ^7.2.0
+  # REL-7, REL-8: the installed version and build (already locked through
+  # sentry_flutter), and the store page for a required update.
+  package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,7 @@
+# apps/mobile/ios/fastlane/Matchfile
+git_url(ENV.fetch("MATCH_GIT_URL"))
+storage_mode("git")
+type("appstore")
+app_identifier([ENV.fetch("APP_IDENTIFIER", "com.quanby.einvoicing")])
+team_id(ENV.fetch("APPLE_TEAM_ID"))
+# MATCH_PASSWORD and MATCH_GIT_BASIC_AUTHORIZATION are read from the environment.

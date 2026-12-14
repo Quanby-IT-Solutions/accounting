@@ -110,6 +110,9 @@ export const env = createEnv({
 		POSTHOG_HOST: z.string().optional(),
 		POSTHOG_FEATURE_FLAGS_SECRET_KEY: z.string().optional(),
 
+		// REL-8: unset = every mobile build may write (today); "x.y.z" = older builds get 426 on writes. An invalid value counts as unset.
+		MOBILE_MIN_VERSION_ANDROID: z.string().optional(),
+		MOBILE_MIN_VERSION_IOS: z.string().optional(),
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
 		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z

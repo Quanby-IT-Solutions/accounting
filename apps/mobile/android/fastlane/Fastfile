@@ -1,0 +1,103 @@
+# apps/mobile/android/fastlane/Fastfile
+require "shellwords"
+
+default_platform(:android)
+
+# Release config comes only from --dart-define (mobile-rules.md "Configuration").
+# Values are not secrets: anything compiled in can be read from the binary.
+RELEASE_DEFINES = %w[
+  API_BASE_URL APP_LINK_HOSTS APP_STORE_URL
+  PRIVACY_POLICY_URL TERMS_URL
+  SENTRY_DSN POSTHOG_TOKEN POSTHOG_HOST
+].freeze
+
+platform :android do
+  # apps/mobile (lanes run inside apps/mobile/android/fastlane).
+  def mobile_dir
+    File.expand_path("../..")
+  end
+
+  def aab_path
+    File.join(mobile_dir, "build/app/outputs/bundle/release/app-release.aab")
+  end
+
+  # Strictly increasing build number. Set VERSION_CODE_OFFSET above any code
+  # already uploaded; GITHUB_RUN_NUMBER grows with every workflow run.
+  def build_number
+    Integer(ENV.fetch("VERSION_CODE_OFFSET", "0")) + Integer(ENV.fetch("GITHUB_RUN_NUMBER", "1"))
+  end
+
+  def dart_defines
+    RELEASE_DEFINES.reject { |key| ENV[key].to_s.empty? }
+                   .map { |key| "--dart-define=#{key}=#{ENV[key]}".shellescape }
+                   .join(" ")
+  end
+
+  desc "Build the signed, obfuscated release app bundle"
+  lane :build_aab do
+    UI.user_error!("API_BASE_URL must start with https://") unless ENV.fetch("API_BASE_URL", "").start_with?("https://")
+    sh("cd #{mobile_dir.shellescape} && flutter build appbundle --release " \
+       "--obfuscate --split-debug-info=build/debug-info " \
+       "--build-number=#{build_number} #{dart_defines}")
+    UI.success("Built #{aab_path} (build #{build_number})")
+  end
+
+  desc "Upload the built bundle to Google Play internal testing (never production)"
+  lane :upload_internal do
+    upload_to_play_store(
+      package_name: ENV.fetch("APP_IDENTIFIER"),
+      json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
+      track: "internal",
+      aab: aab_path,
+      # "draft" until the app has been rolled out once by hand (STR-14);
+      # then set the variable PLAY_RELEASE_STATUS=completed.
+      release_status: ENV.fetch("PLAY_RELEASE_STATUS", "draft"),
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Build and upload to internal testing"
+  lane :internal do
+    build_aab
+    upload_internal
+  end
+
+  desc "Upload the store listing text only"
+  lane :metadata do
+    upload_to_play_store(
+      package_name: ENV.fetch("APP_IDENTIFIER"),
+      json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Promote the latest internal release to production. Called only by android-promote.yml."
+  lane :promote do
+    rollout = ENV.fetch("ROLLOUT", "0.1")
+    options = {
+      package_name: ENV.fetch("APP_IDENTIFIER"),
+      json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
+      track: "internal",
+      track_promote_to: "production",
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    }
+    if rollout == "1.0"
+      options[:release_status] = "completed"
+    else
+      options[:rollout] = rollout
+      options[:release_status] = "inProgress"
+    end
+    upload_to_play_store(options)
+  end
+end

@@ -13,6 +13,9 @@ is the source. `test/brand_theme_test.dart` enforces what this page says.
 - **Not renamed:** the server's `softwareName` and `PRODUCT_NAME`
   ("Quanby E-Invoicing"). That is the registered software name printed on
   invoices. The app shows it as the server sends it.
+- **About this app** (More, REL-7) shows that registered name and version
+  under "Registered software", read from the server (`GET /mobile/app-info`);
+  it is never written in `lib/`. "This app" there is invoices.ph.
 - **Not renamed:** the application ID, the bundle ID, `CFBundleName` and
   the session cookie name.
 

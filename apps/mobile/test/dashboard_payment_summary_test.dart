@@ -17,12 +17,15 @@ import 'support/dashboard_harness.dart';
 /// The DSH-2 fake, with the report's `analytics` and `ownBillingAvailable`,
 /// and a 403 for own billing where the workspace may not ask for it.
 class _Server extends ReportServer {
-  Map<String, Object?>? analytics = {
-    'appliedPayments': '949.25',
-    'fullySettledCount': 1,
-    'openBalanceCount': 1,
-    'daily': <Object?>[],
-  };
+  // `analytics` is the DSH-3 harness's field.
+  _Server() {
+    analytics = {
+      'appliedPayments': '949.25',
+      'fullySettledCount': 1,
+      'openBalanceCount': 1,
+      'daily': <Object?>[],
+    };
+  }
   bool ownBillingAvailable = true;
   bool refuseOwnBilling = false;
 

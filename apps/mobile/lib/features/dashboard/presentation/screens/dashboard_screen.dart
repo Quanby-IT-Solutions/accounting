@@ -17,6 +17,7 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/shared/widgets/cards/composition_bar.dart';
+import 'package:mobile/shared/widgets/cards/daily_bar_chart.dart';
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -603,7 +604,7 @@ class _SearchSection extends StatelessWidget {
 /// Net invoiced and "Export CSV" (DSH-2). The file is the server's
 /// (`invoiceReports.exportCsv`) for the filters the totals were loaded with,
 /// checked for formula cells, then handed to the OS share sheet.
-class _Hero extends ConsumerWidget {
+class _Hero extends ConsumerStatefulWidget {
   const _Hero({
     required this.report,
     required this.loading,
@@ -615,7 +616,28 @@ class _Hero extends ConsumerWidget {
   final String scope;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Hero> createState() => _HeroState();
+}
+
+class _HeroState extends ConsumerState<_Hero> {
+  /// The day picked on the chart (DSH-3), or null for the period total.
+  BusinessDate? _day;
+
+  @override
+  void didUpdateWidget(_Hero old) {
+    super.didUpdateWidget(old);
+    // A new answer: the day on hand belonged to the old one.
+    if (!identical(old.report, widget.report)) _day = null;
+  }
+
+  static String _issued(int count) =>
+      count == 1 ? '1 invoice issued' : '${formatCount(count)} invoices issued';
+
+  @override
+  Widget build(BuildContext context) {
+    final report = widget.report;
+    final loading = widget.loading;
+    final scope = widget.scope;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final access = ref.watch(accessProvider).value;
@@ -642,21 +664,76 @@ class _Hero extends ConsumerWidget {
         outcome == CsvExportOutcome.tooLarge;
     final generated = formatManilaInstant(report.generatedAt);
     final visible = availability != ActionAvailability.hidden;
+    // Net is the original less posted credits, so the bar is those two
+    // server totals side by side. Skipped when they can't be compared.
+    final composition = CompositionBar(
+      total: report.totals.originalInvoiced,
+      part: report.totals.credits,
+      title: 'Share of original invoiced',
+      restLabel: 'Kept as net',
+      partLabel: 'Credited',
+    );
+    final analytics = report.analytics;
+    final filters = ref.watch(dashboardFiltersProvider);
+    final day = analytics?.daily.where((d) => d.date == _day).firstOrNull;
+    final dayName = day == null ? null : DailyBarChart.dayLabel(day.date);
     return HeroSummaryCard(
       kicker: 'Net invoiced',
-      amount: report.totals.netInvoiced,
-      semanticsLabel: 'Net invoiced, ${formatMoney(report.totals.netInvoiced)}',
-      helper: 'Original invoiced less posted credits.',
+      // A picked day shows that day's own server figures; nothing is
+      // worked out on the phone (P05).
+      amount: day?.netInvoiced ?? report.totals.netInvoiced,
+      semanticsLabel: day == null
+          ? 'Net invoiced, ${formatMoney(report.totals.netInvoiced)}'
+          : 'Net invoiced on $dayName, ${formatMoney(day.netInvoiced)}, '
+                '${_issued(day.issuedCount)}, '
+                '${formatMoney(day.appliedPayments)} collected',
+      announce: day != null,
+      helper: day == null
+          ? 'Original invoiced less posted credits.'
+          : '$dayName · ${_issued(day.issuedCount)} · '
+                '${formatMoney(day.appliedPayments)} collected',
       pills: [scope, 'Generated ${generated.split(', ').last}'],
-      // Net is the original less posted credits, so the bar is those two
-      // server totals side by side. Skipped when they can't be compared.
-      chart: CompositionBar(
-        total: report.totals.originalInvoiced,
-        part: report.totals.credits,
-        title: 'Share of original invoiced',
-        restLabel: 'Kept as net',
-        partLabel: 'Credited',
-      ),
+      chart: analytics == null
+          ? composition
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DailyBarChart(
+                  from: filters.from,
+                  to: filters.to,
+                  bars: [
+                    for (final d in analytics.daily)
+                      DailyBar(
+                        date: d.date,
+                        amount: d.netInvoiced,
+                        count: d.issuedCount,
+                      ),
+                  ],
+                  selected: day?.date,
+                  onSelected: (date) => setState(() => _day = date),
+                  today: BusinessDate.todayInManila(
+                    ref.watch(dashboardClockProvider)(),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                // The same period in words, each figure the server's.
+                Text(
+                  'Collected ${formatMoney(analytics.appliedPayments)} · '
+                  '${formatCount(analytics.fullySettledCount)} settled · '
+                  '${formatCount(analytics.openBalanceCount)} with a balance',
+                  style: AppTypography.helper(theme),
+                ),
+                if (CompositionBar.share(
+                      report.totals.credits,
+                      report.totals.originalInvoiced,
+                    ) !=
+                    null) ...[
+                  const SizedBox(height: AppSpacing.s16),
+                  composition,
+                ],
+              ],
+            ),
       actionLabel: !visible
           ? null
           : state.busy
