@@ -101,6 +101,9 @@ Create the issues with the ported script:
 67. COL-1 Record a collection on a charge invoice
 68. COL-2 Show payment history and receipts
 
+**Parity round (2026-12-14):**
+69. ACC-8 Sign in with Google
+
 ## 3. Tickets
 
 ---
@@ -544,6 +547,50 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 ACC-1
+
+---
+
+**Title:** [ACC-8] Sign in with Google
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+The web offers "Continue with Google" (Better Auth redirect flow, `/sign-in/social` then `/callback/google`); the app offers only email and password. Owner decision (2026-12-14): the app signs in with Google's native SDK, gets a Google ID token on the phone, and the backend verifies it. Only what the web has is ported: the same account rules (an account already linked to the Google identity signs in; where the web allows Google sign-up, a new applicant with a verified Google email starts onboarding; no linking by email), the same two-factor refusal, the same `successful_login` event and "Signed in with Google" session audit, off on premise and with `GOOGLE_OAUTH_ENABLED`.
+
+**User story:**
+As a user whose account signs in with Google on the web, I want to continue with Google in the app so that I don't need a separate password on my phone.
+
+**Acceptance criteria:**
+- *Given* a build without the Google client IDs (`GOOGLE_SERVER_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID` on iOS), *when* the login screen opens, *then* no Google button is shown.
+- *Given* a configured build, *when* the user taps "Continue with Google" and picks an account, *then* the app posts the ID token once to `POST /api/v1/auth/sign-in/social` (`{ provider: "google", idToken: { token } }`) through the shared Dio, the session cookie lands in the secure cookie jar, and the app continues exactly as after a password sign-in (required password change, workspace).
+- *Given* the user closes Google's sheet, *when* it closes, *then* nothing is sent and no error is shown.
+- *Given* no answer (timeout, no connection) or a 5xx, *when* the sign-in fails, *then* the app says to try again and never that the account is wrong; nothing stored on the device changes (P01).
+- *Given* an account with two-factor, *when* it signs in with Google, *then* the server refuses (`PASSWORD_SIGN_IN_REQUIRED`) and the app says to sign in with email, password and code, as the web does.
+- *Given* a Google account the web would refuse (not linked, sign-up closed, unverified email, suspended or locked), *when* it signs in, *then* the server refuses and the app shows one fixed sentence that doesn't say which rule applied.
+- *Given* `GOOGLE_MOBILE_CLIENT_IDS` unset or blank, on premise, or web Google sign-in off, *when* the app sends an ID token, *then* the server refuses it (404) and nothing else changes for the web (default = today).
+- *Given* a token issued to the web client or to another app, *when* it is sent, *then* the server refuses it: only a Google-signed token issued to a listed mobile client is accepted.
+
+**In scope:**
+- Backend: `packages/auth/src/google-mobile-sign-in.ts` (opt-in module, installed by `apps/backend/src/config/auth-google-mobile-hook.ts`), the one-line wiring in `config.ts`, `GOOGLE_MOBILE_CLIENT_IDS` in `env.config.ts` and `.env.example`.
+- Mobile: `google_sign_in`, the button on the login screen, `AuthRepository.signInWithGoogle`, fixed messages, Android and iOS setup, `apps/mobile/docs/google-sign-in.md`.
+
+**Out of scope:**
+- Linking or unlinking Google from the account screen (the web has no linking either: `/link-social` stays disabled).
+- Google sign-in on the web (unchanged), other providers, Google API scopes or access tokens.
+
+**Technical notes:**
+- Better Auth 1.7.15: the Google provider checks an ID token's audience against `clientId` (`verifyGoogleIdToken`). With the hook, the provider keeps `clientId = GOOGLE_CLIENT_ID` for the web and gets `disableIdTokenSignIn: false` and a `verifyIdToken` that checks Google's signature, issuer and expiry with the audience `GOOGLE_CLIENT_ID` or a listed mobile client, then requires `azp` (or `aud`) to be a listed mobile client.
+- `config.ts` cannot gain a runtime import (tests load it with a fixed import list), so the backend installs the hook on `globalThis` like AUTH-4 and RED-1; `config.ts` reads it only when web Google sign-in is on (`googleOrigin`).
+- `isGoogleSignIn(ctx)` (callback or ID-token request) replaces `isGoogleCallback(ctx)` in the user-create rule and the after-hook audit; the two-factor refusal already covers `/sign-in/social`.
+- The app sends its API host as `Origin`, which must be in `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`, as for the password sign-in.
+- No new data type for the privacy manifest: the ID token carries the email, name, photo URL and Google account ID, already declared. `google_sign_in` ships its own manifest (no collection, no tracking).
+- Standing decision: Google's "G" mark is the web's `public/brand/google-g.png`, copied to `apps/mobile/assets/third_party/`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-1, ACC-2, ACC-4
 
 ---
 

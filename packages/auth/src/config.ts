@@ -32,6 +32,7 @@ import {
 	getMailDeliveryConfiguration,
 	MAIL_UNAVAILABLE_MESSAGE,
 } from "./deployment.js"
+import type { GoogleMobileSignInHook } from "./google-mobile-sign-in.js"
 import { APPLICANT_ONBOARDING_PATH, workspaceSessionPlugin } from "./workspace-session.js"
 
 const LOCKOUT_THRESHOLD = 3
@@ -150,6 +151,13 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 	const deployment = getAuthDeploymentSettings(process.env)
 	const googleOrigin = deployment.onPremise ? undefined : getGoogleOAuthOrigin()
 	const db = createDBClient()
+	// ACC-8: set only when the backend has GOOGLE_MOBILE_CLIENT_IDS, and used only with web Google on. Unset = today.
+	const googleMobile = googleOrigin
+		? ((globalThis as Record<symbol, unknown>)[Symbol.for("quanby.auth.google-mobile-sign-in")] as
+				GoogleMobileSignInHook | undefined)
+		: undefined
+	const isGoogleSignIn = (ctx: Parameters<typeof isGoogleCallback>[0]) =>
+		isGoogleCallback(ctx) || googleMobile?.isSignIn(ctx) === true
 
 	const recordSessionAudit = async (
 		ctx: { headers?: HeaderLike },
@@ -331,7 +339,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			user: {
 				create: {
 					before: async (user, ctx) => {
-						if (!googleOrigin || !isGoogleCallback(ctx) || user.emailVerified !== true) return false
+						if (!googleOrigin || !isGoogleSignIn(ctx) || user.emailVerified !== true) return false
 						return {
 							data: {
 								...user,
@@ -408,7 +416,9 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 							clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
 							...(googleOrigin
 								? {
-										disableIdTokenSignIn: true,
+										...(googleMobile?.providerOptions(authEnv.GOOGLE_CLIENT_ID as string) ?? {
+											disableIdTokenSignIn: true,
+										}),
 										includeGrantedScopes: false,
 										redirectURI: `${googleOrigin}/api/v1/auth/callback/google`,
 									}
@@ -508,7 +518,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				}
 			}),
 			after: createAuthMiddleware(async ctx => {
-				if (isGoogleCallback(ctx)) {
+				if (isGoogleSignIn(ctx)) {
 					const signedIn = ctx.context.newSession?.user
 					if (!signedIn) return
 					expireCookie(ctx, ctx.context.authCookies.dontRememberToken)

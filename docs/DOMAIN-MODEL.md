@@ -152,6 +152,8 @@ Approval creates a standalone draft company, assigns the applicant as its **Busi
 
 Cloud deployments can enable Google sign-in and signup with `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the backend environment. Configure the Google OAuth web client with the exact redirect URI `<FRONTEND_URL>/api/v1/auth/callback/google` and the matching frontend origin. In production, `FRONTEND_URL` must use HTTPS. The existing trusted origins and CORS lists must include that origin. The login and registration forms discover availability from `GET /api/v1/auth/providers`.
 
+The mobile app signs in with Google's native SDK instead of the redirect (ACC-8): it posts a Google ID token to `/api/v1/auth/sign-in/social`. The backend accepts it only when `GOOGLE_MOBILE_CLIENT_IDS` lists the app's OAuth client IDs and web Google sign-in is on; the token must be signed by Google and issued to one of those clients. The same account rules, two-factor refusal and session audit as the web apply. Setup: `apps/mobile/docs/google-sign-in.md`.
+
 New Google users start onboarding as applicants. Google sign-in uses the provider account identifier and never attaches to an existing account based on its email address. Accounts enrolled in the application's two-factor authentication continue to sign in with their password and second factor.
 
 ### Transactional email
@@ -172,6 +174,8 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
 | `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
+| `GOOGLE_MOBILE_CLIENT_IDS` | backend, comma-separated Android and iOS OAuth client IDs | unset or blank = Google ID-token sign-in stays off (today); used only while web Google sign-in is on (cloud, `GOOGLE_OAUTH_ENABLED=true`) | ACC-8 |
+| `GOOGLE_SERVER_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | mobile `--dart-define` (public client IDs, not secrets) | unset = no "Continue with Google" button | ACC-8 |
 
 The app-link association files are served by env-gated web routes (DLV-4, owner decision): `apps/web/app/.well-known/assetlinks.json/route.ts` (Android package, e.g. `com.quanby.einvoicing`, and its signing certificate SHA-256 fingerprints) and `apps/web/app/.well-known/apple-app-site-association/route.ts` (team ID + bundle ID). Both list only `/reset-password`, `/buyer-invoice/*` and `/accounting/sales-invoice/scan/*`, hold public values only, and answer 404 until their keys are set.
 

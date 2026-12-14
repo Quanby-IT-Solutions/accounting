@@ -8,6 +8,8 @@ import "reflect-metadata"
 import "@/config/auth-log-hooks"
 // RED-1: same rule; a no-op unless REDIS_URL is set.
 import "@/config/auth-rate-limit-hook"
+// ACC-8: same rule; a no-op unless GOOGLE_MOBILE_CLIENT_IDS is set.
+import "@/config/auth-google-mobile-hook"
 
 import { bootstrap } from "@/bootstrap"
 

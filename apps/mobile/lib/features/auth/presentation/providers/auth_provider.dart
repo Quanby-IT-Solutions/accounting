@@ -1,6 +1,7 @@
 import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/features/auth/data/google_id_token_source.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
@@ -149,6 +150,30 @@ class AuthState extends _$AuthState {
     });
     _syncIdentity(state.hasValue ? state.value : null);
     if (state.value != null) _sessionEvents.markSignedIn();
+  }
+
+  /// Google sign-in from the login screen (ACC-8). Google's own sheet comes
+  /// first, while the state is untouched: closing it changes nothing and
+  /// returns `false`. A failure on the phone throws [GoogleAccountFailure]
+  /// for the screen to explain. Then the ID token goes to the server once,
+  /// as a sign-in: a session continues on the same router path as a password
+  /// sign-in (required password change, workspace); a refusal or no answer
+  /// leaves the user signed out with a [GoogleSignInFailure] in the state.
+  Future<bool> signInWithGoogle() async {
+    final source = ref.read(googleIdTokenSourceProvider);
+    if (source == null) return false;
+    final idToken = await source.obtainIdToken();
+    if (idToken == null || !ref.mounted) return false;
+    ref.read(secondFactorChallengeProvider.notifier).clear();
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+      () => ref.read(authRepositoryProvider).signInWithGoogle(idToken),
+    );
+    _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
+    return true;
   }
 
   /// Verifies the emailed code. Success activates the session; the router

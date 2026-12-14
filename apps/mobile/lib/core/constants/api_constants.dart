@@ -72,6 +72,9 @@ class ApiConstants {
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
 
+  /// Google sign-in with an ID token from the phone (ACC-8).
+  static String get signInSocial => '$versionedUrl/auth/sign-in/social';
+
   /// Public account creation (`RegistrationController`, ACC-4). No session.
   static String get registration => '$versionedUrl/registration';
 

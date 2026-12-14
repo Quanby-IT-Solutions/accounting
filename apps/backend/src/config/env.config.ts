@@ -128,6 +128,21 @@ export const env = createEnv({
 		// Transactional email (optional)
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_FROM_EMAIL: z.string().optional(),
+
+		// ACC-8: unset/blank = no Google ID-token sign-in (today); comma list of the mobile app's
+		// Android and iOS OAuth client IDs. Used only while web Google sign-in is on.
+		GOOGLE_MOBILE_CLIENT_IDS: z
+			.string()
+			.refine(
+				value =>
+					value
+						.split(",")
+						.map(id => id.trim())
+						.filter(Boolean)
+						.every(id => /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(id)),
+				"Expected comma-separated Google OAuth client IDs (…apps.googleusercontent.com)"
+			)
+			.optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

@@ -4,6 +4,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/features/auth/data/google_id_token_source.dart';
+import 'package:mobile/features/auth/presentation/widgets/google_sign_in_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/navigation/app_router.dart';
@@ -35,6 +37,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// The last sign-in failure, in the app's own words.
   String? _error;
+
+  /// Google's sheet is open or its token is being checked (ACC-8).
+  bool _googleBusy = false;
 
   @override
   void initState() {
@@ -99,10 +104,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() => _error = authErrorMessage(error));
   }
 
+  /// "Continue with Google" (ACC-8): Google's sheet, then the same sign-in
+  /// path as the password. Closing the sheet shows nothing.
+  Future<void> _handleGoogleSignIn() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _error = null;
+      _googleBusy = true;
+    });
+    String? message;
+    try {
+      final asked = await ref
+          .read(authStateProvider.notifier)
+          .signInWithGoogle();
+      // Signed in: the router has already moved on.
+      if (!mounted) return;
+      final error = ref.read(authStateProvider).error;
+      if (asked && error != null) {
+        message = error is GoogleSignInFailure
+            ? googleSignInFailureMessage(error)
+            : authErrorMessage(error);
+      }
+    } on GoogleAccountFailure catch (failure) {
+      message = googleAccountFailureMessage(failure);
+    } catch (_) {
+      message = authErrorMessage(null);
+    }
+    if (!mounted) return;
+    setState(() {
+      _googleBusy = false;
+      _error = message;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
-    final isLoading = authState.isLoading;
+    final isLoading = authState.isLoading || _googleBusy;
+    final googleAvailable = ref.watch(googleIdTokenSourceProvider) != null;
     final theme = Theme.of(context);
     final error = _error;
 
@@ -254,9 +293,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: AppSpacing.s24),
           AppButton(
             onPressed: isLoading ? null : _handleSignIn,
-            isLoading: isLoading,
+            isLoading: isLoading && !_googleBusy,
             child: const Text('Sign in'),
           ),
+          if (googleAvailable) ...[
+            const SizedBox(height: AppSpacing.s16),
+            const _OrDivider(),
+            const SizedBox(height: AppSpacing.s16),
+            GoogleSignInButton(
+              onPressed: isLoading ? null : _handleGoogleSignIn,
+              isLoading: _googleBusy,
+            ),
+          ],
           const SizedBox(height: AppSpacing.s16),
           Wrap(
             alignment: WrapAlignment.center,
@@ -279,6 +327,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "or" between the password sign-in and Google (ACC-8).
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        const Expanded(child: Divider()),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
+          child: Text(
+            'or',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const Expanded(child: Divider()),
+      ],
     );
   }
 }
