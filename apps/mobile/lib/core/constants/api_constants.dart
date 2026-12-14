@@ -174,6 +174,10 @@ class ApiConstants {
   /// concrete branch required.
   static String get offlinePrepare => '$versionedUrl/offline/prepare';
 
+  /// The web's read of the same answer, which "All branches" may ask
+  /// (`branchId` is then null).
+  static String get offlineContext => '$versionedUrl/offline/context';
+
   /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
   static String get offlineSync => '$versionedUrl/offline/sync';
 

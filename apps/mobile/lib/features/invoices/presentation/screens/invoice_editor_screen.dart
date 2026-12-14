@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
@@ -70,6 +71,16 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
           ? issueReadinessOf(ref.watch(setupReadinessProvider))
           : IssueReadiness.notApplicable,
     );
+    // No connection in All branches without what capture needs: say so.
+    if (availability == ActionAvailability.allBranches &&
+        ref.watch(serverUnreachableProvider) &&
+        mayCaptureOffline(access, workspace)) {
+      return const StateView(
+        ViewState.empty,
+        title: editorDisabledTitle,
+        message: offlineGoOnlineOnce,
+      );
+    }
     switch (availability) {
       case ActionAvailability.enabled:
         break;

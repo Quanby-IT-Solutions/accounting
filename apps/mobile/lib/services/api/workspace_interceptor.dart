@@ -99,7 +99,11 @@ class WorkspaceInterceptor extends Interceptor {
     final response = err.response;
     if (_headers != null &&
         err.requestOptions.extra[_generationKey] == _generation &&
-        isWorkspaceRejection(response?.statusCode, response?.data)) {
+        isWorkspaceRejection(
+          response?.statusCode,
+          response?.data,
+          allBranches: _headers?.branch == 'all',
+        )) {
       final callback = onRejected;
       reset();
       callback?.call();

@@ -5,6 +5,7 @@ import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +29,8 @@ import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/features/workspace/data/workspace_repository.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
@@ -70,7 +73,8 @@ final offlineDraftsProvider = FutureProvider.autoDispose<List<OfflineDraft>>((
 
 /// While online with a live lease, saves the customers (walk-in first, then
 /// active) and catalog items the offline editor offers, until the lease ends.
-/// Best effort: no answer leaves the saved lists as they were.
+/// In "All branches" it first takes that lease and the branch list from the
+/// server. Best effort: no answer leaves what is saved as it was.
 @riverpod
 Future<void> offlineCustomersRefresh(Ref ref) async {
   // Read once, not watched: stay alive until the refresh is done.
@@ -86,15 +90,17 @@ Future<void> _refreshOfflineCustomers(Ref ref) async {
   final workspace = ref.read(currentWorkspaceProvider);
   final access = await ref.read(accessProvider.future);
   if (workspace == null ||
-      workspace.branchId == null ||
       access == null ||
-      !access.can(Capability.invoiceDraftWrite)) {
+      !mayCaptureOffline(access, workspace)) {
     return;
   }
   try {
     // The lease itself, read from the store: a provider read here could see
     // it still loading and skip the refresh.
     final context = CacheContext.of(workspace);
+    if (workspace.branchId == null) {
+      await _keepAllBranches(ref, workspace, context);
+    }
     final lease =
         (await ref.read(preparedSnapshotStoreProvider).check(context)).snapshot;
     if (lease == null) return;
@@ -112,6 +118,55 @@ Future<void> _refreshOfflineCustomers(Ref ref) async {
   } catch (_) {
     // Offline or refused: keep what is saved.
   }
+}
+
+/// What "All branches" capture needs: the server's answer that this user
+/// still has the invoice page (`GET /offline/context`, a lease of at most 24
+/// hours) and the branches a draft may name. A refusal drops the lease; no
+/// answer keeps it and marks the server unreachable.
+Future<void> _keepAllBranches(
+  Ref ref,
+  Workspace workspace,
+  CacheContext context,
+) async {
+  final store = ref.read(preparedSnapshotStoreProvider);
+  try {
+    final answer = await ref
+        .read(offlinePreparationRepositoryProvider)
+        .context();
+    final prepared = answer.context;
+    if (prepared.userId != workspace.userId ||
+        prepared.companyId != workspace.companyId ||
+        prepared.branchId != null) {
+      return;
+    }
+    if (!prepared.allowedRoutes.contains(GrantRoutes.salesInvoice)) {
+      await store.remove(context);
+    } else {
+      final directory = await ref
+          .read(workspaceRepositoryProvider)
+          .loadBranches();
+      if (directory.companyId != workspace.companyId) return;
+      // The branches first: a lease is never kept without them. A refused
+      // write means the workspace changed meanwhile.
+      final saved = await ref
+          .read(workspaceCacheStoreProvider)
+          .write(context, offlineBranchesResource, [
+            for (final branch in directory.branches)
+              OfflineBranch(id: branch.id, name: branch.label).toJson(),
+          ], expiresAt: prepared.expiresAt);
+      if (!saved) return;
+      await store.save(context, prepared, answer.json);
+      ref.invalidate(offlineBranchesProvider);
+    }
+  } on DioException catch (error) {
+    final status = error.response?.statusCode;
+    if (status != 401 && status != 403) return;
+    await store.remove(context);
+  } on WorkspaceUnavailable {
+    await store.remove(context);
+  }
+  ref.invalidate(offlineLeaseProvider);
 }
 
 /// RON-313: the items and their tax treatments, saved beside the customers.
@@ -185,6 +240,29 @@ bool _canPrepare(WidgetRef ref) {
 /// The route of the queue's own "Prepare for offline" action (OFF-1).
 const _preparePath = '/more/offline-queue/prepare';
 
+/// [queueableAvailability], except that "New offline draft" is on in "All
+/// branches" when [captureInAllBranches].
+ActionAvailability _queueAvailability(
+  Access access,
+  GatedActionSpec action,
+  RevalidationState revalidation, {
+  required bool captureInAllBranches,
+}) {
+  final availability = queueableAvailability(
+    access,
+    action.capability,
+    revalidation,
+  );
+  if (!captureInAllBranches ||
+      action.route != '/more/offline-queue/new' ||
+      availability != ActionAvailability.allBranches) {
+    return availability;
+  }
+  return revalidation.phase == RevalidationPhase.checking
+      ? ActionAvailability.checking
+      : ActionAvailability.enabled;
+}
+
 /// Why the queue's other actions wait until this phone is prepared.
 const _prepareFirst = 'Prepare this phone first.';
 
@@ -229,8 +307,11 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
       return const StateView(ViewState.denied);
     }
     // A new lease (OFF-1 prepared while this page sits below it) saves the
-    // customers again.
+    // customers again. Not in "All branches": there the refresh takes the
+    // lease itself, so hearing it here would never stop.
     ref.listen(offlineLeaseProvider, (previous, next) {
+      final current = ref.read(currentWorkspaceProvider);
+      if (current != null && current.branchId == null) return;
       final before = previous?.value?.snapshot?.revision;
       final now = next.value?.snapshot?.revision;
       if (now != null && now != before) {
@@ -243,6 +324,14 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final ready = ref.watch(offlineCaptureReadyProvider);
     final canPrepare = _canPrepare(ref);
     final unprepared = canPrepare && !lease.isLoading && !ready;
+    // "All branches" captures a draft for a chosen branch with no connection.
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final allBranches =
+        workspace != null &&
+        workspace.branchId == null &&
+        mayCaptureOffline(access, workspace);
+    final prepared = ref.watch(offlineCapturePreparedProvider);
+    final unreachable = ref.watch(serverUnreachableProvider);
     final drafts = ref.watch(offlineDraftsProvider);
     final sync = ref.watch(offlineSyncProvider);
     final pending =
@@ -268,10 +357,17 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final preparesItself = auto == AutoPreparation.on;
     final shown = [
       for (final action in widget.destination.actions.where((a) => !a.overflow))
-        if (queueableAvailability(access, action.capability, revalidation)
+        if (_queueAvailability(
+              access,
+              action,
+              revalidation,
+              captureInAllBranches: allBranches && ready,
+            )
             case final availability
             when availability != ActionAvailability.hidden &&
-                !(preparesItself && action.route == _preparePath))
+                // All branches is never prepared by hand.
+                !((preparesItself || allBranches) &&
+                    action.route == _preparePath))
           (action, availability),
     ];
     final prepare = shown.where((e) => e.$1.route == _preparePath).firstOrNull;
@@ -285,7 +381,11 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final reasons = <String>{
       if (prepare != null && !prepareEnabled) ?disabledReason(prepare.$2),
       for (final (_, availability) in others)
-        ?(disabledReason(availability) ??
+        ?((allBranches &&
+                    unreachable &&
+                    availability == ActionAvailability.allBranches
+                ? offlineGoOnlineOnce
+                : disabledReason(availability)) ??
             (unprepared
                 ? (preparesItself ? _gettingReady : _prepareFirst)
                 : null)),
@@ -327,12 +427,23 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                 ? 'Drafts can be captured without a connection.'
                 : 'Until ${formatManilaInstant(expires)}, Philippine time.',
           )
+        : allBranches && prepared
+        ? (
+            Icons.cloud_done_outlined,
+            'Ready for offline',
+            OfflineTone.ready,
+            'With no connection you can capture a draft for a branch you '
+                'choose.'
+                '${expires == null ? '' : ' Until ${formatManilaInstant(expires)}, Philippine time.'}',
+          )
         : lease.value?.expired == true
         ? (
             Icons.timer_off_outlined,
             'Offline preparation ended',
             OfflineTone.caution,
-            preparesItself
+            allBranches
+                ? 'Go online once, then try again.'
+                : preparesItself
                 ? 'It renews by itself when you are online.'
                 : 'Prepare again while online to capture drafts offline.',
           )
@@ -346,6 +457,14 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             preparesItself
                 ? _gettingReady
                 : 'This phone isn’t prepared for offline yet.',
+          )
+        : allBranches
+        ? (
+            Icons.cloud_off_outlined,
+            'Offline capture is off',
+            OfflineTone.neutral,
+            'Go online once, then try again. This phone saves the branches, '
+                'customers and items while the server can be reached.',
           )
         : (
             Icons.cloud_off_outlined,
@@ -544,6 +663,17 @@ class OfflineDraftTile extends ConsumerWidget {
         .firstOrNull
         ?.name;
     final captured = formatManilaInstant(draft.capturedAt);
+    // All branches lists every branch's drafts, each naming its own.
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final branch = workspace == null || workspace.branchId != null
+        ? null
+        : ref
+                  .watch(offlineBranchesProvider)
+                  .value
+                  ?.where((b) => '${b.id}' == draft.branchId)
+                  .firstOrNull
+                  ?.name ??
+              'Branch ${draft.branchId}';
     final state = offlineStatusLabel(draft.status);
     final synced = draft.status == 'synced' && draft.serverRecordId != null;
     final mapping = synced
@@ -553,6 +683,7 @@ class OfflineDraftTile extends ConsumerWidget {
     final summary =
         '$draftNotIssued. ${draft.offReference}. $state$mapping. Captured '
         '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
+        '${branch == null ? '' : ' $branch.'}'
         '${error == null ? '' : ' $error'}';
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final (word, tone) = offlineStatusPill(draft.status);
@@ -577,6 +708,7 @@ class OfflineDraftTile extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.s4),
+        if (branch != null) Text(branch, style: AppTypography.helper(theme)),
         Text(
           '${customer == null ? '' : '$customer · '}Captured $captured '
           '(device time) · $lines ${lines == 1 ? 'line' : 'lines'}',
@@ -822,6 +954,14 @@ class _LineFields {
 class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   final _lines = <_LineFields>[];
   int? _customerId;
+
+  /// The branch chosen in "All branches"; never assumed.
+  int? _branchId;
+  int? _initialBranch;
+
+  /// Opened with no connection: in "All branches" the form then stays usable
+  /// if the connection returns while typing.
+  bool _startedOffline = false;
   final _notes = TextEditingController();
   SaleType _saleType = SaleType.cash;
   InvoiceDocumentType _documentType = InvoiceDocumentType.salesInvoice;
@@ -834,6 +974,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     if (payload is Map) {
       final customer = payload['customerId'];
       if (customer is int) _customerId = _initialCustomer = customer;
+      final branch = payload['branchId'];
+      if (branch is int) _branchId = _initialBranch = branch;
       _documentType = InvoiceDocumentType.fromWire(payload['documentType']);
       if (payload['salesType'] == SaleType.charge.wire) {
         _saleType = SaleType.charge;
@@ -914,7 +1056,9 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
 
   bool get _dirty =>
       _saved == null &&
-      (_entered != _initial || _customerId != _initialCustomer);
+      (_entered != _initial ||
+          _customerId != _initialCustomer ||
+          _branchId != _initialBranch);
 
   void _refuse(OfflineDraftProblem problem) {
     setState(() {
@@ -951,11 +1095,31 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final access = ref.read(accessProvider).value;
     // AC5: refused locally without the key, or without a live lease for
     // exactly this user, company and branch.
+    final allBranches = workspace != null && workspace.branchId == null;
+    final leaseEnds = ref
+        .read(offlineLeaseProvider)
+        .value
+        ?.snapshot
+        ?.leaseExpiresAt;
     if (workspace == null ||
         access == null ||
-        !access.can(Capability.invoiceDraftWrite) ||
-        !ref.read(offlineCaptureReadyProvider)) {
-      _refuse(OfflineDraftProblem.notReady);
+        !mayCaptureOffline(access, workspace) ||
+        // The lease can end while the form is open.
+        (leaseEnds != null &&
+            !leaseEnds.isAfter(ref.read(offlineClockProvider)())) ||
+        !(allBranches
+            ? _startedOffline && ref.read(offlineCapturePreparedProvider)
+            : ref.read(offlineCaptureReadyProvider))) {
+      _refuse(
+        allBranches
+            ? OfflineDraftProblem.notReadyAllBranches
+            : OfflineDraftProblem.notReady,
+      );
+      return;
+    }
+    final branchId = workspace.branchId ?? _branchId;
+    if (branchId == null) {
+      _refuse(OfflineDraftProblem.branch);
       return;
     }
     if (customers.isEmpty) {
@@ -972,7 +1136,15 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _saving = true;
       _problem = null;
     });
-    final context = CacheContext.of(workspace);
+    final own = CacheContext.of(workspace);
+    // Stored under the branch the draft is for.
+    final context = CacheContext(
+      env: own.env,
+      userId: own.userId,
+      companyId: own.companyId,
+      branch: '$branchId',
+      generation: own.generation,
+    );
     final store = ref.read(offlineDraftStoreProvider);
     try {
       if (await store.unsynced(context) >= maxUnsyncedDrafts) {
@@ -984,7 +1156,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       final uuid = newOperationUuid();
       final payload = offlinePayload(
         companyId: workspace.companyId,
-        branchId: workspace.branchId!,
+        branchId: branchId,
         customerId: customer,
         capturedAt: capturedAt,
         lines: lines,
@@ -1020,7 +1192,16 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ready = ref.watch(offlineCaptureReadyProvider);
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final allBranches = workspace != null && workspace.branchId == null;
+    var ready = ref.watch(offlineCaptureReadyProvider);
+    if (allBranches) {
+      if (ref.watch(serverUnreachableProvider)) _startedOffline = true;
+      ready = _startedOffline && ref.watch(offlineCapturePreparedProvider);
+    }
+    final branches = allBranches
+        ? ref.watch(offlineBranchesProvider).value ?? const <OfflineBranch>[]
+        : const <OfflineBranch>[];
     final lease = ref.watch(offlineLeaseProvider);
     final customers = ref.watch(offlineCustomersProvider).value ?? const [];
     final items = ref.watch(offlineItemsProvider).value ?? const [];
@@ -1060,6 +1241,20 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       );
     }
     if (lease.isLoading) return const StateView(ViewState.loading);
+    if (!ready && allBranches) {
+      final access = ref.watch(accessProvider).value;
+      final may = access != null && mayCaptureOffline(access, workspace);
+      return StateView(
+        ViewState.denied,
+        // Online, creating stays off in All branches (P04).
+        message: may && !ref.watch(serverUnreachableProvider)
+            ? allBranchesReason
+            : may
+            ? offlineGoOnlineOnce
+            : 'Offline capture is off: your account can’t create invoices in '
+                  'this workspace.',
+      );
+    }
     if (!ready) {
       const off =
           'Offline capture is off: prepare this phone for this workspace '
@@ -1205,6 +1400,28 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         icon: Icons.cloud_off_outlined,
       ),
       const SizedBox(height: AppSpacing.s16),
+      if (allBranches) ...[
+        const OfflineSectionTitle('Branch'),
+        if (branches.isEmpty)
+          const OfflineNote(offlineGoOnlineOnce)
+        else
+          DropdownButtonFormField<int>(
+            isExpanded: true,
+            initialValue: branches.any((b) => b.id == _branchId)
+                ? _branchId
+                : null,
+            decoration: const InputDecoration(labelText: 'Branch (required)'),
+            items: [
+              for (final b in branches)
+                DropdownMenuItem(
+                  value: b.id,
+                  child: Text(b.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (id) => setState(() => _branchId = id),
+          ),
+        const SizedBox(height: AppSpacing.s16),
+      ],
       const OfflineSectionTitle('Customer'),
       if (customers.isEmpty)
         OfflineNote(OfflineDraftProblem.noCustomers.message)

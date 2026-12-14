@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
@@ -203,6 +204,10 @@ class OfflineLine {
   }
 }
 
+/// Why "All branches" can't capture yet, and what to do about it.
+const offlineGoOnlineOnce =
+    'Offline capture is off. Go online once, then try again.';
+
 enum OfflineDraftProblem {
   notReady(
     'Offline capture is off: prepare this phone for this workspace while '
@@ -213,6 +218,8 @@ enum OfflineDraftProblem {
     'online to save them.',
   ),
   customer('Choose the customer.'),
+  branch('Choose the branch this draft is for.'),
+  notReadyAllBranches(offlineGoOnlineOnce),
   lines(
     'Add at least one line with a description, a quantity above zero and a '
     'unit price (up to 2 decimal places).',
@@ -345,6 +352,19 @@ class OfflineDraftStore {
     )..where((t) => t.id.equals(id))).getSingle();
   }
 
+  /// [context]'s own rows. "All branches" covers every branch of its company
+  /// (each row keeps the branch it was captured for); it never covers another
+  /// user or company (P03).
+  Expression<bool> _of($OfflineDraftsTable t, CacheContext context) {
+    final company =
+        t.env.equals(context.env) &
+        t.userId.equals(context.userId) &
+        t.companyId.equals(context.companyId);
+    return context.branch == 'all'
+        ? company
+        : company & t.branchId.equals(context.branch);
+  }
+
   /// [context]'s drafts still to send (captured, pending, unconfirmed, or
   /// left syncing by an interrupted run), in capture order. Never another context's (AC3, P03).
   Future<List<OfflineDraft>> toSync(CacheContext context) async {
@@ -352,10 +372,7 @@ class OfflineDraftStore {
     return (db.select(db.offlineDrafts)
           ..where(
             (t) =>
-                t.env.equals(context.env) &
-                t.userId.equals(context.userId) &
-                t.companyId.equals(context.companyId) &
-                t.branchId.equals(context.branch) &
+                _of(t, context) &
                 // `syncing` only survives an interrupted run: no answer.
                 t.status.isIn(const [
                   'captured',
@@ -404,10 +421,7 @@ class OfflineDraftStore {
         await (db.delete(db.offlineDrafts)..where(
               (t) =>
                   t.id.equals(id) &
-                  t.env.equals(context.env) &
-                  t.userId.equals(context.userId) &
-                  t.companyId.equals(context.companyId) &
-                  t.branchId.equals(context.branch) &
+                  _of(t, context) &
                   t.status.isNotIn(const ['synced', 'syncing']),
             ))
             .go();
@@ -418,13 +432,7 @@ class OfflineDraftStore {
   Future<List<OfflineDraft>> list(CacheContext context) async {
     final db = await _database(context);
     return (db.select(db.offlineDrafts)
-          ..where(
-            (t) =>
-                t.env.equals(context.env) &
-                t.userId.equals(context.userId) &
-                t.companyId.equals(context.companyId) &
-                t.branchId.equals(context.branch),
-          )
+          ..where((t) => _of(t, context))
           ..orderBy([(t) => OrderingTerm.desc(t.id)]))
         .get();
   }
@@ -504,3 +512,42 @@ Future<List<OfflineItem>> offlineItems(Ref ref) async {
     return const [];
   }
 }
+
+/// The cache resource holding the branches an "All branches" capture offers.
+const offlineBranchesResource = 'offline.branches';
+
+/// A branch saved while online, for the offline draft's Branch choice.
+class OfflineBranch {
+  const OfflineBranch({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name};
+
+  static OfflineBranch? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final name = json['name'];
+    if (id is! int || id <= 0 || name is! String) return null;
+    return OfflineBranch(id: id, name: name);
+  }
+}
+
+/// The saved branches of the current "All branches" workspace, or an empty
+/// list. Hand-written, so no generated file changes.
+final offlineBranchesProvider = FutureProvider.autoDispose<List<OfflineBranch>>(
+  (ref) async {
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (workspace == null) return const [];
+    try {
+      final cached = await ref
+          .read(workspaceCacheStoreProvider)
+          .read(CacheContext.of(workspace), offlineBranchesResource);
+      if (cached is! List) return const [];
+      return [for (final row in cached) ?OfflineBranch.fromJson(row)];
+    } catch (_) {
+      return const [];
+    }
+  },
+);

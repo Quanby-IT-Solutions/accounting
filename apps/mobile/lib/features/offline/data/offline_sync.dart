@@ -126,7 +126,10 @@ class OfflineSyncState {
 
 /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
 /// the current company and branch, in capture order, each its original
-/// operation. Never background, never another context's (AC3).
+/// operation. Never background, never another context's (AC3). In "All
+/// branches" it covers every branch of that company: each draft carries its
+/// own branch in its payload, which the server accepts from an
+/// administrator's `x-workspace-branch-id: all` and checks itself.
 @riverpod
 class OfflineSync extends _$OfflineSync {
   @override
@@ -145,9 +148,8 @@ class OfflineSync extends _$OfflineSync {
       return; // No session answer (P01): nothing is sent.
     }
     if (!ref.mounted) return;
-    // The original user, signed in, in a concrete branch.
+    // The original user, signed in.
     if (workspace == null ||
-        workspace.branchId == null ||
         session == null ||
         session.user.id != workspace.userId) {
       return;
@@ -190,7 +192,11 @@ class OfflineSync extends _$OfflineSync {
           // The workspace itself was refused ("Workspace changed…"): not a
           // verdict on the draft. It waits as it was until the workspace is
           // resolved again; the rest wait too.
-          if (isWorkspaceRejection(status, _errorBody(error.response?.data))) {
+          if (isWorkspaceRejection(
+            status,
+            _errorBody(error.response?.data),
+            allBranches: workspace.branchId == null,
+          )) {
             await store.settle(
               context,
               draft.id,

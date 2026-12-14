@@ -84,9 +84,17 @@ class OfflinePreparationRepository {
 
   final Dio _dio;
 
-  Future<({OfflineContext context, String json})> prepare() async {
+  Future<({OfflineContext context, String json})> prepare() =>
+      _read(ApiConstants.offlinePrepare);
+
+  /// `GET /offline/context`, for "All branches" (`/offline/prepare` needs a
+  /// branch): the server's grants and lease end, with no branch.
+  Future<({OfflineContext context, String json})> context() =>
+      _read(ApiConstants.offlineContext);
+
+  Future<({OfflineContext context, String json})> _read(String url) async {
     final response = await _dio.get<Object?>(
-      ApiConstants.offlinePrepare,
+      url,
       options: Options(headers: {'Cache-Control': 'no-store'}),
     );
     return (
@@ -151,6 +159,12 @@ class PreparedSnapshotStore {
         db.preparedSnapshots,
       )..where((t) => _of(t, context))).getSingle();
     });
+  }
+
+  /// Drops [context]'s lease (the server no longer grants it).
+  Future<void> remove(CacheContext context) async {
+    final db = await _database(context);
+    await (db.delete(db.preparedSnapshots)..where((t) => _of(t, context))).go();
   }
 
   /// [context]'s lease while it lasts. An expired one is deleted and

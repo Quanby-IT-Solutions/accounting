@@ -83,7 +83,7 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
   /// retried.
   Future<void> _renew() async {
     final workspace = ref.read(currentWorkspaceProvider);
-    if (workspace == null || workspace.branchId == null) return;
+    if (workspace == null) return;
     try {
       final lease = await ref
           .read(preparedSnapshotStoreProvider)
@@ -193,6 +193,9 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
     final first = _prepared != key;
     if (first) {
       _prepared = key;
+      // Leaving a workspace purges its saved lists, so coming back saves them
+      // again.
+      _leased = null;
       // The lists offline forms open from.
       if (access.grant(GrantRoutes.customers)) {
         await _hold(customersProvider.future);
@@ -210,12 +213,20 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
         await _hold(companyProfileProvider.future);
       }
     }
-    if (!mounted ||
-        workspace.branchId == null ||
-        !access.can(Capability.invoiceDraftWrite)) {
-      return;
-    }
-    if (_leased != key) {
+    if (!mounted || !mayCaptureOffline(access, workspace)) return;
+    if (_leased != key && workspace.branchId == null) {
+      // All branches: the refresh keeps the lease, the branches and the lists.
+      ref.invalidate(offlineCustomersRefreshProvider);
+      await _hold(offlineCustomersRefreshProvider.future);
+      if (!mounted) return;
+      final lease = await ref
+          .read(preparedSnapshotStoreProvider)
+          .check(CacheContext.of(workspace));
+      if (!mounted) return;
+      final kept = lease.snapshot != null;
+      if (kept) _leased = key;
+      _status(kept ? AutoPreparation.on : AutoPreparation.failed);
+    } else if (_leased != key) {
       final preparation = ref.listenManual(
         offlinePreparationProvider,
         (_, _) {},

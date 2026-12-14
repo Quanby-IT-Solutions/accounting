@@ -51,26 +51,23 @@ final class OfflineLeaseProvider
 
 String _$offlineLeaseHash() => r'b5379aa557b1dce8db85c14f1ff8913c71a56703';
 
-/// Whether offline capture (OFF-2) may run now: signed in, with
-/// `invoice.draft.write` in a concrete branch, and a live lease for exactly
-/// this user, company and branch. Off when the lease expired or the session
-/// ended, until prepared again online (AC3, P12).
+/// Whether offline capture (OFF-2) may start now: prepared, and in "All
+/// branches" only while the server can't be reached (online, creating stays
+/// off there, P04).
 
 @ProviderFor(offlineCaptureReady)
 const offlineCaptureReadyProvider = OfflineCaptureReadyProvider._();
 
-/// Whether offline capture (OFF-2) may run now: signed in, with
-/// `invoice.draft.write` in a concrete branch, and a live lease for exactly
-/// this user, company and branch. Off when the lease expired or the session
-/// ended, until prepared again online (AC3, P12).
+/// Whether offline capture (OFF-2) may start now: prepared, and in "All
+/// branches" only while the server can't be reached (online, creating stays
+/// off there, P04).
 
 final class OfflineCaptureReadyProvider
     extends $FunctionalProvider<bool, bool, bool>
     with $Provider<bool> {
-  /// Whether offline capture (OFF-2) may run now: signed in, with
-  /// `invoice.draft.write` in a concrete branch, and a live lease for exactly
-  /// this user, company and branch. Off when the lease expired or the session
-  /// ended, until prepared again online (AC3, P12).
+  /// Whether offline capture (OFF-2) may start now: prepared, and in "All
+  /// branches" only while the server can't be reached (online, creating stays
+  /// off there, P04).
   const OfflineCaptureReadyProvider._()
     : super(
         from: null,
@@ -105,7 +102,7 @@ final class OfflineCaptureReadyProvider
 }
 
 String _$offlineCaptureReadyHash() =>
-    r'529c60182193c3836a3468064d242b640a7f900b';
+    r'fb723ce69a62231bb3743dd16c6ddea49c46dacd';
 
 /// Prepares the current workspace online (AC1): `GET /offline/prepare`, then
 /// the answer is stored as this context's `prepared_snapshot` only when it

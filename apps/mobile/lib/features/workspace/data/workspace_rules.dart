@@ -94,17 +94,34 @@ const _workspaceRejections = [
   'the selected branch is not active in this company workspace',
 ];
 
+/// The refusals that name the branch a request asked for.
+const _requestedBranchRefusals = [
+  'select a valid branch in this company',
+  'the selected branch is not active in this company workspace',
+];
+
 /// Whether a 403 response body says the workspace itself was refused.
 ///
 /// The message is read at the top level (oRPC) or under `error` (the Nest
 /// envelope `{success, error: {code, message}}` of `FreshActorGuard`). REL-4
 /// found the guard's refusals, such as a revoked branch assignment, missed
 /// here, so the app never re-resolved its workspace.
-bool isWorkspaceRejection(int? status, Object? body) {
+///
+/// With [allBranches] the request named no workspace branch, so a refusal of
+/// "the selected branch" is about the branch in its body (an offline draft
+/// synced from All branches), not about the workspace.
+bool isWorkspaceRejection(
+  int? status,
+  Object? body, {
+  bool allBranches = false,
+}) {
   if (status != 403 || body is! Map) return false;
   final nested = body['error'];
   final message = body['message'] ?? (nested is Map ? nested['message'] : null);
   if (message is! String) return false;
   final lower = message.toLowerCase();
+  if (allBranches && _requestedBranchRefusals.any(lower.contains)) {
+    return false;
+  }
   return _workspaceRejections.any(lower.contains);
 }

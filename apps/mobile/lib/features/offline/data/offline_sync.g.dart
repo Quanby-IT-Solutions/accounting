@@ -59,19 +59,28 @@ String _$offlineSyncRepositoryHash() =>
 
 /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
 /// the current company and branch, in capture order, each its original
-/// operation. Never background, never another context's (AC3).
+/// operation. Never background, never another context's (AC3). In "All
+/// branches" it covers every branch of that company: each draft carries its
+/// own branch in its payload, which the server accepts from an
+/// administrator's `x-workspace-branch-id: all` and checks itself.
 
 @ProviderFor(OfflineSync)
 const offlineSyncProvider = OfflineSyncProvider._();
 
 /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
 /// the current company and branch, in capture order, each its original
-/// operation. Never background, never another context's (AC3).
+/// operation. Never background, never another context's (AC3). In "All
+/// branches" it covers every branch of that company: each draft carries its
+/// own branch in its payload, which the server accepts from an
+/// administrator's `x-workspace-branch-id: all` and checks itself.
 final class OfflineSyncProvider
     extends $NotifierProvider<OfflineSync, OfflineSyncState> {
   /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
   /// the current company and branch, in capture order, each its original
-  /// operation. Never background, never another context's (AC3).
+  /// operation. Never background, never another context's (AC3). In "All
+  /// branches" it covers every branch of that company: each draft carries its
+  /// own branch in its payload, which the server accepts from an
+  /// administrator's `x-workspace-branch-id: all` and checks itself.
   const OfflineSyncProvider._()
     : super(
         from: null,
@@ -99,11 +108,14 @@ final class OfflineSyncProvider
   }
 }
 
-String _$offlineSyncHash() => r'9d7e2eaeeba8c79ef28960f26bf67db446008bef';
+String _$offlineSyncHash() => r'968583cbec16c8b4d3a6cf0e6c9a1350cd862618';
 
 /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
 /// the current company and branch, in capture order, each its original
-/// operation. Never background, never another context's (AC3).
+/// operation. Never background, never another context's (AC3). In "All
+/// branches" it covers every branch of that company: each draft carries its
+/// own branch in its payload, which the server accepts from an
+/// administrator's `x-workspace-branch-id: all` and checks itself.
 
 abstract class _$OfflineSync extends $Notifier<OfflineSyncState> {
   OfflineSyncState build();
