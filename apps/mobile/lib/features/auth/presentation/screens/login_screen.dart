@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/features/account_deletion/presentation/widgets/account_deletion_notice.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
@@ -326,6 +327,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ],
           ),
+          // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+          const PublicInfoLink(),
           // ACC-10: the web's privacy policy and terms of use.
           const LegalLinksFooter(),
         ],

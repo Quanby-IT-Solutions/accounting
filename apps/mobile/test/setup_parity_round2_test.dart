@@ -259,30 +259,27 @@ void main() {
   });
 
   group('SET-12 layouts', () {
-    test(
-      'every seller is offered the web\'s five layouts',
-      () {
-        expect(formatsFor('vat'), InvoiceFormat.values);
-        expect(formatsFor('non_vat'), InvoiceFormat.values);
-        expect(InvoiceFormat.values.map((f) => f.key), [
-          'vat_invoice',
-          'non_vat_invoice',
-          'vat_exempt_invoice',
-          'vat_zero_rated_invoice',
-          'non_vat_mixed_invoice',
-        ]);
-        expect(defaultFormat('vat'), InvoiceFormat.vat);
-        expect(defaultFormat('non_vat'), InvoiceFormat.nonVat);
-        expect(
-          InvoiceFormat.vatExempt.label,
-          'VAT Invoice - VAT Exempt Sales (exempt)',
-        );
-        expect(
-          InvoiceFormat.vatZeroRated.label,
-          'VAT Invoice - Zero-Rated Sale (0% VAT)',
-        );
-      },
-    );
+    test('every seller is offered the web\'s five layouts', () {
+      expect(formatsFor('vat'), InvoiceFormat.values);
+      expect(formatsFor('non_vat'), InvoiceFormat.values);
+      expect(InvoiceFormat.values.map((f) => f.key), [
+        'vat_invoice',
+        'non_vat_invoice',
+        'vat_exempt_invoice',
+        'vat_zero_rated_invoice',
+        'non_vat_mixed_invoice',
+      ]);
+      expect(defaultFormat('vat'), InvoiceFormat.vat);
+      expect(defaultFormat('non_vat'), InvoiceFormat.nonVat);
+      expect(
+        InvoiceFormat.vatExempt.label,
+        'VAT Invoice - VAT Exempt Sales (exempt)',
+      );
+      expect(
+        InvoiceFormat.vatZeroRated.label,
+        'VAT Invoice - Zero-Rated Sale (0% VAT)',
+      );
+    });
 
     test('the sample receipts carry the web sample figures', () {
       Map<String, Object?> sample(InvoiceFormat format) => sampleReceipt(

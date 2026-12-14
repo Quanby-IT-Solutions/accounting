@@ -459,6 +459,19 @@ void main() {
         '/forgot-password',
         '/reset-password?token=rel2-not-a-token',
         '/buyer-invoice/rel2-not-a-real-buyer-token-000',
+        // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+        '/info',
+        '/info/how-it-works',
+        '/info/pricing',
+        '/info/requirements',
+        '/info/faq',
+        '/info/contact',
+        '/info/track',
+        '/info/help',
+        '/info/search?q=pti&audience=all',
+        '/info/about',
+        '/info/assistant',
+        '/info/articles/what-is-bir-e-invoicing',
       ]) {
         appRouter(tester).go(location);
         await audit(tester, location.split('?').first);

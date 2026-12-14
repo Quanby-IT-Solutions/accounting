@@ -241,4 +241,40 @@ void main() {
       );
     });
   });
+
+  // PUB-1, PUB-2 (approved append): the web's public pages and Ask
+  // Assistant are open in every session state, like the buyer view.
+  group('public pages', () {
+    test('stay put signed out, before the session check, without a '
+        'workspace, and during a required password change', () {
+      for (final location in ['/info', '/info/pricing', '/info/assistant']) {
+        expect(redirect(location), isNull);
+        expect(redirect(location, sessionChecked: false), isNull);
+        expect(
+          redirect(location, authenticated: true, workspaceReady: false),
+          isNull,
+        );
+        expect(
+          appRedirect(
+            location: location,
+            sessionChecked: true,
+            authenticated: true,
+            workspaceReady: true,
+            passwordChangeRequired: true,
+          ),
+          isNull,
+        );
+        expect(
+          appRedirect(
+            location: location,
+            sessionChecked: true,
+            authenticated: true,
+            workspaceReady: false,
+            onboardingReviewer: true,
+          ),
+          isNull,
+        );
+      }
+    });
+  });
 }

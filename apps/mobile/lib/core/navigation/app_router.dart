@@ -9,6 +9,8 @@ import 'package:mobile/features/offline/presentation/offline_preparation_screen.
 import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
+import 'package:mobile/features/public_info/presentation/public_info_links.dart';
+import 'package:mobile/features/public_info/presentation/public_info_routes.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
@@ -215,7 +217,9 @@ String? appRedirect({
   if (location == AppRoutes.forgotPassword ||
       location == AppRoutes.resetPassword ||
       // DLV-4: the public buyer view needs no session, workspace or account.
-      location.startsWith(buyerInvoiceLinkPrefix)) {
+      location.startsWith(buyerInvoiceLinkPrefix) ||
+      // PUB-1, PUB-2: the web's public pages and Ask Assistant, likewise.
+      isPublicInfoPath(location)) {
     return null;
   }
   final isOnStartup = location == AppRoutes.startup;
@@ -454,6 +458,8 @@ GoRouter appRouter(Ref ref) {
           token: state.pathParameters['token'] ?? '',
         ),
       ),
+      // PUB-1, PUB-2: the web's public pages, outside the staff shell.
+      publicInfoRoute(),
       GoRoute(
         path: AppRoutes.workspace,
         // Swapped without a transition, like the shell below: a workspace

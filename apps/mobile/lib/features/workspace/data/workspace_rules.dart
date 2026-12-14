@@ -103,8 +103,7 @@ const _workspaceRejections = [
 bool isWorkspaceRejection(int? status, Object? body) {
   if (status != 403 || body is! Map) return false;
   final nested = body['error'];
-  final message =
-      body['message'] ?? (nested is Map ? nested['message'] : null);
+  final message = body['message'] ?? (nested is Map ? nested['message'] : null);
   if (message is! String) return false;
   final lower = message.toLowerCase();
   return _workspaceRejections.any(lower.contains);

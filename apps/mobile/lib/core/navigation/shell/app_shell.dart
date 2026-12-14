@@ -11,6 +11,8 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/legal_links.dart';
+import 'package:mobile/features/public_info/presentation/public_info_links.dart';
+import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
@@ -914,6 +916,13 @@ class MoreScreen extends ConsumerWidget {
             const AppGroupLabel('About'),
             GroupedListCard(
               children: [
+                // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+                EntityRowTile(
+                  icon: LucideIcons.lifeBuoy,
+                  title: publicInfoTitle,
+                  showChevron: true,
+                  onTap: () => context.push(PublicInfoRoutes.hub),
+                ),
                 EntityRowTile(
                   icon: LucideIcons.scrollText,
                   title: 'Open-source licences',
