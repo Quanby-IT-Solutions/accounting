@@ -1,0 +1,4 @@
+# The repo stores these files with LF. Check them out with LF on Windows too,
+# so tests that read sources byte for byte (main.dart, MainActivity.kt) pass
+# there as they do in CI, and dart format keeps LF.
+* text=auto eol=lf

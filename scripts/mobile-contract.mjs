@@ -103,6 +103,8 @@ async function startBackend(root) {
 	const storage = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mobile-contract-storage-")))
 	const env = {
 		PATH: process.env.PATH,
+		// Windows: Node cannot open sockets without SystemRoot. Unset elsewhere.
+		...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
 		HOME: process.env.HOME ?? cwd,
 		NODE_ENV: "development",
 		PORT: String(port),
@@ -124,8 +126,16 @@ async function startBackend(root) {
 	child.stderr.on("data", chunk => logs.push(chunk.toString()))
 	const stop = () => {
 		if (child.exitCode === null) child.kill("SIGTERM")
-		rmSync(cwd, { recursive: true, force: true })
-		rmSync(storage, { recursive: true, force: true })
+		// Windows can keep the folders locked after the kill. They are empty
+		// temporary folders: leaving one behind must not fail a run that
+		// already succeeded.
+		for (const dir of [cwd, storage]) {
+			try {
+				rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+			} catch (error) {
+				log(`could not remove ${dir}: ${error.code ?? error.message}`)
+			}
+		}
 	}
 	const deadline = Date.now() + 120_000
 	while (Date.now() < deadline) {
@@ -199,6 +209,8 @@ async function build(options) {
 		const result = spawnSync("pnpm", ["turbo", "run", "build", "--filter=@repo/backend"], {
 			cwd: root,
 			stdio: "inherit",
+			// Windows: pnpm is a .cmd shim, which only a shell can run.
+			shell: process.platform === "win32",
 		})
 		if (result.status !== 0) throw new Error("backend build failed")
 	}
