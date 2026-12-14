@@ -198,6 +198,9 @@ class InvoiceDraftController extends ChangeNotifier {
 
   // INV-16: the saved draft this editor opened, and its recorded benefit.
   EditableDraft? _loaded;
+
+  /// The buyer it opened with.
+  BuyerPick? _loadedBuyer;
   bool _recorded = false;
   BenefitReview? _benefitReview;
   bool _ordinaryReviewed = false;
@@ -1041,6 +1044,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _numbered = false;
     _allocation.clear();
     _loaded = null;
+    _loadedBuyer = null;
     _correcting = false;
     _recorded = false;
     _benefitReview = null;
@@ -1194,6 +1198,19 @@ class InvoiceDraftController extends ChangeNotifier {
     });
   }
 
+  /// RON-308: the web's "Sold to" lines in the notes of what is saved. A
+  /// saved draft whose buyer is unchanged keeps its notes as they are.
+  void _addBuyerLines(Map<String, Object?> body) {
+    final loaded = _loadedBuyer;
+    if (loaded != null &&
+        loaded.customerId == _buyer.customerId &&
+        loaded.name == _buyer.name) {
+      return;
+    }
+    final notes = invoiceNotes(body['notes'] as String? ?? '', _buyer);
+    if (notes.isNotEmpty) body['notes'] = notes;
+  }
+
   /// The typed email, else the picked customer's (the web's rule).
   String get _emailToSend {
     final typed = _buyerEmail.trim();
@@ -1306,6 +1323,7 @@ class InvoiceDraftController extends ChangeNotifier {
     notifyListeners();
     if (!await _resolveTypedBuyer()) return;
     final body = _body(workspace.companyId, branchId);
+    _addBuyerLines(body);
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
@@ -1529,6 +1547,7 @@ class InvoiceDraftController extends ChangeNotifier {
     // The same fields as the preview and Create & Post (INV-7 charge
     // fields, INV-9 CWT), so a saved draft carries what was previewed.
     final body = _body(workspace.companyId, branchId);
+    _addBuyerLines(body);
     final date = _preview?.transactionDate ?? '';
     if (date.isNotEmpty) body['transactionDate'] = date;
     final loaded = _loaded;
@@ -1659,6 +1678,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _clearEdit();
     _recordId = draft.id;
     _loaded = draft;
+    _loadedBuyer = buyer;
     _correcting = draft.incompleteFields.isNotEmpty;
     _buyer = buyer;
     _lines

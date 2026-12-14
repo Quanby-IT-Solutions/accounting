@@ -77,6 +77,26 @@ Map<String, Object?> manualCustomerDraft(BuyerPick buyer, String customerNo) =>
       'notes': manualCustomerNote,
     };
 
+/// The notes the web sends with an invoice: the typed ones, then who it was
+/// sold to, with the TIN and business address when there are any. A line the
+/// notes already hold is not added again.
+String invoiceNotes(String notes, BuyerPick buyer) {
+  final name = buyer.name.trim();
+  if (name.isEmpty) return notes.trim();
+  final tin = (buyer.customer?.text('tin') ?? buyer.tin).trim();
+  final address = (buyer.customer?.text('address') ?? buyer.address).trim();
+  final held = {for (final line in notes.split('\n')) line.trim()};
+  return [
+    notes.trim(),
+    for (final line in [
+      'Sold to: $name',
+      if (tin.isNotEmpty) 'TIN: $tin',
+      if (address.isNotEmpty) 'Business address: $address',
+    ])
+      if (!held.contains(line)) line,
+  ].where((line) => line.isNotEmpty).join('\n');
+}
+
 /// Finds or saves the customer for a typed buyer. The customers are read
 /// fresh before anything is created, and the same buyer keeps its customer
 /// number and idempotency key until it is found, so a lost answer or a second
