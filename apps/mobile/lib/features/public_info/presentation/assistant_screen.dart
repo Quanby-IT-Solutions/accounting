@@ -80,6 +80,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     final showLog = !_handoff || _showConversation;
     return PublicInfoScaffold(
       title: AssistantCopy.title,
+      showAssistant: false,
       children: [
         Text(AssistantCopy.subtitle, style: AppTypography.helper(theme)),
         const SizedBox(height: AppSpacing.s12),

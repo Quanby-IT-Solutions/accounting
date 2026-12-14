@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The widest the signed-out forms get.
@@ -14,14 +15,23 @@ const authMaxWidth = 420.0;
 /// leaves little room. Every child stays built, so typed values survive
 /// scrolling.
 class AuthShell extends StatelessWidget {
-  const AuthShell({super.key, required this.children, this.appBar});
+  const AuthShell({
+    super.key,
+    required this.children,
+    this.appBar,
+    this.showAssistant = false,
+  });
 
   final List<Widget> children;
   final PreferredSizeWidget? appBar;
 
+  /// The floating Ask Assistant button, for signed-out screens (PUB-2).
+  final bool showAssistant;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: appBar,
+    floatingActionButton: showAssistant ? assistantLauncher(context) : null,
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -30,7 +40,7 @@ class AuthShell extends StatelessWidget {
             AppSpacing.s24,
             appBar == null ? AppSpacing.s32 : AppSpacing.s8,
             AppSpacing.s24,
-            AppSpacing.s24,
+            AppSpacing.s24 + (showAssistant ? assistantLauncherClearance : 0),
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: authMaxWidth),

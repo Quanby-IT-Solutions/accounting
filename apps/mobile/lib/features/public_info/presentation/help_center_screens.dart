@@ -123,10 +123,6 @@ class _HelpCenterScreenState extends ConsumerState<HelpCenterScreen> {
           onSearch: () =>
               context.push(PublicInfoRoutes.searchFor(_query.text, 'all')),
         ),
-        PublicPageAction(
-          label: AssistantCopy.launcher,
-          onPressed: () => context.push(PublicInfoRoutes.assistant),
-        ),
         const SizedBox(height: AppSpacing.s16),
         PublicCard(
           children: [

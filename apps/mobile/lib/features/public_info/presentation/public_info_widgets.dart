@@ -11,6 +11,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/public_info/data/public_info_content.dart';
+import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 
 /// A public page: the bar with back (or close when nothing is under it),
@@ -20,10 +21,14 @@ class PublicInfoScaffold extends StatelessWidget {
     super.key,
     required this.title,
     required this.children,
+    this.showAssistant = true,
   });
 
   final String title;
   final List<Widget> children;
+
+  /// Off on the assistant's own screen.
+  final bool showAssistant;
 
   @override
   Widget build(BuildContext context) {
@@ -33,14 +38,15 @@ class PublicInfoScaffold extends StatelessWidget {
         title: title,
         leading: canPop ? null : CloseButton(onPressed: () => context.go('/')),
       ),
+      floatingActionButton: showAssistant ? assistantLauncher(context) : null,
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpacing.s16,
             AppSpacing.s8,
             AppSpacing.s16,
-            AppSpacing.s32,
+            AppSpacing.s32 + (showAssistant ? assistantLauncherClearance : 0),
           ),
           children: children,
         ),
@@ -293,9 +299,13 @@ class PublicPageAction extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.s12),
-      child: primary
-          ? FilledButton(style: style, onPressed: onPressed, child: child)
-          : OutlinedButton(style: style, onPressed: onPressed, child: child),
+      // Full width inside a card too, whose column does not stretch.
+      child: SizedBox(
+        width: double.infinity,
+        child: primary
+            ? FilledButton(style: style, onPressed: onPressed, child: child)
+            : OutlinedButton(style: style, onPressed: onPressed, child: child),
+      ),
     );
   }
 }

@@ -152,6 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return Form(
       key: _formKey,
       child: AuthShell(
+        showAssistant: true,
         children: [
           // BRAND-1: the logo is the heading. Its own clear space keeps the
           // subtitle and any error away from it.

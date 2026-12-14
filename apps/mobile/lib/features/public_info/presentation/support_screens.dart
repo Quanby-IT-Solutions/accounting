@@ -1,14 +1,14 @@
-/// The web's Contact and Track a ticket pages (PUB-1). The web's forms send
-/// nothing to this app's server: off invoices.ph they open the live support
-/// pages there (`marketing-support-handoff.tsx`). The app is never on that
-/// host, so it shows the same words and opens the same pages; it takes no
-/// details of its own.
+/// The web's Contact and Track a ticket pages (PUB-1). Neither sends anything
+/// to this app's server: Contact links the live support page and offers the
+/// web's form as a ready email ([ContactForm]); Track a ticket opens the live
+/// tracking page (`marketing-support-handoff.tsx`).
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/public_info/data/public_info_copy.dart';
+import 'package:mobile/features/public_info/presentation/contact_form.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_widgets.dart';
 
@@ -41,6 +41,7 @@ class ContactScreen extends ConsumerWidget {
           onPressed: () => openOutside(context, ref, contactFormUrl),
         ),
         const SizedBox(height: AppSpacing.s16),
+        const ContactForm(),
         const PublicCard(
           children: [
             PublicCardTitle(SupportCopy.nextTitle),

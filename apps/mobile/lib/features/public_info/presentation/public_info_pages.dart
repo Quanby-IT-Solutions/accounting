@@ -39,17 +39,6 @@ class PublicInfoHubScreen extends StatelessWidget {
     return PublicInfoScaffold(
       title: publicInfoTitle,
       children: [
-        GroupedListCard(
-          dividerIndent: 68,
-          children: [
-            row(
-              LucideIcons.messageCircle,
-              AssistantCopy.launcher,
-              PublicInfoRoutes.assistant,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.s16),
         const AppGroupLabel('Product'),
         GroupedListCard(
           dividerIndent: 68,
