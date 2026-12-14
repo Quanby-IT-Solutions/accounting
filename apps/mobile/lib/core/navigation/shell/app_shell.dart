@@ -812,7 +812,7 @@ class MoreScreen extends ConsumerWidget {
     DestinationGroup.account: 'Account',
   };
 
-  /// SUP-1, SUP-2: below Sign out, so the rows above keep their places.
+  /// SUP-1, SUP-2: after the destinations and before About.
   static const _helpSection = 'Support and notices';
 
   @override
@@ -884,6 +884,31 @@ class MoreScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.s16),
               ],
+            // SUP-1, SUP-2: help sits with the other destinations, above
+            // About; Sign out stays the last row.
+            if (shellDestinations
+                    .where(
+                      (d) =>
+                          d.group == DestinationGroup.support &&
+                          d.visible(access),
+                    )
+                    .toList()
+                case final help when help.isNotEmpty) ...[
+              const AppGroupLabel(_helpSection),
+              GroupedListCard(
+                dividerIndent: 68,
+                children: [
+                  for (final destination in help)
+                    EntityRowTile(
+                      icon: destination.icon,
+                      title: destination.label,
+                      showChevron: true,
+                      onTap: () => context.go(destination.path),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             // BRAND-3: the fonts' licence (and every package's), for every
             // signed-in user. Over the shell: the page has its own app bar.
             const AppGroupLabel('About'),
@@ -914,29 +939,6 @@ class MoreScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            if (shellDestinations
-                    .where(
-                      (d) =>
-                          d.group == DestinationGroup.support &&
-                          d.visible(access),
-                    )
-                    .toList()
-                case final help when help.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.s24),
-              const AppGroupLabel(_helpSection),
-              GroupedListCard(
-                dividerIndent: 68,
-                children: [
-                  for (final destination in help)
-                    EntityRowTile(
-                      icon: destination.icon,
-                      title: destination.label,
-                      showChevron: true,
-                      onTap: () => context.go(destination.path),
-                    ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

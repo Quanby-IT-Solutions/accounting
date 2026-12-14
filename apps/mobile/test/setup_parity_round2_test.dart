@@ -260,13 +260,10 @@ void main() {
 
   group('SET-12 layouts', () {
     test(
-      'the exempt and zero-rated layouts are known; the offer is unchanged',
+      'every seller is offered the web\'s five layouts',
       () {
-        expect(formatsFor('vat'), [InvoiceFormat.vat]);
-        expect(formatsFor('non_vat'), [
-          InvoiceFormat.nonVat,
-          InvoiceFormat.nonVatMixed,
-        ]);
+        expect(formatsFor('vat'), InvoiceFormat.values);
+        expect(formatsFor('non_vat'), InvoiceFormat.values);
         expect(InvoiceFormat.values.map((f) => f.key), [
           'vat_invoice',
           'non_vat_invoice',

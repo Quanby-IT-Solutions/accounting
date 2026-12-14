@@ -35,14 +35,11 @@ enum InvoiceFormat {
 InvoiceFormat defaultFormat(String vatRegistration) =>
     vatRegistration == 'non_vat' ? InvoiceFormat.nonVat : InvoiceFormat.vat;
 
-/// The layouts offered for the seller's registration. SET-12: the VAT-exempt
-/// and zero-rated layouts are known (and previewed) but not offered yet: the
-/// existing rule that a VAT seller prints one layout stands (owner decision
-/// pending).
-List<InvoiceFormat> formatsFor(String vatRegistration) =>
-    vatRegistration == 'non_vat'
-    ? const [InvoiceFormat.nonVat, InvoiceFormat.nonVatMixed]
-    : const [InvoiceFormat.vat];
+/// The layouts offered for the seller's registration. SET-12 (owner decision
+/// 2026-12-14): every seller is offered all five layouts, as the web's
+/// template editor does (`receiptTemplateTypeOptions`, unfiltered); only the
+/// default ([defaultFormat]) follows the registration.
+List<InvoiceFormat> formatsFor(String vatRegistration) => InvoiceFormat.values;
 
 const documentTitles = [
   'Sales Invoice',

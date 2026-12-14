@@ -514,6 +514,13 @@ void main() {
       expect(find.text('Customers'), findsOneWidget);
       expect(find.text('User Management'), findsNothing);
       expect(find.text('Downtime Report'), findsNothing);
+      // SUP-1 (owner decision 2026-12-14): Support sits above About, so
+      // Sign out, still the last row, is scrolled to first.
+      await tester.scrollUntilVisible(
+        find.text('Sign out'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Sign out'), findsOneWidget);
     });
 

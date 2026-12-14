@@ -2070,7 +2070,7 @@ As a user who manages the invoice template, I want to edit every layout the web 
 
 **Technical notes:**
 - The Mixed Sales label stays "Non-VAT Invoice - Mixed Sales" (an existing test taps it); the web says "… Mixed Sales Transaction".
-- **Status (2026-12-14): partly done, blocked.** The enum values and the preview sample figures are in. The first acceptance criterion is not: the existing `invoice_setup_test` asserts "A VAT seller prints one layout" (no Layout list), so `formatsFor` keeps its registration filter. Offering the five layouts needs the owner to approve changing that assertion (removing or weakening an existing assertion is an owner decision).
+- **Status (2026-12-14): done.** Owner decision (2026-12-14): offer all five layouts to every seller, as the web does. `formatsFor` returns the five layouts; the `invoice_setup_test` assertion "A VAT seller prints one layout" was changed with the owner's approval to expect the Layout list.
 
 **Definition of done:**
 Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.

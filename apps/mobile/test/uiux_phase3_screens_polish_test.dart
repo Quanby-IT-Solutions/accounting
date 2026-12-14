@@ -373,6 +373,13 @@ void cpTests() {
           scrollable: find.byType(Scrollable).first,
         );
       }
+      // SET-12 (owner decision 2026-12-14): the Layout list moves the
+      // selects up; scroll back to them first.
+      await tester.scrollUntilVisible(
+        find.text('Document title'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.byIcon(Icons.arrow_drop_down), findsWidgets);
       await tester.ensureVisible(cpField('Registered name'));
       await tester.enterText(cpField('Registered name'), 'Changed');

@@ -20,11 +20,10 @@ invoice template (M17).
 ## Rules
 
 - Nothing is editable until the server reports the workspace's company as the
-  seller. A VAT seller prints the VAT layout; a Non-VAT seller chooses
-  Non-VAT or Non-VAT Mixed Sales. SET-12: the app knows the web's VAT Exempt
-  Sales and Zero-Rated Sale layouts (keys and preview sample figures) but does
-  not offer them yet: an existing test holds that a VAT seller has one layout,
-  and changing it waits for the owner.
+  seller. SET-12 (owner decision 2026-12-14): every seller chooses from the
+  web's five layouts (VAT, Non-VAT, VAT Exempt Sales, Zero-Rated Sale, Non-VAT
+  Mixed Sales), as the web's template editor offers them; the default follows
+  the registration (VAT or Non-VAT).
 - Fields the screen does not edit (subtitle, footer, VAT breakdown, draft
   badge) are saved as loaded.
 - Saving writes the template and the company's invoice number length only. It
