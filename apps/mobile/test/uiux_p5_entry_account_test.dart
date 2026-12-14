@@ -771,4 +771,39 @@ void main() {
       expect(style?.backgroundColor?.resolve({}), isNotNull);
     });
   });
+
+  // STR-3: the legal links on the entry screens, on a small phone with
+  // large text, in both themes: reachable, 48 dp, nothing overflows.
+  group('STR-3 legal links', () {
+    final screens = <String, (Widget Function(), List<String>)>{
+      'login': (() => const LoginScreen(), ['Privacy policy']),
+      'register': (
+        () => const RegisterScreen(),
+        ['Terms of service', 'Privacy policy'],
+      ),
+    };
+    for (final MapEntry(key: name, value: (screen, links)) in screens.entries) {
+      testWidgets('$name: 360 x 640 at 200 %, light and dark', (tester) async {
+        for (final dark in [false, true]) {
+          await _pump(
+            tester,
+            screen(),
+            size: const Size(360, 640),
+            scale: 2,
+            dark: dark,
+          );
+          expect(tester.takeException(), isNull, reason: 'dark $dark');
+          for (final label in links) {
+            final link = find.widgetWithText(TextButton, label);
+            await tester.ensureVisible(link);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: label);
+            final size = tester.getSize(link);
+            expect(size.width, greaterThanOrEqualTo(48), reason: label);
+            expect(size.height, greaterThanOrEqualTo(48), reason: label);
+          }
+        }
+      });
+    }
+  });
 }

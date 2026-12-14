@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/core/app_info/app_version.dart';
 import 'package:mobile/core/app_info/mobile_app_info.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/brand_logo.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -106,6 +107,18 @@ class AboutScreen extends ConsumerWidget {
                 showChevron: true,
                 onTap: () => showAppLicences(context, installed),
               ),
+              // STR-3: the store policies ask for both inside the app.
+              for (final page in LegalPage.values)
+                EntityRowTile(
+                  icon: page == LegalPage.privacyPolicy
+                      ? LucideIcons.shieldCheck
+                      : LucideIcons.fileText,
+                  title: page.label,
+                  subtitle: 'Opens in the browser',
+                  semanticsLabel: '${page.label}. Opens in the browser',
+                  trailing: const Icon(LucideIcons.externalLink),
+                  onTap: () => openLegalPage(context, ref, page),
+                ),
             ],
           ),
         ],

@@ -15,6 +15,7 @@ import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:mobile/services/storage/install_guard.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
+import 'package:mobile/core/constants/legal_constants.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,6 +53,8 @@ Future<void> main() async {
 
 Future<void> _bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // STR-3: a release build with a non-https legal page refuses to start.
+  LegalConstants.check();
   // BRAND-1: Inter and Parkinsans are under the SIL Open Font License.
   BrandFonts.registerLicence();
 

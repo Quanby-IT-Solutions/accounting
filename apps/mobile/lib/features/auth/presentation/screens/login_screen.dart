@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/account_deletion/presentation/widgets/account_deletion_notice.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
@@ -279,6 +280,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ],
           ),
+          // STR-3: the privacy policy, reachable before signing in.
+          const Center(child: LegalLink(LegalPage.privacyPolicy)),
           // REL-7: the installed build, for a support call before sign-in.
           if (installed != null)
             Padding(
