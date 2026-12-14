@@ -10,6 +10,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
@@ -893,6 +894,8 @@ class MoreScreen extends ConsumerWidget {
                     useRootNavigator: true,
                   ),
                 ),
+                // ACC-10: the web's privacy policy and terms of use.
+                ...legalLinkRows(context, ref),
               ],
             ),
             const SizedBox(height: AppSpacing.s24),

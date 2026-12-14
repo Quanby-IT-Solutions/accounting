@@ -9,6 +9,7 @@ import 'package:mobile/features/auth/presentation/widgets/google_sign_in_button.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/navigation/app_router.dart';
+import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/features/registration/presentation/providers/registration_provider.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_text_field.dart';
@@ -325,6 +326,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ],
           ),
+          // ACC-10: the web's privacy policy and terms of use.
+          const LegalLinksFooter(),
         ],
       ),
     );

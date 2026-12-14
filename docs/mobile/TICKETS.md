@@ -101,8 +101,9 @@ Create the issues with the ported script:
 67. COL-1 Record a collection on a charge invoice
 68. COL-2 Show payment history and receipts
 
-**Parity round (2026-12-14):**
+**Parity round (2026-12-14):** owner decision: mobile reaches parity with the web, only for features the web has.
 69. ACC-8 Sign in with Google
+71. ACC-10 Link the web's privacy policy and terms of use
 
 ## 3. Tickets
 
@@ -591,6 +592,39 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 ACC-1, ACC-2, ACC-4
+
+---
+
+**Title:** [ACC-10] Link the web's privacy policy and terms of use
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+Parity round (owner decision, 2026-12-14): the web links **Privacy Policy** and **Terms of Use** in its public footer (`marketing-frame.tsx`) and from the onboarding consent; the app had neither. The stores also expect both to be reachable in the app.
+
+**User story:**
+As a person signing in, registering or applying, I want to open the privacy policy and terms of use so that I know what I agree to.
+
+**Acceptance criteria:**
+- *Given* a build with `APP_LINK_HOSTS`, *when* sign-in, registration or More → About is shown, *then* "Privacy Policy" and "Terms of Use" are offered and open `https://<first app link host>/privacy-policy` and `/terms-of-use` in the browser.
+- *Given* the applicant consent (ACC-9), *when* "privacy policy" is tapped, *then* the same web page opens.
+- *Given* no `APP_LINK_HOSTS`, *when* those screens are shown, *then* no link is offered (the app can't know the web address).
+- *Given* no browser can open it, *when* tapped, *then* one fixed sentence says so; the address is never shown or logged (P14).
+
+**In scope:**
+- `lib/core/navigation/legal_links.dart` (`legalPageUrl`, `linkOpenerProvider`, `LegalLinksFooter`, `legalLinkRows`), `url_launcher`, `apps/mobile/docs/legal-links.md`.
+
+**Out of scope:**
+- A copy of either text inside the app; the other marketing pages.
+
+**Technical notes:**
+- The host is the one the staff QR uses (QR-1); no new define.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-4, ACC-9
 
 ---
 

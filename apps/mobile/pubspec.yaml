@@ -68,6 +68,7 @@ dependencies:
   # ACC-8: native Google sign-in (an ID token for the backend). Off unless the
   # Google client IDs are passed with --dart-define.
   google_sign_in: ^7.2.0
+  url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:
     sdk: flutter
