@@ -19,6 +19,8 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_detail_scr
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
@@ -931,6 +933,11 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
   late final UnsavedChanges _unsaved;
   FooterSeries? _series;
   bool _loadFailed = false;
+
+  /// SET-18: the branch series shown beside the inline set-up, read in the
+  /// same load as the footer's series (null with [_branchSeriesFailed]).
+  BranchSeriesList? _branchSeries;
+  bool _branchSeriesFailed = false;
   bool _busy = false;
   bool _saved = false;
   bool _marked = false;
@@ -1006,8 +1013,28 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
       final series = await ref
           .read(invoiceTemplateRepositoryProvider)
           .footerSeries(widget.documentType);
+      BranchSeriesList? branchSeries;
+      var branchSeriesFailed = false;
+      if (series is MissingFooterSeries && !series.branch) {
+        // SET-18: the inline set-up lists the saved branch series, as the
+        // web's `BranchSeriesSetup` does.
+        try {
+          branchSeries = await ref
+              .read(branchRegistryRepositoryProvider)
+              .seriesList();
+        } on Object catch (error) {
+          if (error is DioException && error.error is StaleContextResponse) {
+            return;
+          }
+          branchSeriesFailed = true;
+        }
+      }
       if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
-      setState(() => _series = series);
+      setState(() {
+        _series = series;
+        _branchSeries = branchSeries;
+        _branchSeriesFailed = branchSeriesFailed;
+      });
       if (series is CompanyFooterSeries) _show(series.fields);
     } on Object catch (error) {
       if (error is DioException && error.error is StaleContextResponse) return;
@@ -1150,10 +1177,16 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
               ),
             ),
           ),
+        // SET-18: the web's inline `InvoiceSeriesSetup`; once the server has
+        // the series, the footer reads it again.
         if (series is MissingFooterSeries && !series.branch)
-          const Text(
-            'No active numbering series is configured for this invoice '
-            'type. Set one up before printing a permit.',
+          InvoiceSeriesSetup(
+            documentType: widget.documentType,
+            branchSeries: _branchSeries,
+            branchSeriesFailed: _branchSeriesFailed,
+            canEdit: widget.canEdit,
+            access: widget.access,
+            onSaved: _load,
           ),
         if (series is CompanyFooterSeries) ...[
           TextFormField(

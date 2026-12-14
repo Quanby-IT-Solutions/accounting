@@ -381,6 +381,13 @@ class InvoiceTemplateRepository {
     required String key,
   }) => saveFooterSeries(_dio, id, fields, key: key);
 
+  /// SET-18: creates the company series for [documentType].
+  Future<bool> createSeries(
+    CompanySeriesDraft draft,
+    String documentType, {
+    required String key,
+  }) => createCompanySeries(_dio, draft, documentType, key: key);
+
   /// `POST /upload/single`: stores the picture and answers its URL. Nothing
   /// changes on the template until it is saved. Not a registered write: it is
   /// never resent, and a second upload only leaves an unused file.
@@ -637,6 +644,208 @@ Future<CompanyFooterSeries> saveFooterSeries(
     expectId: id,
     sentValidUntil: fields.validUntil,
   );
+}, key: key);
+
+/// SET-18: the largest number the server accepts in a series
+/// (`MAX_INVOICE_SERIAL`).
+final maxInvoiceSerial = BigInt.from(999999999999);
+
+/// SET-18: the document title the web sends with a new company series.
+String documentTitleForType(String documentType) => switch (documentType) {
+  'service_invoice' => 'Service Invoice',
+  'commercial_invoice' => 'Commercial Invoice',
+  _ => 'Sales Invoice',
+};
+
+/// SET-18: the web's "Set up … invoice numbering" form
+/// (`InvoiceSeriesSetupForm`), as typed.
+class CompanySeriesDraft {
+  const CompanySeriesDraft({
+    this.startNo = '',
+    this.nextNo = '',
+    this.endNo = '',
+    this.prefix = '',
+    this.permitNo = '',
+    this.permitIssuedAt = '',
+    this.permitValidUntil = '',
+    this.ptuNo = '',
+    this.dateIssued = '',
+  });
+
+  final String startNo;
+  final String nextNo;
+  final String endNo;
+  final String prefix;
+  final String permitNo;
+  final String permitIssuedAt;
+  final String permitValidUntil;
+  final String ptuNo;
+  final String dateIssued;
+
+  /// The `POST /workspace-data/document-series` body, as the web sends it
+  /// (blank references are left out). Call only after
+  /// [companySeriesError] found nothing.
+  Map<String, Object?> body(String documentType) {
+    String? optional(String value) => value.isEmpty ? null : value;
+    final permit = optional(permitNo.trim());
+    final issued = optional(permitIssuedAt);
+    final validUntil = optional(permitValidUntil);
+    final ptu = optional(ptuNo.trim());
+    final date = optional(dateIssued);
+    return {
+      'documentType': documentType,
+      'documentTitle': documentTitleForType(documentType),
+      'startNo': BigInt.parse(startNo.trim()).toInt(),
+      'nextNo': BigInt.parse(nextNo.trim()).toInt(),
+      'endNo': BigInt.parse(endNo.trim()).toInt(),
+      'looseLeafPermitNo': ?permit,
+      'looseLeafPermitIssuedAt': ?issued,
+      'looseLeafPermitValidUntil': ?validUntil,
+      'ptuNo': ?ptu,
+      'dateIssued': ?date,
+      'prefix': prefix.trim(),
+      'isPrimary': true,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CompanySeriesDraft &&
+      other.startNo == startNo &&
+      other.nextNo == nextNo &&
+      other.endNo == endNo &&
+      other.prefix == prefix &&
+      other.permitNo == permitNo &&
+      other.permitIssuedAt == permitIssuedAt &&
+      other.permitValidUntil == permitValidUntil &&
+      other.ptuNo == ptuNo &&
+      other.dateIssued == dateIssued;
+
+  @override
+  int get hashCode => Object.hash(
+    startNo,
+    nextNo,
+    endNo,
+    prefix,
+    permitNo,
+    permitIssuedAt,
+    permitValidUntil,
+    ptuNo,
+    dateIssued,
+  );
+}
+
+/// SET-18: the fields under "Client BIR references (optional)".
+const companySeriesReferenceFields = {
+  'looseLeafPermitNo',
+  'looseLeafPermitIssuedAt',
+  'looseLeafPermitValidUntil',
+  'ptuNo',
+  'dateIssued',
+};
+
+/// SET-18: the web's checks before a new company series is sent, in its
+/// order and with its words: the first problem as (field, message), or
+/// `null`. The server checks again; its answer wins.
+(String, String)? companySeriesError(CompanySeriesDraft draft) {
+  final numbers = <BigInt>[];
+  for (final (key, label, value) in [
+    ('startNo', 'Starting number', draft.startNo),
+    ('nextNo', 'Next unused number', draft.nextNo),
+    ('endNo', 'Last allowed number', draft.endNo),
+  ]) {
+    final text = value.trim();
+    if (!RegExp(r'^\d+$').hasMatch(text)) {
+      return (
+        key,
+        'Enter a whole number for ${label.toLowerCase()} (digits only).',
+      );
+    }
+    final number = BigInt.parse(text);
+    if (number < BigInt.one) {
+      return (
+        key,
+        '$label must be at least 1. Leading zeros do not change the number; '
+            '00000 is zero.',
+      );
+    }
+    if (number > maxInvoiceSerial) {
+      return (key, '$label cannot exceed 999,999,999,999.');
+    }
+    numbers.add(number);
+  }
+  final [start, next, end] = numbers;
+  if (start > end) {
+    return ('endNo', 'Starting number cannot exceed the last number.');
+  }
+  if (next < start) {
+    return (
+      'nextNo',
+      'Next unused number cannot be lower than the starting number.',
+    );
+  }
+  if (next > end) {
+    return (
+      'nextNo',
+      'Next unused number exceeds the last number. This range has no unused '
+          'numbers; check the range or set up a new one.',
+    );
+  }
+  final footer = footerReferenceError(
+    FooterFields(
+      permitNo: draft.permitNo,
+      issuedAt: draft.permitIssuedAt,
+      validUntil: draft.permitValidUntil,
+    ),
+  );
+  if (footer != null) return footer;
+  if (draft.dateIssued.isNotEmpty && !_realDay(draft.dateIssued)) {
+    return ('dateIssued', 'Enter a valid client PTU issue date.');
+  }
+  if (draft.dateIssued.isNotEmpty && draft.ptuNo.trim().isEmpty) {
+    return (
+      'ptuNo',
+      'Enter the client\'s PTU number for this issue date, or leave the PTU '
+          'date blank.',
+    );
+  }
+  return null;
+}
+
+/// SET-18: whether [json]'s `series` is a usable company series of
+/// [documentType] (the web's `normalizeInvoiceNumbering`, in short).
+bool isCompanySeriesOf(Object? json, String documentType) {
+  final series = json is Map ? json['series'] : null;
+  if (series is! Map) return false;
+  final type = series['documentType'];
+  bool number(Object? value) => value is int && value >= 1;
+  return number(series['id']) &&
+      (type == null || type == documentType || type == 'invoice') &&
+      series['prefix'] is String &&
+      (series['isActive'] == null || series['isActive'] == true) &&
+      (series['isPrimary'] == null || series['isPrimary'] == true) &&
+      number(series['startNo']) &&
+      number(series['nextNo']) &&
+      number(series['endNo']);
+}
+
+/// SET-18: `POST /workspace-data/document-series` creates the company's
+/// primary series for one invoice type (the web's inline form). A registered
+/// write, never resent automatically; [key] is the intent's key. Answers
+/// whether the reply carried the saved series; when it did not, the caller
+/// verifies with a fresh read, as the web does.
+Future<bool> createCompanySeries(
+  Dio dio,
+  CompanySeriesDraft draft,
+  String documentType, {
+  required String key,
+}) => sendWrite(WriteOperation.seriesCreate, (options) async {
+  final response = await dio.post<Object?>(
+    '${ApiConstants.versionedUrl}/workspace-data/document-series',
+    data: draft.body(documentType),
+    options: options,
+  );
+  return isCompanySeriesOf(response.data, documentType);
 }, key: key);
 
 /// The example sale the preview prints (the web editor's example). These are

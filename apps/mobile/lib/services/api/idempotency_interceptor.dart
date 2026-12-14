@@ -246,7 +246,14 @@ enum WriteOperation {
   /// SUP-2: acknowledges one active service notice
   /// (`POST /service-notices/{id}/acknowledge`). Never resent
   /// automatically; a second acknowledgement returns the first receipt.
-  serviceNoticeAcknowledge('notice.acknowledge', replaySafe: false);
+  serviceNoticeAcknowledge('notice.acknowledge', replaySafe: false),
+
+  /// SET-18: creates the company's primary series for one invoice type from
+  /// Invoice Setup (`POST /workspace-data/document-series`, the web's inline
+  /// "Save invoice numbering"). Not resent automatically: no replay test has
+  /// run for this route; a lost answer is shown, and the next Save tap sends
+  /// the same key.
+  seriesCreate('series.create', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

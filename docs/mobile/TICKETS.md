@@ -135,6 +135,9 @@ Create the issues with the ported script:
 93. PUB-1 Show the web's public information pages
 94. PUB-2 Ask Assistant from the help content
 
+**Parity round 4 (2026-12-14):** owner decision: build the last web features missing on mobile; stay on the merge branch.
+96. SET-18 Create a document series from Invoice Setup
+
 ## 3. Tickets
 
 ---
@@ -2256,6 +2259,40 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 SET-9, WSP-2
+
+---
+
+**Title:** [SET-18] Create a document series from Invoice Setup
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Web parity: when the invoice type has no numbering series, the web's Invoice Setup offers "Set up … invoice numbering" inline, with the branch series form (`BranchSeriesSetup`) and the company series form (`InvoiceSeriesSetupForm`). The app only said "Set one up before printing a permit".
+
+**User story:**
+As a company administrator, I want to set up invoice numbering from Invoice Setup on my phone, as on the web.
+
+**Acceptance criteria:**
+- *Given* no company or branch series for the type on screen, *when* Invoice Setup's footer section loads, *then* both of the web's forms are shown with its words; without template write the company form is replaced by the web's administrator note.
+- *Given* a branch series, *when* "Save branch series" is tapped, *then* the web's checks run and `POST /einvoice/branch-series` is sent keyed (`branchCode`, `documentType`, `startNo`, `nextNo`, `endNo`); the list is re-read.
+- *Given* a company series, *when* "Save invoice numbering" is tapped, *then* the web's checks run and `POST /workspace-data/document-series` is sent keyed with `isPrimary: true` and only the references entered; a 409 or an answer without the series is verified by a fresh read, and the footer is read again.
+- *Given* a refusal, lost answer or 403, *then* a fixed message is shown (the web's `footerRefusalOf` words where it has them), never server text; a lost answer is never resent automatically.
+- *Given* 360x640 at 200 % text, light and dark, *then* there is no overflow.
+
+**In scope:**
+- `lib/features/setup/presentation/widgets/invoice_series_setup.dart`, Invoice Setup footer section, `test/set18_invoice_setup_series_test.dart`.
+
+**Out of scope:**
+- Server changes; editing or deleting a series (Branch & Numbering and document series screens).
+
+**Technical notes:**
+- `WriteOperation.seriesCreate` (`series.create`), not replay-safe (no harness spec).
+
+**Definition of done:**
+Code + tests committed · acceptance criteria pass · docs updated.
+
+**Dependencies:**
+SET-5, SET-13
 
 ---
 

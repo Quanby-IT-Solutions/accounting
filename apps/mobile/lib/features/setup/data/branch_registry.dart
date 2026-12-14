@@ -81,10 +81,15 @@ class RegistrySeries {
     this.lastIssued,
     this.atpNo,
     this.ptuNo,
+    this.branchName,
   });
 
   final int id;
   final String branchCode;
+
+  /// The branch's name as the series list gives it (SET-18); `null` when
+  /// the answer has none.
+  final String? branchName;
   final String documentType;
   final String prefix;
   final int startNo;
@@ -153,6 +158,11 @@ RegistryBranch _branch(Object? value) {
   );
 }
 
+// Named apart from the repository's `_series` path.
+List<RegistrySeries> _seriesRows(List<Object?> rows) => [
+  for (final row in rows) _series(row),
+];
+
 RegistrySeries _series(Object? value) {
   final row = _object(value);
   return RegistrySeries(
@@ -167,7 +177,67 @@ RegistrySeries _series(Object? value) {
     atpNo: row['atpNo'] as String?,
     ptuNo: row['ptuNo'] as String?,
     isCompanySeries: row['source'] == 'company',
+    branchName: row['branchName'] as String?,
   );
+}
+
+/// SET-18: the branch series of Invoice Setup's inline "Branch invoice
+/// series" (the web's `BranchSeriesSetup`): whether the database has them,
+/// and every saved series.
+class BranchSeriesList {
+  const BranchSeriesList({required this.ready, required this.series});
+
+  /// The server's `schemaStatus.birFunctional`.
+  final bool ready;
+  final List<RegistrySeries> series;
+}
+
+/// SET-18: the web's check before a branch series is sent from Invoice
+/// Setup, with its words, or `null`. The server checks again; its answer
+/// wins.
+String? inlineBranchSeriesError({
+  required String branchCode,
+  required String startNo,
+  required String endNo,
+}) {
+  if (!RegExp(r'^\d{5}$').hasMatch(branchCode) || branchCode == '00000') {
+    return 'Choose a five-digit branch code. 00000 keeps the existing '
+        'head-office series.';
+  }
+  final texts = [startNo.trim(), endNo.trim()];
+  final numbers = [
+    for (final text in texts)
+      RegExp(r'^\d+$').hasMatch(text) ? BigInt.parse(text) : null,
+  ];
+  if (numbers.any(
+    (n) => n == null || n < BigInt.one || n > BigInt.from(maxSeriesNumber),
+  )) {
+    return 'Enter whole numbers from 1 to 999,999,999,999 for the branch '
+        'range.';
+  }
+  if (numbers[1]! < numbers[0]!) {
+    return 'Range end cannot be lower than range start.';
+  }
+  return null;
+}
+
+/// SET-18: the `saveBranchSeries` body the web's inline form sends: a new
+/// range starts at its first number. Call only after
+/// [inlineBranchSeriesError] found nothing.
+Map<String, Object?> inlineBranchSeriesBody({
+  required String branchCode,
+  required String documentType,
+  required String startNo,
+  required String endNo,
+}) {
+  final start = int.parse(startNo.trim());
+  return {
+    'branchCode': branchCode,
+    'documentType': documentType,
+    'startNo': start,
+    'nextNo': start,
+    'endNo': int.parse(endNo.trim()),
+  };
 }
 
 /// The registry from the two reads (SET-5 AC1): the branches from
@@ -218,6 +288,22 @@ class BranchRegistryRepository {
     )).data;
     final answers = await Future.wait([read(_branches), read(_series)]);
     return parseBranchRegistry(answers[0], answers[1]);
+  }
+
+  /// SET-18: `schemaStatus`, then `branchSeries` only when the database has
+  /// branch series (the web reads them in that order). Reads only.
+  Future<BranchSeriesList> seriesList() async {
+    Future<Object?> read(String path) async => (await _dio.get<Object?>(
+      '${ApiConstants.versionedUrl}$path',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    )).data;
+    final status = await read('/einvoice/schema-status');
+    final ready = status is Map ? status['birFunctional'] : null;
+    if (ready is! bool) throw const MalformedBranchRegistry();
+    if (!ready) return const BranchSeriesList(ready: false, series: []);
+    final rows = await read(_series);
+    if (rows is! List) throw const MalformedBranchRegistry();
+    return BranchSeriesList(ready: true, series: _seriesRows(rows));
   }
 
   /// `einvoiceFunctional.saveBranch`: creates a branch, or edits the one with

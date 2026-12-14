@@ -56,3 +56,12 @@ commercial), as the web's Invoice Template page does.
 - Editing needs `setup.invoice.manage` and the Invoice Template page grant
   (`/accounting/receipt-template`), which the server checks on save.
 - A refused save answers 403 and is audited (module `receipt-template`).
+
+## Set up invoice numbering (SET-18)
+
+When the invoice type on screen has no series, the footer section offers the
+web's "Set up … invoice numbering": the branch series form and, with template
+write, the company series form. See the SET-18 ticket for the rules. The
+company write is `series.create` (not replay-safe: a lost answer is shown and
+the next tap sends the same key). Covered by
+`test/set18_invoice_setup_series_test.dart`.

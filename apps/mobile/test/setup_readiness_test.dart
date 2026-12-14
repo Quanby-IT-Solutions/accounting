@@ -328,6 +328,8 @@ void main() {
           WriteOperation.supportTicketAcknowledge,
           WriteOperation.supportTicketResolve,
           WriteOperation.serviceNoticeAcknowledge,
+          // SET-18 (standing decision; approved append).
+          WriteOperation.seriesCreate,
         ]);
       },
     );
