@@ -66,3 +66,9 @@ ACC-7 (Security) and ACC-5 ("Delete my account") add a `GatedActionSpec` with a
 `setEsign` for the signed-in user, temporary failure and key reuse, read-only
 and missing grant, the denied camera, file checks, the signature clean-up and
 layout at 320 px with 200% text. Not run on a device or against a backend.
+
+## Drawn signature (RON-318)
+
+"Draw signature" opens a drawing pad (`widgets/signature_pad.dart`). The
+drawing is a 900 px wide PNG of black strokes on a transparent ground, as the
+web's canvas saves it, and is then saved like a chosen image.

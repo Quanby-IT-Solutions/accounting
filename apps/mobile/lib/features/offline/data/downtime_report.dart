@@ -40,6 +40,8 @@ class DowntimeReportRow {
     this.issuedBy,
     this.customerName,
     this.noticeNumber,
+    this.customerTin,
+    this.paperRecordId,
   });
 
   final String id;
@@ -54,6 +56,11 @@ class DowntimeReportRow {
   final String? deviceId;
   final String? issuedBy;
   final String? customerName;
+  final String? customerTin;
+
+  /// The paper register record behind the row, which has a non-posting
+  /// copy; `null` for every other row.
+  final int? paperRecordId;
   final String vatable;
   final String vat;
   final String exempt;
@@ -149,6 +156,12 @@ DowntimeSource _source(Map<String, dynamic> row) {
   return DowntimeSource.paperRegister;
 }
 
+/// The web's `paperCopyPath` rule: a positive ID on a `paper` row.
+int? _paperRecordId(Map<String, dynamic> row) {
+  final id = row['paperRecordId'];
+  return row['source'] == 'paper' && id is int && id > 0 ? id : null;
+}
+
 /// Parses `GET /einvoice/downtime-invoices`.
 DowntimeReport parseDowntimeReport(Object? data) {
   if (data is! Map<String, dynamic> ||
@@ -174,6 +187,8 @@ DowntimeReport parseDowntimeReport(Object? data) {
           deviceId: _text(row['deviceId']),
           issuedBy: _text(row['issuedBy']),
           customerName: _text(row['customerName']),
+          customerTin: _text(row['customerTin']),
+          paperRecordId: _paperRecordId(row),
           vatable: _money(row['vatable']),
           vat: _money(row['vat']),
           exempt: _money(row['exempt']),

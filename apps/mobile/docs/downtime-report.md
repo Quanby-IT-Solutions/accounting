@@ -83,3 +83,9 @@ paper original is OFF-8).
   scope and export, administrator company-wide, AC4 403.
 - `apps/backend/test/downtime-report-scope.e2e-spec.ts` (harness): the
   server predicate, the export, and the audited 403s.
+
+## TIN, VAT breakdown and paper copy (RON-319)
+
+Each row shows the customer TIN and the server's VATable, VAT, exempt and
+zero-rated strings. A paper register row offers "View non-posting copy" and
+"Copy authenticated link" in All branches only.

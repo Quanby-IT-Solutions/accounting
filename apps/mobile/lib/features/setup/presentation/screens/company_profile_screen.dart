@@ -15,9 +15,11 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/company_profile.dart';
+import 'package:mobile/features/setup/data/company_readiness.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
 import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/widgets/company_attention_list.dart';
 import 'package:mobile/features/setup/presentation/widgets/company_logo_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/registered_taxes_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
@@ -302,6 +304,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   final _lastText = <String, String>{};
   final _fieldKeys = <String, GlobalKey>{
     for (final field in _allFields) field.key: GlobalKey(),
+    'registeredTaxTypes': GlobalKey(),
   };
   final _focus = <String, FocusNode>{
     for (final field in _allFields) field.key: FocusNode(),
@@ -395,6 +398,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         Directionality.of(context),
       );
     }
+    await _showField(first);
+  }
+
+  /// Brings the field [first] into view and focuses it.
+  Future<void> _showField(String first) async {
+    if (!_scroll.hasClients) return;
     var target = _fieldKeys[first]!.currentContext;
     if (target == null) {
       // Not built yet: walk down the list until it is.
@@ -623,6 +632,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     }
   }
 
+  /// RON-318: how to bring an issue's field into view, or `null` when the
+  /// screen has no field for it.
+  VoidCallback? _attentionTarget(String key) =>
+      _fieldKeys.containsKey(key) ? () => _showField(key) : null;
+
   bool _stillHere(Object? workspace) =>
       mounted && ref.read(currentWorkspaceProvider) == workspace;
 
@@ -777,6 +791,15 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         availability != ActionAvailability.readOnly;
     final databaseNotice = widget.profile.text('databaseUpdateNotice');
     final dirty = _dirty;
+    // RON-318: what the web lists as needing attention, for the values now on
+    // the screen.
+    final values = _current;
+    final issues = companyReadinessIssues(
+      fields: values,
+      tin: composedTin(values['tin'] ?? '', values['branchCode'] ?? ''),
+      status: widget.profile.text('status'),
+      taxes: _taxes,
+    );
     final status = dirty
         ? 'Unsaved changes'
         : _justSaved
@@ -843,6 +866,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               ),
               const SizedBox(height: AppSpacing.s16),
             ],
+            if (issues.isNotEmpty) ...[
+              CompanyAttentionList(issues: issues, onShow: _attentionTarget),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             // UIUX-P5: the header card, then the profile as sections.
             CompanyLogoSection(
               url: _logo,
@@ -878,6 +905,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                 _subheading('Tax relief'),
                 ...group('Tax relief'),
                 RegisteredTaxesSection(
+                  key: _fieldKeys['registeredTaxTypes'],
                   rows: _taxes,
                   errors: _errors,
                   enabled: canEdit,

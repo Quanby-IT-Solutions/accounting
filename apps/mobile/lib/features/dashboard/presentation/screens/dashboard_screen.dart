@@ -1013,6 +1013,9 @@ class _PreviewRow extends StatelessWidget {
       row.status.label,
       'Net ${formatMoney(row.netAmount)}',
       'Outstanding ${formatMoney(row.outstanding)}',
+      'Original ${formatMoney(row.originalAmount)}',
+      'Posted credit ${formatMoney(row.creditAmount)}',
+      'Email ${row.delivery.label}',
       if (hasRefunds)
         'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
       if (!row.includedInTotals) 'Not in sales totals',
@@ -1027,6 +1030,18 @@ class _PreviewRow extends StatelessWidget {
       amountPrefix: 'Net ',
       status: row.status.label,
       semanticsLabel: label,
+      // RON-319: the web's Email status, Original and Posted credit columns.
+      footer: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.s4),
+          child: Text(
+            'Original ${formatMoney(row.originalAmount)} \u00b7 '
+            'Posted credit ${formatMoney(row.creditAmount)}\n'
+            'Email: ${row.delivery.label}',
+            style: AppTypography.helper(theme),
+          ),
+        ),
+      ],
       onTap: canOpen
           ? () => context.go('/invoices/${row.id}', extra: row.customerName)
           : null,

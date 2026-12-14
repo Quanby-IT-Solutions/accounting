@@ -325,6 +325,16 @@ class _MappingFacts extends StatelessWidget {
             const SizedBox(height: AppSpacing.s4),
             Text(reason, style: AppTypography.helper(theme)),
           ],
+          // RON-319: what the web lists under the status.
+          for (final review in row.reviewReasons)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s4),
+              child: OfflineNote(
+                review,
+                icon: Icons.error_outline,
+                tone: OfflineTone.caution,
+              ),
+            ),
         ],
       ),
     );

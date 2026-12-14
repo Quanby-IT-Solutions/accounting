@@ -175,6 +175,63 @@ class SetupFilterToggle extends StatelessWidget {
   );
 }
 
+/// The statuses the web's setup lists filter by.
+const setupStatuses = ['Draft', 'Active', 'For Review', 'Archived'];
+
+/// RON-318: the web's "Filter by status", as a chip that opens its choices.
+/// `null` is the list's usual view.
+class SetupStatusFilter extends StatelessWidget {
+  const SetupStatusFilter({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    menuChildren: [
+      for (final status in <String?>[null, ...setupStatuses])
+        MenuItemButton(
+          key: ValueKey('status-filter-${status ?? 'all'}'),
+          leadingIcon: Icon(
+            Icons.check,
+            color: status == value
+                ? null
+                : Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+          ),
+          onPressed: () => onChanged(status),
+          child: Text(status ?? 'All statuses'),
+        ),
+    ],
+    builder: (context, menu, _) => ActionChip(
+      key: const ValueKey('status-filter'),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      avatar: const Icon(Icons.filter_list),
+      label: Text('Status: ${value ?? 'All'}'),
+      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+    ),
+  );
+}
+
+/// RON-318: the web's summary figures of a setup list, on one line.
+class SetupCounts extends StatelessWidget {
+  const SetupCounts(this.counts, {super.key});
+
+  final List<(String, int)> counts;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.s8),
+    child: Text(
+      [for (final (label, count) in counts) '$label: $count'].join(' \u00b7 '),
+      style: AppTypography.helper(Theme.of(context)),
+    ),
+  );
+}
+
 /// The filter line under a list's search (UIUX-P5): the on/off chips, then
 /// "Clear filters" while a filter is on. One line where it fits; on a
 /// narrow phone "Clear filters" drops under the chips rather than off the

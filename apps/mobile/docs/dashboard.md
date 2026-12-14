@@ -109,3 +109,8 @@ The hero shows one bar per Philippine day of the selected period, from `analytic
 
 DSH-4 adds the payment summary, quick periods and the ESP own-billing filter
 (sections above); it does not read `analytics.daily`.
+
+## Preview row columns (RON-319)
+
+Each preview row also shows the original amount, the posted credit and the
+email status (`originalAmount`, `creditAmount`, `deliveryStatus`).

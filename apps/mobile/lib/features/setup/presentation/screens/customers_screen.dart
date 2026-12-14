@@ -67,6 +67,9 @@ class CustomersScreen extends ConsumerStatefulWidget {
 class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<Customer>();
 
@@ -117,7 +120,13 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     };
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty || _showArchived || _status != null;
+
+  /// Whether the switch and status filter list [customer].
+  bool _listed(Customer customer) => _status == null
+      ? _showArchived || customer.active
+      : customer.status == _status;
 
   void _toTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -133,6 +142,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
     });
     _toTop();
   }
@@ -156,14 +166,14 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   ) {
     final query = _search.text.trim().toLowerCase();
     final matching = all.where((c) {
-      if (!_showArchived && !c.active) return false;
+      if (!_listed(c)) return false;
       if (query.isEmpty) return true;
       return c.name.toLowerCase().contains(query) ||
           c.customerNo.toLowerCase().contains(query) ||
           c.text('tin').toLowerCase().contains(query);
     }).toList();
-    final listed = all.where((c) => _showArchived || c.active).length;
-    _chunks.update(matching, resetKey: (query, _showArchived));
+    final listed = all.where(_listed).length;
+    _chunks.update(matching, resetKey: (query, _showArchived, _status));
     final shown = _chunks.visible;
     final offered =
         availability != ActionAvailability.hidden &&
@@ -225,6 +235,13 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               below: [
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived and inactive',
                       value: _showArchived,
@@ -274,14 +291,41 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                             child: _tile(shown[index]),
                           );
                         }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            // RON-318: the web's summary figures, under the list.
+                            if (!noData)
+                              SetupCounts([
+                                ('Total', all.length),
+                                ('Active', all.where((c) => c.active).length),
+                                (
+                                  'Cash Only',
+                                  all
+                                      .where(
+                                        (c) =>
+                                            c.active &&
+                                            c.arStatus == 'Cash Only',
+                                      )
+                                      .length,
+                                ),
+                                (
+                                  'Blocked',
+                                  all
+                                      .where((c) => c.arStatus == 'Blocked')
+                                      .length,
+                                ),
+                              ]),
+                          ],
                         );
                       },
                     ),

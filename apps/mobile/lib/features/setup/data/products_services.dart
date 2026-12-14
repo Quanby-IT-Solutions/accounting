@@ -18,9 +18,9 @@ const itemTypes = ['Product', 'Service', 'Fee'];
 const newItemTypes = ['Product', 'Service'];
 const itemStatuses = ['Active', 'Draft', 'For Review'];
 
-/// Keys a save never sends back. The web leaves them out too: the account
-/// mappings are kept as saved when omitted, and the statutory classification
-/// is reviewed on the web (an omitted one is kept as saved).
+/// Keys a save never copies from the loaded record. The account mappings are
+/// kept as saved when omitted, as on the web; so is the statutory
+/// classification, which is sent only when its review changed (RON-317).
 const _keptAsSaved = {
   'salesAccount',
   'inventoryAccount',
@@ -54,7 +54,7 @@ class CatalogItem {
   bool get active => status == 'Active';
 
   /// The reviewed statutory classification, as a label: "Unclassified",
-  /// "Not eligible", or the reviewed categories. Read-only on the phone.
+  /// "Not eligible", or the reviewed categories.
   String get statutoryLabel {
     final value = record['statutoryDiscountClassification'];
     if (value is! Map) return 'Unclassified';

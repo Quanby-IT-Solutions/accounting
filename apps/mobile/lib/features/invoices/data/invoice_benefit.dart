@@ -46,7 +46,7 @@ const statutoryCategoryCodes = {
 
 /// The programme codes [item]'s reviewed classification lists. Empty when
 /// it is unclassified or reviewed as not eligible. Read-only: the
-/// classification is reviewed on the web.
+/// classification is reviewed in Products and Services.
 Set<String> itemStatutoryCodes(CatalogItem item) {
   final value = item.record['statutoryDiscountClassification'];
   if (value is! Map) return const {};

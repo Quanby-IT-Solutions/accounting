@@ -78,6 +78,12 @@ class TaxSettingsScreen extends ConsumerStatefulWidget {
 class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   bool _showArchived = false;
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<void> _open(TaxConfiguration? tax) async {
     final list = ref.read(taxSettingsProvider).value;
     final seller = list is TaxSettingsList
@@ -122,13 +128,31 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     };
   }
 
+  /// RON-318: the search text and one status (`null` for the usual view).
+  String _query = '';
+  String? _status;
+  final _search = TextEditingController();
+
+  /// More codes than this and the list is searchable, as on the web.
+  static const _searchFrom = 8;
+
   /// UIUX-P5: the filter line stays above the list, the codes are one
   /// hairline group of flat rows with the rate at the right, and the one
-  /// primary action sits in the bar under the list. A company has a handful
-  /// of codes, so there is no search.
+  /// primary action sits in the bar under the list.
   Widget _list(List<TaxConfiguration> all, ActionAvailability availability) {
     final theme = Theme.of(context);
-    final shown = all.where((t) => _showArchived || t.active).toList();
+    final query = _query.trim().toLowerCase();
+    final shown = all.where((t) {
+      if (_status == null ? !_showArchived && !t.active : t.status != _status) {
+        return false;
+      }
+      return '${t.code} ${t.name} ${t.taxType} ${t.rate}'
+          .toLowerCase()
+          .contains(query);
+    }).toList();
+    final filtered = query.isNotEmpty || _status != null;
+    final nonVat =
+        all is TaxSettingsList && all.sellerVatRegistrationType == 'non_vat';
     final offered =
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
@@ -138,7 +162,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
         : disabledReason(availability) ??
               'Your account can view tax settings but not change them.';
     // With nothing to list, the empty card carries the one Add button.
-    final empty = shown.isEmpty;
+    final empty = shown.isEmpty && !filtered;
     return ActionFooterLayout(
       actions: [
         if (offered && !(empty && enabled))
@@ -151,37 +175,31 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
       builder: (context, inline) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.s16,
-              0,
-              AppSpacing.s16,
-              AppSpacing.s4,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SetupFilterLine(
-                  chips: [
-                    SetupFilterToggle(
-                      label: 'Show archived',
-                      value: _showArchived,
-                      onChanged: (value) =>
-                          setState(() => _showArchived = value),
-                    ),
-                  ],
-                ),
-                Semantics(
-                  liveRegion: true,
-                  container: true,
-                  child: Text(
-                    countNoun(shown.length, 'tax code'),
-                    style: theme.textTheme.bodySmall,
+          ListFilterBar(
+            // A handful of codes needs no search.
+            search: all.length <= _searchFrom
+                ? const SizedBox.shrink()
+                : ListSearchField(
+                    controller: _search,
+                    labelText: 'Search tax codes',
+                    onChanged: (value) => setState(() => _query = value),
                   ),
-                ),
-              ],
-            ),
+            below: [
+              SetupFilterLine(
+                chips: [
+                  SetupStatusFilter(
+                    value: _status,
+                    onChanged: (value) => setState(() => _status = value),
+                  ),
+                  SetupFilterToggle(
+                    label: 'Show archived',
+                    value: _showArchived,
+                    onChanged: (value) => setState(() => _showArchived = value),
+                  ),
+                ],
+              ),
+            ],
+            countText: countNoun(shown.length, 'tax code'),
           ),
           Expanded(
             child: RefreshIndicator(
@@ -206,7 +224,17 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                   ],
                   // SET-14: the web's optional preset, above the codes.
                   if (offered) _PresetPanel(saved: all, enabled: enabled),
-                  if (empty)
+                  if (shown.isEmpty && filtered)
+                    AppEmptyState(
+                      kind: EmptyKind.noMatch,
+                      message: 'No tax codes match.',
+                      onClearFilters: () => setState(() {
+                        _search.clear();
+                        _query = '';
+                        _status = null;
+                      }),
+                    )
+                  else if (empty)
                     AppEmptyState(
                       kind: EmptyKind.noData,
                       icon: Icons.percent,
@@ -223,6 +251,24 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                           'invoices keep their amounts.',
                       children: [for (final tax in shown) _row(tax)],
                     ),
+                  if (all.isNotEmpty)
+                    SetupCounts([
+                      (
+                        'Tax codes',
+                        all.where((t) => t.status != 'Archived').length,
+                      ),
+                      ('Active', all.where((t) => t.active).length),
+                      (
+                        nonVat ? 'NON-VAT' : 'VATable',
+                        all
+                            .where(
+                              (t) =>
+                                  t.active &&
+                                  (t.taxType != 'VATable') == nonVat,
+                            )
+                            .length,
+                      ),
+                    ]),
                 ],
               ),
             ),

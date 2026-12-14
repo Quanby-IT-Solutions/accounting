@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/navigation/app_links.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
@@ -454,13 +457,13 @@ class _Totals extends StatelessWidget {
 
 /// One row: its serial and source, the total at the right, then what the
 /// server recorded for it.
-class _RowFacts extends StatelessWidget {
+class _RowFacts extends ConsumerWidget {
   const _RowFacts(this.row);
 
   final DowntimeReportRow row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final total = AmountText(
@@ -518,10 +521,67 @@ class _RowFacts extends StatelessWidget {
           OfflineFact('Device', row.deviceId),
           OfflineFact('Issued by', row.issuedBy),
           OfflineFact('Customer', row.customerName),
+          // RON-319: the web's TIN and VAT breakdown columns, the server's
+          // strings (P05).
+          OfflineFact('TIN', row.customerTin),
+          OfflineFact('VATable', row.vatable),
+          OfflineFact('VAT', row.vat),
+          OfflineFact('Exempt', row.exempt),
+          OfflineFact('Zero-rated', row.zeroRated),
           OfflineFact('Status', row.status),
           OfflineFact('Adjustment notice', row.noticeNumber),
+          if (row.paperRecordId case final id?) _PaperCopyActions(id),
         ],
       ),
+    );
+  }
+}
+
+/// RON-319: the web's "Paper source copy" column: open the non-posting copy
+/// or copy its authenticated link. The server serves a copy only from All
+/// branches, so a concrete branch is told that instead.
+class _PaperCopyActions extends ConsumerWidget {
+  const _PaperCopyActions(this.recordId);
+
+  final int recordId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(currentWorkspaceProvider)?.branchId != null) {
+      return const OfflineNote(
+        'Source-record copies are available only from All branches.',
+        icon: Icons.info_outline,
+      );
+    }
+    final link = paperCopyLink(ref.watch(appLinkHostsProvider), recordId);
+    final style = OutlinedButton.styleFrom(
+      minimumSize: const Size(48, AppSizes.controlSmall),
+    );
+    return Wrap(
+      spacing: AppSpacing.s8,
+      runSpacing: AppSpacing.s8,
+      children: [
+        OutlinedButton.icon(
+          style: style,
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                appBar: const AppCompactHeader.sub(title: 'Source-record copy'),
+                body: PaperSourceCopyScreen(recordId: recordId),
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.description_outlined),
+          label: const Text('View non-posting copy'),
+        ),
+        if (link != null)
+          OutlinedButton.icon(
+            style: style,
+            onPressed: () => copyPaperCopyLink(context, link),
+            icon: const Icon(Icons.link),
+            label: const Text('Copy authenticated link'),
+          ),
+      ],
     );
   }
 }
