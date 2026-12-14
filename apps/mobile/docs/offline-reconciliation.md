@@ -71,3 +71,8 @@ The server keeps reservations gated: 409 for anyone
 
 - A mapping's Status is a pill with a word and an icon; the facts are
   `FactRow`s (through `OfflineFact`), with values at the right edge.
+
+## Review reasons (RON-319)
+
+A mapping lists the server's `reviewReasons` under its facts, as the web does.
+The web's BIR certification diagnostics stay out (REL-1).
