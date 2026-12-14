@@ -125,4 +125,120 @@ void main() {
       );
     });
   });
+
+  // ACC-9: an applicant with no company, and a dedicated reviewer.
+  group('applicant onboarding', () {
+    String? applicant(
+      String location, {
+      bool sessionChecked = true,
+      bool authenticated = true,
+      bool passwordChangeRequired = false,
+      String? returnTo,
+    }) => appRedirect(
+      location: location,
+      sessionChecked: sessionChecked,
+      authenticated: authenticated,
+      workspaceReady: false,
+      passwordChangeRequired: passwordChangeRequired,
+      applicantOnboarding: true,
+      returnTo: returnTo,
+    );
+
+    test('after sign-in, registration or the session check the applicant '
+        'lands on the application, not workspace selection', () {
+      for (final from in [
+        AppRoutes.startup,
+        AppRoutes.login,
+        AppRoutes.register,
+        AppRoutes.twoFactor,
+      ]) {
+        expect(applicant(from), AppRoutes.applicantOnboarding);
+      }
+    });
+
+    test('every other route goes to the application, with nothing '
+        'remembered', () {
+      for (final location in [
+        AppRoutes.home,
+        AppRoutes.workspace,
+        '/invoices',
+        '/more/account',
+        AppRoutes.onboardingReview,
+      ]) {
+        expect(applicant(location), AppRoutes.applicantOnboarding);
+      }
+      expect(
+        applicant(AppRoutes.login, returnTo: '/invoices'),
+        AppRoutes.applicantOnboarding,
+      );
+      expect(applicant(AppRoutes.applicantOnboarding), isNull);
+      expect(safeReturnTo(AppRoutes.applicantOnboarding), isNull);
+      expect(safeReturnTo(AppRoutes.onboardingReview), isNull);
+    });
+
+    test('a required password change still comes first', () {
+      expect(
+        applicant(AppRoutes.applicantOnboarding, passwordChangeRequired: true),
+        AppRoutes.changePassword,
+      );
+      expect(
+        applicant(AppRoutes.changePassword, passwordChangeRequired: true),
+        isNull,
+      );
+    });
+
+    test('signed out, the application asks for sign-in and is not '
+        'remembered', () {
+      expect(
+        applicant(AppRoutes.applicantOnboarding, authenticated: false),
+        AppRoutes.login,
+      );
+      expect(
+        applicant(AppRoutes.applicantOnboarding, sessionChecked: false),
+        AppRoutes.startup,
+      );
+    });
+
+    test('public routes stay open', () {
+      expect(applicant(AppRoutes.forgotPassword), isNull);
+      expect(applicant(AppRoutes.resetPassword), isNull);
+    });
+
+    test('once approved, the application sends the user on to their '
+        'workspace', () {
+      expect(
+        redirect(
+          AppRoutes.applicantOnboarding,
+          authenticated: true,
+          workspaceReady: false,
+        ),
+        AppRoutes.workspace,
+      );
+      expect(
+        redirect(AppRoutes.applicantOnboarding, authenticated: true),
+        AppRoutes.home,
+      );
+    });
+
+    test('a dedicated reviewer is held on the review notice', () {
+      String? reviewer(String location) => appRedirect(
+        location: location,
+        sessionChecked: true,
+        authenticated: true,
+        workspaceReady: false,
+        onboardingReviewer: true,
+      );
+      expect(reviewer(AppRoutes.login), AppRoutes.onboardingReview);
+      expect(reviewer(AppRoutes.workspace), AppRoutes.onboardingReview);
+      expect(
+        reviewer(AppRoutes.applicantOnboarding),
+        AppRoutes.onboardingReview,
+      );
+      expect(reviewer(AppRoutes.onboardingReview), isNull);
+      expect(
+        redirect(AppRoutes.onboardingReview, authenticated: true),
+        AppRoutes.home,
+      );
+    });
+  });
 }

@@ -154,7 +154,16 @@ class WorkspaceController extends _$WorkspaceController {
     final user = ref.watch(currentUserProvider);
     // A required password change comes first (ACC-2): the server refuses
     // workspace calls until it is done, so nothing is loaded.
-    final userId = user == null || user.mustChangePassword ? null : user.id;
+    // An applicant (ACC-9) has no company until approval, and an onboarding
+    // reviewer may only review: the server refuses their workspace calls, so
+    // none is made and no workspace header is ever sent.
+    final userId =
+        user == null ||
+            user.mustChangePassword ||
+            needsApplicantOnboarding(user) ||
+            isOnboardingReviewerOnly(user)
+        ? null
+        : user.id;
     final run = ++_run;
     _companies = null;
     _leaveContext();

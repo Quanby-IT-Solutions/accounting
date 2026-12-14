@@ -103,6 +103,7 @@ Create the issues with the ported script:
 
 **Parity round (2026-12-14):** owner decision: mobile reaches parity with the web, only for features the web has.
 69. ACC-8 Sign in with Google
+70. ACC-9 Submit an applicant onboarding application
 71. ACC-10 Link the web's privacy policy and terms of use
 
 ## 3. Tickets
@@ -592,6 +593,47 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 ACC-1, ACC-2, ACC-4
+
+---
+
+**Title:** [ACC-9] Submit an applicant onboarding application
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+Parity round (owner decision, 2026-12-14): the web's `/onboarding` lets a signed-in applicant with no company fill in and save the business details, upload or remove the required documents, and submit with consent; an onboarding reviewer approves or asks for changes on `/accounting/onboarding-applications`, and approval gives the applicant a company. On mobile, a new account (ACC-4) or an applicant signing in had nowhere to go: every workspace call is refused with "Complete onboarding before accessing the workspace."
+
+**User story:**
+As an applicant who registered in the app, I want to complete and submit my onboarding application on my phone so that my business can be approved without the web.
+
+**Acceptance criteria:**
+- *Given* a session whose user has `onboardingRequired` (or a sign-in answer with `restrictedRedirectPath: "/onboarding"`), *when* sign-in, registration or the launch check completes, *then* the router opens `/onboarding` and every other route returns there; no workspace call is made and no `x-workspace-*` header is sent. A required password change (ACC-2) still comes first.
+- *Given* a draft or a returned application, *when* it opens, *then* it shows the web's three steps (Business details, Documents, Review and submit) with the web's fields, options, categories, limits and help texts; the contact person starts from the account name.
+- *Given* the details, *when* "Next: documents" is tapped, *then* the required fields, the TIN (nine digits or `123-456-789`) and the branch code (five digits or empty) are checked on the phone first, and only then saved. "Save draft" saves without checking, as on the web.
+- *Given* the documents step, *when* a file or photo is added, *then* a non-empty PDF, JPG or PNG up to 5 MB is uploaded to `POST /onboarding/application/documents` with `kind` and `version`; at most 3 per category and 20 in all; Remove sends `DELETE …/documents/{id}` with `version`. Both required documents (BIR Form 2303, representative's ID) are needed to continue.
+- *Given* the review step, *when* the consent box is ticked and "Submit application" tapped, *then* `POST /onboarding/application/submit` is sent with `{version, consent: true}`, and the app shows "Under review".
+- *Given* any write, *when* it is sent, *then* its `operation_record` is saved first and its UUID is the `Idempotency-Key`; no write is resent automatically. A lost answer re-reads the application: a change it shows is settled, another version means reload, the same version offers Try again with the same UUID and payload. A 409 locks the form until "Reload saved application".
+- *Given* a submitted application, *when* shown, *then* it is read-only with Refresh status and is read again every 30 seconds. *Given* changes requested, *then* the reviewer's note shows above the form. *Given* approved, *then* "Open your workspace" reads the session again and the router opens workspace selection.
+- *Given* a dedicated onboarding reviewer, *when* signed in, *then* the app says review is done on the web and offers sign-out only.
+- Errors are the app's fixed sentences, never the server's text; no document bytes or URLs are logged.
+
+**In scope:**
+- `apps/mobile/lib/features/applicant_onboarding/`; router rules (`appRedirect`), `UserModel` fields, `WorkspaceController`; four `WriteOperation` rows.
+
+**Out of scope:**
+- The admin review page (`/accounting/onboarding-applications`); downloading a saved document; Google sign-in; the "Contact support" link.
+
+**Technical notes:**
+- oRPC `applicantOnboarding.current`, `save`, `submit`, `removeDocument`; the multipart document route in `apps/backend/src/modules/v1/applicant-onboarding/applicant-onboarding.controller.ts`. No backend change.
+- An applicant has no company, so the backend's `IdempotencyInterceptor` keeps no receipt: the application `version` is what stops a second write (409). All four writes are not replay-safe (standing decision).
+- The consent's "privacy policy" link is wired by ACC-10.
+- Docs: `apps/mobile/docs/applicant-onboarding.md`, `apps/mobile/docs/write-operations.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-4
 
 ---
 

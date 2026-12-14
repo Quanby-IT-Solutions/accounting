@@ -23,6 +23,18 @@ abstract class UserModel with _$UserModel {
     @Default(false) bool isReadOnlyWorkspace,
     @Default(false) bool isClientWorkspace,
     String? workspaceRole,
+
+    /// ACC-9: the account is an applicant who must finish the onboarding
+    /// application first. `get-session` projects it; the sign-in answer
+    /// carries the stored [restrictedRedirectPath] instead.
+    @Default(false) bool onboardingRequired,
+
+    /// ACC-9: the account is a dedicated onboarding reviewer, who may only
+    /// review applications (on the web). From `get-session` only.
+    @Default(false) bool isOnboardingAdmin,
+
+    /// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
+    String? restrictedRedirectPath,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) = _UserModel;

@@ -179,7 +179,31 @@ enum WriteOperation {
   /// the app offers "Check again", which re-reads the delivery history.
   /// Only the user's Send again resends the same UUID and payload; the
   /// server keeps a sent answer under that key (`buyer-email.e2e-spec.ts`).
-  invoiceEmail('invoice.email', replaySafe: false);
+  invoiceEmail('invoice.email', replaySafe: false),
+
+  /// ACC-9: saves the applicant's business details
+  /// (`PUT /onboarding/application`, `{version, details}`). Never resent
+  /// automatically. An applicant has no company, so the server keeps no
+  /// receipt for the key; the `version` stops a second save instead (409).
+  /// After a lost answer the app re-reads the application first.
+  applicantSave('applicant.save', replaySafe: false),
+
+  /// ACC-9: uploads one applicant document
+  /// (`POST /onboarding/application/documents`, multipart `file`, `kind`,
+  /// `version`). Never resent automatically; guarded by `version` as above.
+  applicantUploadDocument('applicant.uploadDocument', replaySafe: false),
+
+  /// ACC-9: removes one applicant document
+  /// (`DELETE /onboarding/application/documents/{id}`, `{version}`). Never
+  /// resent automatically; guarded by `version` as above.
+  applicantRemoveDocument('applicant.removeDocument', replaySafe: false),
+
+  /// ACC-9: submits the application for review
+  /// (`POST /onboarding/application/submit`, `{version, consent: true}`).
+  /// Never resent automatically: after a lost answer the app re-reads the
+  /// application status first, and only the user's Try again resends the
+  /// same UUID and payload; guarded by `version` as above.
+  applicantSubmit('applicant.submit', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

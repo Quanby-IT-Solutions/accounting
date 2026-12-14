@@ -30,6 +30,8 @@ import 'package:mobile/features/auth/presentation/screens/change_password_screen
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/screens/onboarding_review_notice_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -86,6 +88,13 @@ class AppRoutes {
   /// Session status, two-factor and password (ACC-7).
   static const security = '/more/account/security';
 
+  /// The applicant's onboarding application (ACC-9), the web's `/onboarding`.
+  /// The only screen of an applicant who has no company yet.
+  static const applicantOnboarding = '/onboarding';
+
+  /// What a dedicated onboarding reviewer sees (ACC-9): review is on the web.
+  static const onboardingReview = '/onboarding-review';
+
   /// Password recovery (ACC-3). Open in any session state.
   static const forgotPassword = '/forgot-password';
 
@@ -140,6 +149,8 @@ String? safeReturnTo(String? location) {
     AppRoutes.home,
     AppRoutes.forgotPassword,
     AppRoutes.resetPassword,
+    AppRoutes.applicantOnboarding,
+    AppRoutes.onboardingReview,
   };
   return steps.contains(path) ? null : location;
 }
@@ -179,6 +190,13 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// [returnTo] is where the user was heading before sign-in (the `from`
 /// query parameter, see [safeReturnTo]). After sign-in and workspace
 /// selection the user lands there instead of [AppRoutes.home].
+///
+/// [applicantOnboarding] is whether the signed-in account is an applicant
+/// with no company yet (ACC-9): after any required password change, every
+/// route goes to [AppRoutes.applicantOnboarding], and nothing is remembered.
+/// [onboardingReviewer] is whether it is a dedicated onboarding reviewer:
+/// every route goes to [AppRoutes.onboardingReview]. Once neither holds, both
+/// screens send the user on like a finished sign-in step.
 String? appRedirect({
   required String location,
   required bool sessionChecked,
@@ -186,6 +204,8 @@ String? appRedirect({
   required bool workspaceReady,
   bool secondFactorPending = false,
   bool passwordChangeRequired = false,
+  bool applicantOnboarding = false,
+  bool onboardingReviewer = false,
   String? returnTo,
 }) {
   if (location == AppRoutes.forgotPassword ||
@@ -203,9 +223,17 @@ String? appRedirect({
   // go_router does not redirect a redirect's result again, so a scan
   // destination (DLV-4) lands straight on its invoice's detail.
   final landing = target == null ? AppRoutes.home : _scanDetail(target);
-  final signedInHome = workspaceReady
-      ? landing
-      : _withReturnTo(AppRoutes.workspace, target);
+  // ACC-9: an applicant or a reviewer has no workspace to land in.
+  final onboardingHome = passwordChangeRequired
+      ? null
+      : applicantOnboarding
+      ? AppRoutes.applicantOnboarding
+      : onboardingReviewer
+      ? AppRoutes.onboardingReview
+      : null;
+  final signedInHome =
+      onboardingHome ??
+      (workspaceReady ? landing : _withReturnTo(AppRoutes.workspace, target));
 
   // 1. Session check not answered → wait on the startup screen.
   if (!sessionChecked) {
@@ -240,9 +268,23 @@ String? appRedirect({
     return _withReturnTo(AppRoutes.changePassword, destination);
   }
 
-  // 5. Authenticated but on a sign-in step → home or the destination, or
-  //    workspace selection first.
-  if (isOnLogin || isOnRegister || isOnTwoFactor || isOnChangePassword) {
+  // 4b. ACC-9: an applicant stays on the onboarding application, and a
+  //     dedicated reviewer on the review notice, whatever was asked for.
+  if (onboardingHome != null) {
+    return location == onboardingHome ? null : onboardingHome;
+  }
+  final isOnOnboarding =
+      location == AppRoutes.applicantOnboarding ||
+      location == AppRoutes.onboardingReview;
+
+  // 5. Authenticated but on a sign-in step (or an onboarding screen that no
+  //    longer applies) → home or the destination, or workspace selection
+  //    first.
+  if (isOnLogin ||
+      isOnRegister ||
+      isOnTwoFactor ||
+      isOnChangePassword ||
+      isOnOnboarding) {
     return signedInHome;
   }
 
@@ -320,6 +362,8 @@ GoRouter appRouter(Ref ref) {
           ),
           secondFactorPending: ref.read(secondFactorChallengeProvider) != null,
           passwordChangeRequired: ref.read(passwordChangeRequiredProvider),
+          applicantOnboarding: needsApplicantOnboarding(authState.value?.user),
+          onboardingReviewer: isOnboardingReviewerOnly(authState.value?.user),
           returnTo: registeredReturnTo(
             uri.queryParameters[AppRoutes.returnToParameter],
           ),
@@ -360,6 +404,15 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: AppRoutes.changePassword,
         builder: (context, state) => const ChangePasswordScreen(),
+      ),
+      // ACC-9: the applicant's onboarding application, outside the shell.
+      GoRoute(
+        path: AppRoutes.applicantOnboarding,
+        builder: (context, state) => const ApplicantOnboardingScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.onboardingReview,
+        builder: (context, state) => const OnboardingReviewNoticeScreen(),
       ),
       GoRoute(
         path: AppRoutes.forgotPassword,

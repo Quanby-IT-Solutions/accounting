@@ -1,0 +1,121 @@
+# Applicant onboarding (ACC-9)
+
+The applicant side of the web's `/onboarding`
+(`apps/web/features/landing/components/marketing-onboarding.tsx`). The review
+side (`/accounting/onboarding-applications`) is web only.
+
+## Who sees it
+
+| Session | Where the router sends it |
+| ------- | ------------------------- |
+| `onboardingRequired: true` (session check) or `restrictedRedirectPath: "/onboarding"` (sign-in answer) | `/onboarding`, from every route. Nothing is remembered as a destination. |
+| The same, with `mustChangePassword` | `/change-password` first (ACC-2), then `/onboarding`. |
+| `isOnboardingAdmin: true` (a dedicated reviewer) | `/onboarding-review`: "Review applications on the web", and Sign out. |
+| Anyone else on either screen | On, as from a finished sign-in step. |
+
+`needsApplicantOnboarding` and `isOnboardingReviewerOnly`
+(`auth_provider.dart`) decide; `appRedirect` stays pure
+(`test/app_redirect_test.dart`). `WorkspaceController` resolves no workspace
+for either account: the server refuses their workspace calls ("Complete
+onboarding before accessing the workspace."), and no `x-workspace-*` header is
+ever sent.
+
+A reviewer signing in is known as one only from the session check
+(`get-session`), which the sign-in answer is not. Until the next launch they
+see workspace selection fail; see "Open questions".
+
+## The form
+
+Three steps, as on the web: **Business details**, **Documents**, **Review and
+submit**. Labels, help texts, options, the five categories and limits are
+copied from the web and the contract (`applicant_application.dart`):
+
+| Field | Required | Limit | Rule |
+| ----- | -------- | ----- | ---- |
+| Registered business name | yes | 200 | |
+| Trade name | no | 200 | |
+| TIN | yes | 20 | `^(?:[0-9]{9}|[0-9]{3}-[0-9]{3}-[0-9]{3})$` |
+| Branch code | no | 5 | empty or five digits |
+| RDO (Revenue District Office) | yes | 120 | |
+| Registered address | yes | 500 | |
+| Contact person | yes | 160 | starts from the account name |
+| Position | no | 120 | |
+| Mobile or phone | yes | 40 | |
+| Taxpayer size (EOPT classification) | yes | 50 | one of the web's five options |
+| Anything we should know? | no | 1500 | |
+
+- **Next: documents** checks the fields on the phone, then saves. **Save
+  draft** saves without checking, as on the web. The TIN is checked with the
+  server's submission rule, which is slightly stricter than the web's HTML
+  pattern (the web lets `123-456789` past this step and the server then
+  refuses the submission).
+- A save sends every key the server sent with the form's values, trimmed, so
+  older keys (`branchCount`, `system`, ...) are kept.
+- **Documents:** nine categories in the server's order; BIR Form 2303 and the
+  representative's ID are required to continue. Add a file by camera, photos
+  or the file picker (PDF, JPG or PNG; no permission needed for files). A
+  file must be non-empty, at most 5 MB, and a PDF, JPEG or PNG by name (files)
+  and by content. At most 3 per category and 20 in all; Add is disabled when
+  full. Remove has no confirmation, as on the web.
+- **Review and submit:** the saved details and documents, and the consent
+  box: "I've read the privacy policy and consent to the use of my information
+  for onboarding." The privacy policy link is wired by ACC-10. Without the box
+  ticked nothing is sent.
+
+## Writes
+
+| Operation | Endpoint | Body |
+| --------- | -------- | ---- |
+| `applicant.save` | `PUT /onboarding/application` | `{version, details}` |
+| `applicant.uploadDocument` | `POST /onboarding/application/documents` | multipart `file`, `kind`, `version` |
+| `applicant.removeDocument` | `DELETE /onboarding/application/documents/{id}` | `{version}` |
+| `applicant.submit` | `POST /onboarding/application/submit` | `{version, consent: true}` |
+
+Each saves its `operation_record` first (for an upload, the facts only, never
+the bytes) under the user's own database with no company or branch
+(`applicantRecordContext`), and sends its UUID as `Idempotency-Key`. The
+backend keeps no receipt for an applicant (it has no company), so the key
+alone proves nothing; what stops a second write is the application
+`version`: every write needs the current one and moves it on, so a resend
+after the first took effect gets 409. None is replay-safe, and none is resent
+automatically.
+
+After a lost answer (timeout, lost connection, 5xx, a 2xx that is not an
+application) the app re-reads the application before anything else:
+
+- it shows the change (a newer version with the same details, the new file,
+  the file gone, or `submitted`): settled;
+- another version: something else changed it; the form locks as on a 409;
+- the same version: it did not happen; **Try again** sends the same UUID and
+  payload (and the same file, held in memory).
+
+The notice is neutral, never red. A 409 shows the web's sentence and locks
+the form until **Reload saved application**.
+
+## States
+
+| Status | Shown |
+| ------ | ----- |
+| Draft | the form |
+| Changes requested | the form, under the reviewer's note ("Changes requested by our team") |
+| Under review (`submitted`) | read-only; Refresh status; read again every 30 seconds; the submitted details and documents behind "View submitted details and documents" |
+| Approved | "Your application was approved. Your accounting workspace is ready." and **Open your workspace**, which reads the session again; the router then opens workspace selection |
+| No application | "There's no onboarding application for this account." and **Go to your workspace** (the same session re-read) |
+| Load failed | "We couldn't load your application." with Retry |
+
+There is no "rejected" status in the contract.
+
+## Errors
+
+Fixed sentences only (`applicantRefusalMessage`), never the server's text:
+403 on any write, 413, 429 and 400 on upload, 400 on save and submit, 404 on
+remove, anything else "Unable to update your application. Please try again." The reviewer's note is the
+application's data and is shown as written, as on the web. Document bytes and
+URLs are never logged.
+
+## Open questions
+
+- Downloading a saved document (the web links each name) is not offered.
+- "Need help? Contact support" (the web's `/contact`) is not offered.
+- A dedicated reviewer who signs in fresh is only recognised at the next
+  session check (see above); the sign-in answer does not carry the flag.

@@ -245,6 +245,23 @@ class AuthState extends _$AuthState {
     }
   }
 
+  /// Reads the session again and makes it the current one (ACC-9: after an
+  /// application is approved, the server gives the account its company, and
+  /// the router then opens workspace selection). Returns `false` when the
+  /// server ended the session ([handleRevoked] ran). No answer throws
+  /// [SessionCheckFailed] and changes nothing (P01).
+  Future<bool> refreshSession() async {
+    if (state.value == null) return false;
+    final session = await ref.read(authRepositoryProvider).getSession();
+    if (session == null) {
+      await handleRevoked();
+      return false;
+    }
+    _sessionEvents.markSignedIn();
+    if (ref.mounted) state = AsyncData(session);
+    return true;
+  }
+
   /// Leaves the code screen without a session. Drafts are kept (PRD D3).
   Future<void> cancelSecondFactor() async {
     ref.read(secondFactorChallengeProvider.notifier).clear();
@@ -339,6 +356,35 @@ SessionStatus sessionStatus(Ref ref) =>
 @riverpod
 bool passwordChangeRequired(Ref ref) =>
     ref.watch(authStateProvider).value?.user.mustChangePassword ?? false;
+
+/// The applicant path the server stores (`APPLICANT_ONBOARDING_PATH`).
+const applicantOnboardingPath = '/onboarding';
+
+/// Whether [user] is an applicant who must finish the onboarding
+/// application before any workspace (ACC-9). The session check carries the
+/// server's `onboardingRequired`; a sign-in answer carries the stored path it
+/// is derived from. A reviewer and a required password change come first.
+bool needsApplicantOnboarding(UserModel? user) =>
+    user != null &&
+    !user.mustChangePassword &&
+    !user.isOnboardingAdmin &&
+    (user.onboardingRequired ||
+        user.restrictedRedirectPath == applicantOnboardingPath);
+
+/// Whether [user] is a dedicated onboarding reviewer (ACC-9). The server
+/// lets them review applications only, which the app does not offer.
+bool isOnboardingReviewerOnly(UserModel? user) =>
+    user != null && !user.mustChangePassword && user.isOnboardingAdmin;
+
+/// ACC-9: the signed-in account must finish its onboarding application.
+@riverpod
+bool applicantOnboardingRequired(Ref ref) =>
+    needsApplicantOnboarding(ref.watch(authStateProvider).value?.user);
+
+/// ACC-9: the signed-in account may only review onboarding applications.
+@riverpod
+bool onboardingReviewerOnly(Ref ref) =>
+    isOnboardingReviewerOnly(ref.watch(authStateProvider).value?.user);
 
 @riverpod
 bool isAuthenticated(Ref ref) {

@@ -314,6 +314,11 @@ void main() {
           WriteOperation.creditRefundPost,
           // DLV-2 (standing decision, Dec 11).
           WriteOperation.invoiceEmail,
+          // ACC-9 (standing decision): guarded by the application version.
+          WriteOperation.applicantSave,
+          WriteOperation.applicantUploadDocument,
+          WriteOperation.applicantRemoveDocument,
+          WriteOperation.applicantSubmit,
         ]);
       },
     );
