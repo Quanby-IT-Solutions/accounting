@@ -573,10 +573,96 @@ class OfflineDraftTile extends ConsumerWidget {
                 extra: draft.payloadJson,
               ),
             ),
+          // OFF-9 (web parity): an unsynced draft can be removed from this
+          // phone after a confirmation, never while a sync runs.
+          if (canRemoveOfflineDraft(draft.status))
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: indent,
+                top: AppSpacing.s12,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, AppSizes.controlSmall),
+                  ),
+                  onPressed: ref.watch(offlineSyncProvider).running
+                      ? null
+                      : () => removeOfflineDraft(context, ref, draft),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove local draft'),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+/// OFF-9: whether a draft in [status] may be removed from the phone: the
+/// web's rule (anything not synced), and not while it is being sent.
+bool canRemoveOfflineDraft(String status) =>
+    status != 'synced' && status != 'syncing';
+
+/// The web's confirmation (`offline-device-queue.tsx`), without its queued
+/// dependent changes: the phone queues none.
+const removeOfflineDraftQuestion =
+    'Remove this unsynced draft from this phone? This cannot be undone. Sync '
+    'first to preserve it on the server.';
+
+/// Asks, then removes [draft] from this phone (OFF-9). Never asks the
+/// server; refused while a sync runs.
+Future<void> removeOfflineDraft(
+  BuildContext context,
+  WidgetRef ref,
+  OfflineDraft draft,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Remove local draft?'),
+      content: Text(
+        draft.status == 'unconfirmed'
+            ? '$removeOfflineDraftQuestion The server may already have it as '
+                  'a draft.'
+            : removeOfflineDraftQuestion,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Remove'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final workspace = ref.read(currentWorkspaceProvider);
+  // A sync that started meanwhile may be sending it: leave it.
+  if (workspace == null || ref.read(offlineSyncProvider).running) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  var removed = false;
+  try {
+    removed = await ref
+        .read(offlineDraftStoreProvider)
+        .remove(CacheContext.of(workspace), draft.id);
+  } catch (_) {}
+  if (context.mounted) ref.invalidate(offlineDraftsProvider);
+  messenger?.showSnackBar(
+    SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text(
+        removed
+            ? 'Local draft removed from this phone.'
+            : 'The draft couldn’t be removed. It may have synced meanwhile.',
+      ),
+    ),
+  );
 }
 
 /// Captures one draft offline (OFF-2, M24, F6): the cached customer and

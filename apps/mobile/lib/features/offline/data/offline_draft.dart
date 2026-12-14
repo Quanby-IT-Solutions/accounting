@@ -316,6 +316,25 @@ class OfflineDraftStore {
     );
   }
 
+  /// OFF-9 (the web's "Remove local draft"): deletes [id] from this phone,
+  /// only when it is [context]'s and not synced or being synced. Never
+  /// touches the server. Returns whether a row was removed.
+  Future<bool> remove(CacheContext context, int id) async {
+    final db = await _database(context);
+    final removed =
+        await (db.delete(db.offlineDrafts)..where(
+              (t) =>
+                  t.id.equals(id) &
+                  t.env.equals(context.env) &
+                  t.userId.equals(context.userId) &
+                  t.companyId.equals(context.companyId) &
+                  t.branchId.equals(context.branch) &
+                  t.status.isNotIn(const ['synced', 'syncing']),
+            ))
+            .go();
+    return removed > 0;
+  }
+
   /// [context]'s drafts, newest first. Never another context's (P03).
   Future<List<OfflineDraft>> list(CacheContext context) async {
     final db = await _database(context);

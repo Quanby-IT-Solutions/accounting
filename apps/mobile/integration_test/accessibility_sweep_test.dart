@@ -581,6 +581,9 @@ void main() {
         '/more/customers',
         '/more/products-services',
         '/more/user-management',
+        '/more/taxpayer-export', // SET-17
+        '/more/support', // SUP-1
+        '/more/service-notices', // SUP-2
         '/more/offline-queue',
         '/more/offline-queue/prepare',
         '/more/downtime-records',

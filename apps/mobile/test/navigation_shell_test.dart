@@ -277,6 +277,7 @@ void main() {
           'Customers',
           'Products and Services',
           'User Management',
+          'Taxpayer Data Export', // SET-17 (approved append)
         ],
       );
     });

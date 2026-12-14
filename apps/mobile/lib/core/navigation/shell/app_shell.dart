@@ -810,6 +810,9 @@ class MoreScreen extends ConsumerWidget {
     DestinationGroup.account: 'Account',
   };
 
+  /// SUP-1, SUP-2: below Sign out, so the rows above keep their places.
+  static const _helpSection = 'Support and notices';
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
@@ -909,6 +912,29 @@ class MoreScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            if (shellDestinations
+                    .where(
+                      (d) =>
+                          d.group == DestinationGroup.support &&
+                          d.visible(access),
+                    )
+                    .toList()
+                case final help when help.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.s24),
+              const AppGroupLabel(_helpSection),
+              GroupedListCard(
+                dividerIndent: 68,
+                children: [
+                  for (final destination in help)
+                    EntityRowTile(
+                      icon: destination.icon,
+                      title: destination.label,
+                      showChevron: true,
+                      onTap: () => context.go(destination.path),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

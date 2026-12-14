@@ -223,7 +223,30 @@ enum WriteOperation {
 
   /// SET-16: deletes one tax configuration during onboarding
   /// (`DELETE /setup/records/tax/{id}`). Not resent automatically.
-  taxDelete('tax.delete', replaySafe: false);
+  taxDelete('tax.delete', replaySafe: false),
+
+  /// SUP-1: opens one support ticket (`POST /support-tickets`,
+  /// `{subject, body}`). The `operation_record` UUID is the key. Never
+  /// resent automatically: after a lost answer the app re-reads the list,
+  /// and only the user's Try again resends the same UUID and payload. The
+  /// server also returns the open ticket it already has for the same
+  /// subject and description instead of a second one.
+  supportTicketOpen('support.open', replaySafe: false),
+
+  /// SUP-1: acknowledges another user's open ticket
+  /// (`PATCH /support-tickets/{id}/acknowledge`). Never resent
+  /// automatically; a re-read that shows it acknowledged settles it.
+  supportTicketAcknowledge('support.acknowledge', replaySafe: false),
+
+  /// SUP-1: resolves an open ticket (`PATCH /support-tickets/{id}/resolve`).
+  /// Never resent automatically; a re-read that shows it resolved settles
+  /// it.
+  supportTicketResolve('support.resolve', replaySafe: false),
+
+  /// SUP-2: acknowledges one active service notice
+  /// (`POST /service-notices/{id}/acknowledge`). Never resent
+  /// automatically; a second acknowledgement returns the first receipt.
+  serviceNoticeAcknowledge('notice.acknowledge', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

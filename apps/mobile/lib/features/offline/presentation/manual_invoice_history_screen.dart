@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:mobile/core/navigation/app_links.dart';
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -737,10 +739,74 @@ class PaperSourceCopyScreen extends ConsumerWidget {
                     ref.read(pdfPlatformProvider).print(bytes, filename),
               ),
             ),
+            // OFF-10: the web's "Copy authenticated link", once the server
+            // has shown this account the copy. Hidden without a web host.
+            if (paperCopyLink(ref.watch(appLinkHostsProvider), recordId)
+                case final link?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  0,
+                  AppSpacing.s16,
+                  AppSpacing.s12,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, AppSizes.controlSmall),
+                    ),
+                    onPressed: () => copyPaperCopyLink(context, link),
+                    icon: const Icon(Icons.link),
+                    label: const Text('Copy authenticated link'),
+                  ),
+                ),
+              ),
           ],
         ),
         body: PdfPages(bytes: bytes),
       ),
     );
   }
+}
+
+/// OFF-10: the web address of a paper record's source-record copy, as the
+/// web builds it (`${origin}/api/v1/einvoice/downtime-paper-invoices/{id}/copy`
+/// on the downtime report): the first app link host (`APP_LINK_HOSTS`, the
+/// web host, as for the staff QR and the legal pages). Null when no host is
+/// configured or [recordId] is not a record ID. Opening it needs a web
+/// sign-in with access to the record; it grants nothing.
+Uri? paperCopyLink(Set<String> hosts, int recordId) =>
+    hosts.isEmpty || recordId <= 0
+    ? null
+    : Uri.https(
+        hosts.first,
+        '/api/v1/einvoice/downtime-paper-invoices/$recordId/copy',
+      );
+
+/// What the copy confirms, in the web's words. The link itself is never
+/// shown in a message or logged (P14).
+const paperCopyLinkCopied =
+    'Authenticated link copied. The recipient must sign in and have access to '
+    'this paper record.';
+
+/// Copies [link] to the clipboard and says so.
+Future<void> copyPaperCopyLink(BuildContext context, Uri link) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  var copied = true;
+  try {
+    await Clipboard.setData(ClipboardData(text: link.toString()));
+  } catch (_) {
+    copied = false;
+  }
+  messenger?.showSnackBar(
+    SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text(
+        copied
+            ? paperCopyLinkCopied
+            : 'Clipboard access was unavailable. Nothing was copied.',
+      ),
+    ),
+  );
 }

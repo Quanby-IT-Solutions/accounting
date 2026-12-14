@@ -4,7 +4,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
 /// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
-enum DestinationGroup { tab, setup, offline, account }
+enum DestinationGroup { tab, setup, offline, support, account }
 
 /// One action on a placeholder screen, gated by a capability key. Feature
 /// tickets replace the placeholders; the gating rule stays (FND-4 AC3).
@@ -236,6 +236,16 @@ const shellDestinations = <Destination>[
       GatedActionSpec('Add user', Capability.setupUserManage, Icons.person_add),
     ],
   ),
+  // SET-17: the company's taxpayer data export, from All branches.
+  Destination(
+    id: 'taxpayer-export',
+    label: 'Taxpayer Data Export',
+    icon: LucideIcons.fileDown,
+    path: '/more/taxpayer-export',
+    group: DestinationGroup.setup,
+    visible: _taxpayerExport,
+    ticket: 'SET-17',
+  ),
   // More → offline and downtime.
   Destination(
     id: 'offline-queue',
@@ -297,6 +307,26 @@ const shellDestinations = <Destination>[
         Icons.note_add,
       ),
     ],
+  ),
+  // More → Support (SUP-1, SUP-2): always reachable on the web
+  // (`isRouteAllowedByUser`); the server says what an account may do.
+  Destination(
+    id: 'support',
+    label: 'Support',
+    icon: LucideIcons.lifeBuoy,
+    path: '/more/support',
+    group: DestinationGroup.support,
+    visible: _companyWorkspace,
+    ticket: 'SUP-1',
+  ),
+  Destination(
+    id: 'service-notices',
+    label: 'Service Notices',
+    icon: LucideIcons.megaphone,
+    path: '/more/service-notices',
+    group: DestinationGroup.support,
+    visible: _companyWorkspace,
+    ticket: 'SUP-2',
   ),
   // More → Account.
   Destination(
@@ -360,6 +390,9 @@ bool _reconciliation(Access a) =>
     a.can(Capability.downtimeNumbersView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
+bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
+// The web opens Support and Service Notices in any company workspace.
+bool _companyWorkspace(Access a) => a.facts.hasWorkspace;
 
 /// The destination a location belongs to, if any.
 Destination? destinationFor(String location) {

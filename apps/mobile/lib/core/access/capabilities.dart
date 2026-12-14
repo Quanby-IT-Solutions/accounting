@@ -68,6 +68,10 @@ abstract final class Capability {
   /// on the scope approved in `docs/collections-scope.md`.
   static const collectionPaymentRecord = 'collection.payment.record';
 
+  /// SET-17: download the company's taxpayer data export
+  /// (`POST /taxpayer-export`), from "All branches" only.
+  static const setupTaxpayerExport = 'setup.taxpayer.export';
+
   static const all = {
     dashboardReportView,
     accountProfileManage,
@@ -98,6 +102,7 @@ abstract final class Capability {
     downtimeReportView,
     downtimePaperRecord,
     collectionPaymentRecord,
+    setupTaxpayerExport,
   };
 }
 
@@ -252,6 +257,14 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.concreteBranch &&
         (f.write(GrantRoutes.salesInvoice) ||
             f.write(GrantRoutes.salesInvoiceOfficialReceipt)),
+    // SET-17, the server's rule for `POST /taxpayer-export`: the invoice
+    // grant (`@RequireAnyPage`), accounting write authority (a POST), and a
+    // company administrator who is not a viewer. The "All branches"
+    // workspace is checked by the screen, which offers the switch, and by
+    // the server (403). The web's Taxpayer Data Export grant alone opens
+    // nothing on the server (grant mismatch, standing decision).
+    Capability.setupTaxpayerExport:
+        f.write(GrantRoutes.salesInvoice) && f.administrator,
   };
   return {
     for (final row in rows.entries)

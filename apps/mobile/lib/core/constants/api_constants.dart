@@ -211,4 +211,19 @@ class ApiConstants {
   /// Asks for the signed-in user's account to be deleted (ACC-5).
   static String get accountDeletionRequests =>
       '$versionedUrl/account-deletion-requests';
+
+  /// Support tickets (SUP-1): the list (`?beforeId=`), opening one, and
+  /// `/{id}/acknowledge` and `/{id}/resolve`. `/contacts` (platform
+  /// administration) is never called.
+  static String get supportTickets => '$versionedUrl/support-tickets';
+
+  /// Service notices (SUP-2): the list (`?beforeId=`) and
+  /// `/{id}/acknowledge`. Publishing and withdrawing (platform
+  /// administration) are never called.
+  static String get serviceNotices => '$versionedUrl/service-notices';
+
+  /// The company's taxpayer data export (`POST /taxpayer-export`, SET-17):
+  /// `?mode=records` for the records only, none for the archive with PDFs.
+  /// An export, not a change: sent without an `Idempotency-Key`.
+  static String get taxpayerExport => '$versionedUrl/taxpayer-export';
 }

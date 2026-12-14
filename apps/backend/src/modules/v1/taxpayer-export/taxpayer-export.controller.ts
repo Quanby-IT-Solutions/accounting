@@ -8,12 +8,14 @@ import {
 	Query,
 	Req,
 	Res,
+	SetMetadata,
 	StreamableFile,
 	UnauthorizedException,
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request, Response } from "express"
 
+import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
 import type { TaxpayerExportMode } from "./taxpayer-export-format"
@@ -45,12 +47,24 @@ async function streamExport(
 	}
 }
 
+/**
+ * SET-17: a page-grant or read-only refusal of the company export, which
+ * the mobile app calls, is audited (P15). Exactly `@AuditPageDenial(...)`
+ * (`SetMetadata(AUDIT_PAGE_DENIAL, audit)`). The BIR officer export below
+ * stays unmarked.
+ */
+const taxpayerExportAudit: PageDenialAudit = {
+	module: "taxpayer-export",
+	entityName: "Taxpayer data export",
+}
+
 @Controller({ path: "taxpayer-export", version: "1" })
 @RequireAnyPage("/accounting/sales-invoice")
 export class TaxpayerExportController {
 	constructor(private readonly service: TaxpayerExportService) {}
 
 	@Post()
+	@SetMetadata(AUDIT_PAGE_DENIAL, taxpayerExportAudit)
 	@HttpCode(200)
 	@Header("Cache-Control", "private, no-store")
 	@Header("X-Content-Type-Options", "nosniff")

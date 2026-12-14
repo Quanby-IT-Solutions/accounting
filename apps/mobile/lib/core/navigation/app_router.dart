@@ -19,6 +19,9 @@ import 'package:mobile/features/setup/presentation/screens/pos_terminals_screen.
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/taxpayer_export_screen.dart';
+import 'package:mobile/features/support/presentation/service_notices_screen.dart';
+import 'package:mobile/features/support/presentation/support_screen.dart';
 import 'package:mobile/core/widgets/startup_screen.dart';
 import 'package:mobile/features/account_deletion/presentation/screens/delete_account_screen.dart';
 import 'package:mobile/core/navigation/app_links.dart';
@@ -671,6 +674,11 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'tax-settings' => const TaxSettingsScreen(),
   // Staff accounts (SET-9).
   'user-management' => const UserManagementScreen(),
+  // The company's taxpayer data export (SET-17).
+  'taxpayer-export' => const TaxpayerExportScreen(),
+  // Support tickets (SUP-1) and service notices (SUP-2).
+  'support' => const SupportScreen(),
+  'service-notices' => const ServiceNoticesScreen(),
   _ => DestinationPage(destination),
 };
 

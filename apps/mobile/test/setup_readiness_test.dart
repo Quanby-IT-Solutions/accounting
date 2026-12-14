@@ -323,6 +323,11 @@ void main() {
           WriteOperation.seriesFooterSave,
           WriteOperation.taxPreset,
           WriteOperation.taxDelete,
+          // SUP-1, SUP-2 (standing decision; approved append).
+          WriteOperation.supportTicketOpen,
+          WriteOperation.supportTicketAcknowledge,
+          WriteOperation.supportTicketResolve,
+          WriteOperation.serviceNoticeAcknowledge,
         ]);
       },
     );

@@ -18,6 +18,7 @@ Create the issues with the ported script:
 | DLV | `mobile-delivery` | M13, M28; F7 | Buyer links, email, QR scan, verified app links. |
 | OFF | `mobile-offline` | M24–M27; F6, F7; G04 | Prepared offline drafts, sync, downtime history and paper register. |
 | REL | `mobile-release` | §8, §9 stage F, §10, §11; PRD D2 | Gate proofs, accessibility, upgrade rehearsal, acceptance matrix, store submission. |
+| SUP | `mobile-support` | Web parity (Support, Service Notices) | Support tickets and service notices, as the web offers them to company users. Contacts editing, publishing and withdrawing stay platform administration on the web. |
 | COL | `mobile-collections` | M12; F4; G03; PRD D1 | **Gated backlog.** Don't start until product approves the scope. |
 
 ## 2. Build order
@@ -115,6 +116,11 @@ Create the issues with the ported script:
 81. SET-14 Apply the VAT or Non-VAT tax preset
 82. SET-15 Reactivate a deactivated user
 83. SET-16 Delete a tax code during onboarding
+88. SUP-1 Open and follow support tickets
+89. SUP-2 Read and acknowledge service notices
+90. SET-17 Download the company's taxpayer data export
+91. OFF-9 Remove an unsynced offline draft from the phone
+92. OFF-10 Copy the authenticated link to a paper record's copy
 
 ## 3. Tickets
 
@@ -2027,6 +2033,42 @@ SET-4, WSP-3
 
 ---
 
+**Title:** [SET-17] Download the company's taxpayer data export
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Web parity: the web's Taxpayer Data Export page lets a company administrator in the All branches workspace download the company's invoice records as JSON (`POST /taxpayer-export?mode=records`) or the full export with every archived PDF (`POST /taxpayer-export`). The web checks the attachment and compares the bytes with the server's `X-Export-Sha256` before it keeps the file.
+
+**User story:**
+As a company administrator with `setup.taxpayer.export`, I want to download the company's taxpayer data from my phone so that I can hand it over without the web.
+
+**Acceptance criteria:**
+- *Given* a company administrator with write on the invoice grant in All branches, *when* they pick "Download invoice records (JSON)" or "Download with archived PDFs", *then* the app asks once, checks the attachment as the web does (JSON file name, `application/json`, not offline data, records mode for records), compares the bytes' SHA-256 with `X-Export-Sha256`, writes the file to the workspace's export folder, shares it, deletes it and shows the SHA-256.
+- *Given* the same administrator in a concrete branch, *when* the screen opens, *then* it offers "Switch to All branches" (through the workspace switch confirmation) and no download.
+- *Given* a mismatched checksum, a non-export answer, a 403, 409, 503 or no connection, *when* the export ends, *then* nothing is shared and a fixed message is shown (never server text).
+- *Given* a workspace switch while it runs, *when* the answer arrives, *then* it is dropped (P03).
+- *Given* a user without the invoice grant or from a read-only workspace, *when* forcing the route, *then* the server returns 403 and audits it (`module taxpayer-export`, "Taxpayer data export").
+
+**In scope:**
+- More → Setup → Taxpayer Data Export screen; capability `setup.taxpayer.export`.
+
+**Out of scope:**
+- The BIR officer export (`/bir-monitoring/taxpayers/:companyId/export`, gated); exports of another company.
+
+**Technical notes:**
+- An export, not a registered write: sent without an `Idempotency-Key`, never resent automatically. File names are the app's (`taxpayer-records-<Manila date>.json`, `taxpayer-export-<date>.json`).
+- Backend: `@SetMetadata(AUDIT_PAGE_DENIAL, …)` on `TaxpayerExportController.download` with `taxpayer-export-audit.spec.ts`.
+- Standing decision (grant mismatch): the key follows the server (`/accounting/sales-invoice` write and administrator), not the web's page grant.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-9, WSP-2
+
+---
+
 ## Epic: mobile-credits
 
 **Title:** [CRD-1] Browse credit memos and refunds
@@ -2710,6 +2752,71 @@ OFF-7
 
 ---
 
+**Title:** [OFF-9] Remove an unsynced offline draft from the phone
+
+**Epic:** `mobile-offline`
+
+**Problem / context:**
+Web parity: the web's offline queue offers "Remove local draft" on every row not yet synced, after a confirmation, and refuses while a sync runs. The phone kept every draft until sign-out.
+
+**User story:**
+As a user with offline drafts, I want to remove one I no longer need so that it is never sent.
+
+**Acceptance criteria:**
+- *Given* a draft that is not synced and not being synced, *when* "Remove local draft" is confirmed, *then* the row is deleted from this phone's encrypted database and nothing is sent to the server.
+- *Given* the confirmation, *when* Cancel is chosen, *then* the draft stays.
+- *Given* a sync running, *when* the queue is shown, *then* the button is disabled; a synced draft has no button.
+- *Given* another user's, company's or branch's draft, *when* removal is asked for its ID, *then* nothing is removed (P03).
+
+**In scope:**
+- The Offline Queue row action and `OfflineDraftStore.remove`.
+
+**Out of scope:**
+- Server drafts (a synced draft is reviewed on the invoice); the sign-out discard (OFF-4).
+
+**Technical notes:**
+- No write operation: a local delete only.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+OFF-3
+
+---
+
+**Title:** [OFF-10] Copy the authenticated link to a paper record's copy
+
+**Epic:** `mobile-offline`
+
+**Problem / context:**
+Web parity: the web's downtime report offers "Copy authenticated link" to a paper record's source-record copy (`/api/v1/einvoice/downtime-paper-invoices/<id>/copy`); the recipient must sign in and have access to the record.
+
+**User story:**
+As a user who can see a paper record's copy, I want to copy its authenticated web link so that a colleague with access can open it.
+
+**Acceptance criteria:**
+- *Given* the source-record copy shown (All branches), *when* "Copy authenticated link" is tapped, *then* `https://<first APP_LINK_HOSTS host>/api/v1/einvoice/downtime-paper-invoices/<id>/copy` goes to the clipboard and the web's words are shown, never the link.
+- *Given* no `APP_LINK_HOSTS`, *when* the copy is shown, *then* the action is hidden.
+- *Given* the link, *then* it is never logged, cached or sent to analytics (P14); it grants nothing.
+
+**In scope:**
+- The action on the paper copy screen.
+
+**Out of scope:**
+- Opening the link inside the app; buyer links (DLV-1).
+
+**Technical notes:**
+- Built like the legal page links (`legal_links.dart`): the first app link host.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+OFF-5
+
+---
+
 ## Epic: mobile-release
 
 **Title:** [REL-1] Prove gated features stay unavailable
@@ -2905,6 +3012,75 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 REL-5, ACC-5
+
+---
+
+## Epic: mobile-support
+
+**Title:** [SUP-1] Open and follow support tickets
+
+**Epic:** `mobile-support`
+
+**Problem / context:**
+Web parity: the web's Support page (`/accounting/support-tickets`, open to every company user) lists the account's tickets (a company administrator sees the company's), opens a ticket when the server says `canSubmit`, lets a company administrator acknowledge another user's ticket and resolve open ones (`canResolve`), and shows the support contacts.
+
+**User story:**
+As a company user, I want to ask for help and follow my tickets from my phone.
+
+**Acceptance criteria:**
+- *Given* the screen, *when* it opens, *then* `GET /support-tickets` is read fresh (never cached), paged with `beforeId`, and the contacts are shown read-only.
+- *Given* `canSubmit`, *when* a subject (at most 160) and description (at most 4000) are sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key`; without `canSubmit` there is no form.
+- *Given* `canResolve`, *then* Acknowledge shows only on another user's open, unacknowledged ticket, and Resolve on every open ticket, each as a registered write.
+- *Given* a lost answer, *then* the outcome is unknown (never "not sent"), writes stay locked, the list is re-read and only Try again resends the same UUID and payload.
+- *Given* a 400, 403 or 404, *then* a fixed message is shown, never server text.
+
+**In scope:**
+- More → Support.
+
+**Out of scope:**
+- Editing support contacts (platform administration).
+
+**Technical notes:**
+- Writes `support.open`, `support.acknowledge`, `support.resolve`: not replay-safe (no harness spec).
+- No page-denial marker: the support routes have no page requirement, so the guard has no page refusal to audit.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+WSP-3
+
+---
+
+**Title:** [SUP-2] Read and acknowledge service notices
+
+**Epic:** `mobile-support`
+
+**Problem / context:**
+Web parity: the web's Service Notices page lists the company's notices (outage, suspension, transition), paged, and lets a user acknowledge an active one once.
+
+**User story:**
+As a company user, I want to see service notices and acknowledge them from my phone.
+
+**Acceptance criteria:**
+- *Given* the screen, *when* it opens, *then* `GET /service-notices` is read fresh, paged, each with its kind label, "Withdrawn" when inactive, and its acknowledgment.
+- *Given* an active notice not yet acknowledged, *when* Acknowledge is tapped, *then* `POST /service-notices/<id>/acknowledge` is sent as a registered write and "Acknowledgment recorded." is shown.
+- *Given* a lost answer, *then* it stays unknown until the re-read shows it or Try again resends the same UUID.
+
+**In scope:**
+- More → Service Notices, with a link to Support.
+
+**Out of scope:**
+- Publishing and withdrawing notices (platform administration).
+
+**Technical notes:**
+- Write `notice.acknowledge`: not replay-safe here (the server keeps one receipt, but no harness spec proves the key).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SUP-1
 
 ---
 

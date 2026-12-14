@@ -25,6 +25,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | 6   | Customers             | `/accounting/customers`         |
 | 7   | Products and Services | `/accounting/products-services` |
 | 8   | User Management       | `/accounting/user-management`   |
+| 9   | Taxpayer Data Export  | `/accounting/taxpayer-export` (SET-17; shown with `setup.taxpayer.export`, [taxpayer-export.md](taxpayer-export.md)) |
 
 **Offline and downtime** (under More, or as contextual links from an invoice):
 
@@ -34,6 +35,8 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | Downtime Records | `/accounting/manual-invoices`                                 |
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
+
+**Support and notices** (SUP-1, SUP-2, [support.md](support.md)): Support (`/accounting/support-tickets`) and Service Notices (`/accounting/service-notices`), in any company workspace, as on the web.
 
 **Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
 
