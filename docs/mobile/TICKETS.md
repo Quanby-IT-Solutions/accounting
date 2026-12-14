@@ -136,6 +136,7 @@ Create the issues with the ported script:
 94. PUB-2 Ask Assistant from the help content
 
 **Parity round 4 (2026-12-14):** owner decision: build the last web features missing on mobile; stay on the merge branch.
+95. INV-20 Edit drafts with a group discount
 96. SET-18 Create a document series from Invoice Setup
 
 ## 3. Tickets
@@ -1650,6 +1651,41 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 INV-14
+
+---
+
+**Title:** [INV-20] Edit drafts with a group discount
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): build the last web features missing on mobile. The web's sales invoice editor has a "Shared-bill statutory discount" (RMC 38-2012) for several qualified diners sharing a food bill, and edits drafts that carry one. The phone refused those drafts (INV-16, "Group discount drafts are edited on the web") and new invoices could not take one.
+
+**User story:**
+As a user with `invoice.draft.write` and `invoice.post.write` permissions, I want to create and edit an invoice with a group discount on the phone so that a shared food bill is handled as on the web.
+
+**Acceptance criteria:**
+- *Given* a draft with a group discount, *when* I open Edit draft, *then* it opens with the web's form loaded (computation, head count, each beneficiary's category, name, ID, signature and share).
+- *Given* a food line (the catalog's `isFood`), *when* the editor shows, *then* the group section offers the web's fields and words; without a food line the group is cleared, as on the web.
+- *Given* a save, *when* it is sent, *then* the body carries every loaded fact and the web's group fields (`groupHeadCount`, `groupDiscountMode`, `groupBeneficiaries` with complete rows only, `exclusiveShare` only for exclusive items) and the remarks in the notes, through the existing `invoice.update` write (`operation_record` first, its UUID the `Idempotency-Key`).
+- *Given* an unfinished beneficiary row, a group with one verified beneficiary, or a saved group prepared for another Manila day not yet reverified, *when* saving, *then* it is refused with the web's words; "Reverify group discount for today" sends `groupDiscountReviewedForDate` and any later change asks again.
+- *Given* the totals, *when* shown, *then* they are the server's preview (statutory discount digit for digit); the phone computes no share or amount (P05).
+
+**In scope:**
+- The group section in the editor (new invoices and edited drafts); opening group drafts; the save and preview fields.
+
+**Out of scope:**
+- The web's "Amount due for the qualified shares" line (a client-side figure the preview does not return); offline capture; backend or contract changes (none needed).
+
+**Technical notes:**
+- `POST /sales-invoice-official-receipt/totals-preview`, `salesInvoices.get`, `update`, `create`; `editorDraftBlock`, `GroupDiscountDraft`, `groupDiscountPayload`, `groupDiscountRemarks` (port of the contract's), `InvoiceGroupDiscountSection`. INV-16's `draftEditBlock` is kept unchanged for its tests.
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`, `invoice-draft-edit.md`.
+
+**Definition of done:**
+Code + tests committed · acceptance criteria pass · docs updated.
+
+**Dependencies:**
+INV-16, SET-11
 
 ---
 

@@ -29,8 +29,8 @@ RF-3 (write safety), F3, P08-P10.
 INV-16 widened the list to every draft the web edits (`draftEditBlock`):
 `status` draft, not historical (INV-19 edits those in their own form), no
 manual paper serial, no offline reference or provisional number, the current
-company and branch, and no group discount (`groupDiscountAllocation` with
-allocations; the web edits it, the phone has no group discount form yet).
+company and branch. Since INV-20 a group discount (`groupDiscountAllocation`
+with allocations) opens too (`editorDraftBlock`), with the web's form.
 Charge sales with due date and terms, line discounts and tax codes, free-text
 lines, withholding and its split (INV-18), a statutory benefit, and every
 invoice type (INV-17) open in the editor. INV-8's stricter `draftEditBlockOf`

@@ -9,6 +9,7 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
@@ -22,6 +23,7 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_sec
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
@@ -135,8 +137,24 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           draft.recordedBenefit ||
           draft.lines.any((line) => line.taxConfigId != null);
       _draft.loadDraft(draft, widget.draftBuyer ?? BuyerPick.empty);
+      // INV-20: a saved line carries no food flag; the catalog says which
+      // lines are food, as the web reads its item list.
+      ref.listenManual(catalogProvider, (_, next) {
+        if (!mounted) return;
+        if (next.hasValue) {
+          _draft.setFoodItemIds({
+            for (final item in next.requireValue.items)
+              if (isFoodItem(item)) item.id,
+          });
+        }
+        final failed = next.hasError && !next.isLoading;
+        if (failed != _itemsFailed) setState(() => _itemsFailed = failed);
+      }, fireImmediately: true);
     }
   }
+
+  /// INV-20: the catalog for a saved draft's food lines could not be read.
+  bool _itemsFailed = false;
 
   /// Keeps the text fields in step with the controller (a pick fills the
   /// buyer name; a switch or Clear empties it).
@@ -551,6 +569,15 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                         ],
                         gap,
                         keep(InvoiceBenefitSection(controller: _draft)),
+                        // INV-20: after the benefit, as on the web.
+                        if (_draft.showsGroupDiscount) ...[
+                          gap,
+                          InvoiceGroupDiscountSection(
+                            controller: _draft,
+                            itemsFailed: _itemsFailed,
+                            onRetryItems: () => ref.invalidate(catalogProvider),
+                          ),
+                        ],
                         gap,
                         InvoiceNotesSection(
                           controller: _draft,

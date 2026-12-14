@@ -118,7 +118,7 @@ class InvoiceSubmitSection extends StatelessWidget {
           else if (actions &&
               phase == SubmitPhase.editing &&
               !controller.canCreateAndPost)
-            _FooterReason(postNeedsPreviewText),
+            _FooterReason(controller.groupSaveBlock ?? postNeedsPreviewText),
           if (messages && phase == SubmitPhase.refused)
             EditorCallout(
               children: [

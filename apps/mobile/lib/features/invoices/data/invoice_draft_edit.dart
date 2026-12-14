@@ -3,6 +3,7 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/customers.dart';
@@ -179,6 +180,20 @@ DraftEditBlock? draftEditBlock(
   return null;
 }
 
+/// INV-20: [draftEditBlock] without the group-discount refusal. The phone
+/// now has the web's shared-bill form (`invoice_group_discount.dart`), so a
+/// draft with a group allocation opens like any other and a save sends the
+/// allocation's head count, computation and beneficiaries back. The INV-16
+/// rule above is kept as it was.
+DraftEditBlock? editorDraftBlock(
+  Map<Object?, Object?> json, {
+  required String companyId,
+  required int? branchId,
+}) {
+  final block = draftEditBlock(json, companyId: companyId, branchId: branchId);
+  return block == DraftEditBlock.groupDiscount ? null : block;
+}
+
 /// One saved line, as the editor shows it.
 class EditableLine {
   const EditableLine({
@@ -309,6 +324,7 @@ class EditableDraft {
     this.savedOscaPwdIdNo = '',
     this.proofs = const [],
     this.carry = const {},
+    this.groupDiscount,
   });
 
   final int id;
@@ -356,6 +372,10 @@ class EditableDraft {
   /// buyer email, send-on-post, cardholder signature), sent back unchanged
   /// so a save doesn't clear them.
   final Map<String, Object?> carry;
+
+  /// INV-20: the saved group discount (`groupDiscountAllocation`) as the
+  /// web's form loads it, or `null` when the draft has none.
+  final GroupDiscountDraft? groupDiscount;
 }
 
 /// Reads an eligible draft from `salesInvoices.get`. Check
@@ -391,6 +411,7 @@ EditableDraft parseEditableDraft(Object? json) {
   final allocation = json['withholdingTaxAllocation'];
   final terminalId = json['terminalId'];
   final scPwd = amount(json, 'scPwdDiscount');
+  final group = json['groupDiscountAllocation'];
   return EditableDraft(
     id: json['id'] as int,
     companyId: text(json, 'companyId'),
@@ -476,6 +497,7 @@ EditableDraft parseEditableDraft(Object? json) {
       if (text(json, 'cardholderSignature').trim().isNotEmpty)
         'cardholderSignature': text(json, 'cardholderSignature').trim(),
     },
+    groupDiscount: group is Map ? GroupDiscountDraft.fromSaved(group) : null,
   );
 }
 

@@ -3,11 +3,14 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
@@ -170,6 +173,13 @@ class InvoiceDraftController extends ChangeNotifier {
   BenefitReview? _benefitReview;
   bool _ordinaryReviewed = false;
 
+  // INV-20: the shared-bill group discount, the catalog's food items (for a
+  // saved draft's lines), and the day a saved group was reverified for.
+  GroupDiscountDraft _group = const GroupDiscountDraft();
+  Set<String>? _foodIds;
+  String? _groupReviewedFor;
+  String? _groupReviewKey;
+
   /// Nothing changed since [loadDraft]: the first preview's body is what
   /// was saved (its CWT split is only known once the server priced it).
   bool _pristine = false;
@@ -250,6 +260,128 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-16: the saved draft that was opened, or `null`.
   EditableDraft? get loadedDraft => _loaded;
 
+  /// INV-20: the group discount form, as typed.
+  GroupDiscountDraft get groupDiscount => _group;
+
+  /// INV-20: whether the lines' food classification is known: always for a
+  /// new invoice (each picked item carries it), and for a saved draft once
+  /// the catalog was read ([setFoodItemIds]).
+  bool get foodItemsKnown => _foodIds != null || _loaded == null;
+
+  /// INV-20: a line is a food or restaurant-meal item (the web's
+  /// `hasFoodLine`).
+  bool get hasFoodLine => _lines.any((line) => isFoodLine(line, _foodIds));
+
+  /// INV-20: the saved draft has a group discount prepared for another day
+  /// than today in Manila (the web's `needsGroupDiscountDateReview`).
+  bool get groupDateReviewRequired {
+    final loaded = _loaded;
+    return loaded != null &&
+        loaded.groupDiscount != null &&
+        loaded.transactionDate != _today();
+  }
+
+  /// INV-20: the group section is shown, as on the web: with a food line,
+  /// or while a saved group needs its date review (or, on the phone, waits
+  /// for the item list that tells its food lines).
+  bool get showsGroupDiscount =>
+      hasFoodLine || groupDateReviewRequired || groupWaitingForItems;
+
+  /// INV-20: the group fields are sent (a food line and at least one
+  /// complete beneficiary).
+  bool get groupSent => _groupPayload.isNotEmpty;
+
+  /// INV-20: the server's reasons about the group allocation. Its refusals
+  /// name a beneficiary or the statutory discount, so the server files them
+  /// under the benefit fields; with no single beneficiary entered they are
+  /// shown in the group section instead.
+  List<String> get groupErrors =>
+      groupSent && !_benefit.selected ? benefitErrors : const [];
+
+  /// INV-20: the group's line under the form once the server priced it: the
+  /// remarks and the server's statutory discount (the web's status line;
+  /// the phone shows the server's figure, never one of its own).
+  String? get groupStatus {
+    final remarks = groupRemarks;
+    final preview = _preview;
+    if (remarks == null || preview == null || previewStale) return null;
+    if (_phase != PreviewPhase.ready) return null;
+    final discount = [
+      for (final (label, value) in preview.totals)
+        if (label == 'SC/PWD discount') value,
+    ].firstOrNull;
+    if (discount == null) return remarks;
+    return '$remarks Statutory discount ${formatMoney(discount)}.';
+  }
+
+  /// INV-20: the group fields the request carries (empty for none).
+  Map<String, Object?> get _groupPayload =>
+      groupDiscountPayload(_group, hasFoodLine: hasFoodLine);
+
+  /// INV-20: the remarks the notes get, once the group is complete.
+  String? get groupRemarks =>
+      _groupPayload.isEmpty ? null : groupRemarksFor(_group);
+
+  /// INV-20: the Manila date the saved group was last reverified for.
+  String? get groupReviewedFor => _groupReviewedFor;
+
+  /// INV-20: the review was confirmed for today, for these entries.
+  bool get groupReviewedToday =>
+      _groupReviewedFor != null &&
+      _groupReviewedFor == _today() &&
+      _groupReviewKey == _groupReviewContext();
+
+  /// INV-20: "Reverify group discount for today" can be pressed: the
+  /// server priced the current entries with the group (the web asks for its
+  /// own allocation of them).
+  bool get canReverifyGroup =>
+      !locked &&
+      groupDateReviewRequired &&
+      _groupPayload.isNotEmpty &&
+      _group.ready &&
+      _phase == PreviewPhase.ready &&
+      _preview != null;
+
+  /// INV-20: a saved group discount waits for the catalog to tell its food
+  /// lines; nothing is previewed or saved until then.
+  bool get groupWaitingForItems => !foodItemsKnown && !_group.isEmpty;
+
+  /// INV-20: why the invoice can't be saved yet because of its group
+  /// discount, with the web's words, or `null`.
+  String? get groupSaveBlock {
+    if (groupWaitingForItems) return groupWaitingText;
+    if (groupDateReviewRequired && !groupReviewedToday) {
+      return groupDateReviewText;
+    }
+    if (_group.hasIncompleteRow) return groupIncompleteRowText;
+    if (_group.ready &&
+        _benefit.type.isNotEmpty &&
+        _benefit.idNo.trim().isNotEmpty) {
+      return groupAndSingleText;
+    }
+    return null;
+  }
+
+  String _today() => BusinessDate.todayInManila(_clock()).toIso();
+
+  /// What a group review is given for (the web's `groupReviewInputs`): the
+  /// buyer, the group, every line and the CWT.
+  String _groupReviewContext() => [
+    _buyer.customerId ?? '',
+    _group.key,
+    for (final line in _lines)
+      [
+        line.itemId,
+        line.label,
+        line.quantity.trim(),
+        line.unitPrice.trim(),
+        line.discountAmount.trim(),
+        line.taxConfigId ?? '',
+        line.vatInclusive,
+      ].join('|'),
+    _withholding.trim(),
+  ].join('\n');
+
   /// INV-18: the CWT amount typed for [taxType]'s class.
   String allocationFor(String taxType) => _allocation[taxType] ?? '';
 
@@ -325,7 +457,10 @@ class InvoiceDraftController extends ChangeNotifier {
   /// Whether the server is asked: a buyer name, at least one line and a
   /// concrete branch.
   bool get canPreview =>
-      !_recorded &&
+      // INV-20: a kept recorded draft is previewed only for its group
+      // discount, which can still change (as on the web).
+      (!_recorded || _groupPayload.isNotEmpty) &&
+      !groupWaitingForItems &&
       _buyer.name.trim().isNotEmpty &&
       _lines.isNotEmpty &&
       _workspace?.branchId != null;
@@ -340,7 +475,8 @@ class InvoiceDraftController extends ChangeNotifier {
       _benefit.selected ||
       _saleType != SaleType.cash ||
       _dueDate.isNotEmpty ||
-      _terms.trim().isNotEmpty;
+      _terms.trim().isNotEmpty ||
+      !_group.isEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
   List<String> lineFieldErrors(int index, String field) => [
@@ -706,6 +842,73 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// INV-20: the head count, as typed.
+  void setGroupHeadCount(String headCount) {
+    if (locked || _group.headCount == headCount) return;
+    _group = _group.copyWith(headCount: headCount);
+    _changed();
+  }
+
+  /// INV-20: how the shared bill is split.
+  void setGroupMode(GroupDiscountMode mode) {
+    if (locked || _group.mode == mode) return;
+    _group = _group.copyWith(mode: mode);
+    _changed();
+  }
+
+  /// INV-20: "Add beneficiary": an empty row.
+  void addGroupBeneficiary() {
+    if (locked) return;
+    _group = _group.copyWith(
+      rows: [..._group.rows, const GroupBeneficiaryRow()],
+    );
+    _changed();
+  }
+
+  /// INV-20: "Remove beneficiary".
+  void removeGroupBeneficiary(int index) {
+    if (locked || index < 0 || index >= _group.rows.length) return;
+    _group = _group.copyWith(rows: [..._group.rows]..removeAt(index));
+    _changed();
+  }
+
+  /// INV-20: beneficiary [index] as typed.
+  void setGroupBeneficiary(int index, GroupBeneficiaryRow row) {
+    if (locked || index < 0 || index >= _group.rows.length) return;
+    _group = _group.copyWith(rows: [..._group.rows]..[index] = row);
+    _changed();
+  }
+
+  /// INV-20: "Reverify group discount for today": confirms the saved group
+  /// for today's Manila date. Any later change to the buyer, group, lines
+  /// or CWT asks for it again.
+  void reverifyGroupForToday() {
+    if (!canReverifyGroup) return;
+    _groupReviewedFor = _today();
+    _groupReviewKey = _groupReviewContext();
+    _changed();
+  }
+
+  /// INV-20: the catalog's food items ([isFoodItem]), once read, or `null`
+  /// while it isn't. Without a food line the group is cleared, as the web
+  /// clears it.
+  void setFoodItemIds(Set<String>? ids) {
+    final current = _foodIds;
+    if (current == null ? ids == null : setEquals(current, ids)) return;
+    _foodIds = ids;
+    final pristine = _pristine && _recordId != null;
+    final hadGroup = !_group.isEmpty;
+    _changed();
+    if (pristine && (!hadGroup || !_group.isEmpty)) {
+      // Knowing the food lines changed nothing that was saved.
+      _pristine = true;
+      final body = _draftBody();
+      if (body != null) _savedFingerprint = _fingerprint(body);
+      _setDirty(hasUnsavedEdits);
+      notifyListeners();
+    }
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -728,6 +931,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _clearBenefit();
     _clearCharge();
     _clearEdit();
+    _foodIds = null;
     _fromOcr.clear();
     _preview = null;
     _errors = const [];
@@ -739,6 +943,9 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void _clearEdit() {
+    _group = const GroupDiscountDraft();
+    _groupReviewedFor = null;
+    _groupReviewKey = null;
     _documentType = InvoiceDocumentType.salesInvoice;
     _documentTypeChosen = false;
     _numbered = false;
@@ -768,6 +975,10 @@ class InvoiceDraftController extends ChangeNotifier {
   void _changed() {
     _pristine = false;
     _checkReverify();
+    // INV-20: no food line, no group discount (the web's effect).
+    if (foodItemsKnown && !hasFoodLine && !_group.isEmpty) {
+      _group = const GroupDiscountDraft();
+    }
     if (_submit == SubmitPhase.refused ||
         _submit == SubmitPhase.denied ||
         _submit == SubmitPhase.saved) {
@@ -846,23 +1057,41 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   /// The preview and create body for what the editor holds now.
-  Map<String, Object?> _body(String companyId, int branchId) => previewBody(
-    companyId: companyId,
-    branchId: branchId,
-    buyer: _buyer,
-    lines: _lines,
-    notes: _notes,
-    now: _clock(),
-    saleType: effectiveSaleType,
-    dueDate: _dueDate,
-    terms: _terms,
-    withholdingTax: _withholding,
-    benefit: _recorded
-        ? const {}
-        : benefitPayload(_benefit, lineStatutoryCodes(_lines)),
-    documentType: _documentType.wire,
-    withholdingTaxAllocation: withholdingAllocation.allocation,
-  );
+  ///
+  /// INV-20: with a group discount, the web's group fields, its remarks in
+  /// the notes, the date review when one was confirmed, and no single
+  /// beneficiary verification while the group is ready.
+  Map<String, Object?> _body(String companyId, int branchId) {
+    final group = _groupPayload;
+    final benefit = _recorded
+        ? const <String, Object?>{}
+        : benefitPayload(_benefit, lineStatutoryCodes(_lines));
+    return previewBody(
+      companyId: companyId,
+      branchId: branchId,
+      buyer: _buyer,
+      lines: _lines,
+      notes: notesWithGroupRemarks(_notes, groupRemarks),
+      now: _clock(),
+      saleType: effectiveSaleType,
+      dueDate: _dueDate,
+      terms: _terms,
+      withholdingTax: _withholding,
+      benefit: _group.ready
+          ? {
+              for (final entry in benefit.entries)
+                if (entry.key != 'statutoryBenefitVerification')
+                  entry.key: entry.value,
+            }
+          : benefit,
+      documentType: _documentType.wire,
+      withholdingTaxAllocation: withholdingAllocation.allocation,
+    )..addAll({
+      if (groupDateReviewRequired && groupReviewedToday)
+        'groupDiscountReviewedForDate': _groupReviewedFor,
+      ...group,
+    });
+  }
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
 
@@ -905,7 +1134,8 @@ class InvoiceDraftController extends ChangeNotifier {
       canPreview &&
       _phase == PreviewPhase.ready &&
       _preview != null &&
-      withholdingAllocation.error == null;
+      withholdingAllocation.error == null &&
+      groupSaveBlock == null;
 
   /// Saves the operation (UUID and payload) on the phone, then sends it once
   /// with that UUID as its `Idempotency-Key` (AC1).
@@ -1202,6 +1432,7 @@ class InvoiceDraftController extends ChangeNotifier {
       !locked &&
       !needsOrdinaryReview &&
       withholdingAllocation.error == null &&
+      groupSaveBlock == null &&
       (_recorded
           ? _lines.isNotEmpty && _workspace?.branchId != null
           : canPreview && _phase == PreviewPhase.ready && _preview != null);
@@ -1245,6 +1476,8 @@ class InvoiceDraftController extends ChangeNotifier {
     _recorded = draft.recordedBenefit;
     _clearBenefit();
     _benefit = draft.benefit;
+    // INV-20: the saved group discount, as the web's form loads it.
+    _group = draft.groupDiscount ?? const GroupDiscountDraft();
     if (!_recorded && _benefit.anyVerified) {
       // Verified for the saved entries on the saved day (INV-10 AC3).
       _verifiedKey = _benefitContext();

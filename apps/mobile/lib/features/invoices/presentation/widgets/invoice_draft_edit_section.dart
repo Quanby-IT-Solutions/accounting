@@ -135,7 +135,7 @@ class InvoiceDraftEditSection extends StatelessWidget {
               !sending &&
               phase != SubmitPhase.unknown &&
               !controller.canSaveAndPost)
-            _reason(editNeedsPreviewText, helper)
+            _reason(controller.groupSaveBlock ?? editNeedsPreviewText, helper)
           else if (actions && controller.hasUnsavedEdits && !sending)
             _reason(unsavedEditsText, helper),
           if (messages && phase == SubmitPhase.refused)

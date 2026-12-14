@@ -1,4 +1,4 @@
-# Draft parity with the web (INV-16 to INV-19)
+# Draft parity with the web (INV-16 to INV-20)
 
 Owner decision (2026-12-14): the phone edits and posts every draft the web
 can, with the web's rules. Nothing here exists only on the phone.
@@ -70,8 +70,51 @@ draft a blank split clears the saved one (`null`).
 
 See `historical-records.md`.
 
+## INV-20: group (shared-bill) discount
+
+The web's **Shared-bill statutory discount** (RMC 38-2012) is in the editor,
+after the statutory benefit, shown as on the web: when a line is a food item
+(the catalog's `isFood`), or while a saved group needs its date review.
+
+- **Form.** Computation (By number of persons, Exclusive items / most
+  expensive meal, Separate invoice per beneficiary), Head count, and per
+  beneficiary Category (Senior Citizen, PWD, NAAC, Solo Parent, MOV awardee,
+  MOV dependent), Name, ID no., Signature and Exclusive share, with Remove
+  beneficiary and Add beneficiary. Words and help text are the web's
+  (`invoice_group_discount.dart`, `invoice_group_discount_section.dart`).
+- **Payload.** The web's: `groupHeadCount`, `groupDiscountMode` and
+  `groupBeneficiaries` only with a food line and at least one complete row
+  (category, name, ID); unfinished rows left out; `exclusiveShare` only in
+  exclusive-items mode, as the JSON number the contract takes
+  (`z.number()`, the web's `Number(text)`). While the group is ready, no
+  single-beneficiary verification is sent. The remarks
+  (`groupDiscountRemarks`, ported word for word) are added to the notes on
+  their own line unless already there.
+- **Opening a saved group.** `editorDraftBlock` lets it open (the INV-16
+  `draftEditBlock` still names `groupDiscount`, kept for its tests). The form
+  loads as the web's `buildFormFromInvoice` (head count, mode, each
+  allocation's category, name, ID, signature and saved share). A saved line
+  has no food flag, so the editor reads the catalog; until it has, nothing
+  is previewed or saved ("Loading the item list…", with Try again if it
+  failed). Knowing the food lines leaves the draft unchanged (not dirty).
+  Without a food line the group is cleared, as the web clears it.
+- **Refusals (the web's words).** An unfinished row; a group and one
+  verified beneficiary together; a group prepared for another Manila day
+  until **Reverify group discount for today** (offered once the server
+  priced the current entries) — the body then carries
+  `groupDiscountReviewedForDate`, and any change to the buyer, group, lines
+  or CWT asks again. The server's allocation refusals (filed under the
+  benefit fields) show in the group section.
+- **Figures.** The server allocates and prices the group in the totals
+  preview; the phone shows the remarks and the preview's statutory discount,
+  digit for digit. Difference from the web: the web also shows "Amount due
+  for the qualified shares" from its own client calculation; the preview
+  does not return that figure, so the phone leaves it out rather than
+  compute money (P05).
+- **New invoices** take a group the same way once a food item is picked.
+
 ## Tests
 
 `test/inv16_draft_full_edit_test.dart`, `test/inv17_document_type_test.dart`,
 `test/inv18_withholding_allocation_test.dart`,
-`test/inv19_historical_edit_test.dart`.
+`test/inv19_historical_edit_test.dart`, `test/inv20_group_discount_test.dart`.
