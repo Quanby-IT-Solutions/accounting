@@ -256,6 +256,16 @@ const shellDestinations = <Destination>[
     visible: _clientWorkspaces,
     ticket: 'RON-320',
   ),
+  // RON-321: onboarding reviewers only, as on the web.
+  Destination(
+    id: 'onboarding-applications',
+    label: 'Onboarding Applications',
+    icon: LucideIcons.userCheck,
+    path: '/more/onboarding-applications',
+    group: DestinationGroup.setup,
+    visible: _onboardingApplications,
+    ticket: 'RON-321',
+  ),
   // More → offline and downtime.
   Destination(
     id: 'offline-queue',
@@ -403,6 +413,7 @@ bool _account(Access a) => a.can(Capability.accountProfileManage);
 bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
 bool _clientWorkspaces(Access a) =>
     a.facts.isPlatformAdmin || a.facts.isFirmAdmin;
+bool _onboardingApplications(Access a) => a.facts.canReviewOnboarding;
 // The web opens Support and Service Notices in any company workspace.
 bool _companyWorkspace(Access a) => a.facts.hasWorkspace;
 

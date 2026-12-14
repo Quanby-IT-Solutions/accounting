@@ -336,6 +336,8 @@ void main() {
           WriteOperation.clientDelete,
           WriteOperation.clientMemberSave,
           WriteOperation.clientMemberRemove,
+          // RON-321 (approved append).
+          WriteOperation.onboardingDecide,
         ]);
       },
     );

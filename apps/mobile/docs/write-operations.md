@@ -90,6 +90,7 @@ and a changed body with the same key is refused with 409.
 | `client.delete` | `DELETE /client-workspaces/{id}` | `{confirmationName}` | as above | **No**. Online only, never queued or resent; no replay test has run. A lost answer is shown and the list re-read; the same request again keeps its key | none | RON-320 |
 | `client.memberSave` | `POST /client-workspaces/{id}/members` | `{userId, role}` | as above | **No**. Online only, never queued or resent; no replay test has run. A lost answer is shown and the list re-read; the same request again keeps its key | none | RON-320 |
 | `client.memberRemove` | `DELETE /client-workspaces/{id}/members/{userId}` | none | as above | **No**. Online only, never queued or resent; no replay test has run. A lost answer is shown and the list re-read; the same request again keeps its key | none | RON-320 |
+| `onboarding.decide` | `POST /onboarding/review/{userId}/decision` | `{version, decision, note?}` | one per intent, kept while unknown | **No**. Online only; the application version stops a second decision (409). A lost answer is shown with Refresh | none | RON-321 |
 
 ### Account security writes (ACC-7)
 

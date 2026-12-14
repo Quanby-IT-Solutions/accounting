@@ -262,7 +262,13 @@ enum WriteOperation {
   clientStatus('client.status', replaySafe: false),
   clientDelete('client.delete', replaySafe: false),
   clientMemberSave('client.memberSave', replaySafe: false),
-  clientMemberRemove('client.memberRemove', replaySafe: false);
+  clientMemberRemove('client.memberRemove', replaySafe: false),
+
+  /// RON-321: approves an onboarding application or asks for corrections
+  /// (`POST /onboarding/review/{userId}/decision`). Online only, never resent
+  /// automatically: the application's `version` stops a second decision
+  /// (409), and after a lost answer the reviewer refreshes first.
+  onboardingDecide('onboarding.decide', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
