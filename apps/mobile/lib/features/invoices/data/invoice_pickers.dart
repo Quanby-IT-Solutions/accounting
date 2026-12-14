@@ -1,3 +1,4 @@
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -37,17 +38,37 @@ List<Customer> searchCustomers(List<Customer> pickable, String query) {
 
 /// The items the picker offers: SET-8's [sellableItems] (active, and of a
 /// type the issuing scope allows), narrowed by [query] (name, SKU or
-/// barcode, any case).
-List<CatalogItem> searchItems(Catalog catalog, String query) {
+/// barcode, any case). INV-17: with a [documentType], only the items that
+/// type takes ([itemMatchesDocumentType]), as the web's picker offers them.
+List<CatalogItem> searchItems(
+  Catalog catalog,
+  String query, {
+  InvoiceDocumentType? documentType,
+}) {
   final q = query.trim().toLowerCase();
   return [
     for (final item in sellableItems(catalog))
-      if (q.isEmpty ||
-          item.name.toLowerCase().contains(q) ||
-          item.sku.toLowerCase().contains(q) ||
-          item.barcode.toLowerCase().contains(q))
+      if ((documentType == null ||
+              itemMatchesDocumentType(item, documentType)) &&
+          (q.isEmpty ||
+              item.name.toLowerCase().contains(q) ||
+              item.sku.toLowerCase().contains(q) ||
+              item.barcode.toLowerCase().contains(q)))
         item,
   ];
+}
+
+/// INV-17: the type the item picker filters by: the one picked, or, before
+/// any was, the company's default once its issuing scope is known; `null`
+/// (no filter) while it isn't.
+InvoiceDocumentType? pickerDocumentType(
+  Catalog catalog, {
+  required InvoiceDocumentType current,
+  required bool chosen,
+}) {
+  if (chosen) return current;
+  if (catalog.issuingScope.isEmpty) return null;
+  return defaultDocumentType(catalog.issuingScope);
 }
 
 /// How an item reads in the picker and on a line: SKU and the unit price
@@ -114,6 +135,7 @@ class LinePick {
     this.taxConfigId,
     this.discountAmount = '',
     this.vatInclusive = true,
+    this.carry = const {},
   }) : _unitPrice = unitPrice;
 
   /// A typed line that is not a catalog item. Nothing is saved to the
@@ -147,6 +169,11 @@ class LinePick {
   /// INV-9: whether the unit price includes VAT (a new line does).
   final bool vatInclusive;
 
+  /// INV-16: facts of a saved line the phone does not show (for example
+  /// `excludeFromStatutoryBenefit`), sent back as saved so a save can't drop
+  /// them. Empty for a new line.
+  final Map<String, Object?> carry;
+
   /// The unit price as typed; a new line starts at the item's saved price.
   String get unitPrice => _unitPrice ?? item.unitPrice;
 
@@ -170,6 +197,7 @@ class LinePick {
     taxConfigId: taxConfigId != null ? taxConfigId() : this.taxConfigId,
     discountAmount: discountAmount ?? this.discountAmount,
     vatInclusive: vatInclusive ?? this.vatInclusive,
+    carry: carry,
   );
 
   LinePick withQuantity(String value) => _copy(quantity: value);

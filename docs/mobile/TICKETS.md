@@ -110,6 +110,10 @@ Create the issues with the ported script:
 73. CRD-7 Download a posted credit memo's JSON
 
 **Parity round 2 (2026-12-14):** owner decision: port only what the web already implements; platform-administration actions stay on the web.
+74. INV-16 Edit and post every draft the web can
+75. INV-17 Choose the invoice type
+76. INV-18 Split withholding across tax classes
+77. INV-19 Edit a saved historical record
 78. SET-11 Mark a catalog item as food
 79. SET-12 Choose the VAT-exempt and zero-rated invoice layouts
 80. SET-13 Edit the loose-leaf permit printed in the invoice footer
@@ -1457,6 +1461,148 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 INV-2
+
+---
+
+**Title:** [INV-16] Edit and post every draft the web can
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): mobile gets parity with the web, only for features the web has. INV-8 opens only cash sales invoices with catalog lines and no adjustments; the web edits every draft of the workspace (charge sales, terms, line discounts and tax codes, free-text lines, withholding, statutory benefits), posts a complete draft from its page (`canPost`), and filters the register by "Incomplete drafts" and "Submitted".
+
+**User story:**
+As a user with `invoice.post.write` permission, I want to edit and post any draft the web can from the phone so that I don't need the web to finish one.
+
+**Acceptance criteria:**
+- *Given* a draft of the current company and branch that is not historical, paper, offline or a group discount, *when* I open Edit, *then* the create editor opens with every saved fact: sale type, due date, terms, invoice type, withholding and its split, statutory benefit, each line's tax code, discount and VAT-inclusive flag, and free-text lines.
+- *Given* an edited draft, *when* I save, *then* the update body carries back every loaded fact, including those the editor doesn't show (terminal, business style, buyer email, send-on-post flag, cardholder signature, line benefit exclusion), and names the statutory benefit verification and withholding split as the web does.
+- *Given* a draft with a recorded SC/PWD benefit, *when* it opens, *then* buyer, lines, tax and benefit are locked and a save keeps the recorded benefit; "Reverify / Recalculate benefits" or "Review without statutory benefits" unlocks it, restoring each line's original tax and discount, and review without needs the ordinary-inputs confirmation and sends `statutoryBenefitClearConfirmed`.
+- *Given* a draft's detail, *when* the web's `canPost` holds and I have `invoice.post.write`, *then* "Post invoice" is offered with a confirmation; otherwise the detail lists the missing fields with the web's words.
+- *Given* a post, *when* it is sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key` (`invoice.post`, not replay-safe); a lost answer shows Outcome unknown and Try again resends the same key and payload.
+- *Given* the register, *when* I filter by "Incomplete drafts" or "Submitted", *then* the server is asked for drafts or posted invoices and the rows are narrowed like the web (review finds fields missing; `paymentStatus` unpaid).
+- *Given* a user without the grant, *when* forcing an update or post, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The editor's edit mode for every eligible draft; recorded-benefit review; Post from the detail; the two register filters.
+
+**Out of scope:**
+- Group discount drafts (no group discount form on the phone); historical drafts (INV-19); offline drafts (OFF-3).
+
+**Technical notes:**
+- `salesInvoices.get`, `update`, `post`; `draftEditBlock`, `incompleteDraftFields`, `draftPostAllowed` (ports of the web's rules). INV-8's `draftEditBlockOf` is kept unchanged for its tests.
+- Write register: `invoice.update`, `invoice.post` (existing rows).
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`, `invoice-draft-edit.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-8, INV-9, INV-10, INV-11
+
+---
+
+**Title:** [INV-17] Choose the invoice type
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web lets a user pick Sales Invoice, Service Invoice or Commercial Invoice, limited by the company's issuing scope, and shows the original's type on a historical record.
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to choose the invoice type so that the invoice prints the right title.
+
+**Acceptance criteria:**
+- *Given* the editor, *when* I open Invoice type, *then* only the types the company's issuing scope allows are offered (`goods_only`: sales and commercial; `services_only`: service; `goods_and_services`: all) with the web's help text.
+- *Given* a type, *when* I pick items, *then* a service invoice offers services and fees and the others products and fees; changing the type turns lines the new type doesn't take into free-text lines with the same description and price.
+- *Given* a numbered draft or a recorded benefit, *when* the editor opens, *then* the type is shown locked with the reason.
+- *Given* a historical record, *when* its evidence is an original invoice, *then* the type can be picked; for a ledger extract it shows "Unconfirmed" with the web's text.
+- *Given* the preview, save and post, *when* they are sent, *then* `documentType` carries the type; the server refuses a type outside the scope.
+
+**In scope:**
+- The type row and sheet in the editor and historical form; item filtering.
+
+**Out of scope:**
+- Changing the company's issuing scope (setup).
+
+**Technical notes:**
+- Scope from `/workspace-data/products-services` (`issuingScope`), read only when the sheet or item picker opens.
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-5, INV-14
+
+---
+
+**Title:** [INV-18] Split withholding across tax classes
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. On an invoice whose lines span two or more tax classes, the web lets the user say how much of the withholding tax falls on each class (`withholdingTaxAllocation`).
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to split the withholding tax across tax classes so that the 2307 figures match the buyer's.
+
+**Acceptance criteria:**
+- *Given* a VAT seller's invoice with withholding and priced lines in two or more classes, *when* the server preview returns, *then* "Withholding by tax class" shows one field per class.
+- *Given* the amounts, *when* one is outside its class's sales net of VAT and discounts, or they don't add up to the withholding, *then* the web's message is shown and the invoice can't be saved or posted.
+- *Given* a valid split, *when* the preview, save or post is sent, *then* `withholdingTaxAllocation` carries two-place strings; left blank nothing is sent, and on an edited draft a blank split clears the saved one.
+- *Given* the amounts, *when* they are checked, *then* the sums use exact cents, never a `double` (P05).
+
+**In scope:**
+- The split fields and their validation in the editor.
+
+**Out of scope:**
+- Any change to how the server computes withholding.
+
+**Technical notes:**
+- Port of the web's `resolveInvoiceWithholdingAllocation` (`invoice_withholding.dart`).
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-10
+
+---
+
+**Title:** [INV-19] Edit a saved historical record
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web opens a saved historical draft in its historical form and saves changes to the same record; INV-14 only creates one.
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to correct a saved historical record so that its evidence matches the source.
+
+**Acceptance criteria:**
+- *Given* a historical draft of the current company, *when* its detail opens, *then* "Edit historical record" opens `/invoices/historical/:id/edit` with the record read fresh.
+- *Given* any other record, *when* the route is forced, *then* it says why it can't be edited and sends nothing.
+- *Given* the form, *when* nothing changed, *then* Save changes is disabled; after a change it sends `salesInvoices.update` with the INV-14 body plus `id`, `terminalId` and `customerId`.
+- *Given* the save, *when* it is sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key` (`invoice.update`, not replay-safe); a lost answer shows Outcome unknown and Try again resends the same key and payload.
+- *Given* a user without the grant, *when* forcing a save, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The edit route and form; the detail action.
+
+**Out of scope:**
+- Evidence confirmation (no web feature for it in this flow); offline capture.
+
+**Technical notes:**
+- `GET`/`PATCH /sales-invoice-official-receipt/invoices/{id}`; `historicalEditBlock`, `parseHistoricalDraft`, `historicalUpdateBody`.
+- Docs: `apps/mobile/docs/historical-records.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-14
 
 ---
 

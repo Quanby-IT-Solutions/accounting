@@ -6,6 +6,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
@@ -18,6 +19,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_edit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
@@ -26,6 +28,8 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.da
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -88,6 +92,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   /// P7-1: entries applied from [_lastScan], for the summary under Scan.
   int _appliedFields = 0;
 
+  /// INV-17: the company's issuing scope, once the item picker read it.
+  String? _issuingScope;
+
   @override
   void initState() {
     super.initState();
@@ -120,6 +127,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     final draft = widget.draft;
     if (draft != null) {
       _notes.text = draft.notes;
+      // INV-16: the saved CWT and terms show in their fields.
+      _withholding.text = draft.withholdingTax;
+      _terms.text = draft.terms;
+      // The saved treatments show by name once the options are loaded.
+      _taxesWanted =
+          draft.recordedBenefit ||
+          draft.lines.any((line) => line.taxConfigId != null);
       _draft.loadDraft(draft, widget.draftBuyer ?? BuyerPick.empty);
     }
   }
@@ -190,8 +204,21 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   }
 
   Future<void> _pickItem() async {
-    final picked = await pickItem(context, ref);
+    final picked = await pickItem(
+      context,
+      ref,
+      documentType: _draft.documentType,
+      documentTypeChosen: _draft.documentTypeChosen,
+      // Kept, not applied: the picker is still being built.
+      onIssuingScope: (scope) => _issuingScope = scope,
+    );
     if (picked == null || !mounted) return;
+    // INV-17: a new invoice starts as the company's default type (a
+    // service invoice for a services-only company), as the web's does.
+    final scope = _issuingScope;
+    if (scope != null) {
+      _draft.startWithDocumentType(defaultDocumentType(scope));
+    }
     // INV-9: start from the treatment the item's tax code names, when the
     // seller may use it.
     // The treatments load on the first item, not on open: opening the editor
@@ -223,6 +250,54 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final tax = defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType));
     if (tax != null) _draft.setLineTax(index, tax);
+  }
+
+  /// INV-17: Change type. The types come from the company's issuing scope
+  /// (read with the catalog); lines whose item the new type doesn't take
+  /// become free-text lines, as on the web.
+  Future<void> _changeDocumentType() async {
+    final workspace = ref.read(currentWorkspaceProvider);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final Catalog catalog;
+    try {
+      catalog = await ref.read(catalogProvider.future);
+    } on Object {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The invoice types could not be loaded. Check the connection '
+            'and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!mounted ||
+        !sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) {
+      return;
+    }
+    _issuingScope = catalog.issuingScope;
+    final allowed = catalog.issuingScope.isEmpty
+        ? InvoiceDocumentType.values
+        : allowedDocumentTypes(catalog.issuingScope);
+    final picked = await showDocumentTypeSheet(
+      context,
+      allowed: allowed,
+      current: _draft.documentType,
+    );
+    if (picked == null ||
+        !mounted ||
+        !sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) {
+      return;
+    }
+    final items = {for (final item in catalog.items) item.id: item};
+    _draft.setDocumentType(
+      picked,
+      keepLine: (line) {
+        final item = items[line.itemId];
+        return item == null || itemMatchesDocumentType(item, picked);
+      },
+    );
   }
 
   /// INV-11 AC1: a typed line; no catalog record is made.
@@ -360,6 +435,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
         // UIUX-P5: 16 here plus the group label's own 8 puts 24 between
         // groups.
         const gap = SizedBox(height: AppSpacing.s16);
+        // INV-16: a kept recorded benefit fixes the lines, buyer, taxes and
+        // benefit until it is reviewed.
+        final kept = _draft.recordedBenefitKept;
+        Widget keep(Widget child) => kept
+            ? IgnorePointer(child: Opacity(opacity: 0.6, child: child))
+            : child;
+        final recorded = _draft.loadedDraft?.recordedBenefit ?? false;
         // P7-2: Back and ← ask before entries (typed, picked or applied from
         // a scan) are thrown away. An untouched editor leaves silently, and
         // a saved or posted one is no longer dirty.
@@ -406,40 +488,69 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                           onReview: _review,
                         ),
                         const SizedBox(height: AppSpacing.s8),
-                        InvoiceBuyerSection(
-                          controller: _draft,
-                          nameController: _buyerName,
-                          onPickCustomer: _pickCustomer,
+                        keep(
+                          InvoiceBuyerSection(
+                            controller: _draft,
+                            nameController: _buyerName,
+                            onPickCustomer: _pickCustomer,
+                          ),
                         ),
                         gap,
                         InvoiceSaleSection(
                           controller: _draft,
                           termsController: _terms,
                           onPickDueDate: _pickDueDate,
+                          documentType: InvoiceDocumentTypeTile(
+                            type: _draft.documentType,
+                            onChange: _changeDocumentType,
+                            lockedReason: _draft.recordedBenefitKept
+                                ? documentTypeRecordedText
+                                : (_draft.documentTypeLocked
+                                      ? documentTypeNumberedText
+                                      : null),
+                          ),
                         ),
                         gap,
-                        InvoiceLinesSection(
-                          controller: _draft,
-                          onAddItem: _pickItem,
-                          onAddFreeText: _addFreeText,
-                          // AC3: hidden without `setup.catalog.manage`.
-                          onCreateItem: canCreateItemInline(access)
-                              ? _createItem
-                              : null,
+                        keep(
+                          InvoiceLinesSection(
+                            controller: _draft,
+                            onAddItem: _pickItem,
+                            onAddFreeText: _addFreeText,
+                            // AC3: hidden without `setup.catalog.manage`.
+                            onCreateItem: canCreateItemInline(access)
+                                ? _createItem
+                                : null,
+                          ),
                         ),
                         gap,
-                        InvoiceTaxReviewSection(
-                          controller: _draft,
-                          withholdingController: _withholding,
-                          taxOptions: taxes.value,
-                          sellerVatRegistrationType: _sellerType,
-                          loading: taxes.isLoading && !taxes.hasValue,
-                          failed: taxes.hasError && !taxes.hasValue,
-                          onRetry: () =>
-                              ref.invalidate(invoiceTaxOptionsProvider),
+                        keep(
+                          InvoiceTaxReviewSection(
+                            controller: _draft,
+                            withholdingController: _withholding,
+                            taxOptions: taxes.value,
+                            sellerVatRegistrationType: _sellerType,
+                            loading: taxes.isLoading && !taxes.hasValue,
+                            failed: taxes.hasError && !taxes.hasValue,
+                            onRetry: () =>
+                                ref.invalidate(invoiceTaxOptionsProvider),
+                          ),
                         ),
+                        if (recorded) ...[
+                          gap,
+                          InvoiceRecordedBenefitCard(
+                            controller: _draft,
+                            taxOptions: taxes.value,
+                            onNeedTaxOptions: () {
+                              if (!_taxesWanted) {
+                                setState(() => _taxesWanted = true);
+                              } else {
+                                ref.invalidate(invoiceTaxOptionsProvider);
+                              }
+                            },
+                          ),
+                        ],
                         gap,
-                        InvoiceBenefitSection(controller: _draft),
+                        keep(InvoiceBenefitSection(controller: _draft)),
                         gap,
                         InvoiceNotesSection(
                           controller: _draft,

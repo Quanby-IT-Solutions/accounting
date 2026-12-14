@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobile/features/invoices/data/historical_record.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -67,10 +70,33 @@ class HistoricalRecordController extends ChangeNotifier {
     required Future<HistoricalRecord> Function(int id) post,
     this.onDirtyChanged,
     this.onRegisterStale,
+    Future<HistoricalRecord> Function(
+      int id,
+      Map<String, Object?> body,
+      String key,
+    )?
+    update,
   }) : _workspace = workspace,
        _save = save,
        _records = records,
-       _post = post;
+       _post = post,
+       _update = update;
+
+  final Future<HistoricalRecord> Function(
+    int id,
+    Map<String, Object?> body,
+    String key,
+  )?
+  _update;
+
+  // INV-19: the saved record this form edits, as the server sent it, and
+  // what its body was when loaded.
+  int? _recordId;
+  Map<Object?, Object?> _loadedJson = const {};
+  String? _loadedBody;
+
+  /// INV-19: the saved record being edited, or `null` for a new one.
+  int? get recordId => _recordId;
 
   final Future<HistoricalRecord> Function(Map<String, Object?> body, String key)
   _save;
@@ -124,7 +150,41 @@ class HistoricalRecordController extends ChangeNotifier {
       _phase == HistoricalSavePhase.saved;
 
   bool get canSave =>
-      !locked && missing.isEmpty && _workspace?.branchId != null;
+      !locked &&
+      missing.isEmpty &&
+      _workspace?.branchId != null &&
+      (_recordId == null || (_update != null && _changedSinceLoad));
+
+  String _bodyText() => jsonEncode(
+    historicalSaveBody(
+      companyId: _workspace?.companyId ?? '',
+      branchId: _workspace?.branchId ?? 0,
+      draft: _draft,
+    ),
+  );
+
+  bool get _changedSinceLoad => _bodyText() != _loadedBody;
+
+  /// INV-19: opens the saved historical draft [json] (record [id]) for
+  /// editing. Saving then updates the same record.
+  void loadRecord(int id, Map<Object?, Object?> json) {
+    _draft = parseHistoricalDraft(json);
+    _lineKeys
+      ..clear()
+      ..addAll([for (var i = 0; i < _draft.lines.length; i++) _nextLineKey++]);
+    _recordId = id;
+    _loadedJson = json;
+    _loadedBody = _bodyText();
+    _phase = HistoricalSavePhase.editing;
+    _reasons = const [];
+    _operation = null;
+    _operationContext = null;
+    _saved = null;
+    _postPhase = HistoricalPostPhase.idle;
+    _postReason = null;
+    _setDirty(false);
+    notifyListeners();
+  }
 
   bool get _hasInput =>
       _draft.customerName.trim().isNotEmpty ||
@@ -147,7 +207,7 @@ class HistoricalRecordController extends ChangeNotifier {
       _phase = HistoricalSavePhase.editing;
       _reasons = const [];
     }
-    _setDirty(_hasInput);
+    _setDirty(_recordId == null ? _hasInput : _changedSinceLoad);
     notifyListeners();
   }
 
@@ -162,6 +222,7 @@ class HistoricalRecordController extends ChangeNotifier {
     HistoricalSellerVat? Function()? sellerVat,
     String? notes,
     List<HistoricalLine>? lines,
+    InvoiceDocumentType? documentType,
   }) => HistoricalDraft(
     customerName: customerName ?? _draft.customerName,
     customerTin: customerTin ?? _draft.customerTin,
@@ -173,6 +234,7 @@ class HistoricalRecordController extends ChangeNotifier {
     sellerVat: sellerVat != null ? sellerVat() : _draft.sellerVat,
     notes: notes ?? _draft.notes,
     lines: lines ?? _draft.lines,
+    documentType: documentType ?? _draft.documentType,
   );
 
   void setCustomerName(String value) => _edit(_with(customerName: value));
@@ -187,6 +249,10 @@ class HistoricalRecordController extends ChangeNotifier {
   void setSellerVat(HistoricalSellerVat? value) =>
       _edit(_with(sellerVat: () => value));
   void setNotes(String value) => _edit(_with(notes: value));
+
+  /// INV-17: the original's invoice type.
+  void setDocumentType(InvoiceDocumentType value) =>
+      _edit(_with(documentType: value));
 
   void addLine() {
     if (locked) return;
@@ -211,11 +277,15 @@ class HistoricalRecordController extends ChangeNotifier {
     final workspace = _workspace;
     final branchId = workspace?.branchId;
     if (!canSave || workspace == null || branchId == null) return;
-    final body = historicalSaveBody(
+    final created = historicalSaveBody(
       companyId: workspace.companyId,
       branchId: branchId,
       draft: _draft,
     );
+    final id = _recordId;
+    final body = id == null
+        ? created
+        : historicalUpdateBody(id: id, body: created, json: _loadedJson);
     _phase = HistoricalSavePhase.saving;
     _reasons = const [];
     notifyListeners();
@@ -224,7 +294,9 @@ class HistoricalRecordController extends ChangeNotifier {
     try {
       operation = await _records().begin(
         context,
-        operation: WriteOperation.invoiceCreate,
+        operation: id == null
+            ? WriteOperation.invoiceCreate
+            : WriteOperation.invoiceUpdate,
         payload: body,
       );
     } catch (_) {
@@ -287,7 +359,14 @@ class HistoricalRecordController extends ChangeNotifier {
 
     try {
       await records.markAttempt(context, uuid);
-      final saved = await _save(body, uuid);
+      final id = _recordId;
+      final saved = id == null
+          ? await _save(body, uuid)
+          : await _update!(id, body, uuid);
+      // An update must answer for the same record.
+      if (id != null && saved.id != id) {
+        throw const MalformedInvoiceEditorAnswer();
+      }
       await records.settle(
         context,
         uuid,
@@ -376,6 +455,9 @@ class HistoricalRecordController extends ChangeNotifier {
   /// Back to an empty form after a save.
   void startOver() {
     _draft = const HistoricalDraft();
+    _recordId = null;
+    _loadedJson = const {};
+    _loadedBody = null;
     _lineKeys.clear();
     _phase = HistoricalSavePhase.editing;
     _reasons = const [];

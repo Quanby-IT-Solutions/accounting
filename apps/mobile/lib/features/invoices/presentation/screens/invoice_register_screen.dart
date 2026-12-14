@@ -112,6 +112,27 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     _search.text = ref.read(invoiceRegisterFiltersProvider).search;
   }
 
+  bool _linkRead = false;
+
+  /// INV-16: `/invoices?status=incomplete_drafts` (or `submitted`), the
+  /// web's review link, opens the register with that filter. Read once.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_linkRead) return;
+    _linkRead = true;
+    final uri = GoRouter.maybeOf(
+      context,
+    )?.routerDelegate.currentConfiguration.uri;
+    final view = RegisterView.fromWire(uri?.queryParameters['status']);
+    if (view == null || _current.view == view) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _setFilters(_current.copyWith(view: () => view, status: () => null));
+      }
+    });
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -255,10 +276,23 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     if (!mounted) return;
     _filterFocus.requestFocus();
     if (picked == null) return;
-    final status = picked['status'] as ReportStatus?;
+    // INV-16: a status, or one of the web's review filters.
+    final choice = picked['status'];
+    final status = choice is ReportStatus ? choice : null;
+    final view = choice is RegisterView ? choice : null;
     final source = picked['source'] as InvoiceSource?;
-    if (status == _current.status && source == _current.source) return;
-    _setFilters(_current.copyWith(status: () => status, source: () => source));
+    if (status == _current.status &&
+        view == _current.view &&
+        source == _current.source) {
+      return;
+    }
+    _setFilters(
+      _current.copyWith(
+        status: () => status,
+        view: () => view,
+        source: () => source,
+      ),
+    );
   }
 
   /// When the first page does not fill the screen and more may exist, the
@@ -540,10 +574,17 @@ List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   FilterSheetSection<Object?>(
     id: 'status',
     title: 'Status',
-    selected: filters.status,
+    selected: filters.view ?? filters.status,
     options: [
       (null, 'All statuses'),
-      for (final status in ReportStatus.values) (status, status.label),
+      for (final status in ReportStatus.values) ...[
+        (status, status.label),
+        // INV-16: the web's review filters, beside the status they narrow.
+        if (status == ReportStatus.draft)
+          (RegisterView.incompleteDrafts, RegisterView.incompleteDrafts.label),
+        if (status == ReportStatus.posted)
+          (RegisterView.submitted, RegisterView.submitted.label),
+      ],
     ],
   ),
   FilterSheetSection<Object?>(
@@ -635,6 +676,11 @@ class _FilterRows extends StatelessWidget {
                 semanticsLabel: 'Invoice dates, $period. Change',
                 onTap: onPickPeriod,
               ),
+              if (filters.view case final view?)
+                ActiveFilterChip(
+                  label: 'Status: ${view.label}',
+                  onRemove: () => onChanged(filters.copyWith(view: () => null)),
+                ),
               if (filters.status case final status?)
                 ActiveFilterChip(
                   label: 'Status: ${status.label}',

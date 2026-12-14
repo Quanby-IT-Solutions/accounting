@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -73,6 +74,8 @@ class InvoiceDetail {
     this.salesType = '',
     this.terms = '',
     this.postingStatus,
+    this.incompleteFields = const [],
+    this.postAllowed = false,
   });
 
   final int id;
@@ -116,6 +119,13 @@ class InvoiceDetail {
   final String? postingStatus;
 
   bool get isDraft => status == 'draft';
+
+  /// INV-16: what the web's draft review says this draft still needs
+  /// (`incompleteDraftFields`); empty when nothing is missing.
+  final List<String> incompleteFields;
+
+  /// INV-16: the web's `canPost` for this saved record ([draftPostAllowed]).
+  final bool postAllowed;
 }
 
 InvoiceDetail parseInvoiceDetail(Object? json) {
@@ -210,6 +220,8 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
     salesType: text('salesType') ?? '',
     terms: text('terms') ?? '',
     postingStatus: text('postingStatus'),
+    incompleteFields: incompleteDraftFields(json),
+    postAllowed: draftPostAllowed(json),
   );
 }
 

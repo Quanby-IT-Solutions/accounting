@@ -3,10 +3,14 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -74,8 +78,30 @@ const linePreviewFields = {'quantity', 'unitPrice'};
 
 /// INV-9: the invoice field the CWT entry shows its own error under.
 const withholdingPreviewField = 'withholdingTax';
+
 /// INV-7: the charge-sale fields that show their own error under the field.
 const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
+
+/// INV-18: the invoice field the CWT split shows its own error under.
+const withholdingAllocationField = 'withholdingTaxAllocation';
+
+/// INV-16: how a recorded statutory benefit is being reviewed on a saved
+/// draft (the web's "Reverify / Recalculate benefits" and "Review without
+/// statutory benefits").
+enum BenefitReview { apply, none }
+
+/// INV-16: the confirmation a reviewed recorded benefit needs, as the web
+/// words it.
+const ordinaryInputsReviewedText =
+    'Original prices, ordinary promotional discounts, and tax treatments '
+    'reviewed. Missing legacy source facts must be entered before '
+    'recalculation.';
+
+/// INV-16: what the editor says while a recorded benefit is kept.
+const recordedBenefitText =
+    'The saved amounts and benefit evidence are preserved. Reverify before '
+    'changing prices, ordinary discounts, taxes, or beneficiary '
+    'identification. Current catalog settings do not reprice this invoice.';
 
 /// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
 /// and the server preview. The section widgets read it and call it; it owns
@@ -130,6 +156,24 @@ class InvoiceDraftController extends ChangeNotifier {
   String _dueDate = '';
   String _terms = '';
 
+  // INV-17: the invoice type; a numbered draft keeps its own.
+  InvoiceDocumentType _documentType = InvoiceDocumentType.salesInvoice;
+  bool _documentTypeChosen = false;
+  bool _numbered = false;
+
+  // INV-18: the CWT split by tax class, as typed.
+  final _allocation = <String, String>{};
+
+  // INV-16: the saved draft this editor opened, and its recorded benefit.
+  EditableDraft? _loaded;
+  bool _recorded = false;
+  BenefitReview? _benefitReview;
+  bool _ordinaryReviewed = false;
+
+  /// Nothing changed since [loadDraft]: the first preview's body is what
+  /// was saved (its CWT split is only known once the server priced it).
+  bool _pristine = false;
+
   PreviewPhase _phase = PreviewPhase.idle;
   InvoicePreview? _preview;
   List<PreviewFieldError> _errors = const [];
@@ -177,6 +221,58 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// Whether the due date and terms fields are shown (AC1).
   bool get showsChargeFields => effectiveSaleType == SaleType.charge;
+
+  /// INV-17: the invoice type picked.
+  InvoiceDocumentType get documentType => _documentType;
+
+  /// INV-17: the type was picked, loaded or settled from the company's
+  /// default; until then the item picker filters by the default.
+  bool get documentTypeChosen => _documentTypeChosen;
+
+  /// INV-17: the type can't change: the draft is numbered (the server keeps
+  /// its type) or a recorded benefit is kept.
+  bool get documentTypeLocked => _numbered || _recorded;
+
+  /// INV-16: the saved draft holds a recorded statutory benefit that is
+  /// kept as saved: lines, buyer, sale type, taxes, CWT and the benefit
+  /// can't change until it is reviewed ([reviewRecordedBenefit]).
+  bool get recordedBenefitKept => _recorded;
+
+  /// INV-16: the review started on a recorded benefit, or `null`.
+  BenefitReview? get benefitReview => _benefitReview;
+
+  /// INV-16: the reviewed benefit's confirmation is ticked.
+  bool get ordinaryInputsReviewed => _ordinaryReviewed;
+
+  /// INV-16: a reviewed benefit can't be saved until it is confirmed.
+  bool get needsOrdinaryReview => _benefitReview != null && !_ordinaryReviewed;
+
+  /// INV-16: the saved draft that was opened, or `null`.
+  EditableDraft? get loadedDraft => _loaded;
+
+  /// INV-18: the CWT amount typed for [taxType]'s class.
+  String allocationFor(String taxType) => _allocation[taxType] ?? '';
+
+  /// INV-18: the CWT split for the current entries and the server's last
+  /// priced lines. It applies only to a VAT seller's invoice with sales in
+  /// at least two of the classes (the web's `allocationSupported`).
+  WithholdingAllocation get withholdingAllocation {
+    final preview = _preview;
+    if (_recorded || preview == null) return const WithholdingAllocation();
+    if (preview.sellerVatRegistrationType == 'non_vat') {
+      return const WithholdingAllocation();
+    }
+    final lines = previewWithholdingLines(preview);
+    if (lines == null) return const WithholdingAllocation();
+    return resolveWithholdingAllocation(_withholding, lines, _allocation);
+  }
+
+  /// INV-18: the server's reasons about the split.
+  List<String> get allocationErrors => [
+    for (final error in _errors)
+      if (error.line == null && error.field == withholdingAllocationField)
+        error.message,
+  ];
   PreviewPhase get phase => _phase;
 
   /// INV-9 AC4: the totals on screen are the server's answer to earlier
@@ -229,6 +325,7 @@ class InvoiceDraftController extends ChangeNotifier {
   /// Whether the server is asked: a buyer name, at least one line and a
   /// concrete branch.
   bool get canPreview =>
+      !_recorded &&
       _buyer.name.trim().isNotEmpty &&
       _lines.isNotEmpty &&
       _workspace?.branchId != null;
@@ -293,6 +390,7 @@ class InvoiceDraftController extends ChangeNotifier {
       if ((error.line == null &&
               error.field != 'customerId' &&
               error.field != withholdingPreviewField &&
+              error.field != withholdingAllocationField &&
               !benefitPreviewFields.contains(error.field) &&
               !(showsChargeFields &&
                   chargePreviewFields.contains(error.field))) ||
@@ -301,7 +399,7 @@ class InvoiceDraftController extends ChangeNotifier {
   ];
 
   void setBuyer(BuyerPick buyer) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (identical(buyer, _buyer)) return;
     _buyer = buyer;
     _fromOcr.remove('buyer');
@@ -316,14 +414,14 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-11: adds [line] as it is: a catalog item, a free-text line, or an
   /// item just created inline (with the ID the server answered).
   void addLine(LinePick line) {
-    if (locked) return;
+    if (locked || _recorded) return;
     _lines.add(line);
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
 
   void removeLine(int index) {
-    if (locked) return;
+    if (locked || _recorded) return;
     _fromOcr.remove('line:${_lineKeys[index]}');
     _lines.removeAt(index);
     _lineKeys.removeAt(index);
@@ -333,14 +431,14 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void setQuantity(int index, String quantity) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_lines[index].quantity == quantity) return;
     _lines[index] = _lines[index].withQuantity(quantity);
     _changed();
   }
 
   void setUnitPrice(int index, String unitPrice) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_lines[index].unitPrice == unitPrice) return;
     _lines[index] = _lines[index].withUnitPrice(unitPrice);
     _changed();
@@ -356,7 +454,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-9: line [index]'s tax treatment, or `null` for the item's setting.
   void setLineTax(int index, String? taxConfigId) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_lines[index].taxConfigId == taxConfigId) return;
     _lines[index] = _lines[index].withTaxConfig(taxConfigId);
     _changed();
@@ -364,7 +462,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-9: line [index]'s ordinary discount, as typed.
   void setLineDiscount(int index, String discount) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_lines[index].discountAmount == discount) return;
     _lines[index] = _lines[index].withDiscount(discount);
     _changed();
@@ -372,7 +470,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-9: whether line [index]'s unit price includes VAT.
   void setLineVatInclusive(int index, bool inclusive) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_lines[index].vatInclusive == inclusive) return;
     _lines[index] = _lines[index].withVatInclusive(inclusive);
     _changed();
@@ -380,7 +478,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-9: the CWT the buyer withholds, as typed.
   void setWithholdingTax(String amount) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_withholding == amount) return;
     _withholding = amount;
     _changed();
@@ -388,7 +486,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-10: the beneficiary category; empty removes the benefit.
   void setBeneficiaryType(String type) {
-    if (locked || _benefit.type == type) return;
+    if (locked || _recorded || _benefit.type == type) return;
     if (type.isEmpty) {
       _clearBenefit();
     } else {
@@ -399,21 +497,21 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-10: the beneficiary's ID number, as typed.
   void setBeneficiaryIdNo(String idNo) {
-    if (locked || _benefit.idNo == idNo) return;
+    if (locked || _recorded || _benefit.idNo == idNo) return;
     _benefit = _benefit.withIdNo(idNo);
     _changed();
   }
 
   /// INV-10: the beneficiary's name, as typed.
   void setBeneficiaryName(String name) {
-    if (locked || _benefit.name == name) return;
+    if (locked || _recorded || _benefit.name == name) return;
     _benefit = _benefit.withName(name);
     _changed();
   }
 
   /// INV-10: the beneficiary's address, as typed.
   void setBeneficiaryAddress(String address) {
-    if (locked || _benefit.address == address) return;
+    if (locked || _recorded || _benefit.address == address) return;
     _benefit = _benefit.withAddress(address);
     _changed();
   }
@@ -421,7 +519,7 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-10: a verification tick ([BenefitKey]). A tick records what it
   /// was given for, so a later change asks for it again (AC3).
   void setBenefitFlag(String key, bool value) {
-    if (locked || _benefit.flag(key) == value) return;
+    if (locked || _recorded || _benefit.flag(key) == value) return;
     _benefit = _benefit.withFlag(key, value);
     if (value) {
       _verifiedKey = _benefitContext();
@@ -433,7 +531,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-10: a verification entry ([BenefitKey]), as typed.
   void setBenefitText(String key, String value) {
-    if (locked || _benefit.text(key) == value) return;
+    if (locked || _recorded || _benefit.text(key) == value) return;
     _benefit = _benefit.withText(key, value);
     _changed();
   }
@@ -480,7 +578,7 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-7: cash or charge. The due date and terms are kept when switching
   /// back to cash; they are only sent with a charge sale.
   void setSaleType(SaleType saleType) {
-    if (locked) return;
+    if (locked || _recorded) return;
     if (_saleType == saleType) return;
     _saleType = saleType;
     _changed();
@@ -498,6 +596,113 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked) return;
     if (_terms == terms) return;
     _terms = terms;
+    _changed();
+  }
+
+  /// INV-17: the invoice type. Lines whose catalog item does not suit the
+  /// new type ([keepLine] answers `false`) become free-text lines with the
+  /// same description, unit, price and entries, as the web does.
+  void setDocumentType(
+    InvoiceDocumentType type, {
+    bool Function(LinePick line)? keepLine,
+  }) {
+    if (locked || documentTypeLocked || _documentType == type) return;
+    _documentType = type;
+    _documentTypeChosen = true;
+    if (keepLine != null) {
+      for (var i = 0; i < _lines.length; i++) {
+        final line = _lines[i];
+        if (line.isFreeText || keepLine(line)) continue;
+        _lines[i] = _asFreeText(line);
+      }
+    }
+    _changed();
+  }
+
+  static LinePick _asFreeText(LinePick line) {
+    final free = LinePick.freeText(
+      description: line.label,
+      unit: line.item.unit,
+      unitPrice: line.unitPrice,
+    );
+    return LinePick(
+      free.item,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      taxConfigId: line.taxConfigId,
+      discountAmount: line.discountAmount,
+      vatInclusive: line.vatInclusive,
+      carry: line.carry,
+    );
+  }
+
+  /// INV-18: the CWT typed for [taxType]'s class.
+  void setAllocation(String taxType, String amount) {
+    if (locked || _recorded) return;
+    if ((_allocation[taxType] ?? '') == amount) return;
+    _allocation[taxType] = amount;
+    _changed();
+  }
+
+  /// INV-16: starts the review of a recorded benefit, as the web's
+  /// "Reverify / Recalculate benefits" ([BenefitReview.apply]) and "Review
+  /// without statutory benefits" ([BenefitReview.none]) do: each line gets
+  /// back the ordinary tax treatment and discount the benefit's proof kept
+  /// (the treatment matched among [taxOptions] by type and rate), the
+  /// verification is cleared, and the server prices the invoice again. A
+  /// save then needs [setOrdinaryInputsReviewed].
+  void reviewRecordedBenefit(BenefitReview review, List<TaxOption> taxOptions) {
+    final draft = _loaded;
+    if (locked || !_recorded || draft == null) return;
+    final hasProofs = draft.proofs.isNotEmpty;
+    for (var i = 0; i < _lines.length; i++) {
+      final proof = draft.proofs
+          .where((row) => row.lineNo == i + 1)
+          .firstOrNull;
+      if (proof == null && (draft.scPwdDiscount.isEmpty || hasProofs)) {
+        continue;
+      }
+      final tax =
+          proof?.originalTaxType == null || proof?.originalTaxRate == null
+          ? null
+          : taxOptions
+                .where(
+                  (option) =>
+                      option.taxType == proof!.originalTaxType &&
+                      _sameRate(option.rate, proof.originalTaxRate!),
+                )
+                .firstOrNull;
+      _lines[i] = _lines[i]
+          .withTaxConfig(tax?.id)
+          .withDiscount(proof?.originalDiscountAmount ?? '0.00');
+      // New keys, so each line's fields show the restored entries.
+      _lineKeys[i] = _nextLineKey++;
+    }
+    _recorded = false;
+    _benefitReview = review;
+    _ordinaryReviewed = false;
+    final saved = _benefit;
+    _clearBenefit();
+    if (review == BenefitReview.apply) {
+      _benefit = BenefitDraft(
+        type: saved.type,
+        idNo: saved.idNo,
+        name: saved.name,
+        address: saved.address,
+      );
+    }
+    _changed();
+  }
+
+  static bool _sameRate(String a, String b) {
+    final left = scaledDecimal(a.trim(), 6);
+    return left != null && left == scaledDecimal(b.trim(), 6);
+  }
+
+  /// INV-16: the reviewed benefit's confirmation ([ordinaryInputsReviewedText]).
+  void setOrdinaryInputsReviewed(bool value) {
+    if (locked || _benefitReview == null || _ordinaryReviewed == value) return;
+    _ordinaryReviewed = value;
     _changed();
   }
 
@@ -522,6 +727,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _withholding = '';
     _clearBenefit();
     _clearCharge();
+    _clearEdit();
     _fromOcr.clear();
     _preview = null;
     _errors = const [];
@@ -532,6 +738,27 @@ class InvoiceDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _clearEdit() {
+    _documentType = InvoiceDocumentType.salesInvoice;
+    _documentTypeChosen = false;
+    _numbered = false;
+    _allocation.clear();
+    _loaded = null;
+    _recorded = false;
+    _benefitReview = null;
+    _ordinaryReviewed = false;
+  }
+
+  /// INV-17: the type a new invoice starts with, once the company's issuing
+  /// scope is known. Only before anything was entered, so a pick is never
+  /// replaced.
+  void startWithDocumentType(InvoiceDocumentType type) {
+    if (_recordId != null || _documentTypeChosen || _lines.isNotEmpty) return;
+    _documentType = type;
+    _documentTypeChosen = true;
+    notifyListeners();
+  }
+
   void _clearCharge() {
     _saleType = SaleType.cash;
     _dueDate = '';
@@ -539,6 +766,7 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void _changed() {
+    _pristine = false;
     _checkReverify();
     if (_submit == SubmitPhase.refused ||
         _submit == SubmitPhase.denied ||
@@ -585,6 +813,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _errors = const [];
       _failure = null;
       _phase = PreviewPhase.ready;
+      if (_pristine && _recordId != null) {
+        final body = _draftBody();
+        if (body != null) _savedFingerprint = _fingerprint(body);
+      }
       final date = preview.transactionDate;
       if (_benefit.anyVerified && _verifiedKey != null && date.isNotEmpty) {
         if ((_verifiedDate ?? '').isEmpty) {
@@ -625,7 +857,11 @@ class InvoiceDraftController extends ChangeNotifier {
     dueDate: _dueDate,
     terms: _terms,
     withholdingTax: _withholding,
-    benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
+    benefit: _recorded
+        ? const {}
+        : benefitPayload(_benefit, lineStatutoryCodes(_lines)),
+    documentType: _documentType.wire,
+    withholdingTaxAllocation: withholdingAllocation.allocation,
   );
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
@@ -668,7 +904,8 @@ class InvoiceDraftController extends ChangeNotifier {
       !locked &&
       canPreview &&
       _phase == PreviewPhase.ready &&
-      _preview != null;
+      _preview != null &&
+      withholdingAllocation.error == null;
 
   /// Saves the operation (UUID and payload) on the phone, then sends it once
   /// with that UUID as its `Idempotency-Key` (AC1).
@@ -744,6 +981,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _withholding = '';
     _clearBenefit();
     _clearCharge();
+    _clearEdit();
     _fromOcr.clear();
     _preview = null;
     _errors = const [];
@@ -901,7 +1139,52 @@ class InvoiceDraftController extends ChangeNotifier {
     final body = _body(workspace.companyId, branchId);
     final date = _preview?.transactionDate ?? '';
     if (date.isNotEmpty) body['transactionDate'] = date;
+    final loaded = _loaded;
+    if (loaded != null) _editFields(body, loaded);
     return body;
+  }
+
+  /// INV-16: what an update of a loaded draft adds to the editor body, as
+  /// the web's edit sends it: the saved facts the phone doesn't show, and
+  /// what happens to a saved benefit and CWT split.
+  void _editFields(Map<String, Object?> body, EditableDraft loaded) {
+    body.addAll(loaded.carry);
+    if (_recorded) {
+      // Kept as recorded: the server keeps the saved amounts and evidence
+      // when no verification is sent (no key at all).
+      if (loaded.transactionDate.isNotEmpty) {
+        body['transactionDate'] = loaded.transactionDate;
+      }
+      if (loaded.scPwdDiscount.isNotEmpty) {
+        body['scPwdDiscount'] = loaded.scPwdDiscount;
+      }
+      final benefit = loaded.benefit;
+      if (benefit.type.isNotEmpty && benefit.idNo.trim().isNotEmpty) {
+        body['beneficiaryIdType'] = benefit.type;
+        body['beneficiaryIdNo'] = benefit.idNo.trim();
+      }
+      if (benefit.name.trim().isNotEmpty) {
+        body['discountBeneficiaryName'] = benefit.name.trim();
+      }
+      if (benefit.address.trim().isNotEmpty) {
+        body['discountBeneficiaryAddress'] = benefit.address.trim();
+      }
+      return;
+    }
+    // The verification is always named: the entered one, or none.
+    body.putIfAbsent('statutoryBenefitVerification', () => null);
+    if (!body.containsKey('beneficiaryIdType')) {
+      body['beneficiaryIdType'] = null;
+      body['beneficiaryIdNo'] = null;
+    }
+    if (_benefitReview == BenefitReview.none && _ordinaryReviewed) {
+      body['statutoryBenefitClearConfirmed'] = true;
+    }
+    if (loaded.recordedBenefit || loaded.savedOscaPwdIdNo.trim().isNotEmpty) {
+      body['oscaPwdIdNo'] = '';
+    }
+    // INV-18: the split entered, or none (clears a saved one).
+    body['withholdingTaxAllocation'] = withholdingAllocation.allocation;
   }
 
   /// The entries differ from what the server last saved for [recordId].
@@ -917,9 +1200,11 @@ class InvoiceDraftController extends ChangeNotifier {
       _post != null &&
       _records != null &&
       !locked &&
-      canPreview &&
-      _phase == PreviewPhase.ready &&
-      _preview != null;
+      !needsOrdinaryReview &&
+      withholdingAllocation.error == null &&
+      (_recorded
+          ? _lines.isNotEmpty && _workspace?.branchId != null
+          : canPreview && _phase == PreviewPhase.ready && _preview != null);
 
   /// Save keeps the record ID (AC2); only offered when something changed.
   bool get canSaveDraft => _canWriteDraft && hasUnsavedEdits;
@@ -929,11 +1214,18 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// Opens the saved [draft] (its record ID, [buyer], lines and notes) in
   /// Save & Post mode. Nothing is sent but the preview.
+  ///
+  /// INV-16: everything else the web's edit loads comes too: the charge
+  /// sale, due date and terms, the invoice type, CWT and its split, the
+  /// beneficiary and verification, and a recorded benefit, which is kept
+  /// as saved (no preview) until it is reviewed.
   void loadDraft(EditableDraft draft, BuyerPick buyer) {
     _timer?.cancel();
     _request++;
     _resetSubmit();
+    _clearEdit();
     _recordId = draft.id;
+    _loaded = draft;
     _buyer = buyer;
     _lines
       ..clear()
@@ -942,6 +1234,22 @@ class InvoiceDraftController extends ChangeNotifier {
       ..clear()
       ..addAll([for (var i = 0; i < _lines.length; i++) _nextLineKey++]);
     _notes = draft.notes;
+    _saleType = draft.saleType;
+    _dueDate = draft.dueDate;
+    _terms = draft.terms;
+    _withholding = draft.withholdingTax;
+    _allocation.addAll(draft.withholdingTaxAllocation ?? const {});
+    _documentType = draft.documentType;
+    _documentTypeChosen = true;
+    _numbered = draft.numbered;
+    _recorded = draft.recordedBenefit;
+    _clearBenefit();
+    _benefit = draft.benefit;
+    if (!_recorded && _benefit.anyVerified) {
+      // Verified for the saved entries on the saved day (INV-10 AC3).
+      _verifiedKey = _benefitContext();
+      _verifiedDate = draft.transactionDate;
+    }
     _preview = null;
     _errors = const [];
     _failure = null;
@@ -950,6 +1258,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _savedFingerprint = body == null ? null : _fingerprint(body);
     _setDirty(false);
     _phase = PreviewPhase.idle;
+    _pristine = true;
     if (canPreview) unawaited(_ask());
     notifyListeners();
   }

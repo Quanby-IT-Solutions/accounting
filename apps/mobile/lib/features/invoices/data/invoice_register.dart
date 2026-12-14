@@ -3,6 +3,7 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -29,6 +30,37 @@ enum InvoiceSource {
   }
 }
 
+/// INV-16: the web register's two review filters (`statusFilters`): the
+/// server is asked for the status, and the rows are narrowed as the web
+/// narrows them. "Submitted" is a posted invoice with nothing paid;
+/// "Incomplete drafts" is a draft the review finds incomplete.
+enum RegisterView {
+  submitted('submitted', 'Submitted', 'posted'),
+  incompleteDrafts('incomplete_drafts', 'Incomplete drafts', 'draft');
+
+  const RegisterView(this.wire, this.label, this.serverStatus);
+
+  /// The web's `?status=` value.
+  final String wire;
+  final String label;
+
+  /// The `status` the server is asked for.
+  final String serverStatus;
+
+  static RegisterView? fromWire(Object? value) {
+    for (final view in values) {
+      if (view.wire == value) return view;
+    }
+    return null;
+  }
+
+  /// Whether [row] is in this view.
+  bool matches(RegisterRow row) => switch (this) {
+    submitted => row.status == 'posted' && row.paymentStatus == 'unpaid',
+    incompleteDrafts => row.incompleteFields.isNotEmpty,
+  };
+}
+
 /// What the register asks the server for. Every filter is applied by the
 /// server; the company and branch come from the workspace headers.
 class RegisterFilters {
@@ -38,7 +70,11 @@ class RegisterFilters {
     this.from,
     this.to,
     this.search = '',
+    this.view,
   });
+
+  /// INV-16: a review filter; it replaces [status] when set.
+  final RegisterView? view;
 
   final ReportStatus? status;
   final InvoiceSource? source;
@@ -47,6 +83,7 @@ class RegisterFilters {
   final String search;
 
   bool get isDefault =>
+      view == null &&
       status == null &&
       source == null &&
       from == null &&
@@ -59,7 +96,9 @@ class RegisterFilters {
     BusinessDate? Function()? from,
     BusinessDate? Function()? to,
     String? search,
+    RegisterView? Function()? view,
   }) => RegisterFilters(
+    view: view == null ? this.view : view(),
     status: status == null ? this.status : status(),
     source: source == null ? this.source : source(),
     from: from == null ? this.from : from(),
@@ -71,7 +110,7 @@ class RegisterFilters {
   Map<String, String> toQuery({required int limit, required int offset}) => {
     'limit': '$limit',
     'offset': '$offset',
-    'status': ?status?.wire,
+    'status': ?(view?.serverStatus ?? status?.wire),
     'source': ?source?.wire,
     'from': ?from?.toIso(),
     'to': ?to?.toIso(),
@@ -83,6 +122,7 @@ class RegisterFilters {
     final query = toQuery(limit: 0, offset: 0)
       ..remove('limit')
       ..remove('offset');
+    if (view case final view?) query['view'] = view.wire;
     final keys = query.keys.toList()..sort();
     return 'invoice-register?${keys.map((k) => '$k=${query[k]}').join('&')}';
   }
@@ -90,6 +130,7 @@ class RegisterFilters {
   @override
   bool operator ==(Object other) =>
       other is RegisterFilters &&
+      other.view == view &&
       other.status == status &&
       other.source == source &&
       other.from == from &&
@@ -97,7 +138,19 @@ class RegisterFilters {
       other.search == search;
 
   @override
-  int get hashCode => Object.hash(status, source, from, to, search);
+  int get hashCode => Object.hash(view, status, source, from, to, search);
+
+  /// The rows of a server page that this register shows: all of them, or
+  /// those in [view].
+  List<RegisterRow> narrow(List<RegisterRow> rows) {
+    final view = this.view;
+    return view == null
+        ? rows
+        : [
+            for (final row in rows)
+              if (view.matches(row)) row,
+          ];
+  }
 }
 
 /// One register row: the server's values, shown as they came. Numbers stay
@@ -113,7 +166,16 @@ class RegisterRow {
     required this.source,
     required this.total,
     required this.balance,
+    this.paymentStatus = '',
+    this.incompleteFields = const [],
   });
+
+  /// INV-16: the server's payment status (`unpaid`, `partially_paid`,
+  /// `paid`), empty when not sent.
+  final String paymentStatus;
+
+  /// INV-16: what the web's draft review says the row still needs.
+  final List<String> incompleteFields;
 
   final int id;
   final String number;
@@ -179,6 +241,8 @@ RegisterRow parseRegisterRow(Object? json) {
     source: source,
     total: money('totalAmountDue'),
     balance: money('balanceDue'),
+    paymentStatus: text('paymentStatus') ?? '',
+    incompleteFields: incompleteDraftFields(json),
   );
 }
 

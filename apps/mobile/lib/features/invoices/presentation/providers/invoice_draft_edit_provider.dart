@@ -26,12 +26,13 @@ class DraftEditLoad {
 
 /// INV-8: the saved invoice [id], loaded fresh for `/invoices/:id/edit`,
 /// checked against the current workspace and what the editor can show.
+/// INV-16: every draft the web edits opens ([draftEditBlock]).
 @Riverpod(retry: _noRetry)
 Future<DraftEditLoad> editableDraft(Ref ref, int id) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   if (workspace == null) throw const MalformedInvoiceEditorAnswer();
   final json = await ref.read(invoiceDraftEditRepositoryProvider).load(id);
-  final block = draftEditBlockOf(
+  final block = draftEditBlock(
     json,
     companyId: workspace.companyId,
     branchId: workspace.branchId,

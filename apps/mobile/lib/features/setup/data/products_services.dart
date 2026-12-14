@@ -74,10 +74,14 @@ class CatalogItem {
 
 /// The catalog and the item types the company's issuing scope allows.
 class Catalog {
-  const Catalog(this.items, this.allowedItemTypes);
+  const Catalog(this.items, this.allowedItemTypes, {this.issuingScope = ''});
 
   final List<CatalogItem> items;
   final List<String> allowedItemTypes;
+
+  /// INV-17: the company's issuing scope (`goods_and_services`,
+  /// `goods_only` or `services_only`), empty when the server did not say.
+  final String issuingScope;
 
   /// Types a new item may have: allowed by the scope, never Fee.
   List<String> get newTypes => [
@@ -103,6 +107,9 @@ Catalog parseCatalog(Object? json) {
               if (t is String && itemTypes.contains(t)) t,
           ]
         : itemTypes,
+    issuingScope: json['issuingScope'] is String
+        ? json['issuingScope'] as String
+        : '',
   );
 }
 

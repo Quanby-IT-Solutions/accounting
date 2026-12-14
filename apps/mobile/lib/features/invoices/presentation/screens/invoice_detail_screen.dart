@@ -25,6 +25,7 @@ import 'package:mobile/features/invoices/presentation/providers/data_download_pr
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_post.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
@@ -96,6 +97,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
         // quick action under the header.
         final actions = <Widget>[
           if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
+          // INV-19: a historical draft opens in its own form.
+          if (canEditHistorical(invoice, access))
+            EditHistoricalButton(invoiceId: invoice.id),
+          // INV-16: Post, exactly when the web's register offers it.
+          if (canPostDraft(invoice, access))
+            InvoiceDraftPostButton(invoice: invoice),
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
@@ -161,15 +168,25 @@ class InvoiceDetailScreen extends ConsumerWidget {
                   ),
                 // INV-8: why a posted invoice can't be edited; for a draft,
                 // what its preview is.
-                if (invoice.isDraft)
+                if (invoice.isDraft) ...[
                   const Padding(
                     padding: EdgeInsets.only(top: AppSpacing.s12),
                     child: ActionNote(
                       'A draft has no saved versions. Its preview is rendered '
                       'by the server and marked $draftNotIssued.',
                     ),
-                  )
-                else
+                  ),
+                  // INV-16: the web's draft review, before it can post.
+                  if (invoice.incompleteFields.isNotEmpty)
+                    Padding(
+                      key: const ValueKey('invoice-incomplete-fields'),
+                      padding: const EdgeInsets.only(top: AppSpacing.s8),
+                      child: ActionNote(
+                        'Before posting, complete: '
+                        '${invoice.incompleteFields.join(', ')}.',
+                      ),
+                    ),
+                ] else
                   InvoiceEditEntry(invoice: invoice),
                 // The PDFs stay on the first screen, above the facts.
                 if (!invoice.isDraft) ...[

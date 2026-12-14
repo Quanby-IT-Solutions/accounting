@@ -495,6 +495,8 @@ bool hidesShellNav(String location) {
   return switch (parts) {
     ['invoices', 'new'] ||
     ['invoices', 'historical', 'new'] ||
+    // INV-19: a saved historical draft in its form.
+    ['invoices', 'historical', _, 'edit'] ||
     ['invoices', 'scan'] ||
     ['invoices', _, 'edit'] ||
     // UIUX-P4 (P2): the collection form, like every other form.

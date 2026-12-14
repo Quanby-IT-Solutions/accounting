@@ -698,6 +698,17 @@ final invoiceChildRoutes = <RouteBase>[
     path: 'historical/new',
     builder: (context, state) => const HistoricalRecordScreen(),
   ),
+  // A saved historical draft in its form (INV-19). Gated by the screen;
+  // registered before :id.
+  GoRoute(
+    path: 'historical/:id/edit',
+    builder: (context, state) {
+      final id = int.tryParse(state.pathParameters['id'] ?? '');
+      return id == null || id <= 0
+          ? const StateView(ViewState.failed)
+          : HistoricalRecordEditScreen(id: id);
+    },
+  ),
   // Scan a printed invoice QR (DLV-3); registered before :id. The screen
   // asks the server before opening any invoice.
   GoRoute(path: 'scan', builder: (context, state) => const InvoiceScanScreen()),

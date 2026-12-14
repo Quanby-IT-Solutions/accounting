@@ -311,6 +311,11 @@ const invoiceTermsMaxLength = 120;
 /// INV-7: a charge sale sends `salesType: credit` with its due date
 /// (`YYYY-MM-DD`) and terms when entered. A cash sale's body is unchanged:
 /// no due date or terms are sent with it.
+///
+/// INV-17: [documentType] is the invoice type picked (`sales_invoice` when
+/// none was). INV-18: [withholdingTaxAllocation] is the CWT split by tax
+/// class, sent when one was entered and is valid. INV-16: each line's
+/// [LinePick.carry] (saved facts the phone does not show) is sent as saved.
 Map<String, Object?> previewBody({
   required String companyId,
   required int branchId,
@@ -323,6 +328,8 @@ Map<String, Object?> previewBody({
   SaleType saleType = SaleType.cash,
   String dueDate = '',
   String terms = '',
+  String documentType = 'sales_invoice',
+  Map<String, String>? withholdingTaxAllocation,
 }) {
   final customerId = int.tryParse(buyer.customerId ?? '');
   final charge = saleType == SaleType.charge;
@@ -331,17 +338,20 @@ Map<String, Object?> previewBody({
     'branchId': branchId,
     if (customerId != null) 'customerId': customerId,
     'transactionDate': previewRequestDate(now),
-    'documentType': 'sales_invoice',
+    'documentType': documentType,
     'salesType': saleType.wire,
     if (charge && dueDate.trim().isNotEmpty) 'dueDate': dueDate.trim(),
     if (charge && terms.trim().isNotEmpty) 'terms': terms.trim(),
     if (notes.trim().isNotEmpty) 'notes': notes.trim(),
     if (withholdingTax.trim().isNotEmpty)
       'withholdingTax': withholdingTax.trim(),
+    if (withholdingTaxAllocation != null)
+      'withholdingTaxAllocation': withholdingTaxAllocation,
     ...benefit,
     'lineItems': [
       for (final line in lines)
         {
+          ...line.carry,
           if (int.tryParse(line.itemId) case final id?) 'productServiceId': id,
           'description': line.label,
           if (line.item.unit.isNotEmpty) 'unit': line.item.unit,

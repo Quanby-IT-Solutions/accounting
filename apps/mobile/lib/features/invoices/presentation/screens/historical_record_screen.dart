@@ -9,8 +9,12 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/historical_record.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/providers/historical_record_controller.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
@@ -62,6 +66,10 @@ const historicalPostFailedText =
     'posting again uses the same record, so it can\u2019t post twice.';
 const recordHistoricalLinkLabel = 'Record a historical invoice instead';
 
+/// INV-19: the edit form's heading.
+const editHistoricalTitle = 'Edit historical record';
+const saveHistoricalChangesLabel = 'Save changes';
+
 /// `/invoices/historical/new`. Gated like the editor: the
 /// `invoice.draft.write` grant, the resume check (WSP-4) and a concrete
 /// branch (P04). Setup readiness is not asked: a historical record issues
@@ -107,8 +115,121 @@ class HistoricalRecordScreen extends ConsumerWidget {
   }
 }
 
+/// INV-19: `/invoices/historical/:id/edit`, a saved historical draft in
+/// the historical form. Gated like [HistoricalRecordScreen]; the record is
+/// read fresh and only a historical draft of this company opens. Saving
+/// updates the same record (`salesInvoices.update`, the web's edit).
+class HistoricalRecordEditScreen extends ConsumerWidget {
+  const HistoricalRecordEditScreen({super.key, required this.id});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    if (access == null || workspace == null) {
+      return const StateView(ViewState.loading);
+    }
+    final availability = actionAvailability(
+      access,
+      Capability.invoiceDraftWrite,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    switch (availability) {
+      case ActionAvailability.enabled:
+        break;
+      case ActionAvailability.hidden:
+        return const StateView(ViewState.denied, message: draftDeniedMessage);
+      case ActionAvailability.checking:
+        return StateView(
+          ViewState.loading,
+          message: disabledReason(availability),
+        );
+      default:
+        return StateView(
+          ViewState.empty,
+          title: 'You can\u2019t edit a historical record here yet',
+          message: disabledReason(availability),
+        );
+    }
+    return _HistoricalRecordLoader(
+      key: ValueKey(
+        'historical-edit-$id-${workspace.companyId}-${workspace.branchId}-'
+        '${workspace.generation}',
+      ),
+      id: id,
+      companyId: workspace.companyId,
+    );
+  }
+}
+
+/// Reads the saved record fresh, once per workspace context, and opens it
+/// in the form.
+class _HistoricalRecordLoader extends ConsumerStatefulWidget {
+  const _HistoricalRecordLoader({
+    super.key,
+    required this.id,
+    required this.companyId,
+  });
+
+  final int id;
+  final String companyId;
+
+  @override
+  ConsumerState<_HistoricalRecordLoader> createState() =>
+      _HistoricalRecordLoaderState();
+}
+
+class _HistoricalRecordLoaderState
+    extends ConsumerState<_HistoricalRecordLoader> {
+  late Future<Map<Object?, Object?>> _load = _read();
+
+  Future<Map<Object?, Object?>> _read() =>
+      ref.read(historicalRecordRepositoryProvider).load(widget.id);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _load,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const StateView(ViewState.loading);
+      }
+      final error = snapshot.error;
+      if (error != null) {
+        return isRefusal(error)
+            ? const StateView(ViewState.denied, message: draftDeniedMessage)
+            : StateView(
+                viewStateForError(error),
+                onRetry: () => setState(() => _load = _read()),
+              );
+      }
+      final json = snapshot.data!;
+      final block = historicalEditBlock(json, companyId: widget.companyId);
+      if (block != null) {
+        return StateView(
+          ViewState.empty,
+          title: 'This record can\u2019t be edited here',
+          message: block,
+        );
+      }
+      try {
+        parseHistoricalDraft(json);
+      } on Object {
+        return const StateView(ViewState.failed);
+      }
+      return HistoricalRecordForm(recordId: widget.id, record: json);
+    },
+  );
+}
+
 class HistoricalRecordForm extends ConsumerStatefulWidget {
-  const HistoricalRecordForm({super.key});
+  const HistoricalRecordForm({super.key, this.recordId, this.record});
+
+  /// INV-19: the saved record to edit, as the server sent it, or `null`
+  /// for a new record.
+  final int? recordId;
+  final Map<Object?, Object?>? record;
 
   @override
   ConsumerState<HistoricalRecordForm> createState() =>
@@ -135,9 +256,22 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
       onDirtyChanged: (dirty) =>
           dirty ? _unsaved.mark(this) : _unsaved.clear(this),
       onRegisterStale: () {
-        if (mounted) ref.invalidate(invoiceRegisterProvider);
+        if (!mounted) return;
+        ref.invalidate(invoiceRegisterProvider);
+        final id = widget.recordId;
+        if (id != null) ref.invalidate(invoiceDetailProvider(id));
       },
+      // INV-19: Save updates the record being edited.
+      update: (id, body, key) => ref
+          .read(historicalRecordRepositoryProvider)
+          .update(id, body, key: key),
     );
+    final id = widget.recordId;
+    final record = widget.record;
+    if (id != null && record != null) {
+      _record.loadRecord(id, record);
+      _date.text = _record.draft.originalDate;
+    }
   }
 
   @override
@@ -167,7 +301,9 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
             controller: _record,
             record: saved,
             onOpen: () => context.go('/invoices/${saved.id}'),
-            onNew: _startOver,
+            onNew: widget.recordId == null
+                ? _startOver
+                : () => context.go(historicalRecordRoute),
           );
         }
         final locked = _record.locked;
@@ -194,7 +330,9 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
                   child: Semantics(
                     header: true,
                     child: Text(
-                      historicalTitle,
+                      widget.recordId == null
+                          ? historicalTitle
+                          : editHistoricalTitle,
                       style: AppTypography.sectionTitle(Theme.of(context)),
                     ),
                   ),
@@ -352,6 +490,22 @@ class _EvidenceSection extends StatelessWidget {
           ],
           onChanged: controller.setSellerVat,
         ),
+        // INV-17: the original's type; a ledger extract doesn't establish
+        // it.
+        if (draft.evidenceType == HistoricalEvidenceType.clientLedgerExtract)
+          const LedgerDocumentTypeTile()
+        else
+          InvoiceDocumentTypeTile(
+            type: draft.documentType,
+            onChange: () async {
+              final picked = await showDocumentTypeSheet(
+                context,
+                allowed: allowedDocumentTypes('', historical: true),
+                current: draft.documentType,
+              );
+              if (picked != null) controller.setDocumentType(picked);
+            },
+          ),
       ],
     );
   }
@@ -670,7 +824,11 @@ class _HistoricalSaveSection extends StatelessWidget {
               onPressed: controller.canSave ? controller.save : null,
               child: phase == HistoricalSavePhase.saving
                   ? const Text(savingHistoricalLabel)
-                  : const Text(saveHistoricalLabel),
+                  : Text(
+                      controller.recordId == null
+                          ? saveHistoricalLabel
+                          : saveHistoricalChangesLabel,
+                    ),
             ),
           if (!footer &&
               phase == HistoricalSavePhase.editing &&
