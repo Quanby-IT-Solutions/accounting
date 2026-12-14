@@ -11,6 +11,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 /// INV-8: Save and Save & Post for a saved draft, and what happened.
 
 const saveDraftLabel = 'Save draft';
+const saveCorrectedDraftLabel = 'Save corrected draft';
 const saveAndPostLabel = 'Save & Post';
 const sendingLabel = 'Sending\u2026';
 const recoveredDraftText =
@@ -79,6 +80,16 @@ class InvoiceDraftEditSection extends StatelessWidget {
         children: [
           if (messages) ...[
             Text(savedDraftLabel(id), style: theme.textTheme.titleSmall),
+            if (controller.correctingDraft) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                'Before posting, complete: '
+                '${controller.loadedDraft!.incompleteFields.join(', ')}. Save '
+                'the corrected draft first.',
+                key: const ValueKey('invoice-correcting'),
+                style: helper,
+              ),
+            ],
             if (controller.recovered) ...[
               const SizedBox(height: AppSpacing.s8),
               const EditorCallout(
@@ -109,22 +120,33 @@ class InvoiceDraftEditSection extends StatelessWidget {
                   child: EditorFooterTotal(due, inline: true),
                 ),
               ),
-            FilledButton(
-              style: primaryActionStyle,
-              key: const ValueKey('invoice-save-post'),
-              onPressed: canPost && controller.canSaveAndPost
-                  ? controller.saveAndPost
-                  : null,
-              child: Text(sending ? sendingLabel : saveAndPostLabel),
-            ),
-            const SizedBox(height: AppSpacing.s8),
-            OutlinedButton(
-              key: const ValueKey('invoice-save-draft'),
-              onPressed: canPost && controller.canSaveDraft
-                  ? controller.saveDraft
-                  : null,
-              child: const Text(saveDraftLabel),
-            ),
+            if (controller.correctingDraft)
+              FilledButton(
+                style: primaryActionStyle,
+                key: const ValueKey('invoice-save-corrected'),
+                onPressed: canPost && controller.canSaveDraft
+                    ? controller.saveDraft
+                    : null,
+                child: Text(sending ? sendingLabel : saveCorrectedDraftLabel),
+              )
+            else ...[
+              FilledButton(
+                style: primaryActionStyle,
+                key: const ValueKey('invoice-save-post'),
+                onPressed: canPost && controller.canSaveAndPost
+                    ? controller.saveAndPost
+                    : null,
+                child: Text(sending ? sendingLabel : saveAndPostLabel),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              OutlinedButton(
+                key: const ValueKey('invoice-save-draft'),
+                onPressed: canPost && controller.canSaveDraft
+                    ? controller.saveDraft
+                    : null,
+                child: const Text(saveDraftLabel),
+              ),
+            ],
           ],
           if (actions && !canPost)
             _reason(

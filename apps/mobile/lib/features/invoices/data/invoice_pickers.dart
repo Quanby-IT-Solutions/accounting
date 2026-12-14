@@ -86,13 +86,23 @@ const noCustomerSelected = 'No customer selected';
 /// The invoice's buyer: the typed name and, when one was picked, the
 /// customer record it came from.
 class BuyerPick {
-  const BuyerPick({this.name = '', this.customer});
+  const BuyerPick({
+    this.name = '',
+    this.customer,
+    this.tin = '',
+    this.address = '',
+  });
 
   /// The buyer name as shown in the field.
   final String name;
 
   /// The picked record, or `null`.
   final Customer? customer;
+
+  /// RON-308: the TIN and address of a buyer who was typed, not picked. They
+  /// are saved with the new customer record.
+  final String tin;
+  final String address;
 
   /// The ID a draft would send, or `null`: never a hidden earlier pick.
   String? get customerId => customer?.id;
@@ -112,7 +122,21 @@ class BuyerPick {
 
   /// The name typed by the user. Any change to the text drops the picked
   /// record, so the ID can't stay behind a different name (AC2).
-  BuyerPick typed(String text) => text == name ? this : BuyerPick(name: text);
+  /// The TIN and address typed for a typed name stay with it; a picked
+  /// record's are dropped with the record, as on the web.
+  BuyerPick typed(String text) => text == name
+      ? this
+      : customer == null
+      ? BuyerPick(name: text, tin: tin, address: address)
+      : BuyerPick(name: text);
+
+  /// The typed buyer with [value] as TIN; a picked record keeps its own.
+  BuyerPick withTin(String value) => customer != null
+      ? this
+      : BuyerPick(name: name, tin: value, address: address);
+
+  BuyerPick withAddress(String value) =>
+      customer != null ? this : BuyerPick(name: name, tin: tin, address: value);
 
   /// No buyer.
   static const empty = BuyerPick();
@@ -136,7 +160,11 @@ class LinePick {
     this.discountAmount = '',
     this.vatInclusive = true,
     this.carry = const {},
-  }) : _unitPrice = unitPrice;
+    String? description,
+    String? unit,
+  }) : _unitPrice = unitPrice,
+       _description = description,
+       _unit = unit;
 
   /// A typed line that is not a catalog item. Nothing is saved to the
   /// catalog for it.
@@ -177,8 +205,18 @@ class LinePick {
   /// The unit price as typed; a new line starts at the item's saved price.
   String get unitPrice => _unitPrice ?? item.unitPrice;
 
+  /// RON-311: the description and unit as edited on the invoice; until then
+  /// the item's own, as on the web.
+  final String? _description;
+  final String? _unit;
+
   String get itemId => item.id;
-  String get label => item.name;
+  String get label => _description ?? item.name;
+  String get unit => _unit ?? item.unit;
+
+  /// RON-311: "Exclude whole line from statutory benefits (companion or
+  /// other use)".
+  bool get excludedFromBenefit => carry['excludeFromStatutoryBenefit'] == true;
 
   /// Whether this line is free text (no catalog record).
   bool get isFreeText => item.id.isEmpty;
@@ -190,6 +228,9 @@ class LinePick {
     String? Function()? taxConfigId,
     String? discountAmount,
     bool? vatInclusive,
+    Map<String, Object?>? carry,
+    String? description,
+    String? unit,
   }) => LinePick(
     item,
     quantity: quantity ?? this.quantity,
@@ -197,7 +238,9 @@ class LinePick {
     taxConfigId: taxConfigId != null ? taxConfigId() : this.taxConfigId,
     discountAmount: discountAmount ?? this.discountAmount,
     vatInclusive: vatInclusive ?? this.vatInclusive,
-    carry: carry,
+    carry: carry ?? this.carry,
+    description: description ?? _description,
+    unit: unit ?? _unit,
   );
 
   LinePick withQuantity(String value) => _copy(quantity: value);
@@ -209,6 +252,18 @@ class LinePick {
   LinePick withDiscount(String value) => _copy(discountAmount: value);
 
   LinePick withVatInclusive(bool value) => _copy(vatInclusive: value);
+
+  LinePick withDescription(String value) => _copy(description: value);
+
+  LinePick withUnit(String value) => _copy(unit: value);
+
+  LinePick withBenefitExcluded(bool value) => _copy(
+    carry: {
+      for (final entry in carry.entries)
+        if (entry.key != 'excludeFromStatutoryBenefit') entry.key: entry.value,
+      if (value) 'excludeFromStatutoryBenefit': true,
+    },
+  );
 }
 
 /// Whether [a] and [b] are the same workspace context: same user, company,

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
@@ -46,14 +47,17 @@ enum DraftEditBlock {
         'register to review it.',
   ),
 
-  /// A paper (manual) invoice: its serial and downtime facts are kept by the
-  /// paper recovery flow, which the phone does not offer.
+  /// A paper (manual) invoice: the server refuses every change and posting
+  /// of one while paper recovery is gated, on the web too.
   manual(
-    'Paper invoices can\u2019t be edited on the phone.',
-    'This draft records a paper invoice. Edit it on the web.',
+    'Paper invoices can\u2019t be edited.',
+    'This draft records a paper invoice. The server does not accept changes '
+        'to it while paper invoice recovery is closed. Keep the paper '
+        'original.',
   ),
 
-  /// Made offline on another device (OFF tickets): synced by that flow.
+  /// Made offline and not yet on the server's list as synced. RON-312: a
+  /// synced offline draft opens in the editor ([editorDraftBlock]).
   offline(
     'Offline drafts can\u2019t be edited here.',
     'This draft came from an offline device and is finished by the offline '
@@ -180,6 +184,8 @@ DraftEditBlock? draftEditBlock(
   return null;
 }
 
+/// RON-312: and without the offline refusal for a draft the server already
+/// holds: the web edits a synced offline draft like any other.
 /// INV-20: [draftEditBlock] without the group-discount refusal. The phone
 /// now has the web's shared-bill form (`invoice_group_discount.dart`), so a
 /// draft with a group allocation opens like any other and a save sends the
@@ -190,7 +196,15 @@ DraftEditBlock? editorDraftBlock(
   required String companyId,
   required int? branchId,
 }) {
-  final block = draftEditBlock(json, companyId: companyId, branchId: branchId);
+  final block = draftEditBlock(
+    json['pendingSync'] == true
+        ? json
+        : ({...json}
+            ..remove('offlineReference')
+            ..remove('offlineProvisionalNumber')),
+    companyId: companyId,
+    branchId: branchId,
+  );
   return block == DraftEditBlock.groupDiscount ? null : block;
 }
 
@@ -325,6 +339,7 @@ class EditableDraft {
     this.proofs = const [],
     this.carry = const {},
     this.groupDiscount,
+    this.incompleteFields = const [],
   });
 
   final int id;
@@ -376,6 +391,10 @@ class EditableDraft {
   /// INV-20: the saved group discount (`groupDiscountAllocation`) as the
   /// web's form loads it, or `null` when the draft has none.
   final GroupDiscountDraft? groupDiscount;
+
+  /// RON-312: what the web's draft review says is still missing
+  /// ([incompleteDraftFields]).
+  final List<String> incompleteFields;
 }
 
 /// Reads an eligible draft from `salesInvoices.get`. Check
@@ -498,6 +517,7 @@ EditableDraft parseEditableDraft(Object? json) {
         'cardholderSignature': text(json, 'cardholderSignature').trim(),
     },
     groupDiscount: group is Map ? GroupDiscountDraft.fromSaved(group) : null,
+    incompleteFields: incompleteDraftFields(json),
   );
 }
 

@@ -129,6 +129,12 @@ class HistoricalDraft {
     this.notes = '',
     this.lines = const [],
     this.documentType = InvoiceDocumentType.salesInvoice,
+    this.saleType = SaleType.cash,
+    this.dueDate = '',
+    this.beneficiaryType = '',
+    this.beneficiaryIdNo = '',
+    this.referenceInvoiceNo = '',
+    this.buyerEmail = '',
   });
 
   final String customerName;
@@ -147,6 +153,19 @@ class HistoricalDraft {
   /// INV-17: the original's invoice type. A client ledger extract does not
   /// establish it; the form shows it as unconfirmed.
   final InvoiceDocumentType documentType;
+
+  /// RON-315: the original's sale type, and a charge sale's due date
+  /// (`YYYY-MM-DD`).
+  final SaleType saleType;
+  final String dueDate;
+
+  /// The beneficiary identification: a [beneficiaryTypes] code and its ID
+  /// number, both or neither.
+  final String beneficiaryType;
+  final String beneficiaryIdNo;
+
+  final String referenceInvoiceNo;
+  final String buyerEmail;
 }
 
 /// The fields the server requires before it looks at anything else, named
@@ -158,6 +177,8 @@ List<String> historicalMissing(HistoricalDraft draft) => [
   if (draft.sourceReference.trim().isEmpty) 'Source reference',
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(draft.originalDate.trim()))
     'Original invoice date',
+  if (draft.beneficiaryType.isEmpty != draft.beneficiaryIdNo.trim().isEmpty)
+    'Beneficiary type and ID number (or neither)',
   if (draft.lines.isEmpty) 'At least one source line',
   for (final (index, line) in draft.lines.indexed) ...[
     if (line.description.trim().isEmpty) 'Line ${index + 1} description',
@@ -198,7 +219,16 @@ Map<String, Object?> historicalSaveBody({
     'historicalReceivableConfirmed': false,
     'transactionDate': draft.originalDate.trim(),
     'documentType': draft.documentType.wire,
-    'salesType': 'cash',
+    'salesType': draft.saleType.wire,
+    if (draft.saleType == SaleType.charge)
+      if (text(draft.dueDate) case final due?) 'dueDate': due,
+    if (draft.beneficiaryType.isNotEmpty)
+      'beneficiaryIdType': draft.beneficiaryType,
+    if (text(draft.beneficiaryIdNo) case final number?)
+      'beneficiaryIdNo': number,
+    if (text(draft.referenceInvoiceNo) case final reference?)
+      'referenceInvoiceNo': reference,
+    if (text(draft.buyerEmail) case final email?) 'buyerEmail': email,
     if (text(draft.notes) case final notes?) 'notes': notes,
     'lineItems': [
       for (final line in draft.lines)
@@ -253,6 +283,13 @@ HistoricalDraft parseHistoricalDraft(Object? json) {
         : (vat == 'non_vat' ? HistoricalSellerVat.nonVat : null),
     notes: text(json, 'notes'),
     documentType: InvoiceDocumentType.fromWire(json['documentType']),
+    saleType: json['salesType'] == SaleType.charge.wire
+        ? SaleType.charge
+        : SaleType.cash,
+    dueDate: text(json, 'dueDate'),
+    beneficiaryType: text(json, 'beneficiaryIdType'),
+    beneficiaryIdNo: text(json, 'beneficiaryIdNo'),
+    buyerEmail: text(json, 'buyerEmail'),
     lines: [
       for (final line in json['lineItems'] as List)
         if (line is Map)
@@ -301,6 +338,8 @@ Map<String, Object?> historicalUpdateBody({
   ...body,
   if (json['terminalId'] is int) 'terminalId': json['terminalId'],
   if (json['customerId'] is int) 'customerId': json['customerId'],
+  // Kept: the form has no send-on-issue entry for a past sale.
+  if (json['sendToBuyerOnPost'] == true) 'sendToBuyerOnPost': true,
 };
 
 /// A saved historical record, as `salesInvoices.create` (or `get`) answers.

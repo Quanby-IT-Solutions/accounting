@@ -69,7 +69,17 @@ class DeliveryEvent {
     required this.attemptId,
     required this.recipient,
     required this.errorCategory,
+    this.channel = '',
+    this.messageId,
+    this.message,
   });
+
+  /// `smtp` for an email the server sent itself.
+  final String channel;
+
+  /// RON-315: the mail server's message ID and what was sent, when recorded.
+  final String? messageId;
+  final ({String subject, String body, String attachmentName})? message;
 
   final int id;
   final DeliveryStatus status;
@@ -100,7 +110,23 @@ DeliveryEvent parseDeliveryEvent(Object? json) {
   }
   final recipient = json['recipient'];
   final category = json['errorCategory'];
+  final channel = json['channel'];
+  final messageId = json['messageId'];
+  final content = json['emailMessage'];
   return DeliveryEvent(
+    channel: channel is String ? channel : '',
+    messageId: messageId is String && messageId.isNotEmpty ? messageId : null,
+    message:
+        content is Map &&
+            content['subject'] is String &&
+            content['body'] is String &&
+            content['attachmentName'] is String
+        ? (
+            subject: content['subject'] as String,
+            body: content['body'] as String,
+            attachmentName: content['attachmentName'] as String,
+          )
+        : null,
     id: id,
     status: status,
     occurredAt: at,

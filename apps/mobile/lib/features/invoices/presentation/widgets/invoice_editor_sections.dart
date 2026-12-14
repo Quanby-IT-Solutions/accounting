@@ -253,6 +253,61 @@ class InvoiceBuyerSection extends StatelessWidget {
                 ),
               ),
               EditorReasons(controller.buyerErrors),
+              // RON-308: a typed buyer is saved as a customer with these.
+              if (customer == null && buyer.name.trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s12),
+                SyncedTextField(
+                  key: const ValueKey('buyer-typed-tin'),
+                  value: buyer.tin,
+                  onChanged: (v) => controller.setBuyer(buyer.withTin(v)),
+                  decoration: const InputDecoration(
+                    labelText: 'TIN (optional)',
+                    hintText: '000-000-000-000',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s12),
+                SyncedTextField(
+                  key: const ValueKey('buyer-typed-address'),
+                  value: buyer.address,
+                  onChanged: (v) => controller.setBuyer(buyer.withAddress(v)),
+                  decoration: const InputDecoration(
+                    labelText: 'Business address (optional)',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'A new name is saved as a customer when the invoice is sent.',
+                  style: helper,
+                ),
+              ],
+              // RON-311: the web's buyer email and send-on-issue.
+              const SizedBox(height: AppSpacing.s12),
+              SyncedTextField(
+                key: const ValueKey('buyer-email'),
+                value: controller.buyerEmail,
+                onChanged: controller.setBuyerEmail,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  labelText: 'Buyer email (optional)',
+                  hintText: customer?.text('email').trim().isNotEmpty ?? false
+                      ? customer!.text('email')
+                      : null,
+                  helperText:
+                      'Used for e-invoice delivery. A saved customer email is '
+                      'used when this is blank.',
+                  helperMaxLines: 4,
+                ),
+              ),
+              CheckboxListTile(
+                key: const ValueKey('send-buyer-on-post'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: controller.sendToBuyerOnPost,
+                onChanged: (v) => controller.setSendToBuyerOnPost(v == true),
+                title: const Text(
+                  'Email the buyer when this invoice is first issued online',
+                ),
+              ),
               if (customer != null || buyer.name.isNotEmpty)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -423,6 +478,8 @@ class _LineRowState extends State<_LineRow> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(line.label, style: AppTypography.rowTitle(theme)),
+                        if (line.unit.isNotEmpty)
+                          Text('Unit: ${line.unit}', style: helper),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -471,6 +528,19 @@ class _LineRowState extends State<_LineRow> {
                     ),
                   ),
                 ],
+                IconButton(
+                  key: ValueKey('line-$index-edit'),
+                  tooltip: 'Edit description and unit of ${line.label}',
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  onPressed: () async {
+                    final edited = await showLineTextDialog(context, line);
+                    // Gone with its line or a workspace switch (P03).
+                    if (edited == null || !mounted) return;
+                    widget.controller
+                      ..setLineDescription(index, edited.description)
+                      ..setLineUnit(index, edited.unit);
+                  },
+                ),
                 IconButton(
                   tooltip: 'Remove ${line.label}',
                   icon: const Icon(Icons.close, size: 20),
@@ -525,6 +595,19 @@ class _LineRowState extends State<_LineRow> {
               ],
             ),
           ),
+          // RON-311: shown while a benefit applies, as on the web.
+          if (widget.controller.benefit.selected)
+            CheckboxListTile(
+              key: ValueKey('line-$index-exclude-benefit'),
+              controlAffinity: ListTileControlAffinity.leading,
+              value: line.excludedFromBenefit,
+              onChanged: (v) =>
+                  widget.controller.setLineBenefitExcluded(index, v == true),
+              title: const Text(
+                'Exclude whole line from statutory benefits (companion or '
+                'other use)',
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s16),
             child: EditorReasons(widget.controller.lineErrors(index)),
@@ -533,6 +616,187 @@ class _LineRowState extends State<_LineRow> {
       ),
     );
   }
+}
+
+/// The units the web's line offers (`invoiceUnitOptions`).
+const invoiceUnitOptions = [
+  'unit',
+  'pc',
+  'pcs',
+  'set',
+  'hour',
+  'day',
+  'month',
+  'service',
+];
+
+/// RON-311: edits a line's printed description and unit. `null` when it was
+/// cancelled; a blank description keeps the current one.
+Future<({String description, String unit})?> showLineTextDialog(
+  BuildContext context,
+  LinePick line,
+) => showDialog<({String description, String unit})>(
+  context: context,
+  builder: (_) => _LineTextDialog(line: line),
+);
+
+class _LineTextDialog extends StatefulWidget {
+  const _LineTextDialog({required this.line});
+
+  final LinePick line;
+
+  @override
+  State<_LineTextDialog> createState() => _LineTextDialogState();
+}
+
+class _LineTextDialogState extends State<_LineTextDialog> {
+  late final _description = TextEditingController(text: widget.line.label);
+  late String _unit = widget.line.unit;
+
+  @override
+  void dispose() {
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Description and unit'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          key: const ValueKey('line-description'),
+          controller: _description,
+          minLines: 1,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Description',
+            helperText: 'Printed on the invoice.',
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s12),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('line-unit'),
+          initialValue: _unit.isEmpty ? null : _unit,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Unit'),
+          items: [
+            for (final unit in {
+              ...invoiceUnitOptions,
+              if (widget.line.unit.isNotEmpty) widget.line.unit,
+            })
+              DropdownMenuItem(value: unit, child: Text(unit)),
+          ],
+          onChanged: (value) => _unit = value ?? _unit,
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('line-text-save'),
+        onPressed: () {
+          final description = _description.text.trim();
+          Navigator.of(context).pop((
+            description: description.isEmpty ? widget.line.label : description,
+            unit: _unit,
+          ));
+        },
+        child: const Text('Apply'),
+      ),
+    ],
+  );
+}
+
+/// The web's reference invoice and own-billing entries (RON-311).
+class InvoiceReferenceSection extends StatelessWidget {
+  const InvoiceReferenceSection({super.key, required this.controller});
+
+  final InvoiceDraftController controller;
+
+  @override
+  Widget build(BuildContext context) => EditorGroup(
+    title: 'Reference',
+    children: [
+      SyncedTextField(
+        key: const ValueKey('invoice-reference'),
+        value: controller.referenceInvoiceNo,
+        onChanged: controller.setReferenceInvoiceNo,
+        maxLength: 40,
+        decoration: const InputDecoration(
+          labelText: 'Reference invoice (optional)',
+          helperText:
+              'Original invoice number, if this sale replaces one. Use this '
+              'when a price or amount increase needs a new sales invoice '
+              'instead of a debit memo.',
+          helperMaxLines: 6,
+          counterText: '',
+        ),
+      ),
+      CheckboxListTile(
+        key: const ValueKey('invoice-own-billing'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: controller.ownBilling,
+        onChanged: (v) => controller.setOwnBilling(v == true),
+        // The web adds a parenthesis that the gated-feature scan bans
+        // (REL-1), so the label stops at the name.
+        title: const Text('Quanby own billing'),
+      ),
+    ],
+  );
+}
+
+/// A text field that shows [value] and follows it when it changes from
+/// outside (a picked record, a switch, a loaded draft).
+class SyncedTextField extends StatefulWidget {
+  const SyncedTextField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.decoration,
+    this.keyboardType,
+    this.maxLength,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+  final InputDecoration decoration;
+  final TextInputType? keyboardType;
+  final int? maxLength;
+
+  @override
+  State<SyncedTextField> createState() => _SyncedTextFieldState();
+}
+
+class _SyncedTextFieldState extends State<SyncedTextField> {
+  late final _controller = TextEditingController(text: widget.value);
+
+  @override
+  void didUpdateWidget(SyncedTextField old) {
+    super.didUpdateWidget(old);
+    if (_controller.text != widget.value) _controller.text = widget.value;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: _controller,
+    onChanged: widget.onChanged,
+    keyboardType: widget.keyboardType,
+    maxLength: widget.maxLength,
+    decoration: widget.decoration,
+  );
 }
 
 /// Notes printed on the invoice.

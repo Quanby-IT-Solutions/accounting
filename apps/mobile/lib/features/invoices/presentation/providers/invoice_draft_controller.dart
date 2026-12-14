@@ -7,6 +7,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
@@ -15,6 +16,7 @@ import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
+import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -76,6 +78,19 @@ enum SubmitPhase {
 const recordSaveFailedText =
     'This invoice could not be prepared on this phone. Nothing was sent.';
 
+/// RON-308: the typed buyer could not be saved; nothing about the invoice was
+/// sent.
+const buyerSaveFailedText =
+    'The buyer could not be saved as a customer, so the invoice was not sent. '
+    'Check the connection and try again.';
+const buyerSaveDeniedText =
+    'Your account can\u2019t save new customers here. Pick a saved customer.';
+
+/// RON-311: the server refused "Quanby own billing".
+const ownBillingRefusedText =
+    'The server refused this. Only the ESP\u2019s home-company administrator '
+    'can mark its own billing: untick "Quanby own billing" and try again.';
+
 /// The line fields that show their own error under the field.
 const linePreviewFields = {'quantity', 'unitPrice'};
 
@@ -126,7 +141,9 @@ class InvoiceDraftController extends ChangeNotifier {
     Future<SavedDraft> Function(int id, Map<String, Object?> body, String key)?
     update,
     Future<PostedInvoice> Function(int id, String key)? post,
-  }) : _send = send,
+    Future<Customer> Function(BuyerPick buyer)? resolveBuyer,
+  }) : _resolveBuyer = resolveBuyer,
+       _send = send,
        _workspace = workspace,
        _clock = clock ?? DateTime.now,
        _create = create,
@@ -135,6 +152,9 @@ class InvoiceDraftController extends ChangeNotifier {
        _post = post;
 
   final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
+
+  /// RON-308: finds or saves the customer for a typed buyer.
+  final Future<Customer> Function(BuyerPick buyer)? _resolveBuyer;
   final Duration debounce;
 
   /// Told when the editor starts or stops holding unsaved input (RF-2).
@@ -158,6 +178,13 @@ class InvoiceDraftController extends ChangeNotifier {
   SaleType _saleType = SaleType.cash;
   String _dueDate = '';
   String _terms = '';
+
+  // RON-311: the web's buyer email, send-on-issue, reference invoice and
+  // own-billing entries.
+  String _buyerEmail = '';
+  bool _sendOnPost = false;
+  String _referenceInvoiceNo = '';
+  bool _ownBilling = false;
 
   // INV-17: the invoice type; a numbered draft keeps its own.
   InvoiceDocumentType _documentType = InvoiceDocumentType.salesInvoice;
@@ -202,6 +229,13 @@ class InvoiceDraftController extends ChangeNotifier {
   /// earlier line is removed.
   int lineKey(int index) => _lineKeys[index];
   String get notes => _notes;
+
+  /// RON-311: the buyer email as typed; a saved customer's is used when this
+  /// is blank.
+  String get buyerEmail => _buyerEmail;
+  bool get sendToBuyerOnPost => _sendOnPost;
+  String get referenceInvoiceNo => _referenceInvoiceNo;
+  bool get ownBilling => _ownBilling;
 
   /// INV-9: the recorded CWT as typed; empty for none.
   String get withholdingTax => _withholding;
@@ -378,6 +412,7 @@ class InvoiceDraftController extends ChangeNotifier {
         line.discountAmount.trim(),
         line.taxConfigId ?? '',
         line.vatInclusive,
+        line.excludedFromBenefit,
       ].join('|'),
     _withholding.trim(),
   ].join('\n');
@@ -476,6 +511,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _saleType != SaleType.cash ||
       _dueDate.isNotEmpty ||
       _terms.trim().isNotEmpty ||
+      _buyerEmail.trim().isNotEmpty ||
+      _sendOnPost ||
+      _referenceInvoiceNo.trim().isNotEmpty ||
+      _ownBilling ||
       !_group.isEmpty;
 
   /// The reasons the server gave for line [index]'s [field].
@@ -577,6 +616,54 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked || _recorded) return;
     if (_lines[index].unitPrice == unitPrice) return;
     _lines[index] = _lines[index].withUnitPrice(unitPrice);
+    _changed();
+  }
+
+  /// RON-311: line [index]'s description, as printed on the invoice.
+  void setLineDescription(int index, String description) {
+    if (locked || _recorded) return;
+    if (_lines[index].label == description) return;
+    _lines[index] = _lines[index].withDescription(description);
+    _changed();
+  }
+
+  /// RON-311: line [index]'s unit.
+  void setLineUnit(int index, String unit) {
+    if (locked || _recorded) return;
+    if (_lines[index].unit == unit) return;
+    _lines[index] = _lines[index].withUnit(unit);
+    _changed();
+  }
+
+  /// RON-311: keeps line [index] out of the statutory benefit.
+  void setLineBenefitExcluded(int index, bool excluded) {
+    if (locked || _recorded) return;
+    if (_lines[index].excludedFromBenefit == excluded) return;
+    _lines[index] = _lines[index].withBenefitExcluded(excluded);
+    _changed();
+  }
+
+  void setBuyerEmail(String email) {
+    if (locked || _buyerEmail == email) return;
+    _buyerEmail = email;
+    _changed();
+  }
+
+  void setSendToBuyerOnPost(bool send) {
+    if (locked || _sendOnPost == send) return;
+    _sendOnPost = send;
+    _changed();
+  }
+
+  void setReferenceInvoiceNo(String number) {
+    if (locked || _referenceInvoiceNo == number) return;
+    _referenceInvoiceNo = number;
+    _changed();
+  }
+
+  void setOwnBilling(bool ownBilling) {
+    if (locked || _ownBilling == ownBilling) return;
+    _ownBilling = ownBilling;
     _changed();
   }
 
@@ -686,6 +773,7 @@ class InvoiceDraftController extends ChangeNotifier {
         line.discountAmount.trim(),
         line.taxConfigId ?? '',
         line.vatInclusive,
+        line.excludedFromBenefit,
       ].join('|'),
   ].join('\n');
 
@@ -758,7 +846,7 @@ class InvoiceDraftController extends ChangeNotifier {
   static LinePick _asFreeText(LinePick line) {
     final free = LinePick.freeText(
       description: line.label,
-      unit: line.item.unit,
+      unit: line.unit,
       unitPrice: line.unitPrice,
     );
     return LinePick(
@@ -951,6 +1039,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _numbered = false;
     _allocation.clear();
     _loaded = null;
+    _correcting = false;
     _recorded = false;
     _benefitReview = null;
     _ordinaryReviewed = false;
@@ -970,6 +1059,10 @@ class InvoiceDraftController extends ChangeNotifier {
     _saleType = SaleType.cash;
     _dueDate = '';
     _terms = '';
+    _buyerEmail = '';
+    _sendOnPost = false;
+    _referenceInvoiceNo = '';
+    _ownBilling = false;
   }
 
   void _changed() {
@@ -1087,10 +1180,64 @@ class InvoiceDraftController extends ChangeNotifier {
       documentType: _documentType.wire,
       withholdingTaxAllocation: withholdingAllocation.allocation,
     )..addAll({
+      if (_emailToSend.isNotEmpty) 'buyerEmail': _emailToSend,
+      if (_sendOnPost) 'sendToBuyerOnPost': true,
+      if (_referenceInvoiceNo.trim().isNotEmpty)
+        'referenceInvoiceNo': _referenceInvoiceNo.trim(),
+      if (_ownBilling) 'ownBilling': true,
       if (groupDateReviewRequired && groupReviewedToday)
         'groupDiscountReviewedForDate': _groupReviewedFor,
       ...group,
     });
+  }
+
+  /// The typed email, else the picked customer's (the web's rule).
+  String get _emailToSend {
+    final typed = _buyerEmail.trim();
+    return typed.isNotEmpty
+        ? typed
+        : (_buyer.customer?.text('email').trim() ?? '');
+  }
+
+  /// RON-308: a typed buyer becomes a customer record before anything about
+  /// the invoice is saved or sent. `false` when that failed or the workspace
+  /// changed; the entries stay.
+  Future<bool> _resolveTypedBuyer() async {
+    final resolve = _resolveBuyer;
+    if (resolve == null ||
+        _buyer.customer != null ||
+        _buyer.name.trim().isEmpty) {
+      return true;
+    }
+    final workspace = _workspace;
+    final reviewed = groupReviewedToday;
+    final typed = _buyer;
+    bool current() => !_disposed && sameWorkspace(workspace, _workspace);
+    String reason;
+    try {
+      final customer = await resolve(typed);
+      if (!current()) return false;
+      _buyer = typed.pick(customer);
+      _fromOcr.remove('buyer');
+      if (reviewed) _groupReviewKey = _groupReviewContext();
+      notifyListeners();
+      return true;
+    } on AmbiguousBuyer {
+      reason = ambiguousBuyerText;
+    } on CustomerRefused catch (refused) {
+      reason = refused.message;
+    } on DioException catch (error) {
+      reason = error.response?.statusCode == 403
+          ? buyerSaveDeniedText
+          : buyerSaveFailedText;
+    } catch (_) {
+      reason = buyerSaveFailedText;
+    }
+    if (!current()) return false;
+    _submit = SubmitPhase.refused;
+    _submitErrors = [reason];
+    notifyListeners();
+    return false;
   }
 
   // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
@@ -1149,14 +1296,16 @@ class InvoiceDraftController extends ChangeNotifier {
         preview == null) {
       return;
     }
+    _submit = SubmitPhase.sending;
+    _submitErrors = const [];
+    _lastWrite = null;
+    notifyListeners();
+    if (!await _resolveTypedBuyer()) return;
     final body = _body(workspace.companyId, branchId);
     // The server's business date from the preview (P06).
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
     }
-    _submit = SubmitPhase.sending;
-    _submitErrors = const [];
-    notifyListeners();
     final context = CacheContext.of(workspace);
     final OperationRecord operation;
     try {
@@ -1288,7 +1437,9 @@ class InvoiceDraftController extends ChangeNotifier {
       ]);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == 403) {
+      if (status == 403 && body['ownBilling'] == true) {
+        await refused(SubmitPhase.refused, const [ownBillingRefusedText]);
+      } else if (status == 403) {
         await refused(SubmitPhase.denied, const []);
       } else if (status != null &&
           status >= 400 &&
@@ -1342,6 +1493,12 @@ class InvoiceDraftController extends ChangeNotifier {
   WriteOperation? _lastWrite;
   bool _postAfterSave = false;
 
+  bool _correcting = false;
+
+  /// RON-312: the opened draft is incomplete: it is saved ("Save corrected
+  /// draft") before it can be posted.
+  bool get correctingDraft => _correcting;
+
   /// The saved record this editor writes to, or `null` for a new invoice.
   int? get recordId => _recordId;
 
@@ -1378,7 +1535,12 @@ class InvoiceDraftController extends ChangeNotifier {
   /// the web's edit sends it: the saved facts the phone doesn't show, and
   /// what happens to a saved benefit and CWT split.
   void _editFields(Map<String, Object?> body, EditableDraft loaded) {
-    body.addAll(loaded.carry);
+    // RON-311: the email and send-on-issue come from their own entries.
+    for (final entry in loaded.carry.entries) {
+      if (entry.key != 'buyerEmail' && entry.key != 'sendToBuyerOnPost') {
+        body[entry.key] = entry.value;
+      }
+    }
     if (_recorded) {
       // Kept as recorded: the server keeps the saved amounts and evidence
       // when no verification is sent (no key at all).
@@ -1438,7 +1600,9 @@ class InvoiceDraftController extends ChangeNotifier {
           : canPreview && _phase == PreviewPhase.ready && _preview != null);
 
   /// Save keeps the record ID (AC2); only offered when something changed.
-  bool get canSaveDraft => _canWriteDraft && hasUnsavedEdits;
+  /// RON-312: an incomplete draft can be saved as it stands, as on the web
+  /// (the server sets a missing date).
+  bool get canSaveDraft => _canWriteDraft && (hasUnsavedEdits || _correcting);
 
   /// Save & Post saves any change, then posts the same record (AC3).
   bool get canSaveAndPost => _canWriteDraft;
@@ -1457,6 +1621,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _clearEdit();
     _recordId = draft.id;
     _loaded = draft;
+    _correcting = draft.incompleteFields.isNotEmpty;
     _buyer = buyer;
     _lines
       ..clear()
@@ -1468,6 +1633,10 @@ class InvoiceDraftController extends ChangeNotifier {
     _saleType = draft.saleType;
     _dueDate = draft.dueDate;
     _terms = draft.terms;
+    _buyerEmail = draft.carry['buyerEmail'] as String? ?? '';
+    _sendOnPost = draft.carry['sendToBuyerOnPost'] == true;
+    _referenceInvoiceNo = '';
+    _ownBilling = false;
     _withholding = draft.withholdingTax;
     _allocation.addAll(draft.withholdingTaxAllocation ?? const {});
     _documentType = draft.documentType;
@@ -1513,13 +1682,17 @@ class InvoiceDraftController extends ChangeNotifier {
   Future<void> _saveThen({required bool post}) async {
     final workspace = _workspace;
     final id = _recordId;
-    final body = _draftBody();
-    if (workspace == null || id == null || body == null) return;
+    if (workspace == null || id == null) return;
     final context = CacheContext.of(workspace);
+    final correcting = _correcting;
     _submit = SubmitPhase.sending;
     _submitErrors = const [];
+    _lastWrite = WriteOperation.invoiceUpdate;
     notifyListeners();
-    if (_fingerprint(body) != _savedFingerprint) {
+    if (!await _resolveTypedBuyer()) return;
+    final body = _draftBody();
+    if (body == null) return;
+    if (correcting || _fingerprint(body) != _savedFingerprint) {
       final saved = await _beginWrite(
         context,
         WriteOperation.invoiceUpdate,
@@ -1639,6 +1812,7 @@ class InvoiceDraftController extends ChangeNotifier {
         );
         onRegisterStale?.call();
         if (current()) {
+          _correcting = false;
           _savedFingerprint = _fingerprint(payload);
           _submit = SubmitPhase.saved;
           _submitErrors = const [];
@@ -1671,7 +1845,9 @@ class InvoiceDraftController extends ChangeNotifier {
       ]);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == 403) {
+      if (status == 403 && payload['ownBilling'] == true) {
+        await refused(SubmitPhase.refused, const [ownBillingRefusedText]);
+      } else if (status == 403) {
         await refused(SubmitPhase.denied, const []);
       } else if (status != null &&
           status >= 400 &&

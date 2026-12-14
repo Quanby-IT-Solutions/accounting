@@ -539,7 +539,16 @@ class BuyerEmailSection extends ConsumerWidget {
                         AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
                     children: [
                       for (final attempt in attempts)
-                        _AttemptTile(attempt: attempt),
+                        _hasContent(attempt)
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _AttemptTile(attempt: attempt),
+                                  _EmailContent(event: attempt.latest),
+                                ],
+                              )
+                            : _AttemptTile(attempt: attempt),
                     ],
                   );
             if (history.accesses.isEmpty) return emails;
@@ -557,6 +566,65 @@ class BuyerEmailSection extends ConsumerWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// RON-315: the web shows the content of an accepted SMTP email, and the
+/// message ID of any attempt that has one.
+bool _hasContent(DeliveryAttempt attempt) =>
+    attempt.latest.messageId != null ||
+    (attempt.latest.channel == 'smtp' &&
+        attempt.status == DeliveryStatus.smtpAccepted);
+
+class _EmailContent extends StatelessWidget {
+  const _EmailContent({required this.event});
+
+  final DeliveryEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
+    final sent =
+        event.channel == 'smtp' && event.status == DeliveryStatus.smtpAccepted;
+    final message = event.message;
+    Widget part(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s8),
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: helper),
+            Text(value, style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        0,
+        AppSpacing.s16,
+        AppSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (sent && message != null) ...[
+            part('Subject', message.subject),
+            part('Message', message.body),
+            part('Attachment', message.attachmentName),
+          ] else if (sent)
+            Text(
+              'Message content wasn\u2019t recorded for this email.',
+              style: helper,
+            ),
+          if (event.messageId case final id?) part('Message ID', id),
+        ],
+      ),
     );
   }
 }

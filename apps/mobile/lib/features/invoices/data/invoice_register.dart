@@ -168,7 +168,21 @@ class RegisterRow {
     required this.balance,
     this.paymentStatus = '',
     this.incompleteFields = const [],
+    this.itemDescription = '',
+    this.documentLabel = '',
+    this.transactionNo = '',
+    this.emailDelivery,
   });
+
+  /// RON-315: the web register's item description (the lines' descriptions),
+  /// document type and transaction number; empty when not sent.
+  final String itemDescription;
+  final String documentLabel;
+  final String transactionNo;
+
+  /// The web's delivery badge for the invoice email, or `null` when none is
+  /// recorded. The register page carries no link or QR openings.
+  final String? emailDelivery;
 
   /// INV-16: the server's payment status (`unpaid`, `partially_paid`,
   /// `paid`), empty when not sent.
@@ -243,6 +257,27 @@ RegisterRow parseRegisterRow(Object? json) {
     balance: money('balanceDue'),
     paymentStatus: text('paymentStatus') ?? '',
     incompleteFields: incompleteDraftFields(json),
+    itemDescription: [
+      if (json['lineItems'] case final List lines)
+        for (final line in lines)
+          if (line is Map && line['description'] is String)
+            if ((line['description'] as String).trim() case final text
+                when text.isNotEmpty)
+              text,
+    ].join(' \u00b7 '),
+    documentLabel:
+        source == InvoiceSource.historical &&
+            json['evidenceType'] == 'client_ledger_extract'
+        ? 'Original document type unconfirmed'
+        : text('documentLabel') ?? '',
+    transactionNo: text('transactionNo') ?? '',
+    emailDelivery: switch (json['buyerDeliveryStatus']) {
+      'sent' => 'Email accepted',
+      'pending' => 'Email sending',
+      'failed' => 'Email failed',
+      'unknown' => 'Legacy delivery',
+      _ => null,
+    },
   );
 }
 

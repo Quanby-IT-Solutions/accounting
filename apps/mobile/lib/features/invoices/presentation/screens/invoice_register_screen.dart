@@ -778,6 +778,13 @@ class _RowTile extends ConsumerWidget {
       'Total ${formatMoney(row.total)}',
       'Balance ${formatMoney(row.balance)}',
     ].join(', ');
+    // RON-315: read after the sentence.
+    final more = [
+      if (row.documentLabel.isNotEmpty) row.documentLabel,
+      if (row.itemDescription.isNotEmpty) 'Items ${row.itemDescription}',
+      if (row.transactionNo.isNotEmpty) 'Transaction ${row.transactionNo}',
+      ?row.emailDelivery,
+    ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
 
     // Large text: everything stacks and the avatar goes.
@@ -812,6 +819,30 @@ class _RowTile extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
       style: helper,
     );
+    // RON-315: what is on the invoice, then its type and transaction number.
+    final items = row.itemDescription.isEmpty
+        ? null
+        : Text(
+            row.itemDescription,
+            maxLines: stacked ? 3 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: helper,
+          );
+    final kind = [
+      if (row.documentLabel.isNotEmpty) row.documentLabel,
+      if (row.transactionNo.isNotEmpty) row.transactionNo,
+    ].join(' \u00b7 ');
+    final kindLine = kind.isEmpty
+        ? null
+        : Text(
+            kind,
+            maxLines: stacked ? 3 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: helper,
+          );
+    final delivery = row.emailDelivery == null
+        ? null
+        : StatusPill(row.emailDelivery!, tone: StatusTone.tag);
     final status = StatusPill(row.statusLabel);
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
     final balance = Text(
@@ -837,11 +868,19 @@ class _RowTile extends ConsumerWidget {
               number,
               const SizedBox(height: AppSpacing.s4),
               meta,
+              if (items != null) ...[
+                const SizedBox(height: AppSpacing.s4),
+                items,
+              ],
+              if (kindLine != null) ...[
+                const SizedBox(height: AppSpacing.s4),
+                kindLine,
+              ],
               const SizedBox(height: AppSpacing.s8),
               Wrap(
                 spacing: AppSpacing.s8,
                 runSpacing: AppSpacing.s8,
-                children: [status, source],
+                children: [status, source, ?delivery],
               ),
               const SizedBox(height: AppSpacing.s4),
               balance,
@@ -882,6 +921,14 @@ class _RowTile extends ConsumerWidget {
                       Padding(padding: menuInset, child: number),
                       const SizedBox(height: AppSpacing.s4),
                       Padding(padding: menuInset, child: meta),
+                      if (items != null) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        Padding(padding: menuInset, child: items),
+                      ],
+                      if (kindLine != null) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        Padding(padding: menuInset, child: kindLine),
+                      ],
                       const SizedBox(height: AppSpacing.s8),
                       // The pills and the balance share a line while
                       // they fit; the balance drops under the pills
@@ -895,7 +942,7 @@ class _RowTile extends ConsumerWidget {
                           Wrap(
                             spacing: AppSpacing.s8,
                             runSpacing: AppSpacing.s4,
-                            children: [status, source],
+                            children: [status, source, ?delivery],
                           ),
                           balance,
                         ],
@@ -994,6 +1041,7 @@ class _RowTile extends ConsumerWidget {
                   container: true,
                   button: true,
                   label: summary,
+                  value: more,
                   excludeSemantics: true,
                   onTap: open,
                   child: InkWell(

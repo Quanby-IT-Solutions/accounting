@@ -6,6 +6,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
@@ -30,6 +31,7 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.da
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
+import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -85,6 +87,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
 
+  late final _resolver = BuyerResolver(
+    load: () => ref.read(customersRepositoryProvider).load(),
+    save: (draft, key) => ref
+        .read(customersRepositoryProvider)
+        .save(draft, create: true, key: key),
+  );
+
   /// The last OCR result for this workspace (INV-12), for INV-13's review.
   OcrResult? _lastScan;
 
@@ -125,6 +134,11 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           .update(id, body, key: key),
       post: (id, key) =>
           ref.read(invoiceDraftEditRepositoryProvider).post(id, key: key),
+      // RON-308: a typed buyer is found or saved as a customer first.
+      resolveBuyer: (buyer) => _resolver.resolve(
+        buyer,
+        scope: ref.read(currentWorkspaceProvider)?.companyId ?? '',
+      ),
     )..addListener(_sync);
     final draft = widget.draft;
     if (draft != null) {
@@ -578,6 +592,8 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                             onRetryItems: () => ref.invalidate(catalogProvider),
                           ),
                         ],
+                        gap,
+                        InvoiceReferenceSection(controller: _draft),
                         gap,
                         InvoiceNotesSection(
                           controller: _draft,

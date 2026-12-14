@@ -9,6 +9,8 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/invoices/data/historical_record.dart';
+import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/providers/historical_record_controller.dart';
@@ -240,6 +242,7 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
   late final UnsavedChanges _unsaved;
   late final HistoricalRecordController _record;
   final _date = TextEditingController();
+  final _due = TextEditingController();
   int _generation = 0;
 
   @override
@@ -271,6 +274,7 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
     if (id != null && record != null) {
       _record.loadRecord(id, record);
       _date.text = _record.draft.originalDate;
+      _due.text = _record.draft.dueDate;
     }
   }
 
@@ -279,11 +283,13 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
     if (_record.dirty) _unsaved.clear(this);
     _record.dispose();
     _date.dispose();
+    _due.dispose();
     super.dispose();
   }
 
   void _startOver() {
     _date.clear();
+    _due.clear();
     _record.startOver();
     // Fresh fields for the next record.
     setState(() => _generation++);
@@ -352,8 +358,16 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
                     children: [
                       _EvidenceSection(controller: _record, date: _date),
                       const SizedBox(height: 16),
+                      _SaleSection(controller: _record, due: _due),
+                      const SizedBox(height: 16),
                       _SourceCustomerSection(controller: _record),
                       const SizedBox(height: 16),
+                      // RON-315: not on a ledger extract, as on the web.
+                      if (_record.draft.evidenceType !=
+                          HistoricalEvidenceType.clientLedgerExtract) ...[
+                        _BeneficiarySection(controller: _record),
+                        const SizedBox(height: 16),
+                      ],
                       const _UnconfirmedCard(),
                       const SizedBox(height: 16),
                       _HistoricalLinesSection(controller: _record),
@@ -361,6 +375,20 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
                       FormSection(
                         title: 'Notes',
                         children: [
+                          TextFormField(
+                            key: const ValueKey('historical-reference'),
+                            initialValue: _record.draft.referenceInvoiceNo,
+                            maxLength: 40,
+                            decoration: const InputDecoration(
+                              labelText: 'Reference invoice',
+                              helperText:
+                                  'Original invoice number, if this sale '
+                                  'replaces one.',
+                              helperMaxLines: 3,
+                              counterText: '',
+                            ),
+                            onChanged: _record.setReferenceInvoiceNo,
+                          ),
                           TextFormField(
                             key: const ValueKey('historical-notes'),
                             initialValue: _record.draft.notes,
@@ -383,6 +411,107 @@ class _HistoricalRecordFormState extends ConsumerState<HistoricalRecordForm> {
           ),
         );
       },
+    );
+  }
+}
+
+/// RON-315: the sale type and a charge sale's due date; a ledger extract
+/// leaves the sale type unconfirmed.
+class _SaleSection extends StatelessWidget {
+  const _SaleSection({required this.controller, required this.due});
+
+  final HistoricalRecordController controller;
+  final TextEditingController due;
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = controller.draft;
+    final ledger =
+        draft.evidenceType == HistoricalEvidenceType.clientLedgerExtract;
+    return FormSection(
+      title: 'Sale',
+      children: [
+        if (ledger)
+          const FactRow('Sales type', historicalUnconfirmedTitle, status: true)
+        else
+          DropdownButtonFormField<SaleType>(
+            key: const ValueKey('historical-sale-type'),
+            initialValue: draft.saleType,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Sales type'),
+            items: [
+              for (final type in SaleType.values)
+                DropdownMenuItem(value: type, child: Text(type.label)),
+            ],
+            onChanged: (value) {
+              if (value != null) controller.setSaleType(value);
+            },
+          ),
+        if (!ledger && draft.saleType == SaleType.charge)
+          CalendarDateField(
+            label: 'Due date',
+            fieldKey: const ValueKey('historical-due-date'),
+            controller: due,
+            firstDate: DateTime(2000),
+            lastDate: DateTime(DateTime.now().year + 5, 12, 31),
+            clearable: true,
+            onChanged: controller.setDueDate,
+          ),
+      ],
+    );
+  }
+}
+
+/// RON-315: the beneficiary's identification and the buyer email.
+class _BeneficiarySection extends StatelessWidget {
+  const _BeneficiarySection({required this.controller});
+
+  final HistoricalRecordController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = controller.draft;
+    final type = draft.beneficiaryType;
+    return FormSection(
+      title: 'Beneficiary and buyer email',
+      description:
+          'Identification alone does not apply a discount or change VAT.',
+      children: [
+        DropdownButtonFormField<String>(
+          key: const ValueKey('historical-beneficiary-type'),
+          initialValue: beneficiaryTypes.any((entry) => entry.$1 == type)
+              ? type
+              : '',
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Beneficiary identification type',
+          ),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('None')),
+            for (final (code, label) in beneficiaryTypes)
+              DropdownMenuItem(value: code, child: Text(label)),
+          ],
+          onChanged: (value) => controller.setBeneficiaryType(value ?? ''),
+        ),
+        if (type.isNotEmpty)
+          TextFormField(
+            key: const ValueKey('historical-beneficiary-id'),
+            initialValue: draft.beneficiaryIdNo,
+            maxLength: 120,
+            decoration: InputDecoration(
+              labelText: beneficiaryIdLabel(type),
+              counterText: '',
+            ),
+            onChanged: controller.setBeneficiaryIdNo,
+          ),
+        TextFormField(
+          key: const ValueKey('historical-buyer-email'),
+          initialValue: draft.buyerEmail,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Buyer email'),
+          onChanged: controller.setBuyerEmail,
+        ),
+      ],
     );
   }
 }

@@ -196,6 +196,10 @@ class HistoricalRecordController extends ChangeNotifier {
       _draft.originalDate.trim().isNotEmpty ||
       _draft.sellerVat != null ||
       _draft.notes.trim().isNotEmpty ||
+      _draft.saleType != SaleType.cash ||
+      _draft.beneficiaryType.isNotEmpty ||
+      _draft.referenceInvoiceNo.trim().isNotEmpty ||
+      _draft.buyerEmail.trim().isNotEmpty ||
       _draft.lines.any((line) => !line.isEmpty);
 
   void _edit(HistoricalDraft next) {
@@ -223,7 +227,19 @@ class HistoricalRecordController extends ChangeNotifier {
     String? notes,
     List<HistoricalLine>? lines,
     InvoiceDocumentType? documentType,
+    SaleType? saleType,
+    String? dueDate,
+    String? beneficiaryType,
+    String? beneficiaryIdNo,
+    String? referenceInvoiceNo,
+    String? buyerEmail,
   }) => HistoricalDraft(
+    saleType: saleType ?? _draft.saleType,
+    dueDate: dueDate ?? _draft.dueDate,
+    beneficiaryType: beneficiaryType ?? _draft.beneficiaryType,
+    beneficiaryIdNo: beneficiaryIdNo ?? _draft.beneficiaryIdNo,
+    referenceInvoiceNo: referenceInvoiceNo ?? _draft.referenceInvoiceNo,
+    buyerEmail: buyerEmail ?? _draft.buyerEmail,
     customerName: customerName ?? _draft.customerName,
     customerTin: customerTin ?? _draft.customerTin,
     customerAddress: customerAddress ?? _draft.customerAddress,
@@ -240,8 +256,23 @@ class HistoricalRecordController extends ChangeNotifier {
   void setCustomerName(String value) => _edit(_with(customerName: value));
   void setCustomerTin(String value) => _edit(_with(customerTin: value));
   void setCustomerAddress(String value) => _edit(_with(customerAddress: value));
-  void setEvidenceType(HistoricalEvidenceType? value) =>
-      _edit(_with(evidenceType: () => value));
+
+  /// RON-315: a ledger extract's form has no sale type, beneficiary or
+  /// buyer email, so what was entered for them is cleared, never sent unseen.
+  void setEvidenceType(HistoricalEvidenceType? value) {
+    final ledger = value == HistoricalEvidenceType.clientLedgerExtract;
+    _edit(
+      _with(
+        evidenceType: () => value,
+        saleType: ledger ? SaleType.cash : null,
+        dueDate: ledger ? '' : null,
+        beneficiaryType: ledger ? '' : null,
+        beneficiaryIdNo: ledger ? '' : null,
+        buyerEmail: ledger ? '' : null,
+      ),
+    );
+  }
+
   void setSourceReference(String value) => _edit(_with(sourceReference: value));
   void setOriginalInvoiceNo(String value) =>
       _edit(_with(originalInvoiceNo: value));
@@ -249,6 +280,18 @@ class HistoricalRecordController extends ChangeNotifier {
   void setSellerVat(HistoricalSellerVat? value) =>
       _edit(_with(sellerVat: () => value));
   void setNotes(String value) => _edit(_with(notes: value));
+
+  void setSaleType(SaleType value) => _edit(_with(saleType: value));
+  void setDueDate(String value) => _edit(_with(dueDate: value));
+
+  /// Without a type there is no ID number to keep.
+  void setBeneficiaryType(String value) => _edit(
+    _with(beneficiaryType: value, beneficiaryIdNo: value.isEmpty ? '' : null),
+  );
+  void setBeneficiaryIdNo(String value) => _edit(_with(beneficiaryIdNo: value));
+  void setReferenceInvoiceNo(String value) =>
+      _edit(_with(referenceInvoiceNo: value));
+  void setBuyerEmail(String value) => _edit(_with(buyerEmail: value));
 
   /// INV-17: the original's invoice type.
   void setDocumentType(InvoiceDocumentType value) =>

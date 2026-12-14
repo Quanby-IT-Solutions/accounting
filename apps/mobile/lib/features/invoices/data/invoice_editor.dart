@@ -354,7 +354,7 @@ Map<String, Object?> previewBody({
           ...line.carry,
           if (int.tryParse(line.itemId) case final id?) 'productServiceId': id,
           'description': line.label,
-          if (line.item.unit.isNotEmpty) 'unit': line.item.unit,
+          if (line.unit.isNotEmpty) 'unit': line.unit,
           'quantity': line.quantity.trim(),
           'unitPrice': line.unitPrice.trim(),
           if (line.discountAmount.trim().isNotEmpty)
