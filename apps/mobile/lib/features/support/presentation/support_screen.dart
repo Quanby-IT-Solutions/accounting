@@ -5,6 +5,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/admin/presentation/platform_support_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/support/data/support_tickets.dart';
 import 'package:mobile/features/support/presentation/support_writes.dart';
@@ -201,6 +202,13 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   const SizedBox(height: AppSpacing.s24),
                 ],
                 _Contacts(data.contacts),
+                // RON-322: the server says who may edit them.
+                if (data.canEditContacts)
+                  EditSupportContactsButton(
+                    contacts: data.contacts,
+                    enabled: !locked,
+                    onSaved: () => ref.invalidate(supportPageProvider),
+                  ),
                 const SizedBox(height: AppSpacing.s24),
                 AppGroupLabel(
                   data.canResolve ? 'Company tickets' : 'Your tickets',
@@ -324,8 +332,7 @@ class _WriteBanner extends StatelessWidget {
   }
 }
 
-/// The support contacts, read-only (only a platform administrator edits
-/// them, on the web).
+/// The support contacts.
 class _Contacts extends StatelessWidget {
   const _Contacts(this.contacts);
 

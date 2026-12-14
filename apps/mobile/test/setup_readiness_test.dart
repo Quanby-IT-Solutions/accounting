@@ -330,6 +330,27 @@ void main() {
           WriteOperation.serviceNoticeAcknowledge,
           // SET-18 (standing decision; approved append).
           WriteOperation.seriesCreate,
+          // RON-320 (approved append).
+          WriteOperation.clientCreate,
+          WriteOperation.clientStatus,
+          WriteOperation.clientDelete,
+          WriteOperation.clientMemberSave,
+          WriteOperation.clientMemberRemove,
+          // RON-321 (approved append).
+          WriteOperation.onboardingDecide,
+          // RON-322 (approved append).
+          WriteOperation.operationsProbe,
+          WriteOperation.operationsExercise,
+          WriteOperation.filingPrepare,
+          WriteOperation.filingReceipt,
+          WriteOperation.filingPublish,
+          WriteOperation.incidentCreate,
+          WriteOperation.incidentProgress,
+          WriteOperation.incidentResolve,
+          WriteOperation.releaseCreate,
+          WriteOperation.supportContacts,
+          WriteOperation.noticePublish,
+          WriteOperation.noticeWithdraw,
         ]);
       },
     );

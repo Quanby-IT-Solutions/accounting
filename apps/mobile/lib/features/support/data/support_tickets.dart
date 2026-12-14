@@ -9,7 +9,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 /// Support tickets (SUP-1): the web's Support page
 /// (`apps/web/features/support/components/support-tickets.tsx`) over the
 /// same server routes (`apps/backend/src/modules/v1/support/`). Editing the
-/// support contacts is platform administration and is not ported.
+/// support contacts is platform administration (RON-322).
 
 /// A ticket id as the server writes it: a positive bigint, as a string.
 final _ticketId = RegExp(r'^[1-9]\d{0,18}$');
@@ -45,8 +45,7 @@ class SupportTicket {
   bool get open => status == 'open';
 }
 
-/// The support contacts, shown read-only (only a platform administrator
-/// edits them, on the web).
+/// The support contacts (only a platform administrator edits them).
 class SupportContacts {
   const SupportContacts({
     required this.channels,
@@ -72,6 +71,7 @@ class SupportPage {
     required this.contacts,
     required this.canSubmit,
     required this.canResolve,
+    this.canEditContacts = false,
   });
 
   final List<SupportTicket> tickets;
@@ -86,6 +86,9 @@ class SupportPage {
   /// The server's rule: not a viewer, and a company administrator. Such an
   /// account sees the whole company's tickets; others see their own.
   final bool canResolve;
+
+  /// The server's rule: a platform administrator (RON-322).
+  final bool canEditContacts;
 }
 
 String _string(Object? value) {
@@ -144,6 +147,7 @@ SupportPage parseSupportPage(Object? json) {
     ),
     canSubmit: json['canSubmit'] == true,
     canResolve: json['canResolve'] == true,
+    canEditContacts: json['canEditContacts'] == true,
   );
 }
 

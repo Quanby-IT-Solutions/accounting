@@ -4,13 +4,13 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_document_picker.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
-import 'package:mobile/features/applicant_onboarding/presentation/screens/onboarding_review_notice_screen.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
@@ -847,13 +847,34 @@ void main() {
     }
   });
 
-  testWidgets('a reviewer is told review is on the web', (tester) async {
+  // RON-321: replaces the "review is on the web" placeholder.
+  testWidgets('a reviewer gets the review queue and sign out', (tester) async {
+    final server = _Server();
+    final c = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(Dio()..httpClientAdapter = server),
+        currentUserProvider.overrideWithValue(
+          const UserModel(
+            id: 'r1',
+            name: 'R',
+            email: 'r@x.test',
+            isOnboardingAdmin: true,
+          ),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: OnboardingReviewNoticeScreen()),
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(
+          home: Scaffold(body: OnboardingApplicationsScreen(signOut: true)),
+        ),
       ),
     );
-    expect(find.text('Review applications on the web'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Review submitted documents'), findsOneWidget);
     expect(find.text('Sign out'), findsOneWidget);
   });
 }

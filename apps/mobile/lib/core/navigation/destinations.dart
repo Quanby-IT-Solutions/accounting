@@ -246,6 +246,54 @@ const shellDestinations = <Destination>[
     visible: _taxpayerExport,
     ticket: 'SET-17',
   ),
+  // RON-320: firm and platform administrators only, as on the web.
+  Destination(
+    id: 'client-workspaces',
+    label: 'Client Workspaces',
+    icon: LucideIcons.briefcaseBusiness,
+    path: '/more/client-workspaces',
+    group: DestinationGroup.setup,
+    visible: _clientWorkspaces,
+    ticket: 'RON-320',
+  ),
+  // RON-321: onboarding reviewers only, as on the web.
+  Destination(
+    id: 'onboarding-applications',
+    label: 'Onboarding Applications',
+    icon: LucideIcons.userCheck,
+    path: '/more/onboarding-applications',
+    group: DestinationGroup.setup,
+    visible: _onboardingApplications,
+    ticket: 'RON-321',
+  ),
+  // RON-322: platform administrators only, as on the web.
+  Destination(
+    id: 'operations-report',
+    label: 'Operations Report',
+    icon: LucideIcons.activity,
+    path: '/more/operations-report',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
+  Destination(
+    id: 'incident-reports',
+    label: 'Incident Reports',
+    icon: LucideIcons.triangleAlert,
+    path: '/more/incident-reports',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
+  Destination(
+    id: 'release-log',
+    label: 'Release Log',
+    icon: LucideIcons.rocket,
+    path: '/more/release-log',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
   // More → offline and downtime.
   Destination(
     id: 'offline-queue',
@@ -391,6 +439,10 @@ bool _reconciliation(Access a) =>
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
 bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
+bool _clientWorkspaces(Access a) =>
+    a.facts.isPlatformAdmin || a.facts.isFirmAdmin;
+bool _onboardingApplications(Access a) => a.facts.canReviewOnboarding;
+bool _platformAdmin(Access a) => a.facts.isPlatformAdmin;
 // The web opens Support and Service Notices in any company workspace.
 bool _companyWorkspace(Access a) => a.facts.hasWorkspace;
 

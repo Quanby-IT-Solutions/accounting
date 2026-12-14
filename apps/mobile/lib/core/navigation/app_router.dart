@@ -12,6 +12,8 @@ import 'package:mobile/features/delivery/presentation/public_buyer_invoice_scree
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_routes.dart';
 import 'package:mobile/features/about/presentation/about_screen.dart';
+import 'package:mobile/features/admin/presentation/client_staff_screen.dart';
+import 'package:mobile/features/admin/presentation/client_workspaces_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
@@ -37,7 +39,10 @@ import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
-import 'package:mobile/features/applicant_onboarding/presentation/screens/onboarding_review_notice_screen.dart';
+import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
+import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
+import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
+import 'package:mobile/features/admin/presentation/release_log_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -99,7 +104,8 @@ class AppRoutes {
   /// The only screen of an applicant who has no company yet.
   static const applicantOnboarding = '/onboarding';
 
-  /// What a dedicated onboarding reviewer sees (ACC-9): review is on the web.
+  /// A dedicated onboarding reviewer's only screens (ACC-9, RON-321): the
+  /// review queue, an application and its documents.
   static const onboardingReview = '/onboarding-review';
 
   /// Password recovery (ACC-3). Open in any session state.
@@ -281,12 +287,18 @@ String? appRedirect({
 
   // 4b. ACC-9: an applicant stays on the onboarding application, and a
   //     dedicated reviewer on the review notice, whatever was asked for.
+  // RON-321: the reviewer's application and document screens are its own.
+  final isUnderReview = location.startsWith('${AppRoutes.onboardingReview}/');
   if (onboardingHome != null) {
-    return location == onboardingHome ? null : onboardingHome;
+    return location == onboardingHome ||
+            (isUnderReview && onboardingHome == AppRoutes.onboardingReview)
+        ? null
+        : onboardingHome;
   }
   final isOnOnboarding =
       location == AppRoutes.applicantOnboarding ||
-      location == AppRoutes.onboardingReview;
+      location == AppRoutes.onboardingReview ||
+      isUnderReview;
 
   // 5. Authenticated but on a sign-in step (or an onboarding screen that no
   //    longer applies) → home or the destination, or workspace selection
@@ -423,7 +435,17 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.onboardingReview,
-        builder: (context, state) => const OnboardingReviewNoticeScreen(),
+        builder: (context, state) => _reviewerPage(
+          'Onboarding applications',
+          const OnboardingApplicationsScreen(
+            basePath: AppRoutes.onboardingReview,
+            signOut: true,
+          ),
+        ),
+        routes: onboardingReviewRoutes(
+          AppRoutes.onboardingReview,
+          wrap: _reviewerPage,
+        ),
       ),
       GoRoute(
         path: AppRoutes.forgotPassword,
@@ -564,6 +586,17 @@ GoRouter appRouter(Ref ref) {
                                 : null,
                           ),
                         ),
+                      // A client's staff access (RON-320).
+                      if (destination.path == clientWorkspacesPath)
+                        GoRoute(
+                          path: ':client/staff',
+                          builder: (context, state) => ClientStaffScreen(
+                            clientId: state.pathParameters['client']!,
+                          ),
+                        ),
+                      // An application and its documents (RON-321).
+                      if (destination.path == onboardingApplicationsPath)
+                        ...onboardingReviewRoutes(onboardingApplicationsPath),
                       // Manual invoice record and its copy (OFF-5).
                       if (destination.path == manualHistoryPath)
                         GoRoute(
@@ -701,8 +734,51 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   // Support tickets (SUP-1) and service notices (SUP-2).
   'support' => const SupportScreen(),
   'service-notices' => const ServiceNoticesScreen(),
+  // Client workspaces (RON-320).
+  'client-workspaces' => const ClientWorkspacesScreen(),
+  // Onboarding application review (RON-321).
+  'onboarding-applications' => const OnboardingApplicationsScreen(),
+  // Platform administration (RON-322).
+  'operations-report' => const OperationsReportScreen(),
+  'incident-reports' => const IncidentReportsScreen(),
+  'release-log' => const ReleaseLogScreen(),
   _ => DestinationPage(destination),
 };
+
+/// A dedicated reviewer's screens have no shell, so they bring their own bar.
+Widget _reviewerPage(String title, Widget body) => Scaffold(
+  appBar: AppBar(title: Text(title)),
+  body: SafeArea(child: body),
+);
+
+/// An application and one of its documents, under [basePath] (RON-321).
+List<RouteBase> onboardingReviewRoutes(
+  String basePath, {
+  Widget Function(String title, Widget body)? wrap,
+}) => [
+  GoRoute(
+    path: ':applicant',
+    builder: (context, state) {
+      final screen = ApplicationReviewScreen(
+        userId: state.pathParameters['applicant']!,
+        basePath: basePath,
+      );
+      return wrap?.call('Application', screen) ?? screen;
+    },
+    routes: [
+      GoRoute(
+        path: 'documents/:document',
+        builder: (context, state) {
+          final screen = ApplicantDocumentScreen(
+            userId: state.pathParameters['applicant']!,
+            documentId: state.pathParameters['document']!,
+          );
+          return wrap?.call('Document', screen) ?? screen;
+        },
+      ),
+    ],
+  ),
+];
 
 /// Screens under Invoices (U1b). Paths are relative to /invoices.
 final invoiceChildRoutes = <RouteBase>[

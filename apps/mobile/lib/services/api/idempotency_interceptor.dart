@@ -253,7 +253,39 @@ enum WriteOperation {
   /// "Save invoice numbering"). Not resent automatically: no replay test has
   /// run for this route; a lost answer is shown, and the next Save tap sends
   /// the same key.
-  seriesCreate('series.create', replaySafe: false);
+  seriesCreate('series.create', replaySafe: false),
+
+  /// RON-320: the client workspace writes (`/client-workspaces`): add,
+  /// archive or restore, delete, assign and remove staff. Online only, never
+  /// resent automatically: no replay test has run for these routes.
+  clientCreate('client.create', replaySafe: false),
+  clientStatus('client.status', replaySafe: false),
+  clientDelete('client.delete', replaySafe: false),
+  clientMemberSave('client.memberSave', replaySafe: false),
+  clientMemberRemove('client.memberRemove', replaySafe: false),
+
+  /// RON-321: approves an onboarding application or asks for corrections
+  /// (`POST /onboarding/review/{userId}/decision`). Online only, never resent
+  /// automatically: the application's `version` stops a second decision
+  /// (409), and after a lost answer the reviewer refreshes first.
+  onboardingDecide('onboarding.decide', replaySafe: false),
+
+  /// RON-322: the platform administration writes (operations report,
+  /// incident reports, release log, support contacts, service notices).
+  /// Online only, never resent automatically: no replay test has run for
+  /// them. Where the server takes a `requestId`, it is the key.
+  operationsProbe('operations.probe', replaySafe: false),
+  operationsExercise('operations.exercise', replaySafe: false),
+  filingPrepare('filing.prepare', replaySafe: false),
+  filingReceipt('filing.receipt', replaySafe: false),
+  filingPublish('filing.publish', replaySafe: false),
+  incidentCreate('incident.create', replaySafe: false),
+  incidentProgress('incident.progress', replaySafe: false),
+  incidentResolve('incident.resolve', replaySafe: false),
+  releaseCreate('release.create', replaySafe: false),
+  supportContacts('support.contacts', replaySafe: false),
+  noticePublish('notice.publish', replaySafe: false),
+  noticeWithdraw('notice.withdraw', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
