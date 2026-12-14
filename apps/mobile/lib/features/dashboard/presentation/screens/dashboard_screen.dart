@@ -9,8 +9,10 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
+import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -90,8 +92,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   List<FilterSheetSection<Object?>> _sections(
     ReportFilters filters,
     Workspace workspace,
-    List<BranchWorkspace> branches,
-  ) {
+    List<BranchWorkspace> branches, {
+    bool ownBillingAvailable = false,
+  }) {
     final locked = workspace.branchId != null;
     return [
       FilterSheetSection<Object?>(
@@ -124,6 +127,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             (delivery, delivery.label),
         ],
       ),
+      // DSH-4: offered only where the server says the workspace may ask
+      // for it, or while it is applied (so it can be cleared).
+      if (ownBillingAvailable || filters.ownBillingOnly)
+        FilterSheetSection<Object?>(
+          id: 'ownBilling',
+          title: 'ESP own billing',
+          selected: filters.ownBillingOnly ? true : null,
+          options: const [
+            (null, 'All invoices'),
+            (true, 'ESP own billing only'),
+          ],
+        ),
     ];
   }
 
@@ -138,9 +153,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final branch = picked['branch'] as int?;
     final status = picked['status'] as ReportStatus?;
     final delivery = picked['delivery'] as ReportDelivery?;
+    final ownBilling = picked['ownBilling'] == true;
     if (branch != current.branchId) _filters.setBranch(branch);
     if (status != current.status) _filters.setStatus(status);
     if (delivery != current.delivery) _filters.setDelivery(delivery);
+    if (picked.containsKey('ownBilling') &&
+        ownBilling != current.ownBillingOnly) {
+      _filters.setOwnBillingOnly(ownBilling);
+    }
   }
 
   void _clearFilters() {
@@ -149,8 +169,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ..setBranch(null)
       ..setStatus(null)
       ..setDelivery(null)
-      ..setSearch('');
+      ..setSearch('')
+      ..setOwnBillingOnly(false);
   }
+
+  /// A quick period (DSH-4): applied at once, like a picked range.
+  void _applyPreset(ReportPreset preset) => applyPeriod(preset.from, preset.to);
 
   @override
   Widget build(BuildContext context) {
@@ -168,6 +192,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final filters = ref.watch(dashboardFiltersProvider);
     final report = ref.watch(dashboardReportProvider);
     void retry() => ref.invalidate(dashboardReportProvider);
+    // DSH-4: "ESP own billing only" refused (403). As on the web, the way on
+    // is to clear the filter; no numbers, and not the account-wide lock.
+    if (filters.ownBillingOnly &&
+        report.hasError &&
+        !report.isLoading &&
+        viewStateForError(report.error) == ViewState.denied) {
+      return _Page(
+        children: [
+          OwnBillingRefusedNotice(
+            onClear: () => _filters.setOwnBillingOnly(false),
+          ),
+        ],
+      );
+    }
     // A refusal shows the lock card alone: no filters, no numbers.
     if (report.hasError &&
         !report.isLoading &&
@@ -188,7 +226,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? ref.watch(dashboardBranchesProvider).value ??
               const <BranchWorkspace>[]
         : const <BranchWorkspace>[];
-    final sections = _sections(filters, workspace, branches);
+    final sections = _sections(
+      filters,
+      workspace,
+      branches,
+      ownBillingAvailable:
+          !report.hasError && report.value?.ownBillingAvailable == true,
+    );
     final branchName = workspace.branchId != null
         ? workspace.branchName
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
@@ -235,6 +279,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.s8),
+          ReportPresetChips(
+            filters: filters,
+            presets: reportPresets(
+              BusinessDate.todayInManila(ref.read(dashboardClockProvider)()),
+            ),
+            onSelected: _applyPreset,
+          ),
           const SizedBox(height: AppSpacing.s4),
           Wrap(
             spacing: AppSpacing.s8,
@@ -254,6 +306,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ActiveFilterChip(
                   label: 'Email: ${delivery.label}',
                   onRemove: () => _filters.setDelivery(null),
+                ),
+              if (filters.ownBillingOnly)
+                ActiveFilterChip(
+                  label: 'ESP own billing only',
+                  onRemove: () => _filters.setOwnBillingOnly(false),
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -476,6 +533,10 @@ class _ReportView extends ConsumerWidget {
             children: [
               _Hero(report: value, loading: report.isLoading, scope: scope),
               const SizedBox(height: AppSpacing.s24),
+              if (value.payment != null) ...[
+                PaymentSummaryCard(report: value),
+                const SizedBox(height: AppSpacing.s24),
+              ],
               _Totals(report: value),
               const SizedBox(height: AppSpacing.s24),
               _Preview(

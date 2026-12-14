@@ -74,3 +74,20 @@ recipient. It is read fresh every time and never cached.
   accepts the email)
 - `apps/backend/test/buyer-email.e2e-spec.ts` (harness only; no SMTP there, so
   the attempt fails)
+
+## Buyer access (DLV-5)
+
+The same `buyerDeliveryHistory` answer also records the buyer's openings
+(`status: accessed`) and the shares made (`status: created`). Before DLV-5 the
+app refused a history with either as malformed; now `parseBuyerHistory`
+splits it into email events (shown as before), openings and shares.
+
+- Under the email attempts, **Buyer access** lists the openings, newest
+  first, with the web's words: "Link accessed", "QR accessed", "Email link
+  accessed", "Link / QR accessed" (older records), otherwise "Invoice
+  accessed". The format is "Invoice page" (`html`) or "Invoice PDF" (`pdf`)
+  when the server records it. Times are Manila. The first 10 are shown, then
+  "Show all N".
+- Nothing about a share (no token, no URL) is shown; shares only feed the
+  active-link lookup (`buyer-link.md`, DLV-5).
+- No openings: no group. Still fresh, never cached.

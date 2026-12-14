@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -138,6 +140,139 @@ List<DeliveryAttempt> attemptsOf(List<DeliveryEvent> events) {
   return attempts;
 }
 
+/// One time a buyer opened the invoice (DLV-5): an `accessed` event of
+/// the delivery history. It carries no token, link or address.
+class BuyerAccessEvent {
+  const BuyerAccessEvent({
+    required this.id,
+    required this.channel,
+    required this.occurredAt,
+    this.format,
+  });
+
+  final int id;
+
+  /// `email-link`, `link`, `qr` or `link-or-qr` (older records).
+  final String channel;
+  final DateTime occurredAt;
+
+  /// `html` (the invoice page) or `pdf`, when recorded.
+  final String? format;
+
+  /// The web's wording for the channel.
+  String get label => switch (channel) {
+    'email-link' => 'Email link accessed',
+    'link' => 'Link accessed',
+    'qr' => 'QR accessed',
+    'link-or-qr' => 'Link / QR accessed',
+    _ => 'Invoice accessed',
+  };
+
+  /// What was opened, when recorded.
+  String? get formatLabel => switch (format) {
+    'pdf' => 'Invoice PDF',
+    'html' => 'Invoice page',
+    _ => null,
+  };
+}
+
+/// A buyer share the server recorded (DLV-5): a `created` event, one per
+/// channel (`link` and `qr` share the same [id], the share's ID). The server
+/// says whether it can still show it again ([canReveal]) and until when.
+/// It carries no token or link.
+class BuyerShareEvent {
+  const BuyerShareEvent({
+    required this.id,
+    required this.channel,
+    required this.occurredAt,
+    this.expiresAt,
+    this.canReveal = false,
+  });
+
+  final int id;
+  final String channel;
+  final DateTime occurredAt;
+  final DateTime? expiresAt;
+  final bool canReveal;
+
+  /// Whether this share may be shown again at [now] (the web's
+  /// `findActiveBuyerShare` test, before asking the server).
+  bool revealableAt(DateTime now) =>
+      canReveal && expiresAt != null && expiresAt!.isAfter(now);
+}
+
+/// The whole delivery history of one invoice, split as the web shows it.
+/// As a list it is the email events (what DLV-2 read before DLV-5), so
+/// existing readers are unchanged; the buyer's openings and the recorded
+/// shares are beside them.
+class BuyerHistory extends UnmodifiableListView<DeliveryEvent> {
+  BuyerHistory({
+    List<DeliveryEvent> emails = const [],
+    this.accesses = const [],
+    this.shares = const [],
+  }) : super(emails);
+
+  /// The email events.
+  List<DeliveryEvent> get emails => this;
+
+  /// Newest first.
+  final List<BuyerAccessEvent> accesses;
+
+  /// Newest first, as the server lists them.
+  final List<BuyerShareEvent> shares;
+}
+
+/// The history answer, strictly: an email event with an unknown status, or
+/// an opening or share without a valid ID or time, makes it "failed".
+BuyerHistory parseBuyerHistory(Object? body) {
+  if (body is! List) throw const MalformedDelivery();
+  final emails = <DeliveryEvent>[];
+  final accesses = <BuyerAccessEvent>[];
+  final shares = <BuyerShareEvent>[];
+  for (final json in body) {
+    if (json is! Map) throw const MalformedDelivery();
+    final status = json['status'];
+    if (status != 'accessed' && status != 'created') {
+      emails.add(parseDeliveryEvent(json));
+      continue;
+    }
+    final id = json['id'];
+    final channel = json['channel'];
+    final occurred = json['occurredAt'];
+    final at = occurred is String ? DateTime.tryParse(occurred) : null;
+    if (id is! int || id <= 0 || channel is! String || at == null) {
+      throw const MalformedDelivery();
+    }
+    if (status == 'accessed') {
+      final format = json['format'];
+      accesses.add(
+        BuyerAccessEvent(
+          id: id,
+          channel: channel,
+          occurredAt: at,
+          format: format is String ? format : null,
+        ),
+      );
+    } else {
+      final expires = json['expiresAt'];
+      shares.add(
+        BuyerShareEvent(
+          id: id,
+          channel: channel,
+          occurredAt: at,
+          expiresAt: expires is String ? DateTime.tryParse(expires) : null,
+          canReveal: json['canReveal'] == true,
+        ),
+      );
+    }
+  }
+  accesses.sort((a, b) {
+    final byTime = b.occurredAt.compareTo(a.occurredAt);
+    return byTime != 0 ? byTime : b.id.compareTo(a.id);
+  });
+  return BuyerHistory(emails: emails, accesses: accesses, shares: shares);
+}
+
 /// The answer of `sendToBuyer` when the server accepted the request: `sent`
 /// (SMTP accepted) or `pending` (the outcome is not recorded yet). A failed
 /// attempt is a 4xx.
@@ -157,14 +292,13 @@ class BuyerDeliveryRepository {
   final Dio _dio;
 
   /// Fresh every time (`no-store`): an attempt's outcome changes.
-  Future<List<DeliveryEvent>> history(int invoiceId) async {
+  /// Email attempts, buyer openings (DLV-5) and recorded shares.
+  Future<BuyerHistory> history(int invoiceId) async {
     final response = await _dio.get<Object?>(
       '${ApiConstants.buyerDeliveryHistory}/$invoiceId',
       options: Options(headers: {'Cache-Control': 'no-store'}),
     );
-    final body = response.data;
-    if (body is! List) throw const MalformedDelivery();
-    return body.map(parseDeliveryEvent).toList();
+    return parseBuyerHistory(response.data);
   }
 
   /// One send, with the `operation_record` UUID as key; never resent here.

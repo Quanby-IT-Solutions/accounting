@@ -120,9 +120,11 @@ Future<Directory> Function(Workspace) csvExportDirectory(Ref ref) {
 }
 
 /// The file name the app writes: rebuilt from the requested period, never
-/// taken from server text.
+/// taken from server text. An ESP own-billing report (DSH-4) is named as
+/// the server names it.
 String csvExportFileName(ReportFilters filters) =>
-    'invoice-report-${filters.from.toIso()}-to-${filters.to.toIso()}.csv';
+    'invoice-report${filters.ownBillingOnly ? '-own-billing' : ''}-'
+    '${filters.from.toIso()}-to-${filters.to.toIso()}.csv';
 
 /// Runs one export: asks the server, checks the bytes, writes them to the
 /// workspace's export folder, shares them and deletes the file again.

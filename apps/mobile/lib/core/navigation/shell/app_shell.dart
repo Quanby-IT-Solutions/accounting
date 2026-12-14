@@ -1047,6 +1047,7 @@ String? routeTitle(String location) {
     ['invoices', _, 'collect'] => 'Collect payment',
     ['invoices', _, 'receipts'] => 'Payments and receipts',
     ['invoices', _, 'receipts', _] => 'Receipt',
+    ['credit-memos', 'register'] => 'Credit memo register',
     ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',

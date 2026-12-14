@@ -105,6 +105,21 @@ class BuyerLinkRepository {
     );
     return parseBuyerLink(response.data);
   }
+
+  /// `GET /einvoice/buyer-shares/{invoiceId}/{shareId}` (DLV-5): the active
+  /// share the history named, shown again; null when the server has none to
+  /// show (expired, revoked, or the invoice can no longer be shared). A
+  /// read, but its answer holds the bearer link: `no-store`, never cached,
+  /// logged or resent on its own (P14).
+  Future<BuyerLink?> reveal(int invoiceId, int shareId) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.buyerShares}/$invoiceId/$shareId',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    final body = response.data;
+    if (body == null || body == '') return null;
+    return parseBuyerLink(body);
+  }
 }
 
 @riverpod

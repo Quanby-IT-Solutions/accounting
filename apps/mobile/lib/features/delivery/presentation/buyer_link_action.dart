@@ -8,7 +8,9 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -32,8 +34,9 @@ enum BuyerLinkFailure {
 
   /// No answer, or the answer was lost: nothing is confirmed. Never resent.
   unconfirmed(
-    'No link was confirmed. Check your connection and try again. Each try '
-    'makes a new link that expires in 7 days.',
+    'No link was confirmed. Check your connection and try again. A try '
+    'shows the invoice’s active link again, or makes a new one that '
+    'expires in 7 days.',
   ),
 
   /// 5xx or an unusable answer.
@@ -75,15 +78,25 @@ class BuyerLinkCreation extends _$BuyerLinkCreation {
     return const BuyerLinkState();
   }
 
-  /// One request per tap; a tap while one is on its way does nothing.
+  /// One tap: the invoice's active link again if the server still has one
+  /// to show (DLV-5, the web's `getBuyerShare` reuse), otherwise one new
+  /// link. A tap while one is on its way does nothing.
   Future<BuyerLink?> create() async {
     if (state.creating) return null;
     state = const BuyerLinkState(creating: true);
     try {
-      final link = await ref
-          .read(buyerLinkRepositoryProvider)
-          .create(invoiceId);
+      final repository = ref.read(buyerLinkRepositoryProvider);
+      final link =
+          await activeBuyerLink(
+            invoiceId,
+            history: ref.read(buyerDeliveryRepositoryProvider).history,
+            reveal: repository.reveal,
+            now: ref.read(buyerLinkClockProvider),
+          ) ??
+          await repository.create(invoiceId);
       if (!ref.mounted) return null;
+      // The history now names this share (and any opening since).
+      ref.invalidate(buyerDeliveryHistoryProvider(invoiceId));
       state = BuyerLinkState(link: link);
       return link;
     } catch (error) {
@@ -92,6 +105,33 @@ class BuyerLinkCreation extends _$BuyerLinkCreation {
       return null;
     }
   }
+}
+
+/// The clock a share's expiry is checked against (tests move it).
+@riverpod
+DateTime Function() buyerLinkClock(Ref ref) => DateTime.now;
+
+/// The invoice's active buyer link, as the web finds it before making one
+/// (`findActiveBuyerQrShare`): the newest recorded QR share the server can
+/// still show and that has not expired is asked for again
+/// (`getBuyerShare`); the first answer with a QR link that has not expired
+/// is used. Null when there is none: the caller then makes a new link.
+/// Reading the fresh history first is part of the tap; a failure fails it.
+Future<BuyerLink?> activeBuyerLink(
+  int invoiceId, {
+  required Future<BuyerHistory> Function(int invoiceId) history,
+  required Future<BuyerLink?> Function(int invoiceId, int shareId) reveal,
+  required DateTime Function() now,
+}) async {
+  final shares = (await history(invoiceId)).shares;
+  for (final share in shares) {
+    if (share.channel != 'qr' || !share.revealableAt(now())) continue;
+    final link = await reveal(invoiceId, share.id);
+    if (link != null && link.qrUrl != null && link.expiresAt.isAfter(now())) {
+      return link;
+    }
+  }
+  return null;
 }
 
 /// "Create buyer link" for an issued electronic invoice (DLV-1): shown only

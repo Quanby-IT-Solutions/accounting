@@ -58,7 +58,7 @@ final class BuyerLinkCreationProvider
   }
 }
 
-String _$buyerLinkCreationHash() => r'312f19d3d4d3884af547492782bc2ec39bd5cd88';
+String _$buyerLinkCreationHash() => r'893d81214cd0275cccbe99285931c637559b781f';
 
 final class BuyerLinkCreationFamily extends $Family
     with
@@ -106,3 +106,55 @@ abstract class _$BuyerLinkCreation extends $Notifier<BuyerLinkState> {
     element.handleValue(ref, created);
   }
 }
+
+/// The clock a share's expiry is checked against (tests move it).
+
+@ProviderFor(buyerLinkClock)
+const buyerLinkClockProvider = BuyerLinkClockProvider._();
+
+/// The clock a share's expiry is checked against (tests move it).
+
+final class BuyerLinkClockProvider
+    extends
+        $FunctionalProvider<
+          DateTime Function(),
+          DateTime Function(),
+          DateTime Function()
+        >
+    with $Provider<DateTime Function()> {
+  /// The clock a share's expiry is checked against (tests move it).
+  const BuyerLinkClockProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'buyerLinkClockProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$buyerLinkClockHash();
+
+  @$internal
+  @override
+  $ProviderElement<DateTime Function()> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  DateTime Function() create(Ref ref) {
+    return buyerLinkClock(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(DateTime Function() value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<DateTime Function()>(value),
+    );
+  }
+}
+
+String _$buyerLinkClockHash() => r'29e7f1690f6d4cd89aa68b7ea00a380784d954d3';

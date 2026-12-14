@@ -657,6 +657,8 @@ void main() {
         '/credit-memos/invoices/$_refundInvoice/request',
         '/credit-memos/invoices/$_refundInvoice/refund?memo=$memo',
         '/credit-memos/invoices/$_refundInvoice/refunds/$_refund',
+        '/credit-memos/register', // CRD-8
+        '/credit-memos/template', // CRD-9
         '/more/offline-queue',
         '/more/offline-queue/prepare',
         '/more/offline-queue/new',

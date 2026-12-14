@@ -176,6 +176,8 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     // list; the sentence about the list sits under the list's own label.
     final header = <Widget>[
       _RequestAction(onPressed: _pickInvoice),
+      // CRD-8 and CRD-9: the web's register and template, one tap away.
+      const _RegisterLinks(),
       const AppGroupLabel('Issued invoices'),
       Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -410,6 +412,45 @@ class _RequestAction extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The credit memo register (CRD-8) and the credit memo template (CRD-9),
+/// as on the web's Credit Memo page: two quiet pill buttons under the
+/// request. Both only read; the server checks the grant again.
+class _RegisterLinks extends StatelessWidget {
+  const _RegisterLinks();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final style = OutlinedButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      foregroundColor: colors.onSurface,
+      side: AppSurfaces.hairline(colors),
+      shape: const StadiumBorder(),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+      child: Wrap(
+        spacing: AppSpacing.s8,
+        runSpacing: AppSpacing.s8,
+        children: [
+          OutlinedButton.icon(
+            style: style,
+            onPressed: () => context.push('/credit-memos/register'),
+            icon: const Icon(Icons.list_alt_outlined, size: 18),
+            label: const Text('Credit memo register'),
+          ),
+          OutlinedButton.icon(
+            style: style,
+            onPressed: () => context.push('/credit-memos/template'),
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('View template'),
+          ),
+        ],
       ),
     );
   }

@@ -112,3 +112,32 @@ Owner request, 2026-12-13: the app showed no QR for an invoice.
   `--dart-define=APP_LINK_HOSTS=demo.invoices.test`); not scanned with a
   second phone.
 - No backend, contract or web change.
+
+## The active link is shown again (DLV-5)
+
+As on the web (`findActiveBuyerQrShare`), a tap on "Create buyer link"
+first looks for the invoice's active link and shows it, and only makes a new
+one when there is none:
+
+1. Read `buyerDeliveryHistory` (fresh). Its `created` events are the shares
+   the server recorded (one per channel, sharing the share's ID), with
+   `expiresAt` and `canReveal`.
+2. For each `qr` share, newest first, that the server can reveal and that
+   has not expired on the phone's clock (`buyerLinkClockProvider`), ask
+   `GET /einvoice/buyer-shares/{invoiceId}/{shareId}`
+   (`einvoiceFunctional.getBuyerShare`, `no-store`). The first answer with a
+   QR link and an expiry still in the future is shown, with its own expiry.
+   `null` moves to the next share.
+3. With none, `POST /einvoice/buyer-link` as before (one new link, 7 days).
+
+The revealed link follows every DLV-1 rule: held only in memory, never
+cached, logged or put in an error (P14). A failure of the history or the
+reveal fails the tap the same way (403 denied, no answer unconfirmed); no new
+link is made then. The unconfirmed message now says a try shows the active
+link again or makes a new one.
+
+**Server:** `getBuyerShare` requires `/accounting/sales-invoice`; its
+page-grant refusals are now audited (`module sales-invoice`, entity "Buyer
+invoice share", `SetMetadata` form, DLV-5).
+
+Tests: `test/buyer_access_reuse_test.dart`.

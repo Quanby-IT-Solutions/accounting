@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
@@ -135,6 +137,42 @@ Future<List<CreditRefund>> invoiceRefunds(Ref ref, int invoiceId) async {
 Future<CreditMemoPdf> creditMemoPdf(Ref ref, int memoId) async {
   await _requireCredits(ref);
   return ref.read(creditHistoryRepositoryProvider).creditMemoPdf(memoId);
+}
+
+/// The workspace's credit memo register (CRD-8), fresh from
+/// `invoiceCredits.listCreditMemos` with no invoice: the branch workspace's
+/// memos, or the company's in All branches (the server scopes both).
+/// Never cached.
+@Riverpod(retry: _noRetry)
+Future<List<CreditMemo>> creditMemoRegister(Ref ref) async {
+  await _requireCredits(ref);
+  final workspace = ref.read(currentWorkspaceProvider);
+  return ref
+      .read(creditHistoryRepositoryProvider)
+      .register(branchId: workspace?.branchId);
+}
+
+/// What a register search matches (CRD-8), as on the web: the memo's
+/// document number or return number, the source invoice number and the
+/// customer, ignoring case.
+bool creditMemoMatches(CreditMemo memo, String search) {
+  final term = search.trim().toLowerCase();
+  if (term.isEmpty) return true;
+  return [
+    memo.documentNo ?? memo.returnNo,
+    memo.returnNo,
+    memo.sourceInvoiceNo,
+    memo.customerName ?? '',
+  ].join(' ').toLowerCase().contains(term);
+}
+
+/// The credit memo layout with example data (CRD-9), fresh from
+/// `GET /adjustment-documents/credit-memo-template.pdf`. Never cached; the
+/// bytes shown are the server's.
+@Riverpod(retry: _noRetry)
+Future<Uint8List> creditMemoTemplatePdf(Ref ref) async {
+  await _requireCredits(ref);
+  return ref.read(creditHistoryRepositoryProvider).templatePdf();
 }
 
 /// Whether both histories of [invoiceId] are settled (AC2): a credit write

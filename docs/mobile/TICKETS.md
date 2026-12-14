@@ -120,6 +120,10 @@ Create the issues with the ported script:
 81. SET-14 Apply the VAT or Non-VAT tax preset
 82. SET-15 Reactivate a deactivated user
 83. SET-16 Delete a tax code during onboarding
+84. DSH-4 Show the payment summary, quick periods and the ESP own-billing filter
+85. CRD-8 Browse the credit memo register with search
+86. CRD-9 Preview the credit memo template
+87. DLV-5 Show buyer access and show the active buyer link again
 88. SUP-1 Open and follow support tickets
 89. SUP-2 Read and acknowledge service notices
 90. SET-17 Download the company's taxpayer data export
@@ -910,6 +914,40 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 DSH-1
+
+---
+
+**Title:** [DSH-4] Show the payment summary, quick periods and the ESP own-billing filter
+
+**Epic:** `mobile-dashboard`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's invoice report panel shows a "Payment summary" (payments applied, the share of net invoiced applied, invoices with no balance due and with an open balance), quick periods (Month to date, Last month, Last 90 days) and, where the company may bill for itself, an "ESP own billing" filter. The mobile dashboard had none of them. The daily chart is DSH-3's and is not part of this ticket.
+
+**User story:**
+As a user with `dashboard.report.view` permission, I want the same payment summary, quick periods and own-billing filter as the web so that I can read the period's collections on my phone.
+
+**Acceptance criteria:**
+- *Given* a report with `analytics`, *when* it loads, *then* "Payment summary" shows the server's payments applied (decimal string), the share of net invoiced applied worked out in exact cents (or "No net invoiced amount in this selection." at a zero net), and the server's counts with no balance due and with an open balance; with no `analytics` it shows nothing.
+- *Given* the dashboard, *when* a quick period is tapped, *then* its Manila dates (month to date; last month; the last 90 days, today included) are applied at once and the matching chip is marked.
+- *Given* `ownBillingAvailable: true`, *when* Filters opens, *then* "ESP own billing only" is offered and sends `ownBillingOnly=true`; the CSV file is `invoice-report-own-billing-<from>-to-<to>.csv`; without it the filter is not offered.
+- *Given* the server refuses own billing (403), *when* the report loads, *then* only the web's notice and "Clear ESP own-billing filter" are shown, with no numbers; clearing returns to the standard report.
+
+**In scope:**
+- Payment summary section; quick period chips; own-billing filter, refusal notice and CSV name.
+
+**Out of scope:**
+- The daily chart and its hero line (DSH-3); the web's net-outstanding fallback when `analytics` is missing (the phone computes no money the server didn't send).
+
+**Technical notes:**
+- Same `invoiceReports.overview` answer (`analytics`, `ownBillingAvailable`); no second request, never cached (DSH-1). P05, P06.
+- No backend change: the overview and CSV routes are already audited (`@AuditPageDenial` on `InvoiceReportsController`).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+DSH-1, DSH-2
 
 ---
 
@@ -2468,6 +2506,71 @@ CRD-4, INV-15
 
 ---
 
+**Title:** [CRD-8] Browse the credit memo register with search
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Credit Memo page has a "Credit memo register" of every memo in the branch (or company), searchable by memo, invoice or customer, with "Open invoice". The mobile tab only listed memos per invoice.
+
+**User story:**
+As a user with `credit.memo.view` permission, I want the whole credit memo register with a search so that I can find a memo without knowing its invoice.
+
+**Acceptance criteria:**
+- *Given* a branch workspace, *when* the register opens, *then* it reads `GET /invoice-credits` with that `branchId` (fresh, never cached), keeps only that branch's memos and shows each memo's number, customer, original invoice, Manila date, kind, credit and status; in All branches it shows the company's.
+- *Given* a search, *when* typed, *then* rows are filtered on the phone by memo, return or invoice number or customer, ignoring case, with no new request; no match says so.
+- *Given* a row, *when* tapped, *then* its original invoice's credits open.
+- *Given* 403/404 or no `credit.memo.view`, *when* opened, *then* only denied is shown (the server audits the refusal, CRD-1).
+
+**In scope:**
+- `/credit-memos/register`, reached from the Credit Memos tab.
+
+**Out of scope:**
+- Any write; server-side search.
+
+**Technical notes:**
+- `invoiceCredits.listCreditMemos` without `salesInvoiceId`; already audited (CRD-1). Money P05, dates P06.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-1
+
+---
+
+**Title:** [CRD-9] Preview the credit memo template
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Credit Memo page offers "Preview template", the company's credit memo layout as a PDF with example data (`GET /adjustment-documents/credit-memo-template.pdf`).
+
+**User story:**
+As a user with `credit.memo.view` permission, I want to see the credit memo layout so that I know what a memo will look like before I request one.
+
+**Acceptance criteria:**
+- *Given* the Credit Memos tab, *when* "View template" is tapped, *then* the server's PDF is shown unchanged with share and print, and the screen says it is example data, not a credit memo.
+- *Given* an answer that is not a PDF (content type, the offline stand-in, or bytes not starting `%PDF-`), *when* it arrives, *then* failed is shown with Retry and nothing is shared.
+- *Given* a user without the grant, *when* forcing the preview, *then* the server returns 403 and audits it (`module invoice-credits`, "Credit memo template").
+
+**In scope:**
+- `/credit-memos/template`; the opt-in page-denial audit on `creditMemoTemplatePreview`.
+
+**Out of scope:**
+- Editing the template (SET-3).
+
+**Technical notes:**
+- `invoiceCredits.creditMemoTemplatePreview`; reuses INV-2's `PdfPages` and `pdfPlatformProvider`; never cached.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-1
+
+---
+
 ## Epic: mobile-delivery
 
 **Title:** [DLV-1] Create and share a buyer link
@@ -2609,6 +2712,39 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 DLV-1, ACC-3
+
+---
+
+**Title:** [DLV-5] Show buyer access and show the active buyer link again
+
+**Epic:** `mobile-delivery`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's delivery history shows when the buyer opened the invoice ("Link accessed", "QR accessed", "Email link accessed"), and "Create buyer link" first shows the invoice's active link again (`getBuyerShare`) before making a new one. The app refused such histories as malformed and always made a new link.
+
+**User story:**
+As a user with `invoice.delivery.send` permission, I want to see when the buyer opened the invoice and to get the same active link again so that I don't hand out several links.
+
+**Acceptance criteria:**
+- *Given* a history with `accessed` events, *when* it loads, *then* "Buyer access" lists them with the web's words, the format and the Manila time (10, then "Show all"); email attempts are unchanged.
+- *Given* an active, revealable QR share, *when* "Create buyer link" is tapped, *then* `GET /einvoice/buyer-shares/{invoiceId}/{shareId}` is shown with its own expiry and no new link is made.
+- *Given* no active share (expired, not revealable, or the server answers null), *when* tapped, *then* one new link is made as in DLV-1.
+- *Given* a refused reveal, *when* tapped, *then* denied is shown, no link is made and nothing holds the token; a forced reveal without the grant is 403 and audited ("Buyer invoice share").
+
+**In scope:**
+- Access events in the delivery history; reuse before create; the audit marker on `getBuyerShare`.
+
+**Out of scope:**
+- Revealing link-channel shares (the web reuses QR shares only); revoking links.
+
+**Technical notes:**
+- `buyerDeliveryHistory` `created`/`accessed` events; `einvoiceFunctional.getBuyerShare`. P14: the link stays in memory only, never cached or logged.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+DLV-1, DLV-2
 
 ---
 

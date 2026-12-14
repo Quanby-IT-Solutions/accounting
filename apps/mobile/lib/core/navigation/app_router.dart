@@ -42,6 +42,7 @@ import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_register_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
@@ -499,6 +500,11 @@ GoRouter appRouter(Ref ref) {
               : CreditMemoPdfScreen(memoId: id);
         },
       ),
+      // The credit memo layout with example data, full-screen (CRD-9).
+      GoRoute(
+        path: '/credit-memos/template',
+        builder: (context, state) => const CreditMemoTemplateScreen(),
+      ),
       ShellRoute(
         observers: [shellForms],
         pageBuilder: (context, state, child) => NoTransitionPage(
@@ -620,8 +626,10 @@ GoRouter appRouter(Ref ref) {
                   // Invoices list instead of leaving the app.
                   if (destination.path == '/invoices') ...invoiceChildRoutes,
                   // Credit memo screens (U1b): children of /credit-memos.
-                  if (destination.path == '/credit-memos')
+                  if (destination.path == '/credit-memos') ...[
+                    ...creditMemoRegisterRoutes,
                     ...creditMemoChildRoutes,
+                  ],
                 ],
               ),
         ],
@@ -772,6 +780,15 @@ final invoiceChildRoutes = <RouteBase>[
         ],
       ),
     ],
+  ),
+];
+
+/// The workspace's credit memo register, with search (CRD-8): a child of
+/// /credit-memos beside the per-invoice screens.
+final creditMemoRegisterRoutes = <RouteBase>[
+  GoRoute(
+    path: 'register',
+    builder: (context, state) => const CreditMemoRegisterScreen(),
   ),
 ];
 

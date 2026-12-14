@@ -8,24 +8,25 @@ part of 'buyer_email_section.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// An invoice's buyer delivery attempts, always fresh (never cached).
+/// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+/// buyer's openings and the recorded shares), always fresh (never cached).
 
 @ProviderFor(buyerDeliveryHistory)
 const buyerDeliveryHistoryProvider = BuyerDeliveryHistoryFamily._();
 
-/// An invoice's buyer delivery attempts, always fresh (never cached).
+/// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+/// buyer's openings and the recorded shares), always fresh (never cached).
 
 final class BuyerDeliveryHistoryProvider
     extends
         $FunctionalProvider<
-          AsyncValue<List<DeliveryEvent>>,
-          List<DeliveryEvent>,
-          FutureOr<List<DeliveryEvent>>
+          AsyncValue<BuyerHistory>,
+          BuyerHistory,
+          FutureOr<BuyerHistory>
         >
-    with
-        $FutureModifier<List<DeliveryEvent>>,
-        $FutureProvider<List<DeliveryEvent>> {
-  /// An invoice's buyer delivery attempts, always fresh (never cached).
+    with $FutureModifier<BuyerHistory>, $FutureProvider<BuyerHistory> {
+  /// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+  /// buyer's openings and the recorded shares), always fresh (never cached).
   const BuyerDeliveryHistoryProvider._({
     required BuyerDeliveryHistoryFamily super.from,
     required int super.argument,
@@ -49,12 +50,12 @@ final class BuyerDeliveryHistoryProvider
 
   @$internal
   @override
-  $FutureProviderElement<List<DeliveryEvent>> $createElement(
+  $FutureProviderElement<BuyerHistory> $createElement(
     $ProviderPointer pointer,
   ) => $FutureProviderElement(pointer);
 
   @override
-  FutureOr<List<DeliveryEvent>> create(Ref ref) {
+  FutureOr<BuyerHistory> create(Ref ref) {
     final argument = this.argument as int;
     return buyerDeliveryHistory(ref, argument);
   }
@@ -71,12 +72,13 @@ final class BuyerDeliveryHistoryProvider
 }
 
 String _$buyerDeliveryHistoryHash() =>
-    r'8bac6fb0fdf4a8994362b971529046bc87e09782';
+    r'8650d0de55fedc71c9ae8ad13922151478c2c0e3';
 
-/// An invoice's buyer delivery attempts, always fresh (never cached).
+/// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+/// buyer's openings and the recorded shares), always fresh (never cached).
 
 final class BuyerDeliveryHistoryFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<List<DeliveryEvent>>, int> {
+    with $FunctionalFamilyOverride<FutureOr<BuyerHistory>, int> {
   const BuyerDeliveryHistoryFamily._()
     : super(
         retry: _noRetry,
@@ -86,7 +88,8 @@ final class BuyerDeliveryHistoryFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// An invoice's buyer delivery attempts, always fresh (never cached).
+  /// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+  /// buyer's openings and the recorded shares), always fresh (never cached).
 
   BuyerDeliveryHistoryProvider call(int invoiceId) =>
       BuyerDeliveryHistoryProvider._(argument: invoiceId, from: this);
@@ -160,7 +163,7 @@ final class BuyerEmailProvider
   }
 }
 
-String _$buyerEmailHash() => r'9c6e137a568d2b08625918895ffe2d020af541a7';
+String _$buyerEmailHash() => r'20591406fadbbc4b73e7cb1ea8aca93e7a08d921';
 
 /// Emails one invoice to the buyer (DLV-2, RF-3): the `operation_record`
 /// (UUID and payload `{id}`) is saved first and its UUID is the

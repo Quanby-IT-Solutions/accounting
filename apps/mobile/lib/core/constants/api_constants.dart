@@ -208,6 +208,16 @@ class ApiConstants {
   static String get buyerDeliveryHistory =>
       '$versionedUrl/einvoice/buyer-delivery-history';
 
+  /// An invoice's active buyer share, shown again
+  /// (`einvoiceFunctional.getBuyerShare`, `{invoiceId}/{shareId}`, DLV-5).
+  /// The answer holds a bearer link: never cached or logged (P14).
+  static String get buyerShares => '$versionedUrl/einvoice/buyer-shares';
+
+  /// The credit memo layout with example data (`GET /adjustment-documents/
+  /// credit-memo-template.pdf`, CRD-9). Not a real document.
+  static String get creditMemoTemplatePdf =>
+      '$versionedUrl/adjustment-documents/credit-memo-template.pdf';
+
   /// Asks for the signed-in user's account to be deleted (ACC-5).
   static String get accountDeletionRequests =>
       '$versionedUrl/account-deletion-requests';

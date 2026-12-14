@@ -34,6 +34,12 @@ const deliveryHistoryAudit: PageDenialAudit = {
 	module: "sales-invoice",
 	entityName: "Buyer delivery history",
 }
+// DLV-5: showing an invoice's active buyer share again (the mobile app reuses
+// it before creating a new one) audits a page-grant refusal; same 403.
+const buyerShareRevealAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Buyer invoice share",
+}
 // OFF-5: the manual invoice history (legacy rows) and the paper register rows
 // it reads from the downtime report audit their page-grant refusals.
 const manualInvoiceHistoryAudit: PageDenialAudit = {
@@ -198,6 +204,7 @@ export class EinvoiceFunctionalController {
 	@Implement(v1.einvoiceFunctional.getBuyerShare)
 	@Header("Cache-Control", "private, no-store")
 	@RequireAnyPage("/accounting/sales-invoice")
+	@SetMetadata(AUDIT_PAGE_DENIAL, buyerShareRevealAudit)
 	async getBuyerShare(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.getBuyerShare).handler(async ({ input }) =>
 			this.service.getBuyerShare(input.id, input.shareId, session.user.id)

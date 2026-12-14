@@ -60,10 +60,14 @@ class CreditMemo {
     required this.requestedAt,
     required this.postedAt,
     this.lineId,
+    this.branchId,
   });
 
   final int id;
   final String returnNo;
+
+  /// The source invoice's branch (CRD-8), when the server names one.
+  final int? branchId;
 
   /// The invoice line it credits (`salesInvoiceLineId`), when the server
   /// names one. CRD-2 nets a line's remaining values by it.
@@ -224,6 +228,7 @@ CreditMemo parseCreditMemo(Object? body) {
     lineId: json['salesInvoiceLineId'] is int
         ? json['salesInvoiceLineId'] as int
         : null,
+    branchId: json['branchId'] is int ? json['branchId'] as int : null,
   );
 }
 
@@ -256,6 +261,15 @@ class CreditMemoPdf {
   final String fileName;
   final Uint8List bytes;
 }
+
+/// Whether [bytes] start with `%PDF-`.
+bool isPdfBytes(List<int> bytes) =>
+    bytes.length >= 5 &&
+    bytes[0] == 0x25 &&
+    bytes[1] == 0x50 &&
+    bytes[2] == 0x44 &&
+    bytes[3] == 0x46 &&
+    bytes[4] == 0x2d;
 
 CreditMemoPdf parseCreditMemoPdf(Object? body) {
   final json = _map(body);
@@ -313,6 +327,44 @@ class CreditHistoryRepository {
       options: _noStore,
     );
     return _list(response.data, parseCreditRefund);
+  }
+
+  /// The workspace's credit memo register (CRD-8): `listCreditMemos` with
+  /// no invoice, as the web's Credit Memo page reads it. In a branch
+  /// workspace it asks for that branch, and keeps only that branch's memos.
+  Future<List<CreditMemo>> register({int? branchId}) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.invoiceCredits,
+      queryParameters: {'branchId': ?branchId?.toString()},
+      options: _noStore,
+    );
+    final memos = _list(response.data, parseCreditMemo);
+    return branchId == null
+        ? memos
+        : [
+            for (final memo in memos)
+              if (memo.branchId == branchId) memo,
+          ];
+  }
+
+  /// The credit memo layout with example data (CRD-9), as the server drew
+  /// it. Refused unless it is a PDF.
+  Future<Uint8List> templatePdf() async {
+    final response = await _dio.get<List<int>>(
+      ApiConstants.creditMemoTemplatePdf,
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: {'Accept': 'application/pdf', 'Cache-Control': 'no-store'},
+      ),
+    );
+    final type = response.headers.value(Headers.contentTypeHeader) ?? '';
+    final bytes = Uint8List.fromList(response.data ?? const []);
+    if (!type.startsWith('application/pdf') ||
+        response.headers.value('x-qacctg-offline-data') == '1' ||
+        !isPdfBytes(bytes)) {
+      throw const MalformedCreditHistory();
+    }
+    return bytes;
   }
 
   Future<CreditMemoPdf> creditMemoPdf(int memoId) async {

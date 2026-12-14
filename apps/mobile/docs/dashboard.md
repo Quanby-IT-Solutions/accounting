@@ -1,4 +1,4 @@
-# Dashboard (DSH-1, DSH-2)
+# Dashboard (DSH-1, DSH-2, DSH-4)
 
 The Dashboard tab shows the server's invoice totals and counts for a period, branch, invoice status, email status and search (M05). It is the first screen with money and business dates, so it brings the shared display kit for both.
 
@@ -22,6 +22,8 @@ Everything comes from `invoiceReports.overview`, `GET /api/v1/invoice-reports`, 
 | Branch                       | In a branch workspace, fixed to that branch: the request carries no `branchId`, and the server scopes it by the workspace headers. In "All branches" (administrators), the totals cover the company and the screen says "All branches (reporting)". One branch from `/branch-workspaces` can be picked to narrow them (`branchId`). |
 | Invoice status, email status | One value or all. "SMTP accepted" is what the server can confirm, not inbox delivery.                                                                                                                                                                                                                                               |
 | Search                       | Invoice number or customer, at most 100 characters. Sent when submitted.                                                                                                                                                                                                                                                            |
+| Quick periods (DSH-4)        | "Month to date", "Last month" and "Last 90 days" (today included) under the period, as on the web. Each is built from today in Manila and applied at once; the chip whose dates equal the period is marked selected. They go through the same period check.                                                                         |
+| ESP own billing (DSH-4)      | Offered in Filters only when the server's answer says `ownBillingAvailable: true` (or the filter is already on). Sends `ownBillingOnly=true`. When the server refuses it (403), the screen shows only "ESP own billing availability could not be verified…" and "Clear ESP own-billing filter", never numbers; clearing returns to the standard report. |
 
 ## Access
 
@@ -48,13 +50,23 @@ Below the totals, the dashboard lists the invoices behind them (M05).
 | Limit | Over 10,000 matching invoices, the app sends no request and asks for a narrower range. No file is made. The server's own 400 for the limit gives the same message. |
 | Request | The same query as the overview, with a 60-second receive timeout for this request only. A GET, so it is not in the write register. |
 | Check | `csv_safety.dart` checks the exact bytes before anything is written. They must be strict UTF-8 (BOM allowed), RFC 4180 with CRLF records, and the same width on every row. There must be exactly `rowCount` data rows, and `rowCount` must equal the report's `recordCount`. No cell, the header included, may start with `=`, `+`, `-` or `@` after leading whitespace or control characters, or start with a tab, CR or LF. The server already prefixes such cells with `'`. The app does not rewrite the file. If the check fails, the file is not shared. |
-| File | The file is named `invoice-report-<from>-to-<to>.csv`, rebuilt from the requested dates, and must match the server's name. It is written to `exports/` inside the workspace's cache directory (WSP-2), so a switch, sign-out or access loss purges it. It is deleted as soon as the share sheet returns, and on any failure. Anything left from an interrupted export is deleted first. |
+| File | The file is named `invoice-report-<from>-to-<to>.csv` (`invoice-report-own-billing-<from>-to-<to>.csv` with the ESP own-billing filter, DSH-4, as the server names it), rebuilt from the requested dates, and must match the server's name. It is written to `exports/` inside the workspace's cache directory (WSP-2), so a switch, sign-out or access loss purges it. It is deleted as soon as the share sheet returns, and on any failure. Anything left from an interrupted export is deleted first. |
 | Context | A workspace switch, resume rebind or filter change during an export drops the answer, so nothing is written or shared (P03). |
 | Messages | The app shows fixed strings by status or kind, never server text, file names or URLs (P14). 403/404 means no access, 409 means the report needs review, and no answer means offline. A changed row count means the invoices changed. Closing the share sheet is not an error. |
 
 Android's share plugin copies the file into its own `cache/share_plus` folder for the receiving app. The plugin clears that folder on the next share.
 
 **Access.** The button follows `dashboard.report.view` through `actionAvailability` (disabled while access is rechecked after a resume, WSP-4). The server checks `/accounting/sales-invoice` on the CSV route, the same as the overview. A refusal is 403 and is audited by the class-level `@AuditPageDenial` on `InvoiceReportsController`, which covers both routes.
+## Payment summary (DSH-4)
+
+Below the totals, "Payment summary — for invoices dated in this period", as on the web's report panel. It reads the `analytics` object of the same `invoiceReports.overview` answer; there is no second request and nothing is cached.
+
+- **Payments applied** is the server's `appliedPayments` (decimal string, `formatMoney`). The note "Payments applied include recorded withholding." is the web's.
+- **Share of net invoiced** ("75.97% of net invoiced applied") is the only figure the phone works out: `appliedShare` divides the two decimal strings in exact cents (`BigInt`) and truncates to hundredths, formatted like the web (`50`, `12.5`, `75.97`). With a net of `0.00` it says "No net invoiced amount in this selection." It is never a `double`.
+- **No balance due** and **With an open balance** are the server's `fullySettledCount` and `openBalanceCount`.
+- **No `analytics` in the answer** (an older server): the section is not shown. The web works out a net-outstanding fallback there; the phone does not compute money the server didn't send (standing decision, P05).
+- The `daily` series in `analytics` is not read here; the daily chart is DSH-3's.
+
 ## Tests
 
 | What                                                                                                                                                                        | Where                                                                                                               |
@@ -62,6 +74,7 @@ Android's share plugin copies the file into its own `cache/share_plus` folder fo
 | Money and date kit, query building, every acceptance criterion through the screen, accessibility (labels, announced amounts, keyboard, 320 px at 200 % text), no cache      | `test/dashboard_test.dart`                                                                                          |
 | On a device against the sandbox: totals and filters, an invalid period is not sent, All branches and one branch, a staff member without the invoice grants refused with 403 | `integration_test/dashboard_test.dart`                                                                              |
 | Backend: allowed 200 with decimal totals and no audit; refused 403 with one audit row; unmarked endpoints write none                                                        | `apps/backend/test/invoice-report-denial.e2e-spec.ts`, `apps/backend/src/common/security/audit-page-denial.spec.ts` |
+| DSH-4: analytics parser, `appliedShare`, quick periods (month ends, leap year, January), own-billing query and CSV name, payment summary and own-billing screens (offered, applied, refused, cleared), 320 px at 200 % | `test/dashboard_payment_summary_test.dart` |
 | DSH-2: preview parser and screen (one request, 100-row cap, tender refunds apart, 320 px at 200 %); CSV check; export flow (limit, query parity, exact bytes, temp file, every failure) | `test/dashboard_preview_test.dart`, `test/csv_safety_test.dart`, `test/dashboard_export_test.dart` |
 
 ## Layout (UIUX-P4)
@@ -69,5 +82,6 @@ Android's share plugin copies the file into its own `cache/share_plus` folder fo
 - Net invoiced is the loudest thing on the screen. Export CSV is a quiet
   action on the hero card (a wash of the card's own colour); what it does is
   unchanged.
-- No trend chart: the report returns totals only. A chart needs a series
-  from the server.
+- The report now carries a daily series (`analytics.daily`); the chart is
+  DSH-3's. DSH-4 adds only the payment summary, quick periods and the ESP
+  own-billing filter.
