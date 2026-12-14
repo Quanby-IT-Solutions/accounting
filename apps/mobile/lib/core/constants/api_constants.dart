@@ -26,13 +26,15 @@ class ApiConstants {
     defaultValue: 'v1',
   );
 
+  /// The production API, used by a release build given no `API_BASE_URL`.
+  static const String _releaseUrl = 'https://invoices.ph/api';
+
   /// Base URL for the backend.
   ///
-  /// Throws in release when unset. There is deliberately no fallback: a
-  /// silent default is how a production build ends up talking plaintext to
-  /// somebody's laptop address. Debug builds fall back to the local
-  /// emulator's or simulator's host address so local work needs no extra
-  /// flags.
+  /// `API_BASE_URL` wins when set. A release build without it uses the
+  /// production API, never a plaintext address. Debug builds fall back to the
+  /// local emulator's or simulator's host address so local work needs no
+  /// extra flags.
   static String get baseUrl {
     if (_baseUrl.isNotEmpty) {
       // A real check, not an `assert`: asserts are stripped from release
@@ -49,12 +51,7 @@ class ApiConstants {
       return _baseUrl;
     }
 
-    if (kReleaseMode) {
-      throw StateError(
-        'API_BASE_URL was not provided at build time. Rebuild with '
-        '--dart-define=API_BASE_URL=https://<your-api-host>/api',
-      );
-    }
+    if (kReleaseMode) return _releaseUrl;
 
     // Debug/profile only: how a local emulator reaches the host machine.
     // The Android emulator uses its 10.0.2.2 alias; the iOS simulator shares
