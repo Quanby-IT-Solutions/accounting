@@ -27,7 +27,9 @@ Map<String, String> _sources() => {
     if (file is File &&
         file.path.endsWith('.dart') &&
         !file.path.endsWith('.g.dart'))
-      file.path: file.readAsStringSync(),
+      // Forward slashes on every platform, so lookups by path work on
+      // Windows too.
+      file.path.replaceAll(r'\', '/'): file.readAsStringSync(),
 };
 
 /// The 360x640 phone at 200 % text.
