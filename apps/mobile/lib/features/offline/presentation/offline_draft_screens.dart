@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
@@ -17,11 +18,15 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
@@ -124,6 +129,47 @@ Future<void> _refreshOfflineItems(
     expiresAt: expiresAt,
   );
   ref.invalidate(offlineItemsProvider);
+}
+
+/// RON-316: the web's "Download unsynced drafts": a JSON file of what waits on
+/// this phone, shared and then deleted from the export folder.
+Future<void> downloadUnsyncedDrafts(BuildContext context, WidgetRef ref) async {
+  final workspace = ref.read(currentWorkspaceProvider);
+  if (workspace == null) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final platform = ref.read(jsonSharePlatformProvider);
+  final directory = ref.read(csvExportDirectoryProvider);
+  File? file;
+  try {
+    final json = unsyncedDraftsJson(
+      companyId: workspace.companyId,
+      exportedAt: DateTime.now(),
+      drafts: await ref
+          .read(offlineDraftStoreProvider)
+          .list(CacheContext.of(workspace)),
+      queued: await ref.read(queuedWritesProvider.future),
+    );
+    file = File('${(await directory(workspace)).path}/$unsyncedDraftsFileName');
+    await file.writeAsString(json, flush: true);
+    // A switch meanwhile: nothing of the other workspace is shared (P03).
+    if (ref.context.mounted &&
+        ref.read(currentWorkspaceProvider) == workspace) {
+      await platform.share(file, unsyncedDraftsFileName);
+    }
+  } catch (_) {
+    messenger?.showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          'The drafts couldn’t be downloaded. They are still on this phone.',
+        ),
+      ),
+    );
+  } finally {
+    try {
+      if (file != null && file.existsSync()) await file.delete();
+    } catch (_) {}
+  }
 }
 
 /// Whether preparing this phone is what stands between the user and an
@@ -412,6 +458,19 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                   rowBuilder: (draft) => OfflineDraftTile(draft: draft),
                 ),
         ),
+        if ((drafts.value?.any(isUnsynced) ?? false) ||
+            (ref.watch(queuedWritesProvider).value?.isNotEmpty ?? false))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, AppSizes.controlSmall),
+              ),
+              onPressed: () => downloadUnsyncedDrafts(context, ref),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download unsynced drafts'),
+            ),
+          ),
         // What the list is, under it (UIUX-P5 rule 1).
         Padding(
           padding: const EdgeInsets.fromLTRB(

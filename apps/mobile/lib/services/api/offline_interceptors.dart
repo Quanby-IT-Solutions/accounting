@@ -49,10 +49,13 @@ const queueableWrites = <WriteOperation, String>{
   WriteOperation.supportTicketAcknowledge: 'Acknowledge ticket',
   WriteOperation.supportTicketResolve: 'Resolve ticket',
   WriteOperation.serviceNoticeAcknowledge: 'Acknowledge notice',
+  // RON-316: a server draft's edit, as the web queues it. Posting stays
+  // online.
+  WriteOperation.invoiceUpdate: 'Invoice draft',
 };
 
 /// Saves of one whole record: a newer one replaces the waiting one.
-const _replaces = {'setup.saveCompany', 'setup.saveTemplate'};
+const _replaces = {'setup.saveCompany', 'setup.saveTemplate', 'invoice.update'};
 
 /// Set on a resend, so it is never queued a second time.
 const queuedReplayExtra = 'queuedReplay';
@@ -103,11 +106,15 @@ class OfflineQueueInterceptor extends Interceptor {
         (body != null && body is! Map) ||
         // The invoice editor's inline item needs the new ID at once.
         (body is Map && body['quickCreate'] == true) ||
+        // A historical record's correction stays online (INV-14).
+        (body is Map && body['recordOrigin'] == 'historical') ||
         _hasPassword(body)) {
       return null;
     }
     final map = body == null ? null : Map<String, Object?>.from(body as Map);
-    final name = '${map?['name'] ?? map?['subject'] ?? ''}'.trim();
+    final name = id == WriteOperation.invoiceUpdate.id
+        ? 'Invoice draft #${map?['id']}'
+        : '${map?['name'] ?? map?['subject'] ?? ''}'.trim();
     return QueuedWrite(
       key: key,
       operation: id as String,
@@ -140,6 +147,29 @@ class OfflineQueueInterceptor extends Interceptor {
     error: const QueuedOffline(),
     message: queuedMessage,
   );
+
+  /// A draft saved online makes an earlier save of it that still waits out of
+  /// date: sending it later would undo this one.
+  @override
+  Future<void> onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final options = response.requestOptions;
+    final user = options.headers[workspaceUserHeader];
+    if (options.extra[writeOperationExtra] == WriteOperation.invoiceUpdate.id &&
+        user is String) {
+      final write = _queueable(options);
+      if (write != null) {
+        try {
+          await store.drop(cacheEnvironment, user, write);
+        } catch (_) {
+          // Left waiting: the server refuses it if it no longer applies.
+        }
+      }
+    }
+    handler.next(response);
+  }
 
   @override
   Future<void> onRequest(

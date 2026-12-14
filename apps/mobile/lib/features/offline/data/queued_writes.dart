@@ -14,7 +14,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/account/presentation/providers/account_provider.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_editor_provider.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/customers_provider.dart';
@@ -215,6 +217,21 @@ class QueuedWriteStore {
     }
   }
 
+  /// Removes the waiting saves of the record [write] saves.
+  Future<void> drop(String env, String userId, QueuedWrite write) =>
+      _change(env, userId, (items) {
+        final kept = [
+          for (final item in items)
+            if (!(item.status == QueuedStatus.waiting &&
+                item.operation == write.operation &&
+                item.path == write.path &&
+                item.companyId == write.companyId &&
+                item.branch == write.branch))
+              item,
+        ];
+        return kept.length == items.length ? null : kept;
+      });
+
   Future<void> setStatus(
     String env,
     String userId,
@@ -366,7 +383,9 @@ class QueuedWriteSync extends Notifier<bool> {
       ..invalidate(invoiceTemplateProvider)
       ..invalidate(staffUsersProvider)
       ..invalidate(accountProfileProvider)
-      ..invalidate(setupReadinessProvider);
+      ..invalidate(setupReadinessProvider)
+      ..invalidate(invoiceRegisterProvider)
+      ..invalidate(invoiceDetailProvider);
   }
 }
 

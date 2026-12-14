@@ -20,6 +20,8 @@ import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -1067,6 +1069,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void _changed() {
     _pristine = false;
+    _queued = false;
     _checkReverify();
     // INV-20: no food line, no group discount (the web's effect).
     if (foodItemsKnown && !hasFoodLine && !_group.isEmpty) {
@@ -1250,6 +1253,7 @@ class InvoiceDraftController extends ChangeNotifier {
   /// unknown outcome).
   final void Function()? onRegisterStale;
 
+  bool _queued = false;
   SubmitPhase _submit = SubmitPhase.editing;
   List<String> _submitErrors = const [];
   PostedInvoice? _posted;
@@ -1464,6 +1468,7 @@ class InvoiceDraftController extends ChangeNotifier {
   }
 
   void _resetSubmit() {
+    _queued = false;
     _submit = SubmitPhase.editing;
     _submitErrors = const [];
     _posted = null;
@@ -1602,10 +1607,43 @@ class InvoiceDraftController extends ChangeNotifier {
   /// Save keeps the record ID (AC2); only offered when something changed.
   /// RON-312: an incomplete draft can be saved as it stands, as on the web
   /// (the server sets a missing date).
-  bool get canSaveDraft => _canWriteDraft && (hasUnsavedEdits || _correcting);
+  bool get canSaveDraft =>
+      (_canWriteDraft && (hasUnsavedEdits || _correcting)) || canSaveOffline;
+
+  /// RON-316: with no connection the server can't price the edits, so the
+  /// save is kept on the phone and sent later, as the web queues it. Only
+  /// for edits that need none of the server's figures: a picked customer and
+  /// no CWT.
+  bool get canSaveOffline =>
+      _recordId != null &&
+      _update != null &&
+      _records != null &&
+      !locked &&
+      !_recorded &&
+      !needsOrdinaryReview &&
+      groupSaveBlock == null &&
+      _phase == PreviewPhase.failed &&
+      _unreachable(_failure) &&
+      _buyer.customer != null &&
+      _lines.isNotEmpty &&
+      _workspace?.branchId != null &&
+      _withholding.trim().isEmpty &&
+      _allocation.values.every((amount) => amount.trim().isEmpty) &&
+      hasUnsavedEdits;
+
+  static bool _unreachable(Object? failure) =>
+      failure is DioException &&
+      (failure.error is WritesPaused ||
+          failure.response == null &&
+              (failure.type == DioExceptionType.connectionError ||
+                  failure.type == DioExceptionType.connectionTimeout));
+
+  /// RON-316: the last save waits on this phone to be sent. Nothing is
+  /// posted while it does: the server still has the earlier draft.
+  bool get savedOnPhone => _queued;
 
   /// Save & Post saves any change, then posts the same record (AC3).
-  bool get canSaveAndPost => _canWriteDraft;
+  bool get canSaveAndPost => _canWriteDraft && !_queued;
 
   /// Opens the saved [draft] (its record ID, [buyer], lines and notes) in
   /// Save & Post mode. Nothing is sent but the preview.
@@ -1845,7 +1883,20 @@ class InvoiceDraftController extends ChangeNotifier {
       ]);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == 403 && payload['ownBilling'] == true) {
+      if (op == WriteOperation.invoiceUpdate && error.error is QueuedOffline) {
+        // Kept by the phone's queue, which sends it with this same key.
+        await records.settle(context, uuid, OperationState.refused);
+        if (current()) {
+          _queued = true;
+          _correcting = false;
+          _savedFingerprint = _fingerprint(payload);
+          _submit = SubmitPhase.saved;
+          _submitErrors = const [];
+          _operation = null;
+          _operationContext = null;
+          _setDirty(hasUnsavedEdits);
+        }
+      } else if (status == 403 && payload['ownBilling'] == true) {
         await refused(SubmitPhase.refused, const [ownBillingRefusedText]);
       } else if (status == 403) {
         await refused(SubmitPhase.denied, const []);
