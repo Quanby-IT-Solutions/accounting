@@ -89,6 +89,8 @@ export class SetupController {
 
 	@Post("initialize-records")
 	@RequireSetupPage("module")
+	// SET-14: the mobile preset audits its refusals like the other tax writes.
+	@AuditPageDenial(TAX_CONFIGURATION_AUDIT)
 	async initializeRecords(
 		@Body() body: { module: string } | null,
 		@Session() session: UserSession

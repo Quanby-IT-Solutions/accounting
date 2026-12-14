@@ -11,12 +11,17 @@ class MalformedInvoiceTemplate implements Exception {
   const MalformedInvoiceTemplate();
 }
 
-/// The layouts an invoice is printed with (`officialInvoiceTemplateType`):
-/// a VAT-registered seller always prints [vat]; a Non-VAT seller prints
-/// [nonVat], or [nonVatMixed] for a sale with both kinds of line.
+/// The layouts an invoice is printed with (`officialInvoiceTemplateType`),
+/// in the web editor's order (`receiptTemplateTypeOptions`). SET-12 adds the
+/// VAT-exempt and zero-rated layouts the web offers.
 enum InvoiceFormat {
   vat('vat_invoice', 'VAT Invoice'),
   nonVat('non_vat_invoice', 'Non-VAT Invoice'),
+  vatExempt('vat_exempt_invoice', 'VAT Invoice - VAT Exempt Sales (exempt)'),
+  vatZeroRated(
+    'vat_zero_rated_invoice',
+    'VAT Invoice - Zero-Rated Sale (0% VAT)',
+  ),
   nonVatMixed('non_vat_mixed_invoice', 'Non-VAT Invoice - Mixed Sales');
 
   const InvoiceFormat(this.key, this.label);
@@ -30,7 +35,10 @@ enum InvoiceFormat {
 InvoiceFormat defaultFormat(String vatRegistration) =>
     vatRegistration == 'non_vat' ? InvoiceFormat.nonVat : InvoiceFormat.vat;
 
-/// The layouts offered for the seller's registration.
+/// The layouts offered for the seller's registration. SET-12: the VAT-exempt
+/// and zero-rated layouts are known (and previewed) but not offered yet: the
+/// existing rule that a VAT seller prints one layout stands (owner decision
+/// pending).
 List<InvoiceFormat> formatsFor(String vatRegistration) =>
     vatRegistration == 'non_vat'
     ? const [InvoiceFormat.nonVat, InvoiceFormat.nonVatMixed]
@@ -263,6 +271,23 @@ BranchSeries parseBranchSeries(Object? json) {
   );
 }
 
+/// SET-13: the server's message for a refused footer save (400, 404 or
+/// 409), capped; `null` otherwise.
+String? footerRefusalOf(DioException error) {
+  final status = error.response?.statusCode;
+  if (status != 400 && status != 404 && status != 409) return null;
+  final body = error.response?.data;
+  final nested = body is Map ? body['error'] : null;
+  final message = nested is Map
+      ? nested['message']
+      : body is Map
+      ? body['message']
+      : null;
+  if (message is! String || message.trim().isEmpty) return null;
+  final text = message.trim();
+  return text.length > 300 ? text.substring(0, 300) : text;
+}
+
 /// The server's 400 message for a refused save, capped; `null` otherwise.
 String? templateRefusalOf(DioException error) {
   if (error.response?.statusCode != 400) return null;
@@ -348,6 +373,17 @@ class InvoiceTemplateRepository {
     return parseInvoiceTemplate(response.data);
   }, key: key);
 
+  /// SET-13: the footer's series for [documentType].
+  Future<FooterSeries> footerSeries(String documentType) =>
+      resolveFooterSeries(_dio, documentType);
+
+  /// SET-13: saves the loose-leaf permit of company series [id].
+  Future<CompanyFooterSeries> saveFooter(
+    int id,
+    FooterFields fields, {
+    required String key,
+  }) => saveFooterSeries(_dio, id, fields, key: key);
+
   /// `POST /upload/single`: stores the picture and answers its URL. Nothing
   /// changes on the template until it is saved. Not a registered write: it is
   /// never resent, and a second upload only leaves an unused file.
@@ -407,6 +443,205 @@ class InvoiceTemplateRepository {
   }
 }
 
+/// The series document type an invoice title prints under (the web's
+/// `InvoiceFooterSettings` `documentType`).
+String documentTypeForTitle(String title) => switch (title) {
+  'Service Invoice' => 'service_invoice',
+  'Commercial Invoice' => 'commercial_invoice',
+  _ => 'sales_invoice',
+};
+
+/// The loose-leaf permit printed in the invoice footer (SET-13), as the
+/// company series saves it. Dates are `YYYY-MM-DD` or empty.
+class FooterFields {
+  const FooterFields({
+    this.permitNo = '',
+    this.issuedAt = '',
+    this.validUntil = '',
+  });
+
+  final String permitNo;
+  final String issuedAt;
+  final String validUntil;
+
+  /// The `PATCH /workspace-data/document-series` body for series [id].
+  Map<String, Object?> body(int id) => {
+    'id': id,
+    'looseLeafPermitNo': permitNo.trim(),
+    'looseLeafPermitIssuedAt': issuedAt,
+    'looseLeafPermitValidUntil': validUntil,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FooterFields &&
+      other.permitNo == permitNo &&
+      other.issuedAt == issuedAt &&
+      other.validUntil == validUntil;
+
+  @override
+  int get hashCode => Object.hash(permitNo, issuedAt, validUntil);
+}
+
+final _isoDay = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+bool _realDay(String value) {
+  if (!_isoDay.hasMatch(value)) return false;
+  final parsed = DateTime.tryParse('${value}T00:00:00Z');
+  return parsed != null && parsed.toIso8601String().substring(0, 10) == value;
+}
+
+/// The web's `footerReferenceError`, field by field: the first problem as
+/// (`looseLeafPermitNo` | `looseLeafPermitIssuedAt` |
+/// `looseLeafPermitValidUntil`, message), or `null`. The server checks
+/// again; its answer wins.
+(String, String)? footerReferenceError(FooterFields fields) {
+  for (final (key, date) in [
+    ('looseLeafPermitIssuedAt', fields.issuedAt),
+    ('looseLeafPermitValidUntil', fields.validUntil),
+  ]) {
+    if (date.isEmpty) continue;
+    if (!_realDay(date)) {
+      return (key, 'Enter a valid loose-leaf permit issue date.');
+    }
+    if (fields.permitNo.trim().isEmpty) {
+      return (
+        'looseLeafPermitNo',
+        'Enter the loose-leaf permit number for its issue date, or leave the '
+            'date blank.',
+      );
+    }
+  }
+  if (fields.validUntil.isNotEmpty &&
+      fields.issuedAt.isNotEmpty &&
+      fields.validUntil.compareTo(fields.issuedAt) < 0) {
+    return (
+      'looseLeafPermitValidUntil',
+      'Loose-leaf permit Valid Until cannot be earlier than the date issued.',
+    );
+  }
+  if (fields.validUntil.isNotEmpty && fields.issuedAt.isEmpty) {
+    return (
+      'looseLeafPermitIssuedAt',
+      'Enter the loose-leaf permit date issued with its Valid Until date.',
+    );
+  }
+  return null;
+}
+
+/// What `GET /workspace-data/resolve-document-series` says about the footer
+/// of one document type (SET-13).
+sealed class FooterSeries {
+  const FooterSeries();
+}
+
+/// A company series: its permit can be edited here.
+class CompanyFooterSeries extends FooterSeries {
+  const CompanyFooterSeries(this.id, this.fields);
+
+  final int id;
+  final FooterFields fields;
+}
+
+/// The branch's own series supplies the permit; it is edited in Branch &
+/// Numbering.
+class BranchFooterSeries extends FooterSeries {
+  const BranchFooterSeries();
+}
+
+/// No usable series for this document type (the server's 404 or 409).
+class MissingFooterSeries extends FooterSeries {
+  const MissingFooterSeries({required this.branch});
+
+  final bool branch;
+}
+
+String _dayOf(Object? value) {
+  if (value is! String) return '';
+  final day = value.length >= 10 ? value.substring(0, 10) : value;
+  return _isoDay.hasMatch(day) ? day : '';
+}
+
+/// The answer's series, checked like the web's `normalizeInvoiceNumbering`
+/// (a positive whole ID); [expectId] also checks it is the saved one. The
+/// valid-until date is not in every answer (the save's answer leaves it
+/// out); then [sentValidUntil], the value just saved, is kept.
+CompanyFooterSeries parseFooterSeries(
+  Object? json, {
+  int? expectId,
+  String sentValidUntil = '',
+}) {
+  final series = json is Map ? json['series'] : null;
+  if (series is! Map) throw const MalformedInvoiceTemplate();
+  final id = series['id'];
+  if (id is! int || id < 1 || (expectId != null && id != expectId)) {
+    throw const MalformedInvoiceTemplate();
+  }
+  final permit = series['looseLeafPermitNo'];
+  return CompanyFooterSeries(
+    id,
+    FooterFields(
+      permitNo: permit is String ? permit : '',
+      issuedAt: _dayOf(series['looseLeafPermitIssuedAt']),
+      validUntil: series.containsKey('looseLeafPermitValidUntil')
+          ? _dayOf(series['looseLeafPermitValidUntil'])
+          : sentValidUntil,
+    ),
+  );
+}
+
+/// The footer's series for [documentType]. A 404 or 409 is a missing series,
+/// not an error (the web's rule).
+Future<FooterSeries> resolveFooterSeries(Dio dio, String documentType) async {
+  try {
+    final response = await dio.get<Object?>(
+      '${ApiConstants.versionedUrl}/workspace-data/resolve-document-series',
+      queryParameters: {'documentType': documentType},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    final json = response.data;
+    final series = json is Map ? json['series'] : null;
+    if ((json is Map && json['source'] == 'branch') ||
+        (series is Map && series['source'] == 'branch')) {
+      return const BranchFooterSeries();
+    }
+    return parseFooterSeries(json);
+  } on DioException catch (error) {
+    final status = error.response?.statusCode;
+    if (status == 404 || status == 409) {
+      final body = error.response?.data;
+      final series = body is Map ? body['series'] : null;
+      return MissingFooterSeries(
+        branch:
+            (body is Map && body['source'] == 'branch') ||
+            (series is Map && series['source'] == 'branch'),
+      );
+    }
+    rethrow;
+  }
+}
+
+/// `PATCH /workspace-data/document-series`: saves only the loose-leaf permit
+/// of company series [id]; its numbers are not touched. A registered write,
+/// never resent automatically. [key] is the intent's key.
+Future<CompanyFooterSeries> saveFooterSeries(
+  Dio dio,
+  int id,
+  FooterFields fields, {
+  required String key,
+}) => sendWrite(WriteOperation.seriesFooterSave, (options) async {
+  final response = await dio.patch<Object?>(
+    '${ApiConstants.versionedUrl}/workspace-data/document-series',
+    data: fields.body(id),
+    options: options,
+  );
+  return parseFooterSeries(
+    response.data,
+    expectId: id,
+    sentValidUntil: fields.validUntil,
+  );
+}, key: key);
+
 /// The example sale the preview prints (the web editor's example). These are
 /// fixed sample figures, not a calculation. The server replaces the seller
 /// details with the saved template's.
@@ -419,13 +654,25 @@ Map<String, Object?> sampleReceipt({
   required String today,
 }) {
   final vat = format == InvoiceFormat.vat;
+  final exempt = format == InvoiceFormat.vatExempt;
+  final zeroRated = format == InvoiceFormat.vatZeroRated;
   final lines = [
     {
-      'description': 'Sample item',
+      'description': exempt
+          ? 'VAT-Exempt Retail Item'
+          : zeroRated
+          ? 'Zero-Rated Retail Item'
+          : 'Sample item',
       'quantity': 1,
       'unitPrice': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
       'amount': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
-      'taxType': vat ? 'vatable' : 'non_vat',
+      'taxType': vat
+          ? 'vatable'
+          : exempt
+          ? 'vat_exempt'
+          : zeroRated
+          ? 'zero_rated'
+          : 'non_vat',
     },
     if (format == InvoiceFormat.nonVatMixed)
       {
@@ -456,6 +703,9 @@ Map<String, Object?> sampleReceipt({
     'outputVat': vat ? 171.43 : 0,
     'netAmount': 1600,
     if (format == InvoiceFormat.nonVat) 'nonVatSales': 1600,
+    // SET-12: the web editor's sample figures for these layouts.
+    if (exempt) ...{'taxTreatment': 'vat_exempt', 'vatExemptSales': 1600},
+    if (zeroRated) ...{'taxTreatment': 'zero_rated', 'vatZeroRatedSales': 1600},
     if (format == InvoiceFormat.nonVatMixed) ...{
       'nonVatSales': 800,
       'exemptSales': 800,

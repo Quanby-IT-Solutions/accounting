@@ -319,6 +319,10 @@ void main() {
           WriteOperation.applicantUploadDocument,
           WriteOperation.applicantRemoveDocument,
           WriteOperation.applicantSubmit,
+          // SET-13, SET-14, SET-16 (standing decision, Dec 14).
+          WriteOperation.seriesFooterSave,
+          WriteOperation.taxPreset,
+          WriteOperation.taxDelete,
         ]);
       },
     );

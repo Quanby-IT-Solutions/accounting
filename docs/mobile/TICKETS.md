@@ -108,6 +108,14 @@ Create the issues with the ported script:
 72. INV-15 Download an issued invoice's JSON, sales data and audit history
 73. CRD-7 Download a posted credit memo's JSON
 
+**Parity round 2 (2026-12-14):** owner decision: port only what the web already implements; platform-administration actions stay on the web.
+78. SET-11 Mark a catalog item as food
+79. SET-12 Choose the VAT-exempt and zero-rated invoice layouts
+80. SET-13 Edit the loose-leaf permit printed in the invoice footer
+81. SET-14 Apply the VAT or Non-VAT tax preset
+82. SET-15 Reactivate a deactivated user
+83. SET-16 Delete a tax code during onboarding
+
 ## 3. Tickets
 
 ---
@@ -1814,6 +1822,208 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 SET-9
+
+---
+
+**Title:** [SET-11] Mark a catalog item as food
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Products and Services form has a "Food / restaurant meal" checkbox (`products-services-manager.tsx`, `isFood`, "Yes"/"No"); a shared-bill statutory discount is available only when the invoice includes a food item. The app always sent `isFood: "No"` and had no control.
+
+**User story:**
+As a user who manages the catalog, I want to mark an item as food so that a shared-bill statutory discount can apply to invoices that include it.
+
+**Acceptance criteria:**
+- *Given* the item form, *when* it opens, *then* a "Food / restaurant meal" switch shows the saved flag (off for a new item), with the web's help text, for every item type.
+- *Given* the switch is changed, *when* the item is saved, *then* `POST /workspace-data/products-services` carries `isFood: "Yes"` or `"No"`; an archive or restore keeps the saved flag.
+- *Given* a read-only workspace or no `setup.catalog.manage`, *when* the form is shown, *then* the switch is disabled.
+- *Given* the database has no food column, *when* "Yes" is saved, *then* the server's 400 is shown as the refusal.
+
+**In scope:**
+- `ItemFormScreen` (`products_services_screen.dart`).
+
+**Out of scope:**
+- The statutory classification review (web only).
+
+**Technical notes:**
+- Same write as SET-8 (`catalog.save`); no new route.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-8
+
+---
+
+**Title:** [SET-12] Choose the VAT-exempt and zero-rated invoice layouts
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's template editor offers five layouts (`receipt-template-editor.tsx` `receiptTemplateTypeOptions`): VAT, Non-VAT, VAT Exempt Sales, Zero-Rated Sale and Non-VAT Mixed Sales. The app offered three, filtered by registration.
+
+**User story:**
+As a user who manages the invoice template, I want to edit every layout the web offers so that exempt and zero-rated invoices print as set up.
+
+**Acceptance criteria:**
+- *Given* Invoice Setup, *when* the Layout list opens, *then* it lists the five web layouts in the web order, whatever the registration; the default still follows the registration (VAT or Non-VAT).
+- *Given* the VAT-exempt or zero-rated layout, *when* it is loaded, saved or previewed, *then* `templateType` is `vat_exempt_invoice` or `vat_zero_rated_invoice`, and the preview's example sale carries the web's sample figures (`vatExemptSales` or `vatZeroRatedSales` 1600, no output VAT).
+
+**In scope:**
+- `InvoiceFormat`, `formatsFor`, `sampleReceipt` (`invoice_template.dart`).
+
+**Out of scope:**
+- Payment receipt titles (web payment mode).
+
+**Technical notes:**
+- The Mixed Sales label stays "Non-VAT Invoice - Mixed Sales" (an existing test taps it); the web says "… Mixed Sales Transaction".
+- **Status (2026-12-14): partly done, blocked.** The enum values and the preview sample figures are in. The first acceptance criterion is not: the existing `invoice_setup_test` asserts "A VAT seller prints one layout" (no Layout list), so `formatsFor` keeps its registration filter. Offering the five layouts needs the owner to approve changing that assertion (removing or weakening an existing assertion is an owner decision).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-3
+
+---
+
+**Title:** [SET-13] Edit the loose-leaf permit printed in the invoice footer
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Invoice Template page has "Invoice footer details" (`invoice-series-setup.tsx` `InvoiceFooterSettings`): the loose-leaf permit number, date issued and valid until of the company series the on-screen document title issues under, read from `/api/setup/document-series/resolve` and saved with `PATCH /api/setup/document-series`. The app had none (a branch series' ATP number is a different field).
+
+**User story:**
+As a user who manages the invoice template, I want to record the loose-leaf permit so that it prints in the invoice footer.
+
+**Acceptance criteria:**
+- *Given* the Invoice Template grant, *when* Invoice Setup opens, *then* "Invoice footer details" loads `GET /workspace-data/resolve-document-series?documentType=` for the title on screen (sales, service or commercial).
+- *Given* a company series, *when* the permit is edited and saved, *then* `PATCH /workspace-data/document-series` sends `{id, looseLeafPermitNo, looseLeafPermitIssuedAt, looseLeafPermitValidUntil}` with an `Idempotency-Key`; no number changes.
+- *Given* a date without a permit number, a valid-until without a date issued, or a valid-until before the date issued, *when* saved, *then* the web's message is shown on the field and nothing is sent.
+- *Given* a branch series, *when* shown, *then* the web's sentence says the branch series supplies its permit, with a link to Branch & Numbering when the account may open it; *given* no series (404/409), *then* a sentence says none is configured.
+- *Given* a refusal (400/404/409), *when* saved, *then* the server's message is shown and the entries are kept; a 403 shows the fixed refusal.
+
+**In scope:**
+- `_FooterSettings` in `invoice_setup_screen.dart`; `FooterFields`, `footerReferenceError`, `resolveFooterSeries`, `saveFooterSeries` (`invoice_template.dart`).
+
+**Out of scope:**
+- Creating a series when none exists (the web's `InvoiceSeriesSetup` form); series are set up in Branch & Numbering (SET-5).
+
+**Technical notes:**
+- Write register: `series.footerSave`, not replay-safe (no replay test run).
+- Audit marker (standing decision): `PATCH /workspace-data/document-series` is marked `@AuditPageDenial({ module: "receipt-template", entityName: "Invoice footer" })`.
+- The save's answer has no valid-until (the column is outside the Drizzle schema); the app keeps the value it sent.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-3, SET-5
+
+---
+
+**Title:** [SET-14] Apply the VAT or Non-VAT tax preset
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Tax Configuration page offers an optional preset (`setup-preset-panel.tsx` `applyPreset`): five VAT codes or three Non-VAT zero-tax codes by the Company Profile's Business Tax Registration, previewed with each code's saved status, applied with `POST /api/v1/setup/initialize-records` `{module: "tax"}`, then verified by re-reading the saved codes.
+
+**User story:**
+As a user who manages tax settings, I want to apply the standard preset so that the common tax codes exist without typing them.
+
+**Acceptance criteria:**
+- *Given* a VAT or Non-VAT registration, *when* Tax Settings opens with write access, *then* an "Optional preset" row names the web's title and count; *given* no registration, *then* the web's note asks to choose it in Company Profile.
+- *Given* a Non-VAT seller with active or default VAT codes, *when* shown, *then* the web's warning lists them.
+- *Given* the preview, *when* opened, *then* every preset code shows "Will add" or "Already saved · <status>".
+- *Given* Apply, *when* the server answers, *then* the codes are re-read; every preset code present closes the preview with the web's message ("<n> new tax codes saved. Verified <m> saved codes. …"); a missing code or a failed re-read offers "Retry saved records", which never applies again.
+- *Given* a refusal (400/409), *when* applied, *then* the server's words are shown; a 403 shows the fixed refusal; a lost answer keeps the key for the next tap.
+
+**In scope:**
+- `_PresetPanel`, `TaxPresetScreen` (`tax_settings_screen.dart`); `vatTaxPreset`, `nonVatTaxPreset`, `taxRegimeOf`, `missingPresetCodes`, `applyPreset` (`tax_settings.dart`).
+
+**Out of scope:**
+- The chart-of-accounts preset (not on the invoicing web).
+
+**Technical notes:**
+- Write register: `tax.preset`, not replay-safe; the server only adds missing codes (`ON CONFLICT DO NOTHING`).
+- Audit marker (standing decision): `POST /setup/initialize-records` is marked `@AuditPageDenial` (module `setup`, entity "Tax configuration").
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-1, SET-4
+
+---
+
+**Title:** [SET-15] Reactivate a deactivated user
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's User Management edit dialog has an "Account active" switch (`user-management/page.tsx`, `isSuspended: !form.isActive`), disabled for your own account. The app could only deactivate.
+
+**User story:**
+As a company administrator, I want to reactivate a deactivated user so that they can sign in again.
+
+**Acceptance criteria:**
+- *Given* a deactivated user who is not me, *when* their form opens with `setup.user.manage`, *then* "Reactivate user" is offered; after a confirmation `PATCH /users/{id}` sends `{isSuspended: false}` with an `Idempotency-Key`.
+- *Given* my own account, a platform administrator I can't manage, or a read-only workspace, *when* the form opens, *then* no reactivation is offered.
+- *Given* a refusal (for example the assigned branch is no longer active), *when* sent, *then* the mapped refusal is shown.
+
+**In scope:**
+- `StaffUserFormScreen` (`staff_user_form_screen.dart`).
+
+**Out of scope:**
+- Changing the password on reactivation.
+
+**Technical notes:**
+- Same write as SET-9 (`user.update`); `users.update` is already audited (`@AuditPageDenial`, SET-9).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-9
+
+---
+
+**Title:** [SET-16] Delete a tax code during onboarding
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): during onboarding (a company administrator whose onboarding is not finished), the web's Tax Configuration records table offers Delete on each row (`setup-module-page.tsx` `deleteOnboardingRecord`, `DELETE /api/v1/setup/records/{step}/{id}`). Outside onboarding there is no delete, only archive.
+
+**User story:**
+As an administrator setting up the company, I want to delete a tax code I added by mistake so that it does not stay archived forever.
+
+**Acceptance criteria:**
+- *Given* an administrator, `setup.tax.manage` and `GET /setup/state` saying onboarding is not finished, *when* a tax code opens, *then* "Delete tax code" is offered; after a confirmation `DELETE /setup/records/tax/{id}` is sent with an `Idempotency-Key`.
+- *Given* a code used by a product, an invoice or another setup record, *when* deleted, *then* the server's 409 words are shown and the code stays.
+- *Given* onboarding finished, a readiness check loading or failed, a non-administrator or a read-only workspace, *when* the form opens, *then* no Delete is offered.
+
+**In scope:**
+- `TaxFormScreen` (`tax_settings_screen.dart`), `TaxSettingsRepository.delete`.
+
+**Out of scope:**
+- Deleting a company profile; deleting outside onboarding.
+
+**Technical notes:**
+- Write register: `tax.delete`, not replay-safe.
+- The route is already marked `@AuditPageDenial` (SET-4).
+- Standing decision: the app confirms the delete (the web deletes on one click).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-4, WSP-3
 
 ---
 

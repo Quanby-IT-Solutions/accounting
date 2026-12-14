@@ -23,6 +23,7 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -869,8 +870,334 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
           const SizedBox(height: AppSpacing.s24),
           widget.links,
           ...inline,
+          // SET-13: the web prints the loose-leaf permit of the series the
+          // title on screen issues under, on the Invoice Template page. Last, so
+          // the numbering links keep their place.
+          if (templateGrant) ...[
+            const SizedBox(height: AppSpacing.s24),
+            _FooterSettings(
+              key: ValueKey((
+                'footer',
+                _loaded.companyId,
+                documentTypeForTitle(_title),
+              )),
+              documentType: documentTypeForTitle(_title),
+              canEdit: availability == ActionAvailability.enabled,
+              access: access,
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// Invoice footer details (SET-13, the web's `InvoiceFooterSettings`): the
+/// loose-leaf permit printed on invoices of one document type. Only a
+/// company series is edited here, and only its permit: its numbers never
+/// change. A branch series supplies its own permit (Branch & Numbering).
+class _FooterSettings extends ConsumerStatefulWidget {
+  const _FooterSettings({
+    super.key,
+    required this.documentType,
+    required this.canEdit,
+    required this.access,
+  });
+
+  final String documentType;
+  final bool canEdit;
+  final Access access;
+
+  @override
+  ConsumerState<_FooterSettings> createState() => _FooterSettingsState();
+}
+
+class _FooterSettingsState extends ConsumerState<_FooterSettings> {
+  final _permitNo = TextEditingController();
+  final _issuedAt = TextEditingController();
+  final _validUntil = TextEditingController();
+  late final UnsavedChanges _unsaved;
+  FooterSeries? _series;
+  bool _loadFailed = false;
+  bool _busy = false;
+  bool _saved = false;
+  bool _marked = false;
+  (String?, String)? _error;
+
+  /// The intent's key and the fields it stands for, kept until the server
+  /// answers (P08, P09).
+  String? _key;
+  FooterFields? _keyFields;
+
+  FooterFields get _current => FooterFields(
+    permitNo: _permitNo.text,
+    issuedAt: _issuedAt.text.trim(),
+    validUntil: _validUntil.text.trim(),
+  );
+
+  FooterFields? get _loaded => switch (_series) {
+    CompanyFooterSeries(:final fields) => fields,
+    _ => null,
+  };
+
+  bool get _dirty => _loaded != null && _current != _loaded;
+
+  @override
+  void initState() {
+    super.initState();
+    _unsaved = ref.read(unsavedChangesProvider.notifier);
+    for (final controller in [_permitNo, _issuedAt, _validUntil]) {
+      controller.addListener(_changed);
+    }
+    _load();
+  }
+
+  @override
+  void dispose() {
+    if (_marked) {
+      final unsaved = _unsaved;
+      Future.microtask(() => unsaved.clear(this));
+    }
+    _permitNo.dispose();
+    _issuedAt.dispose();
+    _validUntil.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    final dirty = _dirty;
+    if (dirty != _marked) {
+      _marked = dirty;
+      dirty ? _unsaved.mark(this) : _unsaved.clear(this);
+    }
+    if (mounted) {
+      setState(() {
+        if (dirty) _saved = false;
+      });
+    }
+  }
+
+  void _show(FooterFields fields) {
+    _permitNo.text = fields.permitNo;
+    _issuedAt.text = fields.issuedAt;
+    _validUntil.text = fields.validUntil;
+  }
+
+  Future<void> _load() async {
+    final workspace = ref.read(currentWorkspaceProvider);
+    setState(() {
+      _series = null;
+      _loadFailed = false;
+      _error = null;
+    });
+    try {
+      final series = await ref
+          .read(invoiceTemplateRepositoryProvider)
+          .footerSeries(widget.documentType);
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      setState(() => _series = series);
+      if (series is CompanyFooterSeries) _show(series.fields);
+    } on Object catch (error) {
+      if (error is DioException && error.error is StaleContextResponse) return;
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      setState(() => _loadFailed = true);
+    }
+  }
+
+  Future<void> _save() async {
+    final series = _series;
+    if (_busy || series is! CompanyFooterSeries || !widget.canEdit) return;
+    final fields = _current;
+    final invalid = footerReferenceError(fields);
+    if (invalid != null) {
+      setState(() => _error = invalid);
+      return;
+    }
+    final workspace = ref.read(currentWorkspaceProvider);
+    if (_keyFields != fields) {
+      _keyFields = fields;
+      _key = newIdempotencyKey();
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _saved = false;
+    });
+    try {
+      final saved = await ref
+          .read(invoiceTemplateRepositoryProvider)
+          .saveFooter(series.id, fields, key: _key!);
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      _keyFields = null;
+      setState(() {
+        _series = saved;
+        _saved = true;
+      });
+      _show(saved.fields);
+      _changed();
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse ||
+          !mounted ||
+          ref.read(currentWorkspaceProvider) != workspace) {
+        return;
+      }
+      final refusal = footerRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _keyFields = null;
+        _error = (
+          null,
+          refusal != null
+              ? 'Not saved: $refusal'
+              : error.response?.statusCode == 403
+              ? 'Not saved. The server did not accept this change for your '
+                    'account in this workspace.'
+              : error.error is WritesPaused
+              ? 'Not saved: $checkingAccessReason'
+              : responseLost(error)
+              ? 'The answer was lost. Your entries are kept; save again to '
+                    'send the same change.'
+              : 'Not saved. Your entries are kept. Try again.',
+        );
+      });
+    } on MalformedInvoiceTemplate {
+      if (!mounted) return;
+      setState(() {
+        _keyFields = null;
+        _error = (
+          null,
+          'The saved invoice footer details could not be verified. Please '
+              'retry.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final series = _series;
+    final branchLink = shellDestinations
+        .where((d) => d.id == 'branch-numbering' && d.visible(widget.access))
+        .firstOrNull;
+    final branch =
+        series is BranchFooterSeries ||
+        (series is MissingFooterSeries && series.branch);
+    final error = _error;
+    final editable = widget.canEdit && !_busy;
+    Widget date(TextEditingController controller, String key, String label) =>
+        CalendarDateField(
+          label: label,
+          controller: controller,
+          enabled: editable,
+          clearable: true,
+          helperText: key == 'looseLeafPermitIssuedAt'
+              ? 'Use the issue date printed on the loose-leaf permit.'
+              : 'Printed with the date issued. Leave blank when the permit '
+                    'has no validity date.',
+          helperMaxLines: 3,
+          errorText: error?.$1 == key ? error!.$2 : null,
+          errorMaxLines: 3,
+          onChanged: (_) => setState(() => _error = null),
+        );
+    return FormSection(
+      title: 'Invoice footer details',
+      children: [
+        Text(
+          branch
+              ? 'The branch’s saved invoice series supplies its permit and '
+                    'numbering range.'
+              : 'Enter the loose-leaf permit for this invoice series, if '
+                    'applicable. The approved series comes from the saved '
+                    'numbering range.',
+          style: AppTypography.helper(theme),
+        ),
+        if (series == null && !_loadFailed)
+          Semantics(
+            liveRegion: true,
+            child: const Text('Loading footer details…'),
+          ),
+        if (_loadFailed) ...[
+          const Text('Invoice footer details couldn’t be loaded.'),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _load,
+              child: const Text('Retry footer details'),
+            ),
+          ),
+        ],
+        if (branch && branchLink != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: () => context.go(branchLink.path),
+              child: const Text(
+                'Manage this branch’s invoice series and permit',
+              ),
+            ),
+          ),
+        if (series is MissingFooterSeries && !series.branch)
+          const Text(
+            'No active numbering series is configured for this invoice '
+            'type. Set one up before printing a permit.',
+          ),
+        if (series is CompanyFooterSeries) ...[
+          TextFormField(
+            key: const ValueKey('footer-permit-no'),
+            controller: _permitNo,
+            enabled: editable,
+            inputFormatters: [LengthLimitingTextInputFormatter(120)],
+            onChanged: (_) => setState(() => _error = null),
+            decoration: InputDecoration(
+              labelText: 'Permit to Use Loose Leaf no. (optional)',
+              helperText:
+                  'Record an existing loose-leaf permit reference only when '
+                  'it applies to this client’s invoices.',
+              helperMaxLines: 3,
+              errorText: error?.$1 == 'looseLeafPermitNo' ? error!.$2 : null,
+              errorMaxLines: 3,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          date(
+            _issuedAt,
+            'looseLeafPermitIssuedAt',
+            'Loose-leaf permit date issued (optional)',
+          ),
+          date(
+            _validUntil,
+            'looseLeafPermitValidUntil',
+            'Loose-leaf permit valid until (optional)',
+          ),
+          if (widget.canEdit)
+            OutlinedButton(
+              onPressed: editable && _dirty ? _save : null,
+              child: Text(
+                _busy ? 'Saving footer details…' : 'Save footer details',
+              ),
+            )
+          else
+            Text(
+              'Ask your company administrator to update these references.',
+              style: AppTypography.helper(theme),
+            ),
+          if (_saved && !_dirty)
+            Semantics(
+              liveRegion: true,
+              child: const Text('Invoice footer details saved.'),
+            ),
+        ],
+        if (error != null && error.$1 == null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error.$2,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+      ],
     );
   }
 }

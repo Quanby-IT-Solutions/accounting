@@ -19,6 +19,7 @@ the catalog.
 | Unit price   | `unitPrice`    | Zero or more, at most two decimals; empty is 0                                                     |
 | Cost         | `cost`         | Zero or more, at most two decimals; empty is 0                                                     |
 | Discountable | `discountable` | Yes or No (commercial discounts only)                                                              |
+| Food         | `isFood`       | Yes or No: the web's "Food / restaurant meal" switch (SET-11); a shared-bill statutory discount needs a food item on the invoice |
 | Status       | `status`       | Active, Draft or For Review; Archived through Archive                                              |
 | Notes        | `notes`        | Optional                                                                                           |
 

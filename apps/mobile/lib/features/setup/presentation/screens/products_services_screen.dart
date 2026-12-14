@@ -394,6 +394,9 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
   late String _type;
   late String _status;
   late String _discountable;
+
+  /// SET-11: the web's "Food / restaurant meal" checkbox, as "Yes" or "No".
+  late String _isFood;
   final _errors = <String, String>{};
   String? _banner;
   bool _busy = false;
@@ -431,6 +434,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ? 'Draft'
         : i.status;
     _discountable = i?.text('discountable') == 'Yes' ? 'Yes' : 'No';
+    _isFood = i?.text('isFood') == 'Yes' ? 'Yes' : 'No';
     _workspace = ref.read(currentWorkspaceProvider);
   }
 
@@ -449,6 +453,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     for (final entry in _text.entries) entry.key: entry.value.text.trim(),
     'type': _type,
     'discountable': _discountable,
+    'isFood': _isFood,
     if (_saved == null || _saved!.status != 'Archived') 'status': _status,
   };
 
@@ -464,7 +469,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     final key = _key ??= newIdempotencyKey();
     try {
       final draft = create
-          ? <String, Object?>{'isFood': 'No', ...edits}
+          ? <String, Object?>{'isFood': _isFood, ...edits}
           : _saved!.draft(edits);
       await ref
           .read(catalogRepositoryProvider)
@@ -558,7 +563,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
   String get _guardSnapshot => [
     for (final entry in _text.entries) '${entry.key}=${entry.value.text}',
     // Choices count too: a dropdown-only edit is an edit (U2).
-    _type, _status, _discountable,
+    _type, _status, _discountable, _isFood,
   ].join('\u0001');
   bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
 
@@ -666,6 +671,26 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
                 const ['Yes', 'No'],
                 canEdit,
                 (v) => _discountable = v,
+              ),
+              // SET-11: the web's food flag, for every item type. A
+              // shared-bill statutory discount needs a food item on the
+              // invoice; the server decides it from this saved flag.
+              SwitchListTile(
+                key: const ValueKey('item-is-food'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Food / restaurant meal'),
+                subtitle: const Text(
+                  'Turn this on for meals and other food. A shared-bill '
+                  'statutory discount is available only when the invoice '
+                  'includes one of these items.',
+                ),
+                value: _isFood == 'Yes',
+                onChanged: canEdit
+                    ? (v) => setState(() {
+                        _isFood = v ? 'Yes' : 'No';
+                        _key = null;
+                      })
+                    : null,
               ),
               if (saved != null)
                 Text(

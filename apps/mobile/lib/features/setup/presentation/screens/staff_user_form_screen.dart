@@ -226,6 +226,34 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     await _send({'isSuspended': true}, done: 'User deactivated');
   }
 
+  /// SET-15: the web's "Account active" switch turned back on
+  /// (`isSuspended: false`). Never for your own account; the server checks
+  /// again.
+  Future<void> _reactivate() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reactivate this user?'),
+        content: const Text(
+          'They can sign in again. The account keeps its saved pages and '
+          'branch.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reactivate'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _send({'isSuspended': false}, done: 'User reactivated');
+  }
+
   Future<void> _send(Map<String, Object?> body, {required String done}) async {
     if (_busy) return;
     final workspace = ref.read(currentWorkspaceProvider);
@@ -309,6 +337,8 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
         !platformOnly;
     final banner = _banner;
     final deactivate = shown && user != null && !self && !user.isSuspended;
+    // SET-15: the web's Active switch, off for your own account.
+    final reactivate = shown && user != null && !self && user.isSuspended;
     final footer = shown
         ? <Widget>[
             if (user != null || _dirty) ...[
@@ -395,7 +425,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           title: 'Password',
           children: [_passwordField(theme, canEdit)],
         ),
-      if (user != null && (user.isSuspended || deactivate))
+      if (user != null && (user.isSuspended || deactivate || reactivate))
         FormSection(
           title: 'Status',
           children: [
@@ -408,6 +438,11 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
                 ),
                 onPressed: canEdit ? _deactivate : null,
                 child: const Text('Deactivate user'),
+              ),
+            if (reactivate)
+              OutlinedButton(
+                onPressed: canEdit ? _reactivate : null,
+                child: const Text('Reactivate user'),
               ),
           ],
         ),

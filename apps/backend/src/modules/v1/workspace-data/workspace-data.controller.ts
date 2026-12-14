@@ -90,6 +90,8 @@ export class WorkspaceDataController {
 		"/accounting/sales-invoice",
 		"/accounting/sales-invoice-official-receipt"
 	)
+	// SET-13: the mobile invoice footer saves through here; refusals are audited.
+	@AuditPageDenial({ module: "receipt-template", entityName: "Invoice footer" })
 	async document_series_PATCH(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,

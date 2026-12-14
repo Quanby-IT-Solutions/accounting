@@ -203,7 +203,27 @@ enum WriteOperation {
   /// Never resent automatically: after a lost answer the app re-reads the
   /// application status first, and only the user's Try again resends the
   /// same UUID and payload; guarded by `version` as above.
-  applicantSubmit('applicant.submit', replaySafe: false);
+  applicantSubmit('applicant.submit', replaySafe: false),
+
+  /// SET-13: saves the loose-leaf permit printed in the invoice footer on
+  /// one company series (`PATCH /workspace-data/document-series`,
+  /// `{id, looseLeafPermitNo, looseLeafPermitIssuedAt,
+  /// looseLeafPermitValidUntil}`). Not resent automatically: no replay test
+  /// has run for this route; a lost answer is shown, and the next Save tap
+  /// sends the same key.
+  seriesFooterSave('series.footerSave', replaySafe: false),
+
+  /// SET-14: applies the company's VAT or Non-VAT tax preset
+  /// (`POST /setup/initialize-records`, `{module: "tax"}`). It only adds the
+  /// missing codes (`ON CONFLICT DO NOTHING`), but it is not resent
+  /// automatically: a lost answer is shown, and the next tap sends the same
+  /// key. Once the server answered, it is never sent again for that intent;
+  /// only the saved codes are re-read.
+  taxPreset('tax.preset', replaySafe: false),
+
+  /// SET-16: deletes one tax configuration during onboarding
+  /// (`DELETE /setup/records/tax/{id}`). Not resent automatically.
+  taxDelete('tax.delete', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
