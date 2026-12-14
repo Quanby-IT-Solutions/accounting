@@ -247,12 +247,32 @@
 	content: "";
 }
 :global(.dark) .page {
-	--login-grid-line: color-mix(in srgb, var(--brand-mint) 10%, transparent);
-	--login-grid-major: color-mix(in srgb, var(--brand-mint) 4%, transparent);
+	--auth-background: #060606;
+	--auth-foreground: #f5f5f5;
+	--auth-surface: #141414;
+	--auth-primary: #2b2b2b;
+	--auth-primary-hover: #3a3a3a;
+	--auth-primary-soft: #f5f5f5;
+	--login-grid-line: rgb(255 255 255 / 6%);
+	--login-grid-major: rgb(255 255 255 / 2%);
+	background-image:
+		radial-gradient(
+			ellipse 43% 54% at 80% 33%,
+			color-mix(in srgb, var(--brand-verified) 27%, transparent),
+			transparent 76%
+		),
+		radial-gradient(
+			ellipse 44% 48% at 15% 86%,
+			color-mix(in srgb, var(--brand-verified) 13%, transparent),
+			transparent 75%
+		);
 }
 :global(.dark) .card {
-	border-top-color: var(--brand-verified);
-	box-shadow: none;
+	border: 1px solid rgb(255 255 255 / 16%);
+	border-top-color: rgb(255 255 255 / 24%);
+	background: linear-gradient(145deg, rgb(24 24 24 / 76%), rgb(10 10 10 / 89%));
+	box-shadow: var(--auth-card-shadow);
+	backdrop-filter: blur(16px);
 }
 @media (max-width: 1000px) {
 	.content {

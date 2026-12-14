@@ -149,6 +149,8 @@
 		},
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/auth/onboarding-admin$": "<rootDir>/../../../packages/auth/src/onboarding-admin.ts",
+			"^@repo/contracts/applicant-onboarding$": "<rootDir>/../../../packages/contracts/src/modules/v1/applicant-onboarding/applicant-onboarding.schema.ts",
 			"^@repo/contracts/product-identity$": "<rootDir>/../../../packages/contracts/src/product-identity.ts",
 			"^@repo/contracts/offline-invoice$": "<rootDir>/../../../packages/contracts/src/offline-invoice.ts",
 			"^@repo/contracts/offline-serial-reconcile$": "<rootDir>/../../../packages/contracts/src/offline-serial-reconcile.ts",

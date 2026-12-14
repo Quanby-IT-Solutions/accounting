@@ -7,6 +7,7 @@ import { DashboardSquare01Icon, Invoice01Icon, Settings01Icon } from "@hugeicons
 import type { AuthSession } from "@repo/auth"
 import {
 	INCIDENT_REPORTS_ROUTE,
+	ONBOARDING_APPLICATIONS_ROUTE,
 	OPERATIONS_REPORT_ROUTE,
 	RELEASE_LOG_ROUTE,
 	TAXPAYER_EXPORT_ROUTE,
@@ -70,6 +71,13 @@ export function AppSidebar({
 			icon: Settings01Icon,
 		})
 	}
+	if ("canReviewOnboarding" in session.user && session.user.canReviewOnboarding === true)
+		setupItems.push({
+			title: "Onboarding Applications",
+			url: ONBOARDING_APPLICATIONS_ROUTE,
+			description: "Review submitted applications and approve workspace access.",
+			icon: Settings01Icon,
+		})
 	if ("isPlatformAdmin" in session.user && session.user.isPlatformAdmin === true)
 		setupItems.push(
 			{

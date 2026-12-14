@@ -52,6 +52,7 @@ export function NavUser({
 	const signOutMutation = useSignOutMutation()
 	const avatarUrl = session.user?.image || undefined
 	const displayName = session.user?.name ?? ""
+	const accountSubtitle = session.user.isBusinessOwner ? "Business Owner" : session.user.email
 	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
 	const canViewInvoiceSetup = canAccessRouteForUser(
 		extractAppRoleOrDefault(session.user),
@@ -94,7 +95,7 @@ export function NavUser({
 						</Avatar>
 						<div className={styles.userCopy}>
 							<span className={styles.userName}>{session.user?.name ?? ""}</span>
-							<span className={styles.userEmail}>{session.user?.email ?? ""}</span>
+							<span className={styles.userEmail}>{accountSubtitle}</span>
 						</div>
 						<HugeiconsIcon
 							icon={UnfoldMoreIcon}

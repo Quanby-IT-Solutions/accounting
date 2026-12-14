@@ -498,7 +498,7 @@ export default function DowntimeInvoicesReportPage() {
 				<DataTableSkeleton columnCount={16} showPagination={false} />
 			) : (
 				<div className="overflow-x-auto">
-					<Table>
+					<Table className="min-w-[90rem]">
 						<TableHeader>
 							<TableRow>
 								{[

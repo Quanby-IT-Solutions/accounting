@@ -199,14 +199,18 @@ test("legacy company progress keeps saved history and completed onboarding", () 
 	assert.deepEqual(asJSON(progress.pendingSetupRoutes(legacy)), ["/accounting/tax-configuration"])
 })
 
-test("home and accounting open invoices directly", () => {
-	for (const pathname of [
-		"apps/web/app/(site)/(public)/page.tsx",
-		`${workspace}/accounting/page.tsx`,
-	]) {
-		const page = load(pathname, { "next/navigation": { redirect } }).default
-		assert.throws(() => page(), redirectTo(invoice))
-	}
+test("home is the public landing page and accounting opens invoices directly", () => {
+	const MarketingHome = () => null
+	const home = load("apps/web/app/(site)/(public)/(marketing)/(public-pages)/page.tsx", {
+		"@/features/landing/components/marketing-home": { MarketingHome },
+		"@/features/landing/lib/marketing-metadata": { marketingMetadata: () => ({}) },
+	}).default
+	assert.equal(home().type, MarketingHome)
+
+	const accounting = load(`${workspace}/accounting/page.tsx`, {
+		"next/navigation": { redirect },
+	}).default
+	assert.throws(() => accounting(), redirectTo(invoice))
 })
 
 test("dashboard renders scoped reports for existing canonical and legacy invoice grants", async () => {

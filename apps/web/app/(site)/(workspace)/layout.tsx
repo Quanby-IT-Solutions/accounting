@@ -6,6 +6,7 @@ import { redirect } from "next/navigation"
 import {
 	INCIDENT_REPORTS_ROUTE,
 	isRouteAllowedByUser,
+	ONBOARDING_APPLICATIONS_ROUTE,
 	OPERATIONS_REPORT_ROUTE,
 	RELEASE_LOG_ROUTE,
 	SERVICE_NOTICES_ROUTE,
@@ -77,8 +78,12 @@ export default async function RootLayout({
 	}
 	const user = session.user as typeof session.user & {
 		companyId?: string | null
+		onboardingRequired?: boolean
 		workspaceAccessUnavailable?: boolean
 	}
+	if ("isOnboardingAdmin" in user && user.isOnboardingAdmin === true)
+		redirect(ONBOARDING_APPLICATIONS_ROUTE)
+	if (user.onboardingRequired === true) redirect("/onboarding")
 	const isClientDirectory = pathname === "/accounting/client-workspaces"
 	const isReleaseLog = pathname === RELEASE_LOG_ROUTE
 	const isIncidentReports = pathname === INCIDENT_REPORTS_ROUTE

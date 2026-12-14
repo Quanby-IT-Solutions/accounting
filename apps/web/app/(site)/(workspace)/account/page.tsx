@@ -266,15 +266,15 @@ export default function AccountPage() {
 				</div>
 			) : null}
 
-			<div className="grid auto-rows-fr gap-4 md:grid-cols-2 xl:grid-cols-3">
+			<div className="grid grid-cols-1 gap-4 md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3">
 				<Card className="border-border/70 md:col-span-2 xl:col-span-2">
 					<CardHeader className="pb-2">
 						<CardTitle>Profile Overview</CardTitle>
 						<CardDescription>Your core profile details are read-only.</CardDescription>
 					</CardHeader>
 					<CardContent className="grid gap-4">
-						<div className="border-border bg-accent flex items-center justify-between gap-6 rounded-2xl border p-5">
-							<div className="flex min-w-0 items-center gap-4">
+						<div className="border-border bg-accent flex min-w-0 items-center justify-between gap-6 rounded-2xl border p-4 sm:p-5">
+							<div className="flex min-w-0 items-center gap-3 sm:gap-4">
 								<button
 									type="button"
 									className="group rounded-full"
@@ -302,7 +302,7 @@ export default function AccountPage() {
 								/>
 								<div>
 									<p className="text-lg leading-tight font-semibold">{user.name}</p>
-									<p className="text-muted-foreground text-sm">{user.email}</p>
+									<p className="text-muted-foreground text-sm break-all">{user.email}</p>
 									<p className="text-muted-foreground mt-1 text-xs">
 										Tap profile photo to change avatar
 									</p>

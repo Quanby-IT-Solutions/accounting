@@ -1,0 +1,26 @@
+{
+	"id": "/?app=support",
+	"name": "invoices.ph Support",
+	"short_name": "invoices.ph",
+	"description": "Chat with us and send a support ticket. invoices.ph is online 24/7, with no office hours.",
+	"start_url": "/?chat=open",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#ffffff",
+	"theme_color": "#0B3C2F",
+	"lang": "en",
+	"icons": [
+		{
+			"src": "/invoices-ph-icons/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/invoices-ph-icons/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		}
+	]
+}

@@ -32,7 +32,7 @@ import {
 	getMailDeliveryConfiguration,
 	MAIL_UNAVAILABLE_MESSAGE,
 } from "./deployment.js"
-import { workspaceSessionPlugin } from "./workspace-session.js"
+import { APPLICANT_ONBOARDING_PATH, workspaceSessionPlugin } from "./workspace-session.js"
 
 const LOCKOUT_THRESHOLD = 3
 // Remembered sessions expire after 30 days without successful browser renewal.
@@ -271,6 +271,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		// All account creation and credential changes use the authorized application service.
 		disabledPaths: [
 			"/sign-up/email",
+			"/send-verification-email",
+			"/verify-email",
 			"/change-password",
 			"/set-password",
 			"/request-password-reset",
@@ -300,12 +302,27 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				create: {
 					before: async data => {
 						const [actor] = await db
-							.select({ isSuspended: users.isSuspended, lockedAt: users.lockedAt })
+							.select({
+								isSuspended: users.isSuspended,
+								lockedAt: users.lockedAt,
+								emailVerified: users.emailVerified,
+								restrictedRedirectPath: users.restrictedRedirectPath,
+							})
 							.from(users)
 							.where(eq(users.id, data.userId))
 							.limit(1)
 						if (!actor || actor.isSuspended || actor.lockedAt)
 							throw buildGenericInvalidCredentialsError()
+						if (
+							typeof actor.restrictedRedirectPath === "string" &&
+							actor.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH &&
+							!actor.emailVerified
+						) {
+							throw new APIError("FORBIDDEN", {
+								code: "EMAIL_NOT_VERIFIED",
+								message: "Verify your email address before signing in.",
+							})
+						}
 						return { data }
 					},
 				},
@@ -334,6 +351,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			additionalFields: {
 				isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
 				companyId: { type: "string", required: false, input: false },
+				restrictedRedirectPath: { type: "string", required: false, input: false },
 				role: {
 					type: "string",
 					required: false,
@@ -615,6 +633,13 @@ export function getAuth(): ReturnType<typeof betterAuth> {
  */
 type BaseSession = ReturnType<typeof getAuth>["$Infer"]["Session"]
 export type Session = Omit<BaseSession, "user" | "session"> & {
-	user: BaseSession["user"] & WorkspaceAccess & { workspaceAccessUnavailable: boolean }
+	user: BaseSession["user"] &
+		WorkspaceAccess & {
+			onboardingRequired: boolean
+			isOnboardingAdmin: boolean
+			canReviewOnboarding: boolean
+			isPlatformAdmin: boolean
+			workspaceAccessUnavailable: boolean
+		}
 	session: BaseSession["session"] & { activeCompanyId?: string | null }
 }

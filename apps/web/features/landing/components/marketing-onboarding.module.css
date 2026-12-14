@@ -1,0 +1,187 @@
+.dashboard {
+	--marketing-navy: var(--foreground);
+	--marketing-foreground: var(--foreground);
+	--marketing-muted: var(--muted-foreground);
+	--marketing-border: var(--border);
+	--marketing-bg: var(--muted);
+	--marketing-link: var(--primary);
+	--support-form-surface: var(--card);
+	min-height: 100dvh;
+	background: var(--background);
+	color: var(--foreground);
+}
+
+/* The account popover is portaled to the document body. */
+:global(html.dark):has(.dashboard) {
+	--background: #0a0a0a;
+	--card: var(--popover);
+	--accent: var(--secondary);
+	--auth-surface: var(--card);
+	--auth-primary: var(--secondary);
+	--auth-primary-foreground: var(--foreground);
+}
+
+.themeControls > button {
+	min-height: 2rem;
+	font-size: 0.75rem;
+}
+
+.link {
+	color: var(--primary);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.link:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
+}
+
+.applicationStatus {
+	margin: 0 0 16px;
+	color: var(--marketing-navy);
+	font-weight: 650;
+}
+
+.reviewNote {
+	margin-bottom: 16px;
+	border: 1px solid var(--marketing-border);
+	border-radius: 8px;
+	background: var(--marketing-bg);
+	padding: 12px;
+	overflow-wrap: anywhere;
+}
+
+.reviewNote p {
+	margin-top: 4px;
+	white-space: pre-wrap;
+}
+
+.documentList {
+	display: grid;
+	gap: 7px;
+	margin-top: 8px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.documentList li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+}
+
+.submissionDetails {
+	margin-top: 18px;
+}
+
+.submissionDetails > :not(summary) {
+	margin-top: 12px;
+}
+
+.submissionDetails summary {
+	cursor: pointer;
+	color: var(--marketing-navy);
+	font-weight: 600;
+}
+
+.progress {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+	margin: 0 0 24px;
+	padding: 0;
+	color: var(--marketing-muted);
+	font-size: 14px;
+	list-style: none;
+}
+
+.progress li::before {
+	display: block;
+	height: 6px;
+	margin-bottom: 5px;
+	border-radius: 999px;
+	background: var(--marketing-border);
+	content: "";
+}
+
+.progress li[data-complete="true"]::before {
+	background: var(--marketing-link);
+}
+
+.progress li[aria-current] {
+	color: var(--marketing-navy);
+	font-weight: 650;
+}
+
+.stepHeading {
+	margin: 0 0 14px;
+	color: var(--marketing-navy);
+	font-size: 24px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.form,
+.stage {
+	display: grid;
+	gap: 18px;
+}
+
+.form {
+	margin-top: 14px;
+}
+
+.stage {
+	min-width: 0;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+
+.stage[hidden] {
+	display: none;
+}
+
+.instructions,
+.sourceNote {
+	margin: 0;
+	color: var(--marketing-muted);
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.sourceNote {
+	margin-top: 16px;
+	font-size: 12px;
+}
+
+.review {
+	display: grid;
+	gap: 10px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.review dt,
+.reviewHeading {
+	color: var(--marketing-navy);
+	font-weight: 650;
+}
+
+.review dd {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.error {
+	color: var(--destructive);
+	font-size: 14px;
+}
+
+@media (max-width: 660px) {
+	.progress {
+		font-size: 11px;
+	}
+}

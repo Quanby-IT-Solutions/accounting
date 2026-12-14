@@ -121,6 +121,19 @@ export class EmailService {
 		})
 	}
 
+	async sendApplicantVerificationCode(to: string, code: string) {
+		return this.sendMail({
+			to,
+			subject: `Verify your ${BRAND_NAME} email address`,
+			html: buildTwoFactorCodeEmailTemplate({
+				code,
+				purpose: "applicant-email",
+				expiresInMinutes: 10,
+			}),
+			errorMessage: "Failed to send applicant verification email:",
+		})
+	}
+
 	async sendBuyerDocument(params: {
 		to: string
 		subject: string
