@@ -143,10 +143,23 @@ import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
+import { invoiceBuyerName, invoiceCashPaid } from "./invoice-detail-fields"
 import { assertBenefitIssuanceDate, invoiceDateAtBoundary } from "./invoice-issuance-date"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
+import {
+	assertRegisterAccess,
+	invoiceSourceOf,
+	isRegisterRequest,
+	registerConditions,
+} from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
+import {
+	InvoicePreviewRefused,
+	invoiceTotalsPreview,
+	lineRefusals,
+	previewInvoiceError,
+} from "./invoice-totals-preview"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type BuyerAccessMode = NonNullable<SalesInvoiceOutput["buyerAccessModes"]>[number]
@@ -170,6 +183,7 @@ const isBuyerShareCreation = sql`(a.action = 'export' AND (
 ))`
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
 type SalesInvoiceCreateInput = V1Inputs["salesInvoices"]["create"]
+type SalesInvoiceTotalsPreviewOutput = V1Outputs["salesInvoices"]["previewTotals"]
 type SalesInvoiceUpdateInput = V1Inputs["salesInvoices"]["update"]
 type SalesInvoicePrintInput = V1Inputs["salesInvoices"]["recordPrint"]
 type QlegalPlatformFeeInput = V1Inputs["salesInvoices"]["recordQlegalPlatformFee"]
@@ -496,6 +510,10 @@ function formatNewInvoiceNumber(serial: number, digits: number) {
 		throw new BadRequestException((error as Error).message)
 	}
 }
+
+/** INV-7: the refusal for a charge sale to a Cash Only customer. */
+export const CASH_ONLY_CHARGE_REFUSAL =
+	"This customer is Cash Only. Record a cash sale, or change the customer's credit status before charging."
 
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
@@ -883,6 +901,8 @@ export class SalesInvoiceOfficialReceiptService {
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
+		// Register mode (INV-1): paged and filtered in the query, grant-checked.
+		if (isRegisterRequest(input)) return this.listRegister(input, actorId)
 		const scope = await requireCompanyBranchScope(
 			actorId,
 			{ requestedBranchId: input.branchId },
@@ -977,6 +997,92 @@ export class SalesInvoiceOfficialReceiptService {
 					: {}),
 			}
 		})
+	}
+
+	/** One page of the invoice register, newest first, with source and buyer. */
+	private async listRegister(
+		input: SalesInvoiceListInput,
+		actorId: string
+	): Promise<SalesInvoiceOutput[]> {
+		await assertRegisterAccess(actorId)
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ requestedBranchId: input.branchId },
+			this.db
+		)
+		const rows = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(
+				and(
+					eq(salesInvoices.companyId, scope.companyId),
+					input.status ? eq(salesInvoices.status, input.status) : undefined,
+					scope.branchId !== null ? eq(salesInvoices.branchId, scope.branchId) : undefined,
+					input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined,
+					input.customerId ? eq(salesInvoices.customerId, input.customerId) : undefined,
+					...registerConditions(input)
+				)
+			)
+			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
+			.limit(input.limit!)
+			.offset(input.offset ?? 0)
+		const invoices = await this.hydrateInvoices(rows)
+		const customerIds = [
+			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
+		]
+		const names = new Map(
+			customerIds.length
+				? (
+						await this.db
+							.select({ id: customers.id, name: customers.name })
+							.from(customers)
+							.where(
+								and(inArray(customers.id, customerIds), eq(customers.companyId, scope.companyId))
+							)
+					).map(row => [row.id, row.name] as const)
+				: []
+		)
+		return invoices.map(invoice => ({
+			...invoice,
+			source: invoiceSourceOf(invoice),
+			buyerName: invoiceBuyerName(invoice, names),
+		}))
+	}
+
+	/**
+	 * `get` for the invoice detail screens (Release 2 QA): adds the buyer name the
+	 * register shows (a picked customer's saved name, "Walk-in Customer", or a
+	 * historical source name) and the cash actually collected, which excludes
+	 * withholding settled against the invoice.
+	 */
+	async getDetail(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
+		return this.withDetailFields(await this.get(id, actorId))
+	}
+
+	/**
+	 * The detail the API answers with: the audited read, then the same buyer
+	 * name and cash paid as [getDetail].
+	 */
+	async getAuditedDetailView(id: number, actorId: string): Promise<SalesInvoiceOutput> {
+		return this.withDetailFields(await this.getAuditedDetail(id, actorId))
+	}
+
+	private async withDetailFields(invoice: SalesInvoiceOutput): Promise<SalesInvoiceOutput> {
+		const [customer] =
+			invoice.recordOrigin !== "historical" && invoice.customerId !== null
+				? await this.db
+						.select({ id: customers.id, name: customers.name })
+						.from(customers)
+						.where(
+							and(eq(customers.id, invoice.customerId), eq(customers.companyId, invoice.companyId))
+						)
+				: []
+		const names = new Map(customer ? [[customer.id, customer.name] as const] : [])
+		return {
+			...invoice,
+			buyerName: invoiceBuyerName(invoice, names),
+			cashPaid: invoiceCashPaid(invoice.payments),
+		}
 	}
 
 	async get(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
@@ -1445,6 +1551,87 @@ export class SalesInvoiceOfficialReceiptService {
 					)
 				throw error
 			})
+	}
+
+	/**
+	 * INV-5: the server's totals for an unsaved invoice, priced with the same
+	 * scope, customer and line rules as a draft save (`create`) and the same
+	 * `computeTotals`, inside a transaction that writes nothing. No number is
+	 * allocated. INV-9 and INV-10 reuse it for tax and statutory review.
+	 *
+	 * A refusal is an `InvoicePreviewRefused` naming the lines and fields it is
+	 * about. Unlike a save, a buyer without a customer record can be previewed:
+	 * the totals don't depend on it, and the save still requires one.
+	 */
+	async previewTotals(
+		input: SalesInvoiceCreateInput,
+		actorId: string
+	): Promise<SalesInvoiceTotalsPreviewOutput> {
+		const scope = await requireCompanyBranchScope(
+			actorId,
+			{ write: true, requestedBranchId: input.branchId, requireConcrete: true },
+			this.db
+		)
+		if (input.companyId !== scope.companyId)
+			throw new NotFoundException("Invoice not found in this company workspace.")
+		input = { ...input, branchId: scope.branchId! }
+		await this.assertCompany(input.companyId, actorId)
+		try {
+			if (input.recordOrigin === "historical")
+				throw new BadRequestException(
+					"Historical records keep the amounts on the original invoice; they have no live preview."
+				)
+			if (input.customerId) await this.assertCreateUpdatePreconditions(input)
+			else await this.assertInvoiceScope(input.companyId, input.documentType)
+			if (input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
+				throw new BadRequestException(
+					"Review item classifications and verify the statutory benefit before applying an automatic discount."
+				)
+			// The server's Philippine business date, never the phone's (P06).
+			const { businessDate } = invoiceDateAtBoundary("electronic", input.transactionDate)
+			const priced = { ...input, transactionDate: businessDate }
+			return await this.db.transaction(async tx => {
+				const benefitContext = await this.prepareStatutoryBenefitContext(priced, actorId, tx)
+				const price = (lines: SalesInvoiceCreateInput["lineItems"], additionalVat?: string) =>
+					this.computeTotals(
+						lines,
+						priced.companyId,
+						false,
+						shouldAutoPostInvoice({}),
+						additionalVat,
+						tx,
+						benefitContext
+					)
+				let computed: ComputedTotals
+				try {
+					computed = await price(priced.lineItems, priced.additionalVat)
+				} catch (error) {
+					if (!(error instanceof BadRequestException)) throw error
+					// Price each line on its own to name the ones refused (AC3).
+					const lines = await lineRefusals(priced.lineItems, line => price([line]))
+					throw new InvoicePreviewRefused(
+						lines.length ? lines : [previewInvoiceError(error.message)]
+					)
+				}
+				const totals = await this.applyGroupAllocation(
+					tx,
+					priced,
+					computed,
+					Boolean(benefitContext)
+				)
+				const adjustments = normalizedInvoiceAdjustments(priced, totals)
+				return invoiceTotalsPreview(
+					totals,
+					adjustments.withholdingTax,
+					computeTotalAmountDue({ ...totals, ...adjustments }),
+					businessDate
+				)
+			})
+		} catch (error) {
+			if (error instanceof InvoicePreviewRefused || !(error instanceof BadRequestException))
+				throw error
+			throw new InvoicePreviewRefused([previewInvoiceError(error.message)])
+		}
 	}
 
 	async update(input: SalesInvoiceUpdateInput, actorId?: string): Promise<SalesInvoiceOutput> {
@@ -3252,6 +3439,15 @@ export class SalesInvoiceOfficialReceiptService {
 
 		if (customer?.arStatus === "blocked") {
 			throw new BadRequestException("Cannot create invoice for blocked customer.")
+		}
+		// INV-7: a charge sale leaves a receivable, so a Cash Only customer can't
+		// carry one. Historical records copy a sale that already happened.
+		if (
+			input.recordOrigin !== "historical" &&
+			input.salesType === "credit" &&
+			customer?.arStatus === "cash_only"
+		) {
+			throw new BadRequestException(CASH_ONLY_CHARGE_REFUSAL)
 		}
 	}
 
@@ -5701,6 +5897,13 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 		if (status === "failed" && !quiet) throw new BadRequestException(failureMessage)
 		return { status, expiresAt }
+	}
+
+	/** DLV-3: whether this account can open invoice [id] in its workspace. */
+	async scanLookup(id: number, actorId: string): Promise<{ id: number }> {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		const invoice = await this.get(id, actorId)
+		return { id: invoice.id }
 	}
 
 	async buyerDeliveryHistory(

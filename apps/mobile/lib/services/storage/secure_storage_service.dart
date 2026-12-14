@@ -39,6 +39,28 @@ class SecureStorageService {
   // ── Bulk operations ───────────────────────────────────────────────────────
 
   Future<void> clearAll() => _storage.deleteAll();
+
+  /// Sign-out (OFF-4): deletes every credential and setting, but keeps the
+  /// local database keys and the record of an unfinished purge. A user's key
+  /// is removed with their database (`WorkspaceCacheStore.purgeUser`); one
+  /// kept here belongs to unsynced drafts kept for that user (PRD D3).
+  Future<void> clearSessionData() async {
+    for (final key in [...(await _storage.readAll()).keys]) {
+      if (key.startsWith('local_db_key.') || key == 'workspace_purge.pending') {
+        continue;
+      }
+      await _storage.delete(key: key);
+    }
+  }
+
+  // ── Other secrets (WSP-2: local database keys, pending purges) ─────────
+
+  Future<String?> readValue(String key) => _storage.read(key: key);
+
+  Future<void> writeValue(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  Future<void> deleteValue(String key) => _storage.delete(key: key);
 }
 
 /// Provider for [SecureStorageService].

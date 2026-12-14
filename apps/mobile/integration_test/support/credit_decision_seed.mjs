@@ -1,0 +1,117 @@
+// CRD-3 device test seed. Run ONLY against a running sandbox (FND-2): its
+// backend on http://localhost:3000 and its harness database (container
+// qe-e2e-<8 hex>), never a configured database.
+//
+//   node apps/mobile/integration_test/support/credit_decision_seed.mjs
+//
+// Through the real API, as the North business administrator working in branch
+// staff's branch: issues one invoice and leaves two pending price reductions
+// on its line (one to approve, one to reject) and a third for the denied
+// check. The database is only read (IDs). Prints the dart-defines for
+// credit_decision_test.dart. Each run issues a new invoice.
+import { execFileSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+
+const root = resolve(import.meta.dirname, "../../../..")
+const base = process.env.SANDBOX_API ?? "http://localhost:3000/api/v1"
+const origin = new URL(base).origin
+const credentials = JSON.parse(
+	readFileSync(join(root, "packages/e2e-web/.auth/sandbox-accounts.json"), "utf8")
+)
+const account = role => credentials.accounts.find(item => item.role === role)
+
+const container = execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8" })
+	.split("\n")
+	.find(name => /^qe-e2e-[0-9a-f]{8}$/.test(name))
+if (!container) throw new Error("No running sandbox database container (qe-e2e-*)")
+/** One value, read-only. */
+const read = sql =>
+	execFileSync(
+		"docker",
+		["exec", container, "psql", "-U", "postgres", "-d", "invoicing", "-tAc", sql],
+		{ encoding: "utf8" }
+	).trim()
+
+const jar = new Map()
+async function call(method, route, body, headers = {}) {
+	const response = await fetch(`${base}${route}`, {
+		method,
+		headers: {
+			origin,
+			cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+			...(body === undefined ? {} : { "content-type": "application/json" }),
+			...headers,
+		},
+		body: body === undefined ? undefined : JSON.stringify(body),
+	})
+	for (const cookie of response.headers.getSetCookie()) {
+		const [pair] = cookie.split(";")
+		const at = pair.indexOf("=")
+		jar.set(pair.slice(0, at), pair.slice(at + 1))
+	}
+	const text = await response.text()
+	const json = text ? JSON.parse(text) : null
+	if (response.status >= 300) throw new Error(`${method} ${route}: ${response.status}`)
+	return json
+}
+
+const admin = account("business-admin")
+const staff = account("branch-staff")
+await call("POST", "/auth/sign-in/email", { email: admin.email, password: admin.password })
+const session = await call("GET", "/auth/get-session")
+const staffBranch = Number(read(`SELECT branch_id FROM users WHERE email = '${staff.email}'`))
+const company = read(`SELECT company_id FROM users WHERE email = '${admin.email}'`)
+const workspace = {
+	"x-workspace-user-id": session.user.id,
+	"x-workspace-company-id": company,
+	"x-workspace-branch-id": String(staffBranch),
+}
+const vat = Number(
+	read(`SELECT id FROM tax_configurations WHERE company_id = '${company}' AND code = 'VAT12'`)
+)
+const customer = Number(
+	read(`SELECT id FROM customers WHERE company_id = '${company}' AND customer_no = 'DEMO-CUSTOMER'`)
+)
+const invoice = await call(
+	"POST",
+	"/sales-invoice-official-receipt/invoices",
+	{
+		companyId: company,
+		customerId: customer,
+		// The server sets the Philippine issuance day; this is only the preview date.
+		transactionDate: new Date().toISOString().slice(0, 10),
+		lineItems: [{ description: "CRD3DEV item", quantity: "2", unitPrice: "560.00", taxConfigId: vat }],
+	},
+	workspace
+)
+const line = invoice.lineItems[0]
+const pending = returnAmount =>
+	call(
+		"POST",
+		"/invoice-credits",
+		{
+			requestId: randomUUID(),
+			salesInvoiceId: invoice.id,
+			salesInvoiceLineId: line.id,
+			returnReason: "CRD-3 device memo",
+			itemCondition: "good",
+			memoKind: "price_reduction",
+			quantityReturned: 0,
+			returnAmount,
+		},
+		workspace
+	)
+const toApprove = await pending(100)
+const toReject = await pending(50)
+const denied = await pending(10)
+await call("POST", "/auth/sign-out", {})
+console.log(
+	[
+		`--dart-define=CRD3_INVOICE_ID=${invoice.id}`,
+		`--dart-define=CRD3_APPROVE_ID=${toApprove.id}`,
+		`--dart-define=CRD3_REJECT_ID=${toReject.id}`,
+		`--dart-define=CRD3_DENIED_ID=${denied.id}`,
+	].join(" ")
+)

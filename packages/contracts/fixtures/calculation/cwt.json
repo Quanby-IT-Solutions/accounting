@@ -1,0 +1,138 @@
+{
+	"category": "cwt",
+	"label": "Creditable withholding tax (CWT)",
+	"cases": [
+		{
+			"id": "cwt-vat-service",
+			"title": "CWT withheld by the buyer reduces the amount due",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"header": {
+						"withholdingTax": "10.00"
+					},
+					"lines": [
+						{
+							"description": "Synthetic service",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12"
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1120.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "10.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1110.00",
+					"amountPaid": "1120.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vatable",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "1120.00",
+						"discountAmount": "0.00",
+						"vatAmount": "120.00",
+						"netAmount": "1120.00",
+						"grossAmount": "1120.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "0.00",
+					"grandTotal": "1120.00",
+					"outputVat": "120.00",
+					"scPwdDiscount": "0.00",
+					"subtotal": "1120.00",
+					"tenderedAmount": "1110.00",
+					"totalAmountDue": "1110.00",
+					"vatExemptSales": "0.00",
+					"vatableSales": "1000.00",
+					"withholdingTax": "10.00",
+					"zeroRatedSales": "0.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱1,120.00",
+				"invoice.discountAmount": "₱0.00",
+				"invoice.vatableAmount": "₱1,000.00",
+				"invoice.vatExemptAmount": "₱0.00",
+				"invoice.zeroRatedAmount": "₱0.00",
+				"invoice.outputVatAmount": "₱120.00",
+				"invoice.netAmount": "₱1,120.00",
+				"invoice.scPwdDiscount": "₱0.00",
+				"invoice.withholdingTax": "₱10.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱1,110.00",
+				"invoice.amountPaid": "₱1,120.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱1,120.00",
+				"lines[0].discountAmount": "₱0.00",
+				"lines[0].vatAmount": "₱120.00",
+				"lines[0].netAmount": "₱1,120.00",
+				"lines[0].grossAmount": "₱1,120.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱0.00",
+				"summary.grandTotal": "₱1,120.00",
+				"summary.outputVat": "₱120.00",
+				"summary.scPwdDiscount": "₱0.00",
+				"summary.subtotal": "₱1,120.00",
+				"summary.tenderedAmount": "₱1,110.00",
+				"summary.totalAmountDue": "₱1,110.00",
+				"summary.vatExemptSales": "₱0.00",
+				"summary.vatableSales": "₱1,000.00",
+				"summary.withholdingTax": "₱10.00",
+				"summary.zeroRatedSales": "₱0.00"
+			}
+		},
+		{
+			"id": "cwt-exceeds-net-of-vat",
+			"title": "CWT above the amount net of VAT is refused",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"withholdingTax": "1050.00"
+					},
+					"lines": [
+						{
+							"description": "Synthetic service",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Withholding tax cannot exceed the invoice amount net of VAT and discounts."
+			}
+		}
+	]
+}

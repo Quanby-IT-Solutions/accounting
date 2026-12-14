@@ -1,8 +1,11 @@
+import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/session_interceptor.dart';
 
 part 'auth_provider.g.dart';
 
@@ -17,7 +20,16 @@ class AuthState extends _$AuthState {
   /// answer yet", not "signed out": the router keeps the startup screen with
   /// a retry (P01).
   @override
-  Future<SessionModel?> build() => _checkSession();
+  Future<SessionModel?> build() {
+    _sessionEvents
+      ..onActivity = renewIfDue
+      ..onRevoked = handleRevoked;
+    return _checkSession();
+  }
+
+  SessionInterceptor get _sessionEvents => ref.read(sessionInterceptorProvider);
+
+  bool _renewing = false;
 
   /// Runs the session check again after [SessionCheckFailed].
   Future<void> retrySessionCheck() async {
@@ -30,10 +42,71 @@ class AuthState extends _$AuthState {
   Future<SessionModel?> _checkSession() async {
     final session = await ref.read(authRepositoryProvider).getSession();
     _syncIdentity(session);
+    if (session != null) _sessionEvents.markSignedIn();
     return session;
   }
 
+  /// Called on authenticated activity once per renewal interval (FND-3).
+  ///
+  /// Checks the session, renewing it through the server's POST path when it
+  /// is due. A session the server ended goes to [handleRevoked]. No answer
+  /// (timeout, no connection) leaves everything as it is: the user keeps
+  /// working and the next activity tries again (`temporarily_unavailable`
+  /// never means signed out, P01). The state is not replaced on success: a
+  /// renewal must not rebuild the workspace (P03).
+  Future<void> renewIfDue() async {
+    if (_renewing || state.value == null) return;
+    _renewing = true;
+    try {
+      final session = await ref.read(authRepositoryProvider).getSession();
+      if (session == null) {
+        await handleRevoked();
+      } else {
+        _sessionEvents.markSignedIn();
+      }
+    } on SessionCheckFailed {
+      // No answer is not a sign-out.
+    } finally {
+      _renewing = false;
+    }
+  }
+
+  /// Checks the session again when the app comes back (WSP-4, RF-1). An empty
+  /// answer runs [handleRevoked] (the FND-3 revocation path) and returns
+  /// `false`. No answer throws [SessionCheckFailed] and changes nothing: the
+  /// caller keeps the app read-only, never signs out (P01). The state is not
+  /// replaced on success, so the workspace is not rebuilt by this check.
+  Future<bool> revalidateSession() async {
+    if (state.value == null) return false;
+    final session = await ref.read(authRepositoryProvider).getSession();
+    if (session == null) {
+      await handleRevoked();
+      return false;
+    }
+    _sessionEvents.markSignedIn();
+    return true;
+  }
+
+  /// The server ended the session (an authenticated call answered 401, or a
+  /// session check came back empty): go to sign-in without calling the
+  /// server. Workspace data leaves the view because the workspace controller
+  /// rebuilds for no user (WSP-2); unsynced drafts stay (PRD D3).
+  Future<void> handleRevoked() async {
+    if (state.value == null) return;
+    // Server access lost: this user's cached data goes first (WSP-2); their
+    // unsynced drafts stay (PRD D3, OFF-4).
+    await _purgeCachedData(state.value?.user.id, keepDrafts: true);
+    _syncIdentity(null);
+    try {
+      await ref.read(authRepositoryProvider).clearRevokedSession();
+    } finally {
+      state = const AsyncData(null);
+    }
+  }
+
   Future<void> signIn({required String email, required String password}) async {
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
     state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref
@@ -41,19 +114,160 @@ class AuthState extends _$AuthState {
           .signIn(email: email, password: password),
     );
     _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
   }
 
-  Future<void> signOut() async {
+  /// Sign-in from the login screen, with a requested email second factor
+  /// (ACC-1). If the account requires a code, no session exists yet: the
+  /// state stays signed out and [secondFactorChallengeProvider] holds the
+  /// pending challenge, which sends the router to the code screen.
+  Future<void> beginSignIn({
+    required String email,
+    required String password,
+    bool rememberMe = true,
+  }) async {
+    final challenge = ref.read(secondFactorChallengeProvider.notifier);
+    challenge.clear();
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final step = await ref
+          .read(authRepositoryProvider)
+          .beginSignIn(
+            email: email,
+            password: password,
+            rememberMe: rememberMe,
+          );
+      switch (step) {
+        case SecondFactorRequired():
+          challenge.start(email);
+          return null;
+        case SignedIn(:final session):
+          return session;
+      }
+    });
+    _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
+  }
+
+  /// Verifies the emailed code. Success activates the session; the router
+  /// then continues to where the user was heading. A failure is rethrown as
+  /// a [SecondFactorFailure] for the screen to explain, and the user stays
+  /// signed out; an expired challenge also ends it (sign in again).
+  Future<void> completeSecondFactor(String code) async {
+    final challenge = ref.read(secondFactorChallengeProvider.notifier);
+    try {
+      final session = await ref
+          .read(authRepositoryProvider)
+          .verifySignInCode(code);
+      challenge.clear();
+      _syncIdentity(session);
+      _sessionEvents.markSignedIn();
+      state = AsyncData(session);
+    } on SecondFactorFailure catch (failure) {
+      if (failure.reason == SecondFactorFailureReason.challengeExpired) {
+        await cancelSecondFactor();
+      }
+      rethrow;
+    }
+  }
+
+  /// Sets a new password for an account that must change it (ACC-2), then
+  /// re-checks the session: still active (and no longer flagged) continues
+  /// to the workspace; ended by the server goes to sign-in. Failures are
+  /// rethrown as [PasswordChangeFailure] for the screen to explain.
+  Future<void> completeRequiredPasswordChange({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = state.value?.user;
+    if (user == null) return;
+    final repository = ref.read(authRepositoryProvider);
+    try {
+      await repository.changeRequiredPassword(
+        userId: user.id,
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+        initiatedBy: user.name,
+      );
+    } on PasswordChangeFailure catch (failure) {
+      if (failure.reason == PasswordChangeFailureReason.sessionEnded) {
+        await handleRevoked();
+      }
+      rethrow;
+    }
+    try {
+      final session = await repository.getSession();
+      if (session == null) {
+        await handleRevoked();
+        return;
+      }
+      _sessionEvents.markSignedIn();
+      state = AsyncData(session);
+    } on SessionCheckFailed {
+      // Changed, but no answer to the re-check: keep the session; the next
+      // launch or activity re-checks it (P01). Clear the local flag so the
+      // user is not asked again for a change the server accepted.
+      final current = state.value;
+      if (current != null) {
+        state = AsyncData(
+          current.copyWith(
+            user: current.user.copyWith(mustChangePassword: false),
+          ),
+        );
+      }
+    }
+  }
+
+  /// Leaves the code screen without a session. Drafts are kept (PRD D3).
+  Future<void> cancelSecondFactor() async {
+    ref.read(secondFactorChallengeProvider.notifier).clear();
+    await ref.read(authRepositoryProvider).abandonSignIn();
+  }
+
+  /// Signs out. Unsynced offline drafts are kept for this user unless
+  /// [discardDrafts] (OFF-4: "Discard", confirmed twice; PRD D3).
+  Future<void> signOut({bool discardDrafts = false}) async {
+    // Read before any await: the session is cleared on the device even if
+    // this provider is disposed while signing out (REL-4).
+    final repository = ref.read(authRepositoryProvider);
+    // Everything this user cached goes before the next screen renders
+    // (WSP-2). The purge is recorded first, so an app killed half-way
+    // finishes it at the next start.
+    await _purgeCachedData(state.value?.user.id, keepDrafts: !discardDrafts);
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
-    state = const AsyncLoading();
+    if (ref.mounted) state = const AsyncLoading();
     try {
-      await ref.read(authRepositoryProvider).signOut();
+      await repository.signOut();
     } finally {
       // Always clear the local session, even if the backend call fails, so
-      // the user is signed out on the device.
-      state = const AsyncData(null);
+      // the user is signed out on the device. A disposed provider has no
+      // state left to set (REL-4: setting it threw).
+      if (ref.mounted) state = const AsyncData(null);
+    }
+  }
+
+  /// Removes [userId]'s cached rows, database, key and PDFs, or with
+  /// [keepDrafts] everything but their unsynced offline drafts (OFF-4). A
+  /// failure never blocks signing out: the recorded job is finished at the
+  /// next start.
+  Future<void> _purgeCachedData(
+    String? userId, {
+    required bool keepDrafts,
+  }) async {
+    if (userId == null) return;
+    try {
+      final purge = ref.read(workspacePurgeProvider);
+      if (keepDrafts) {
+        await purge.purgeUserKeepingDrafts(userId);
+      } else {
+        await purge.purgeUser(userId);
+      }
+    } catch (_) {
+      // Left pending; WorkspacePurge.completePending runs before any screen.
     }
   }
 
@@ -62,6 +276,44 @@ class AuthState extends _$AuthState {
   void _syncIdentity(SessionModel? session) =>
       AnalyticsIdentity.apply(session?.user.id);
 }
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+@Riverpod(keepAlive: true)
+class SecondFactorChallenge extends _$SecondFactorChallenge {
+  @override
+  String? build() => null;
+
+  void start(String email) => state = email;
+
+  void clear() => state = null;
+}
+
+/// The session states of DOMAIN-MODEL "Session" (P01, F1):
+/// `unknown → checking → active | signed_out | temporarily_unavailable`.
+enum SessionStatus { checking, active, signedOut, temporarilyUnavailable }
+
+/// The [SessionStatus] of an auth state. A failed check is
+/// [SessionStatus.temporarilyUnavailable] (offer Retry), never
+/// [SessionStatus.signedOut].
+SessionStatus sessionStatusOf(AsyncValue<SessionModel?> state) {
+  if (state.isLoading) return SessionStatus.checking;
+  if (state.error is SessionCheckFailed) {
+    return SessionStatus.temporarilyUnavailable;
+  }
+  return state.value == null ? SessionStatus.signedOut : SessionStatus.active;
+}
+
+@riverpod
+SessionStatus sessionStatus(Ref ref) =>
+    sessionStatusOf(ref.watch(authStateProvider));
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+@riverpod
+bool passwordChangeRequired(Ref ref) =>
+    ref.watch(authStateProvider).value?.user.mustChangePassword ?? false;
 
 @riverpod
 bool isAuthenticated(Ref ref) {

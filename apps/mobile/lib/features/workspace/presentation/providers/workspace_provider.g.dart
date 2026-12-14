@@ -34,7 +34,7 @@ final class WorkspaceControllerProvider
 }
 
 String _$workspaceControllerHash() =>
-    r'8924c5cca53557912ab82f75775f8dc1be654c5f';
+    r'6321e7343d4a0e38a58a26830df1d32b2f2bb708';
 
 abstract class _$WorkspaceController extends $AsyncNotifier<WorkspaceStep> {
   FutureOr<WorkspaceStep> build();

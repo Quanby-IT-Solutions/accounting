@@ -18,6 +18,8 @@
 		"test:cov": "node test/run-unit-tests.mjs --coverage",
 		"test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
 		"test:e2e": "jest --config ./test/jest-e2e.json",
+		"fixtures:calculation": "pnpm --filter @repo/e2e-web calculation-fixtures",
+		"fixtures:documents": "pnpm --filter @repo/e2e-web calculation-fixtures --documents",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -149,6 +151,7 @@
 		},
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/payments-contract$": "<rootDir>/../../../packages/contracts/src/modules/v1/payments/payments.contract.ts",
 			"^@repo/auth/onboarding-admin$": "<rootDir>/../../../packages/auth/src/onboarding-admin.ts",
 			"^@repo/contracts/applicant-onboarding$": "<rootDir>/../../../packages/contracts/src/modules/v1/applicant-onboarding/applicant-onboarding.schema.ts",
 			"^@repo/contracts/product-identity$": "<rootDir>/../../../packages/contracts/src/product-identity.ts",

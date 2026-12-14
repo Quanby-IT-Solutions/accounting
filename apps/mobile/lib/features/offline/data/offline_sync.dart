@@ -1,0 +1,250 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/auth/data/models/session_model.dart';
+import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/workspace/data/workspace_rules.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/api/context_generation_interceptor.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'offline_sync.g.dart';
+
+/// Why a draft did not sync, in fixed words (`offline_draft.last_error`).
+enum OfflineSyncFailure {
+  denied(
+    'The server refused this draft: your account can’t create invoices in '
+    'this workspace anymore. It stays here for review.',
+  ),
+  refused(
+    'The server refused this draft as it is. Edit it as a new draft to fix '
+    'it; this one stays recorded.',
+  ),
+  unconfirmed(
+    'No confirmed answer from the server. The same draft is sent again on '
+    'the next sync, and the server records it once.',
+  ),
+  paused('Checking your session and workspace. Sync again when it finishes.');
+
+  const OfflineSyncFailure(this.message);
+  final String message;
+
+  static OfflineSyncFailure? fromMessage(String? message) {
+    for (final failure in values) {
+      if (failure.message == message) return failure;
+    }
+    return null;
+  }
+}
+
+/// [body] with its error message at the top level, as
+/// `isWorkspaceRejection` reads it (the server nests it under `error`).
+Object? _errorBody(Object? body) {
+  if (body is! Map) return body;
+  final nested = body['error'];
+  final message = body['message'] ?? (nested is Map ? nested['message'] : null);
+  return {...body, 'message': message};
+}
+
+/// The body of `POST /offline/sync` for [draft]: its original UUID,
+/// capture instant, OFF reference and stored payload, unchanged (AC1).
+Map<String, Object?> offlineSyncBody(OfflineDraft draft) => {
+  'companyId': draft.companyId,
+  'mutationId': draft.operationUuid,
+  'kind': 'sales-draft',
+  'createdAt': draft.createdAt,
+  'offlineReference': draft.offReference,
+  'payload': jsonDecode(draft.payloadJson),
+};
+
+/// The server's acknowledgement: the draft's server record and reference.
+class OfflineSyncAck {
+  const OfflineSyncAck({required this.recordId, required this.referenceNo});
+
+  final String recordId;
+  final String referenceNo;
+}
+
+class MalformedOfflineAck implements Exception {
+  const MalformedOfflineAck();
+}
+
+OfflineSyncAck parseOfflineAck(Object? body, OfflineDraft draft) {
+  if (body is! Map) throw const MalformedOfflineAck();
+  final recordId = body['recordId'];
+  final referenceNo = body['referenceNo'];
+  if (body['mutationId'] != draft.operationUuid ||
+      recordId is! String ||
+      int.tryParse(recordId) == null ||
+      referenceNo is! String ||
+      referenceNo.isEmpty) {
+    throw const MalformedOfflineAck();
+  }
+  return OfflineSyncAck(recordId: recordId, referenceNo: referenceNo);
+}
+
+class OfflineSyncRepository {
+  OfflineSyncRepository(this._dio);
+
+  final Dio _dio;
+
+  /// One draft, keyed by its UUID; resent once if the answer is lost
+  /// (replay-safe, `offline-sync-replay.e2e-spec.ts`).
+  Future<OfflineSyncAck> sync(OfflineDraft draft) async {
+    final response = await sendWrite(
+      WriteOperation.offlineSync,
+      (options) => _dio.post<Object?>(
+        ApiConstants.offlineSync,
+        data: offlineSyncBody(draft),
+        options: options,
+      ),
+      key: draft.operationUuid,
+    );
+    return parseOfflineAck(response.data, draft);
+  }
+}
+
+@riverpod
+OfflineSyncRepository offlineSyncRepository(Ref ref) =>
+    OfflineSyncRepository(ref.watch(dioProvider));
+
+class OfflineSyncState {
+  const OfflineSyncState({this.running = false, this.lastRun});
+
+  final bool running;
+
+  /// How many drafts the last run sent, synced, failed and left
+  /// unconfirmed.
+  final ({int sent, int synced, int failed, int unconfirmed})? lastRun;
+}
+
+/// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
+/// the current company and branch, in capture order, each its original
+/// operation. Never background, never another context's (AC3).
+@riverpod
+class OfflineSync extends _$OfflineSync {
+  @override
+  OfflineSyncState build() {
+    ref.watch(currentWorkspaceProvider);
+    return const OfflineSyncState();
+  }
+
+  Future<void> run() async {
+    if (state.running) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final SessionModel? session;
+    try {
+      session = await ref.read(authStateProvider.future);
+    } catch (_) {
+      return; // No session answer (P01): nothing is sent.
+    }
+    if (!ref.mounted) return;
+    // The original user, signed in, in a concrete branch.
+    if (workspace == null ||
+        workspace.branchId == null ||
+        session == null ||
+        session.user.id != workspace.userId) {
+      return;
+    }
+    final context = CacheContext.of(workspace);
+    final store = ref.read(offlineDraftStoreProvider);
+    final repository = ref.read(offlineSyncRepositoryProvider);
+    state = const OfflineSyncState(running: true);
+    var sent = 0, synced = 0, failed = 0, unconfirmed = 0;
+    try {
+      for (final draft in await store.toSync(context)) {
+        if (!ref.mounted) return;
+        await store.settle(context, draft.id, 'syncing');
+        sent++;
+        try {
+          final ack = await repository.sync(draft);
+          await store.settle(
+            context,
+            draft.id,
+            'synced',
+            serverRecordId: ack.recordId,
+            serverSerial: ack.referenceNo,
+          );
+          synced++;
+        } on DioException catch (error) {
+          // No connection at all: nothing reached the server. The draft
+          // waits as it was, and there is no point sending the rest now.
+          if (error.type == DioExceptionType.connectionError &&
+              error.response == null) {
+            await store.settle(
+              context,
+              draft.id,
+              draft.status,
+              lastError: draft.lastError,
+            );
+            sent--;
+            break;
+          }
+          final status = error.response?.statusCode;
+          // The workspace itself was refused ("Workspace changed…"): not a
+          // verdict on the draft. It waits as it was until the workspace is
+          // resolved again; the rest wait too.
+          if (isWorkspaceRejection(status, _errorBody(error.response?.data))) {
+            await store.settle(
+              context,
+              draft.id,
+              draft.status,
+              lastError: draft.lastError,
+            );
+            sent--;
+            break;
+          }
+          final outcome = error.error is WritesPaused
+              ? (status: 'unconfirmed', failure: OfflineSyncFailure.paused)
+              : status == 403
+              ? (status: 'failed', failure: OfflineSyncFailure.denied)
+              : status != null &&
+                    status >= 400 &&
+                    status < 500 &&
+                    !const {408, 409, 429}.contains(status)
+              ? (status: 'failed', failure: OfflineSyncFailure.refused)
+              : (
+                  status: 'unconfirmed',
+                  failure: OfflineSyncFailure.unconfirmed,
+                );
+          await store.settle(
+            context,
+            draft.id,
+            outcome.status,
+            lastError: outcome.failure.message,
+          );
+          if (outcome.status == 'failed') {
+            failed++;
+          } else {
+            unconfirmed++;
+          }
+        } on MalformedOfflineAck {
+          await store.settle(
+            context,
+            draft.id,
+            'unconfirmed',
+            lastError: OfflineSyncFailure.unconfirmed.message,
+          );
+          unconfirmed++;
+        }
+      }
+    } finally {
+      if (ref.mounted) {
+        state = OfflineSyncState(
+          lastRun: (
+            sent: sent,
+            synced: synced,
+            failed: failed,
+            unconfirmed: unconfirmed,
+          ),
+        );
+      }
+    }
+  }
+}

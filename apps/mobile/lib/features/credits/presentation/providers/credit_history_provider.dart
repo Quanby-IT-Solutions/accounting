@@ -1,0 +1,153 @@
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/invoices/data/invoice_register.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'credit_history_provider.g.dart';
+
+/// No automatic retry: a refused or failed load shows its state and Retry.
+Duration? _noRetry(int retryCount, Object error) => null;
+
+/// The user has no `credit.memo.view`: nothing is asked or shown.
+class CreditsNotGranted implements Exception {
+  const CreditsNotGranted();
+}
+
+/// Rows of source invoices per page.
+const creditSourcePageSize = 25;
+
+/// Re-read for every workspace (P03); throws without `credit.memo.view`.
+Future<void> _requireCredits(Ref ref) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  final access = await ref.watch(accessProvider.future);
+  if (workspace == null || access == null) throw const CreditsNotGranted();
+  if (!access.can(Capability.creditMemoView)) throw const CreditsNotGranted();
+}
+
+/// The source-invoice search on the Credit Memos tab. A new workspace starts
+/// from none.
+@riverpod
+class CreditSourceSearch extends _$CreditSourceSearch {
+  @override
+  String build() {
+    ref.watch(currentWorkspaceProvider);
+    return '';
+  }
+
+  void set(String search) => state = search.trim();
+}
+
+/// The loaded source invoices.
+class CreditSources {
+  const CreditSources({
+    required this.rows,
+    required this.hasMore,
+    this.loadingMore = false,
+    this.moreError,
+  });
+
+  final List<RegisterRow> rows;
+  final bool hasMore;
+  final bool loadingMore;
+  final Object? moreError;
+}
+
+/// Invoices that can carry credits: the register (`salesInvoices.list`,
+/// register mode) with `source=electronic`, keeping only issued rows
+/// (INV-1 `isIssuedElectronic`). The server filters by workspace and branch.
+/// Not cached: a credit's source is always read fresh.
+@Riverpod(retry: _noRetry)
+class CreditSourceInvoices extends _$CreditSourceInvoices {
+  RegisterFilters get _filters => RegisterFilters(
+    source: InvoiceSource.electronic,
+    search: ref.read(creditSourceSearchProvider),
+  );
+
+  Future<(List<RegisterRow>, bool)> _page(int offset) async {
+    final raw = await ref
+        .read(invoiceRegisterRepositoryProvider)
+        .pageJson(_filters, limit: creditSourcePageSize, offset: offset);
+    final rows = parseRegisterPage(raw);
+    return (
+      rows.where((row) => row.isIssuedElectronic).toList(),
+      rows.length == creditSourcePageSize,
+    );
+  }
+
+  @override
+  Future<CreditSources> build() async {
+    // Watched before any await: otherwise, while access is re-read (a tab
+    // change), the search has no listener, is disposed and comes back empty.
+    ref.watch(creditSourceSearchProvider);
+    await _requireCredits(ref);
+    _sent = creditSourcePageSize;
+    final (rows, hasMore) = await _page(0);
+    return CreditSources(rows: rows, hasMore: hasMore);
+  }
+
+  /// The next page, when asked for.
+  Future<void> loadMore() async {
+    final current = state.value;
+    if (current == null || !current.hasMore || current.loadingMore) return;
+    state = AsyncData(
+      CreditSources(rows: current.rows, hasMore: true, loadingMore: true),
+    );
+    try {
+      // The server's offset counts every row it sent, issued or not.
+      final (rows, hasMore) = await _page(_sent);
+      if (!ref.mounted) return;
+      _sent += creditSourcePageSize;
+      state = AsyncData(
+        CreditSources(rows: [...current.rows, ...rows], hasMore: hasMore),
+      );
+    } catch (error) {
+      if (!ref.mounted) return;
+      state = AsyncData(
+        CreditSources(rows: current.rows, hasMore: true, moreError: error),
+      );
+    }
+  }
+
+  int _sent = creditSourcePageSize;
+}
+
+/// An invoice's credit memos, fresh from `invoiceCredits.listCreditMemos`
+/// for the current workspace (AC1).
+@Riverpod(retry: _noRetry)
+Future<List<CreditMemo>> invoiceCreditMemos(Ref ref, int invoiceId) async {
+  await _requireCredits(ref);
+  return ref.read(creditHistoryRepositoryProvider).creditMemos(invoiceId);
+}
+
+/// An invoice's refunds, fresh from `invoiceCredits.listRefunds` (AC1).
+@Riverpod(retry: _noRetry)
+Future<List<CreditRefund>> invoiceRefunds(Ref ref, int invoiceId) async {
+  await _requireCredits(ref);
+  return ref.read(creditHistoryRepositoryProvider).refunds(invoiceId);
+}
+
+/// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
+/// cached and never rendered on the device: the bytes are the server's.
+@Riverpod(retry: _noRetry)
+Future<CreditMemoPdf> creditMemoPdf(Ref ref, int memoId) async {
+  await _requireCredits(ref);
+  return ref.read(creditHistoryRepositoryProvider).creditMemoPdf(memoId);
+}
+
+/// Whether both histories of [invoiceId] are settled (AC2): a credit write
+/// waits while either loads, reloads or has failed.
+HistoryReadiness creditHistoryReadiness(
+  AsyncValue<Object?> memos,
+  AsyncValue<Object?> refunds,
+) {
+  if (memos.hasError || refunds.hasError) {
+    return memos.isLoading || refunds.isLoading
+        ? HistoryReadiness.loading
+        : HistoryReadiness.failed;
+  }
+  if (memos.isLoading || refunds.isLoading) return HistoryReadiness.loading;
+  return HistoryReadiness.ready;
+}

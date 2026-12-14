@@ -7,7 +7,7 @@ export type TwoFactorEmailPurpose = "login" | "enable" | "disable"
 type TwoFactorCodeEmailTemplateParams = {
 	name?: string
 	code: string
-	purpose: TwoFactorEmailPurpose | "applicant-email"
+	purpose: TwoFactorEmailPurpose
 	expiresInMinutes?: number
 }
 
@@ -18,16 +18,6 @@ function getMessage(purpose: TwoFactorCodeEmailTemplateParams["purpose"]): {
 	actionLabel: string
 	notice: string
 } {
-	if (purpose === "applicant-email") {
-		return {
-			title: "Verify your email address",
-			subtitle: "Finish creating your applicant account",
-			body: "Return to your registration page and enter the six-digit code below.",
-			actionLabel: "Verify email address",
-			notice: "If you did not create an account, you can ignore this message.",
-		}
-	}
-
 	if (purpose === "enable") {
 		return {
 			title: `${BRAND_NAME} Two-Factor Authentication Setup`,

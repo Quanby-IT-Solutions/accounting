@@ -3,7 +3,15 @@ import { marketingMetadata } from "@/features/landing/lib/marketing-metadata"
 
 export const metadata = marketingMetadata("/search", "Search · Help Center | invoices.ph")
 
-export default async function Search({ searchParams }: PageProps<"/search">) {
+export default async function Search({
+	searchParams,
+}: {
+	searchParams: Promise<{
+		q?: string | string[]
+		audience?: string | string[]
+		status?: string | string[]
+	}>
+}) {
 	const { q, audience, status } = await searchParams
 
 	return (

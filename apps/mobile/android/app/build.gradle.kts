@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -7,7 +8,24 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// App-link hosts (ACC-3): the same APP_LINK_HOSTS dart-define the app checks.
+// Flutter hands the defines to Gradle as comma-separated base64 "KEY=value".
+val appLinkHosts: List<String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.map { String(Base64.getDecoder().decode(it)) }
+        ?.firstOrNull { it.startsWith("APP_LINK_HOSTS=") }
+        ?.substringAfter("=")
+        ?.split(",")
+        ?.map { it.trim().lowercase() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+
 android {
+    // REL-3: the backup and device-transfer rules live in their own resource
+    // folder, so main/res/xml stays empty (no network security config there,
+    // privacy_manifest_test).
+    sourceSets["main"].res.srcDirs("src/main/res", "src/main/res-backup")
     // Kept in step with applicationId below; see the warning there.
     namespace = "com.quanby.einvoicing.dev"
     compileSdk = flutter.compileSdkVersion
@@ -38,10 +56,20 @@ android {
         applicationId = "com.quanby.einvoicing"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // PRD D13 / FND-2: Android 9 (API 28) and later (hardware-backed
+        // Keystore). Flutter's default is lower; see docs/support-matrix.md.
+        minSdk = 28
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Three intent-filter slots; unused ones repeat the first host. With
+        // no APP_LINK_HOSTS they name a reserved domain nothing can open.
+        require(appLinkHosts.size <= 3) { "APP_LINK_HOSTS takes at most 3 hosts" }
+        for (slot in 0..2) {
+            manifestPlaceholders["appLinkHost$slot"] =
+                appLinkHosts.getOrNull(slot) ?: appLinkHosts.firstOrNull() ?: "applinks.invalid"
+        }
     }
 
     signingConfigs {

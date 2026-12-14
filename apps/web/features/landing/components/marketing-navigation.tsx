@@ -5,6 +5,8 @@ import type { Route } from "next"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
+import { AuthThemeControls } from "@/features/auth/components/auth-theme-controls"
+
 import { MarketingAccountLinks } from "./marketing-account-links"
 
 const links = [
@@ -32,6 +34,7 @@ function MenuLinks({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function MarketingNavigation() {
+	const isHome = usePathname() === "/"
 	const menuRef = useRef<HTMLDetailsElement>(null)
 	const menuButtonRef = useRef<HTMLElement>(null)
 
@@ -53,7 +56,9 @@ export function MarketingNavigation() {
 			</nav>
 			<div className="marketing-header-actions">
 				<span className="marketing-header-deadline">BIR deadline: Dec 31, 2026</span>
-				<MarketingAccountLinks />
+				{isHome && (
+					<AuthThemeControls className="marketing-theme-controls marketing-header-theme" />
+				)}
 				<details
 					className="marketing-menu"
 					ref={menuRef}
@@ -69,9 +74,9 @@ export function MarketingNavigation() {
 					</summary>
 					<nav aria-label="Mobile navigation">
 						<MenuLinks onNavigate={() => menuRef.current?.removeAttribute("open")} />
-						<Link href="/login" className="marketing-mobile-sign-in">
-							Sign in
-						</Link>
+						{isHome && (
+							<AuthThemeControls className="marketing-theme-controls marketing-menu-theme" />
+						)}
 					</nav>
 				</details>
 			</div>

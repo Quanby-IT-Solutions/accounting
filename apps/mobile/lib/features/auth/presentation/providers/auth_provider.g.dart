@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'dcb2422307675c9b89b9ca76c54a3993f17ea940';
+String _$authStateHash() => r'2ad6af660e8f11e66e737bbd068b8951d02b5dd0';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
@@ -53,6 +53,165 @@ abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
     element.handleValue(ref, created);
   }
 }
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+
+@ProviderFor(SecondFactorChallenge)
+const secondFactorChallengeProvider = SecondFactorChallengeProvider._();
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+final class SecondFactorChallengeProvider
+    extends $NotifierProvider<SecondFactorChallenge, String?> {
+  /// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+  /// for, or `null`. Kept in memory only, so an app killed mid-challenge
+  /// reopens at sign-in with no session and no workspace.
+  const SecondFactorChallengeProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'secondFactorChallengeProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$secondFactorChallengeHash();
+
+  @$internal
+  @override
+  SecondFactorChallenge create() => SecondFactorChallenge();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String?>(value),
+    );
+  }
+}
+
+String _$secondFactorChallengeHash() =>
+    r'6a582709cbaccc5e29ea7290b07459820996b7f9';
+
+/// A sign-in waiting for its emailed code (ACC-1): the address it was sent
+/// for, or `null`. Kept in memory only, so an app killed mid-challenge
+/// reopens at sign-in with no session and no workspace.
+
+abstract class _$SecondFactorChallenge extends $Notifier<String?> {
+  String? build();
+  @$mustCallSuper
+  @override
+  void runBuild() {
+    final created = build();
+    final ref = this.ref as $Ref<String?, String?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<String?, String?>,
+              String?,
+              Object?,
+              Object?
+            >;
+    element.handleValue(ref, created);
+  }
+}
+
+@ProviderFor(sessionStatus)
+const sessionStatusProvider = SessionStatusProvider._();
+
+final class SessionStatusProvider
+    extends $FunctionalProvider<SessionStatus, SessionStatus, SessionStatus>
+    with $Provider<SessionStatus> {
+  const SessionStatusProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'sessionStatusProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$sessionStatusHash();
+
+  @$internal
+  @override
+  $ProviderElement<SessionStatus> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  SessionStatus create(Ref ref) {
+    return sessionStatus(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SessionStatus value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SessionStatus>(value),
+    );
+  }
+}
+
+String _$sessionStatusHash() => r'd210d600333db35183f2b11efbac8df27ed1a8d7';
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+
+@ProviderFor(passwordChangeRequired)
+const passwordChangeRequiredProvider = PasswordChangeRequiredProvider._();
+
+/// The signed-in account must set a new password before protected work
+/// (ACC-2, server field `mustChangePassword`).
+
+final class PasswordChangeRequiredProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// The signed-in account must set a new password before protected work
+  /// (ACC-2, server field `mustChangePassword`).
+  const PasswordChangeRequiredProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'passwordChangeRequiredProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$passwordChangeRequiredHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return passwordChangeRequired(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$passwordChangeRequiredHash() =>
+    r'faa36b73c75aaa03dfdf83016ab630dc02bb309f';
 
 @ProviderFor(isAuthenticated)
 const isAuthenticatedProvider = IsAuthenticatedProvider._();

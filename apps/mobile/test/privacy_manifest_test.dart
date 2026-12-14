@@ -47,11 +47,17 @@ void main() {
 
     test('declares exactly the data types the app collects', () {
       // Sign-in sends an email; PostHog gets a hashed user id and usage
-      // events; Sentry gets crash and diagnostic data with no user. No name:
-      // there is no sign-up screen. Enabling session replay, tracing or a new
-      // SDK changes this list and the store questionnaire with it.
+      // events; Sentry gets crash and diagnostic data with no user. The Account
+      // screen sends the user's own details, photo and signature (ACC-6).
+      // Enabling session replay, tracing or a new SDK changes this list and
+      // the store questionnaire with it.
       expect(linkedByType(read(manifestPath)).keys.toSet(), {
         'NSPrivacyCollectedDataTypeEmailAddress',
+        'NSPrivacyCollectedDataTypeName',
+        'NSPrivacyCollectedDataTypePhoneNumber',
+        'NSPrivacyCollectedDataTypePhysicalAddress',
+        'NSPrivacyCollectedDataTypePhotosorVideos',
+        'NSPrivacyCollectedDataTypeOtherDataTypes',
         'NSPrivacyCollectedDataTypeUserID',
         'NSPrivacyCollectedDataTypeCrashData',
         'NSPrivacyCollectedDataTypePerformanceData',
@@ -66,6 +72,11 @@ void main() {
       // linked. PostHog identifies with a hashed user id, so usage is linked.
       expect(linkedByType(read(manifestPath)), {
         'NSPrivacyCollectedDataTypeEmailAddress': true,
+        'NSPrivacyCollectedDataTypeName': true,
+        'NSPrivacyCollectedDataTypePhoneNumber': true,
+        'NSPrivacyCollectedDataTypePhysicalAddress': true,
+        'NSPrivacyCollectedDataTypePhotosorVideos': true,
+        'NSPrivacyCollectedDataTypeOtherDataTypes': true,
         'NSPrivacyCollectedDataTypeUserID': true,
         'NSPrivacyCollectedDataTypeCrashData': false,
         'NSPrivacyCollectedDataTypePerformanceData': false,

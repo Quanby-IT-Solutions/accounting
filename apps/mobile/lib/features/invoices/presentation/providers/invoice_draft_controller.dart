@@ -1,0 +1,1168 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/ocr_review.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/local_db/operation_records.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
+
+/// How long the editor waits after the last change before it asks the
+/// server for the totals.
+const previewDebounce = Duration(milliseconds: 600);
+
+/// Where the server preview is (INV-5 AC2, AC3).
+enum PreviewPhase {
+  /// No buyer name or no line yet: nothing is asked.
+  idle,
+
+  /// A change is waiting for the debounce.
+  waiting,
+
+  /// Asked; no answer yet.
+  loading,
+
+  /// The server priced it.
+  ready,
+
+  /// The server refused it with reasons, shown by line and field.
+  refused,
+
+  /// No usable answer (offline, 5xx, malformed).
+  failed,
+}
+
+/// Where Create & Post is (INV-6).
+enum SubmitPhase {
+  /// Nothing sent yet, or the entries changed since a refusal.
+  editing,
+
+  /// The operation is saved and the request is on its way.
+  sending,
+
+  /// The server answered with the posted invoice.
+  posted,
+
+  /// The server refused it with reasons; nothing was saved.
+  refused,
+
+  /// The server refused it for lack of `invoice.post.write` (403).
+  denied,
+
+  /// The answer was lost: it may or may not have been posted (P08).
+  unknown,
+
+  /// INV-8: the record is saved on the server as a draft and not posted yet
+  /// (Save & Post mode, [InvoiceDraftController.recordId]).
+  saved,
+}
+
+/// Shown when the operation could not be saved on the phone (nothing sent).
+const recordSaveFailedText =
+    'This invoice could not be prepared on this phone. Nothing was sent.';
+
+/// The line fields that show their own error under the field.
+const linePreviewFields = {'quantity', 'unitPrice'};
+
+/// INV-9: the invoice field the CWT entry shows its own error under.
+const withholdingPreviewField = 'withholdingTax';
+
+/// INV-7: the charge-sale fields that show their own error under the field.
+const chargePreviewFields = {'salesType', 'dueDate', 'terms'};
+
+/// The new-invoice editor's state (INV-5): the buyer, the lines, the notes
+/// and the server preview. The section widgets read it and call it; it owns
+/// the debounce and drops any answer that no longer matches (an older
+/// request, or one sent before a workspace switch, P03).
+///
+/// Later tickets (INV-6 to INV-14) add their own fields and sections here.
+class InvoiceDraftController extends ChangeNotifier {
+  InvoiceDraftController({
+    required Future<InvoicePreview> Function(Map<String, Object?> body) send,
+    required Workspace? workspace,
+    this.debounce = previewDebounce,
+    this.onDirtyChanged,
+    DateTime Function()? clock,
+    Future<PostedInvoice> Function(Map<String, Object?> body, String key)?
+    create,
+    OperationRecordStore Function()? records,
+    this.onRegisterStale,
+    Future<SavedDraft> Function(int id, Map<String, Object?> body, String key)?
+    update,
+    Future<PostedInvoice> Function(int id, String key)? post,
+  }) : _send = send,
+       _workspace = workspace,
+       _clock = clock ?? DateTime.now,
+       _create = create,
+       _records = records,
+       _update = update,
+       _post = post;
+
+  final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
+  final Duration debounce;
+
+  /// Told when the editor starts or stops holding unsaved input (RF-2).
+  final void Function(bool dirty)? onDirtyChanged;
+  final DateTime Function() _clock;
+
+  Workspace? _workspace;
+  BuyerPick _buyer = BuyerPick.empty;
+  final _lines = <LinePick>[];
+  final _lineKeys = <int>[];
+  int _nextLineKey = 0;
+  String _notes = '';
+  String _withholding = '';
+  BenefitDraft _benefit = const BenefitDraft();
+
+  /// INV-10 AC3: the beneficiary and lines when a verification was ticked,
+  /// and the server's business date it was ticked for.
+  String? _verifiedKey;
+  String? _verifiedDate;
+  bool _reverify = false;
+  SaleType _saleType = SaleType.cash;
+  String _dueDate = '';
+  String _terms = '';
+
+  PreviewPhase _phase = PreviewPhase.idle;
+  InvoicePreview? _preview;
+  List<PreviewFieldError> _errors = const [];
+  Object? _failure;
+
+  Timer? _timer;
+  int _request = 0;
+  bool _dirty = false;
+  bool _disposed = false;
+
+  Workspace? get workspace => _workspace;
+  BuyerPick get buyer => _buyer;
+  List<LinePick> get lines => List.unmodifiable(_lines);
+
+  /// A stable key for line [index], so its fields keep their text when an
+  /// earlier line is removed.
+  int lineKey(int index) => _lineKeys[index];
+  String get notes => _notes;
+
+  /// INV-9: the recorded CWT as typed; empty for none.
+  String get withholdingTax => _withholding;
+
+  /// INV-10: the statutory benefit as entered.
+  BenefitDraft get benefit => _benefit;
+
+  /// INV-10 AC3: the beneficiary, date or lines changed after verification,
+  /// so the ticks were cleared and must be given again.
+  bool get reverificationRequired => _reverify;
+
+  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  SaleType get saleType => _saleType;
+
+  /// The due date as `YYYY-MM-DD`, or empty.
+  String get dueDate => _dueDate;
+  String get terms => _terms;
+
+  /// A charge sale needs a picked customer record that can carry a
+  /// receivable: not a typed name, and not the protected walk-in (AC1).
+  bool get canCharge => _buyer.customer != null && !_buyer.locked;
+
+  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
+  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
+      ? SaleType.charge
+      : SaleType.cash;
+
+  /// Whether the due date and terms fields are shown (AC1).
+  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
+  PreviewPhase get phase => _phase;
+
+  /// INV-9 AC4: the totals on screen are the server's answer to earlier
+  /// entries; an updated answer is on its way. The phone never works out an
+  /// amount of its own (P05), so nothing shown is a device figure.
+  bool get previewStale =>
+      _preview != null &&
+      (_phase == PreviewPhase.waiting || _phase == PreviewPhase.loading);
+
+  /// The last totals the server sent for the current input, or `null`.
+  InvoicePreview? get preview => _preview;
+  Object? get failure => _failure;
+  bool get dirty => _dirty;
+
+  // INV-13: entries applied from an OCR scan, marked "from OCR" until the
+  // user changes them.
+  final _fromOcr = <String>{};
+
+  bool get buyerFromOcr => _fromOcr.contains('buyer');
+  bool get notesFromOcr => _fromOcr.contains('notes');
+  bool lineFromOcr(int index) => _fromOcr.contains('line:${_lineKeys[index]}');
+  bool get hasOcrEntries => _fromOcr.isNotEmpty;
+
+  /// Applies what the user confirmed from a scan (or a strong result into
+  /// an empty editor, AC1). Only the entries in [choice] change: the buyer
+  /// and notes are replaced, lines are added. Returns `false`, changing
+  /// nothing, while the entries are locked.
+  bool applyOcr(OcrApplyChoice choice) {
+    if (locked || choice.isEmpty) return false;
+    final buyer = choice.buyer;
+    if (buyer != null) {
+      _buyer = buyer;
+      _fromOcr.add('buyer');
+    }
+    final notes = choice.notes;
+    if (notes != null) {
+      _notes = notes;
+      _fromOcr.add('notes');
+    }
+    for (final line in choice.lines) {
+      _lines.add(line);
+      final key = _nextLineKey++;
+      _lineKeys.add(key);
+      _fromOcr.add('line:$key');
+    }
+    _changed();
+    return true;
+  }
+
+  /// Whether the server is asked: a buyer name, at least one line and a
+  /// concrete branch.
+  bool get canPreview =>
+      _buyer.name.trim().isNotEmpty &&
+      _lines.isNotEmpty &&
+      _workspace?.branchId != null;
+
+  /// Whether anything has been entered.
+  bool get hasInput =>
+      _buyer.name.isNotEmpty ||
+      _buyer.customer != null ||
+      _lines.isNotEmpty ||
+      _notes.trim().isNotEmpty ||
+      _withholding.trim().isNotEmpty ||
+      _benefit.selected ||
+      _saleType != SaleType.cash ||
+      _dueDate.isNotEmpty ||
+      _terms.trim().isNotEmpty;
+
+  /// The reasons the server gave for line [index]'s [field].
+  List<String> lineFieldErrors(int index, String field) => [
+    for (final error in _errors)
+      if (error.line == index + 1 && error.field == field) error.message,
+  ];
+
+  /// The reasons for line [index] that no field of its own shows.
+  List<String> lineErrors(int index) => [
+    for (final error in _errors)
+      if (error.line == index + 1 && !linePreviewFields.contains(error.field))
+        error.message,
+  ];
+
+  /// The reasons about the buyer.
+  List<String> get buyerErrors => [
+    for (final error in _errors)
+      if (error.line == null && error.field == 'customerId') error.message,
+  ];
+
+  /// INV-9: the reasons about the recorded CWT, shown under its field.
+  List<String> get withholdingErrors => [
+    for (final error in _errors)
+      if (error.line == null && error.field == withholdingPreviewField)
+        error.message,
+  ];
+
+  /// INV-10: the server's reasons about the beneficiary or verification,
+  /// shown in the benefit section (AC2).
+  List<String> get benefitErrors => [
+    for (final error in _errors)
+      if (error.line == null && benefitPreviewFields.contains(error.field))
+        error.message,
+  ];
+
+  /// The reasons about a charge-sale [field] (`dueDate`, `terms` or
+  /// `salesType`), shown under that field (INV-7).
+  List<String> chargeFieldErrors(String field) => [
+    for (final error in _errors)
+      if (error.line == null && error.field == field) error.message,
+  ];
+
+  /// The reasons about the whole invoice, or about a line the editor does
+  /// not hold. A charge field's reason is here while its field is hidden.
+  List<String> get invoiceErrors => [
+    for (final error in _errors)
+      if ((error.line == null &&
+              error.field != 'customerId' &&
+              error.field != withholdingPreviewField &&
+              !benefitPreviewFields.contains(error.field) &&
+              !(showsChargeFields &&
+                  chargePreviewFields.contains(error.field))) ||
+          (error.line != null && error.line! > _lines.length))
+        error.message,
+  ];
+
+  void setBuyer(BuyerPick buyer) {
+    if (locked) return;
+    if (identical(buyer, _buyer)) return;
+    _buyer = buyer;
+    _fromOcr.remove('buyer');
+    _changed();
+  }
+
+  /// Adds [item] as a line. INV-9: [taxConfigId] is the treatment its saved
+  /// tax code names, when that one is allowed for the seller.
+  void addItem(CatalogItem item, {String? taxConfigId}) =>
+      addLine(LinePick(item, taxConfigId: taxConfigId));
+
+  /// INV-11: adds [line] as it is: a catalog item, a free-text line, or an
+  /// item just created inline (with the ID the server answered).
+  void addLine(LinePick line) {
+    if (locked) return;
+    _lines.add(line);
+    _lineKeys.add(_nextLineKey++);
+    _changed();
+  }
+
+  void removeLine(int index) {
+    if (locked) return;
+    _fromOcr.remove('line:${_lineKeys[index]}');
+    _lines.removeAt(index);
+    _lineKeys.removeAt(index);
+    // The reasons were numbered for the old lines.
+    _errors = const [];
+    _changed();
+  }
+
+  void setQuantity(int index, String quantity) {
+    if (locked) return;
+    if (_lines[index].quantity == quantity) return;
+    _lines[index] = _lines[index].withQuantity(quantity);
+    _changed();
+  }
+
+  void setUnitPrice(int index, String unitPrice) {
+    if (locked) return;
+    if (_lines[index].unitPrice == unitPrice) return;
+    _lines[index] = _lines[index].withUnitPrice(unitPrice);
+    _changed();
+  }
+
+  void setNotes(String notes) {
+    if (locked) return;
+    if (_notes == notes) return;
+    _notes = notes;
+    _fromOcr.remove('notes');
+    _changed();
+  }
+
+  /// INV-9: line [index]'s tax treatment, or `null` for the item's setting.
+  void setLineTax(int index, String? taxConfigId) {
+    if (locked) return;
+    if (_lines[index].taxConfigId == taxConfigId) return;
+    _lines[index] = _lines[index].withTaxConfig(taxConfigId);
+    _changed();
+  }
+
+  /// INV-9: line [index]'s ordinary discount, as typed.
+  void setLineDiscount(int index, String discount) {
+    if (locked) return;
+    if (_lines[index].discountAmount == discount) return;
+    _lines[index] = _lines[index].withDiscount(discount);
+    _changed();
+  }
+
+  /// INV-9: whether line [index]'s unit price includes VAT.
+  void setLineVatInclusive(int index, bool inclusive) {
+    if (locked) return;
+    if (_lines[index].vatInclusive == inclusive) return;
+    _lines[index] = _lines[index].withVatInclusive(inclusive);
+    _changed();
+  }
+
+  /// INV-9: the CWT the buyer withholds, as typed.
+  void setWithholdingTax(String amount) {
+    if (locked) return;
+    if (_withholding == amount) return;
+    _withholding = amount;
+    _changed();
+  }
+
+  /// INV-10: the beneficiary category; empty removes the benefit.
+  void setBeneficiaryType(String type) {
+    if (locked || _benefit.type == type) return;
+    if (type.isEmpty) {
+      _clearBenefit();
+    } else {
+      _benefit = _benefit.withType(type);
+    }
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's ID number, as typed.
+  void setBeneficiaryIdNo(String idNo) {
+    if (locked || _benefit.idNo == idNo) return;
+    _benefit = _benefit.withIdNo(idNo);
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's name, as typed.
+  void setBeneficiaryName(String name) {
+    if (locked || _benefit.name == name) return;
+    _benefit = _benefit.withName(name);
+    _changed();
+  }
+
+  /// INV-10: the beneficiary's address, as typed.
+  void setBeneficiaryAddress(String address) {
+    if (locked || _benefit.address == address) return;
+    _benefit = _benefit.withAddress(address);
+    _changed();
+  }
+
+  /// INV-10: a verification tick ([BenefitKey]). A tick records what it
+  /// was given for, so a later change asks for it again (AC3).
+  void setBenefitFlag(String key, bool value) {
+    if (locked || _benefit.flag(key) == value) return;
+    _benefit = _benefit.withFlag(key, value);
+    if (value) {
+      _verifiedKey = _benefitContext();
+      _verifiedDate = _preview?.transactionDate;
+      _reverify = false;
+    }
+    _changed();
+  }
+
+  /// INV-10: a verification entry ([BenefitKey]), as typed.
+  void setBenefitText(String key, String value) {
+    if (locked || _benefit.text(key) == value) return;
+    _benefit = _benefit.withText(key, value);
+    _changed();
+  }
+
+  /// What a verification is given for: the beneficiary and every line.
+  String _benefitContext() => [
+    _benefit.type,
+    _benefit.idNo.trim(),
+    _benefit.name.trim(),
+    _benefit.address.trim(),
+    for (final line in _lines)
+      [
+        line.itemId,
+        line.quantity.trim(),
+        line.unitPrice.trim(),
+        line.discountAmount.trim(),
+        line.taxConfigId ?? '',
+        line.vatInclusive,
+      ].join('|'),
+  ].join('\n');
+
+  /// AC3: clears the ticks once the beneficiary or lines differ from what
+  /// they were given for.
+  void _checkReverify() {
+    if (!_benefit.anyVerified || _verifiedKey == null) return;
+    if (_benefitContext() == _verifiedKey) return;
+    _requireReverify();
+  }
+
+  void _requireReverify() {
+    _benefit = _benefit.unverified();
+    _verifiedKey = null;
+    _verifiedDate = null;
+    _reverify = true;
+  }
+
+  void _clearBenefit() {
+    _benefit = const BenefitDraft();
+    _verifiedKey = null;
+    _verifiedDate = null;
+    _reverify = false;
+  }
+
+  /// INV-7: cash or charge. The due date and terms are kept when switching
+  /// back to cash; they are only sent with a charge sale.
+  void setSaleType(SaleType saleType) {
+    if (locked) return;
+    if (_saleType == saleType) return;
+    _saleType = saleType;
+    _changed();
+  }
+
+  /// [dueDate] as `YYYY-MM-DD`, or empty to clear it.
+  void setDueDate(String dueDate) {
+    if (locked) return;
+    if (_dueDate == dueDate) return;
+    _dueDate = dueDate;
+    _changed();
+  }
+
+  void setTerms(String terms) {
+    if (locked) return;
+    if (_terms == terms) return;
+    _terms = terms;
+    _changed();
+  }
+
+  /// Asks again now, after a failed preview.
+  void retry() {
+    if (!canPreview) return;
+    _timer?.cancel();
+    unawaited(_ask());
+  }
+
+  /// The workspace changed to [next]: a switch drops everything entered in
+  /// the other company, and any answer still on its way (P03).
+  void switchedTo(Workspace? next) {
+    if (sameWorkspace(_workspace, next)) return;
+    _workspace = next;
+    _timer?.cancel();
+    _request++;
+    _buyer = BuyerPick.empty;
+    _lines.clear();
+    _lineKeys.clear();
+    _notes = '';
+    _withholding = '';
+    _clearBenefit();
+    _clearCharge();
+    _fromOcr.clear();
+    _preview = null;
+    _errors = const [];
+    _failure = null;
+    _phase = PreviewPhase.idle;
+    _resetSubmit();
+    _setDirty(false);
+    notifyListeners();
+  }
+
+  void _clearCharge() {
+    _saleType = SaleType.cash;
+    _dueDate = '';
+    _terms = '';
+  }
+
+  void _changed() {
+    _checkReverify();
+    if (_submit == SubmitPhase.refused ||
+        _submit == SubmitPhase.denied ||
+        _submit == SubmitPhase.saved) {
+      // A changed invoice is a new intent; the old reasons no longer apply.
+      _submit = SubmitPhase.editing;
+      _submitErrors = const [];
+    }
+    // INV-8: a saved draft is dirty only while it differs from what was saved.
+    _setDirty(_recordId == null ? hasInput : hasUnsavedEdits);
+    _timer?.cancel();
+    // Any answer to an earlier request is now out of date.
+    _request++;
+    if (canPreview) {
+      _phase = PreviewPhase.waiting;
+      _timer = Timer(debounce, () => unawaited(_ask()));
+    } else {
+      _phase = PreviewPhase.idle;
+      _preview = null;
+      _errors = const [];
+      _failure = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _ask() async {
+    final workspace = _workspace;
+    final branchId = workspace?.branchId;
+    if (_disposed || workspace == null || branchId == null || !canPreview) {
+      return;
+    }
+    final request = ++_request;
+    _phase = PreviewPhase.loading;
+    notifyListeners();
+    final body = _body(workspace.companyId, branchId);
+    bool current() =>
+        !_disposed &&
+        request == _request &&
+        sameWorkspace(workspace, _workspace);
+    try {
+      final preview = await _send(body);
+      if (!current()) return;
+      _preview = preview;
+      _errors = const [];
+      _failure = null;
+      _phase = PreviewPhase.ready;
+      final date = preview.transactionDate;
+      if (_benefit.anyVerified && _verifiedKey != null && date.isNotEmpty) {
+        if ((_verifiedDate ?? '').isEmpty) {
+          _verifiedDate = date;
+        } else if (_verifiedDate != date) {
+          // AC3: the server's business date moved after verification.
+          _requireReverify();
+          _changed();
+          return;
+        }
+      }
+    } on InvoicePreviewRefused catch (refused) {
+      if (!current()) return;
+      // The entries stay as typed; only the reasons are shown (AC3).
+      _preview = null;
+      _errors = refused.errors;
+      _failure = null;
+      _phase = PreviewPhase.refused;
+    } catch (error) {
+      if (!current()) return;
+      _preview = null;
+      _errors = const [];
+      _failure = error;
+      _phase = PreviewPhase.failed;
+    }
+    notifyListeners();
+  }
+
+  /// The preview and create body for what the editor holds now.
+  Map<String, Object?> _body(String companyId, int branchId) => previewBody(
+    companyId: companyId,
+    branchId: branchId,
+    buyer: _buyer,
+    lines: _lines,
+    notes: _notes,
+    now: _clock(),
+    saleType: effectiveSaleType,
+    dueDate: _dueDate,
+    terms: _terms,
+    withholdingTax: _withholding,
+    benefit: benefitPayload(_benefit, lineStatutoryCodes(_lines)),
+  );
+
+  // INV-6: Create & Post, exactly once (F3, P07-P09, RF-3).
+
+  final Future<PostedInvoice> Function(Map<String, Object?> body, String key)?
+  _create;
+  final OperationRecordStore Function()? _records;
+
+  /// Told when the invoice register may be out of date (a post, or an
+  /// unknown outcome).
+  final void Function()? onRegisterStale;
+
+  SubmitPhase _submit = SubmitPhase.editing;
+  List<String> _submitErrors = const [];
+  PostedInvoice? _posted;
+  OperationRecord? _operation;
+  CacheContext? _operationContext;
+
+  SubmitPhase get submitPhase => _submit;
+  List<String> get submitErrors => _submitErrors;
+
+  /// The posted invoice, once the server answered with it.
+  PostedInvoice? get posted => _posted;
+
+  /// The kept operation's UUID (its idempotency key), while one is open.
+  String? get operationId => _operation?.operationUuid;
+
+  /// The entries can't change: a request is out, its outcome is unknown,
+  /// or the invoice is posted.
+  bool get locked =>
+      _submit == SubmitPhase.sending ||
+      _submit == SubmitPhase.unknown ||
+      _submit == SubmitPhase.posted;
+
+  /// Create & Post needs the server's preview of exactly these entries.
+  bool get canCreateAndPost =>
+      _recordId == null &&
+      _create != null &&
+      _records != null &&
+      !locked &&
+      canPreview &&
+      _phase == PreviewPhase.ready &&
+      _preview != null;
+
+  /// Saves the operation (UUID and payload) on the phone, then sends it once
+  /// with that UUID as its `Idempotency-Key` (AC1).
+  Future<void> createAndPost() async {
+    final workspace = _workspace;
+    final branchId = workspace?.branchId;
+    final preview = _preview;
+    if (!canCreateAndPost ||
+        workspace == null ||
+        branchId == null ||
+        preview == null) {
+      return;
+    }
+    final body = _body(workspace.companyId, branchId);
+    // The server's business date from the preview (P06).
+    if (preview.transactionDate.isNotEmpty) {
+      body['transactionDate'] = preview.transactionDate;
+    }
+    _submit = SubmitPhase.sending;
+    _submitErrors = const [];
+    notifyListeners();
+    final context = CacheContext.of(workspace);
+    final OperationRecord operation;
+    try {
+      operation = await _records!().begin(
+        context,
+        operation: WriteOperation.invoiceCreate,
+        payload: body,
+      );
+    } catch (_) {
+      if (_disposed) return;
+      _submit = SubmitPhase.refused;
+      _submitErrors = const [recordSaveFailedText];
+      notifyListeners();
+      return;
+    }
+    _operation = operation;
+    _operationContext = context;
+    _lastWrite = WriteOperation.invoiceCreate;
+    await _dispatch(workspace, context, operation, body);
+  }
+
+  /// After an unknown outcome: sends the same operation again, with the same
+  /// key and the stored payload (AC4). Only the user's tap does this.
+  Future<void> retryCreate() async {
+    final operation = _operation;
+    final context = _operationContext;
+    final workspace = _workspace;
+    if (_submit != SubmitPhase.unknown ||
+        operation == null ||
+        context == null ||
+        workspace == null) {
+      return;
+    }
+    _submit = SubmitPhase.sending;
+    notifyListeners();
+    await _dispatch(
+      workspace,
+      context,
+      operation,
+      OperationRecordStore.payloadOf(operation),
+    );
+  }
+
+  /// Back to an empty editor after a post.
+  void startOver() {
+    _timer?.cancel();
+    _request++;
+    _buyer = BuyerPick.empty;
+    _lines.clear();
+    _lineKeys.clear();
+    _notes = '';
+    _withholding = '';
+    _clearBenefit();
+    _clearCharge();
+    _fromOcr.clear();
+    _preview = null;
+    _errors = const [];
+    _failure = null;
+    _phase = PreviewPhase.idle;
+    _resetSubmit();
+    _setDirty(false);
+    notifyListeners();
+  }
+
+  Future<void> _dispatch(
+    Workspace workspace,
+    CacheContext context,
+    OperationRecord operation,
+    Map<String, Object?> body,
+  ) async {
+    final records = _records!();
+    final uuid = operation.operationUuid;
+    bool current() => !_disposed && sameWorkspace(workspace, _workspace);
+    Future<void> unknown() async {
+      await records.settle(context, uuid, OperationState.unknown);
+      onRegisterStale?.call();
+      if (current()) _submit = SubmitPhase.unknown;
+    }
+
+    Future<void> refused(SubmitPhase phase, List<String> reasons) async {
+      await records.settle(context, uuid, OperationState.refused);
+      if (!current()) return;
+      _submit = phase;
+      _submitErrors = reasons;
+      _operation = null;
+      _operationContext = null;
+    }
+
+    try {
+      await records.markAttempt(context, uuid);
+      final posted = await _create!(body, uuid);
+      await records.settle(
+        context,
+        uuid,
+        OperationState.confirmed,
+        serverRecordId: '${posted.id}',
+      );
+      onRegisterStale?.call();
+      if (current()) {
+        _posted = posted;
+        _submit = SubmitPhase.posted;
+        _submitErrors = const [];
+        _setDirty(false);
+      }
+    } on SavedUnpostedDraft catch (draft) {
+      // INV-8 (AC1): saved but not posted. Keep this record ID and offer
+      // Save & Post for it; never a second create.
+      await records.settle(
+        context,
+        uuid,
+        OperationState.confirmed,
+        serverRecordId: '${draft.id}',
+      );
+      onRegisterStale?.call();
+      if (current()) {
+        _recordId = draft.id;
+        _recovered = true;
+        _savedFingerprint = _fingerprint(body);
+        _submit = SubmitPhase.saved;
+        _submitErrors = const [];
+        _operation = null;
+        _operationContext = null;
+        _setDirty(false);
+      }
+    } on InvoicePreviewRefused catch (error) {
+      await refused(SubmitPhase.refused, [
+        for (final reason in error.errors) reason.message,
+      ]);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 403) {
+        await refused(SubmitPhase.denied, const []);
+      } else if (status != null &&
+          status >= 400 &&
+          status < 500 &&
+          !const {408, 409, 429}.contains(status)) {
+        final data = error.response?.data;
+        final message = data is Map ? data['message'] : null;
+        await refused(SubmitPhase.refused, [
+          message is String && message.trim().isNotEmpty
+              ? message.trim()
+              : 'The server refused this invoice (HTTP $status).',
+        ]);
+      } else {
+        // Lost in transport, a 409 "already syncing", a timeout or a 5xx:
+        // the invoice may exist (P08).
+        await unknown();
+      }
+    } catch (_) {
+      await unknown();
+    }
+    if (current()) notifyListeners();
+  }
+
+  void _resetSubmit() {
+    _submit = SubmitPhase.editing;
+    _submitErrors = const [];
+    _posted = null;
+    _operation = null;
+    _operationContext = null;
+    _recordId = null;
+    _recovered = false;
+    _savedFingerprint = null;
+    _lastWrite = null;
+    _postAfterSave = false;
+  }
+
+  // INV-8: edit an eligible draft, Save & Post, and recover a saved but
+  // unposted invoice (F3, RF-3). Every write is an operation_record first.
+
+  final Future<SavedDraft> Function(
+    int id,
+    Map<String, Object?> body,
+    String key,
+  )?
+  _update;
+  final Future<PostedInvoice> Function(int id, String key)? _post;
+
+  int? _recordId;
+  bool _recovered = false;
+  String? _savedFingerprint;
+  WriteOperation? _lastWrite;
+  bool _postAfterSave = false;
+
+  /// The saved record this editor writes to, or `null` for a new invoice.
+  int? get recordId => _recordId;
+
+  /// The record came from a create the server saved without posting (AC1).
+  bool get recovered => _recovered;
+
+  /// The write the current outcome is about (create, update or post).
+  WriteOperation? get lastWrite => _lastWrite;
+
+  /// The editor body without the date (the server sets it) or the record ID:
+  /// two equal fingerprints save the same invoice.
+  static String _fingerprint(Map<String, Object?> body) => jsonEncode({
+    for (final entry in body.entries)
+      if (entry.key != 'id' && entry.key != 'transactionDate')
+        entry.key: entry.value,
+  });
+
+  /// The request body for the current entries, or `null` without a branch.
+  Map<String, Object?>? _draftBody() {
+    final workspace = _workspace;
+    final branchId = workspace?.branchId;
+    if (workspace == null || branchId == null) return null;
+    // The same fields as the preview and Create & Post (INV-7 charge
+    // fields, INV-9 CWT), so a saved draft carries what was previewed.
+    final body = _body(workspace.companyId, branchId);
+    final date = _preview?.transactionDate ?? '';
+    if (date.isNotEmpty) body['transactionDate'] = date;
+    return body;
+  }
+
+  /// The entries differ from what the server last saved for [recordId].
+  bool get hasUnsavedEdits {
+    if (_recordId == null) return false;
+    final body = _draftBody();
+    return body != null && _fingerprint(body) != _savedFingerprint;
+  }
+
+  bool get _canWriteDraft =>
+      _recordId != null &&
+      _update != null &&
+      _post != null &&
+      _records != null &&
+      !locked &&
+      canPreview &&
+      _phase == PreviewPhase.ready &&
+      _preview != null;
+
+  /// Save keeps the record ID (AC2); only offered when something changed.
+  bool get canSaveDraft => _canWriteDraft && hasUnsavedEdits;
+
+  /// Save & Post saves any change, then posts the same record (AC3).
+  bool get canSaveAndPost => _canWriteDraft;
+
+  /// Opens the saved [draft] (its record ID, [buyer], lines and notes) in
+  /// Save & Post mode. Nothing is sent but the preview.
+  void loadDraft(EditableDraft draft, BuyerPick buyer) {
+    _timer?.cancel();
+    _request++;
+    _resetSubmit();
+    _recordId = draft.id;
+    _buyer = buyer;
+    _lines
+      ..clear()
+      ..addAll([for (final line in draft.lines) line.toPick()]);
+    _lineKeys
+      ..clear()
+      ..addAll([for (var i = 0; i < _lines.length; i++) _nextLineKey++]);
+    _notes = draft.notes;
+    _preview = null;
+    _errors = const [];
+    _failure = null;
+    _submit = SubmitPhase.saved;
+    final body = _draftBody();
+    _savedFingerprint = body == null ? null : _fingerprint(body);
+    _setDirty(false);
+    _phase = PreviewPhase.idle;
+    if (canPreview) unawaited(_ask());
+    notifyListeners();
+  }
+
+  /// Saves the changes to the same record (`salesInvoices.update`, AC2).
+  Future<void> saveDraft() async {
+    if (!canSaveDraft) return;
+    await _saveThen(post: false);
+  }
+
+  /// Saves any change, then posts the same record (`salesInvoices.post`). On
+  /// a failure the record ID and the entries stay, and the next tap posts
+  /// the same record (AC3).
+  Future<void> saveAndPost() async {
+    if (!canSaveAndPost) return;
+    await _saveThen(post: true);
+  }
+
+  Future<void> _saveThen({required bool post}) async {
+    final workspace = _workspace;
+    final id = _recordId;
+    final body = _draftBody();
+    if (workspace == null || id == null || body == null) return;
+    final context = CacheContext.of(workspace);
+    _submit = SubmitPhase.sending;
+    _submitErrors = const [];
+    notifyListeners();
+    if (_fingerprint(body) != _savedFingerprint) {
+      final saved = await _beginWrite(
+        context,
+        WriteOperation.invoiceUpdate,
+        updateBody(id, body),
+        postAfter: post,
+      );
+      if (!saved || !post) return;
+    }
+    if (post) {
+      await _beginWrite(context, WriteOperation.invoicePost, {
+        'id': id,
+      }, postAfter: false);
+    }
+  }
+
+  /// After an unknown outcome: sends the same create, update or post again,
+  /// with the same key and the stored payload. Only the user's tap does this.
+  Future<void> retryWrite() async {
+    final op = _lastWrite;
+    final operation = _operation;
+    final context = _operationContext;
+    if (op == null || op == WriteOperation.invoiceCreate) {
+      return retryCreate();
+    }
+    if (_submit != SubmitPhase.unknown ||
+        operation == null ||
+        context == null) {
+      return;
+    }
+    _submit = SubmitPhase.sending;
+    notifyListeners();
+    final ok = await _sendWrite(
+      context,
+      operation,
+      op,
+      OperationRecordStore.payloadOf(operation),
+    );
+    if (ok && op == WriteOperation.invoiceUpdate && _postAfterSave) {
+      final id = _recordId;
+      if (id == null) return;
+      _submit = SubmitPhase.sending;
+      notifyListeners();
+      await _beginWrite(context, WriteOperation.invoicePost, {
+        'id': id,
+      }, postAfter: false);
+    }
+  }
+
+  Future<bool> _beginWrite(
+    CacheContext context,
+    WriteOperation op,
+    Map<String, Object?> payload, {
+    required bool postAfter,
+  }) async {
+    final OperationRecord operation;
+    _lastWrite = op;
+    _postAfterSave = postAfter;
+    try {
+      operation = await _records!().begin(
+        context,
+        operation: op,
+        payload: payload,
+      );
+    } catch (_) {
+      if (_disposed) return false;
+      _submit = SubmitPhase.refused;
+      _submitErrors = const [recordSaveFailedText];
+      notifyListeners();
+      return false;
+    }
+    _operation = operation;
+    _operationContext = context;
+    return _sendWrite(context, operation, op, payload);
+  }
+
+  Future<bool> _sendWrite(
+    CacheContext context,
+    OperationRecord operation,
+    WriteOperation op,
+    Map<String, Object?> payload,
+  ) async {
+    final workspace = _workspace;
+    final id = _recordId;
+    if (workspace == null || id == null) return false;
+    final records = _records!();
+    final uuid = operation.operationUuid;
+    bool current() =>
+        !_disposed && sameWorkspace(workspace, _workspace) && _recordId == id;
+    Future<void> unknown() async {
+      await records.settle(context, uuid, OperationState.unknown);
+      onRegisterStale?.call();
+      if (current()) _submit = SubmitPhase.unknown;
+    }
+
+    Future<void> refused(SubmitPhase phase, List<String> reasons) async {
+      await records.settle(context, uuid, OperationState.refused);
+      if (!current()) return;
+      // The record ID and the entries stay (AC3).
+      _submit = phase;
+      _submitErrors = reasons;
+      _operation = null;
+      _operationContext = null;
+    }
+
+    var ok = false;
+    try {
+      await records.markAttempt(context, uuid);
+      if (op == WriteOperation.invoiceUpdate) {
+        final saved = await _update!(id, payload, uuid);
+        // The update must answer for the same record (AC2).
+        if (saved.id != id) throw const MalformedInvoiceEditorAnswer();
+        await records.settle(
+          context,
+          uuid,
+          OperationState.confirmed,
+          serverRecordId: '${saved.id}',
+        );
+        onRegisterStale?.call();
+        if (current()) {
+          _savedFingerprint = _fingerprint(payload);
+          _submit = SubmitPhase.saved;
+          _submitErrors = const [];
+          _operation = null;
+          _operationContext = null;
+          _setDirty(hasUnsavedEdits);
+        }
+      } else {
+        final posted = await _post!(id, uuid);
+        await records.settle(
+          context,
+          uuid,
+          OperationState.confirmed,
+          serverRecordId: '${posted.id}',
+        );
+        onRegisterStale?.call();
+        if (current()) {
+          _posted = posted;
+          _submit = SubmitPhase.posted;
+          _submitErrors = const [];
+          _operation = null;
+          _operationContext = null;
+          _setDirty(false);
+        }
+      }
+      ok = true;
+    } on InvoicePreviewRefused catch (error) {
+      await refused(SubmitPhase.refused, [
+        for (final reason in error.errors) reason.message,
+      ]);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 403) {
+        await refused(SubmitPhase.denied, const []);
+      } else if (status != null &&
+          status >= 400 &&
+          status < 500 &&
+          !const {408, 409, 429}.contains(status)) {
+        final data = error.response?.data;
+        final message = data is Map ? data['message'] : null;
+        await refused(SubmitPhase.refused, [
+          message is String && message.trim().isNotEmpty
+              ? message.trim()
+              : 'The server refused this change (HTTP $status).',
+        ]);
+      } else {
+        await unknown();
+      }
+    } catch (_) {
+      await unknown();
+    }
+    if (current()) notifyListeners();
+    return ok;
+  }
+
+  void _setDirty(bool dirty) {
+    if (_dirty == dirty) return;
+    _dirty = dirty;
+    onDirtyChanged?.call(dirty);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

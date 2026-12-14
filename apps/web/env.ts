@@ -24,6 +24,10 @@ export const env = createEnv({
 		API_BASE_URL: z.url().optional(),
 		BACKEND_URL: z.url().optional(),
 		API_VERSION: z.string().optional(),
+		// DLV-4: verified app links. Unset (default) = /.well-known files answer 404.
+		APP_LINK_ANDROID_PACKAGE: z.string().optional(),
+		APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS: z.string().optional(),
+		APP_LINK_IOS_APP_IDS: z.string().optional(),
 	},
 
 	/**
@@ -47,6 +51,10 @@ export const env = createEnv({
 		API_BASE_URL: process.env.API_BASE_URL,
 		BACKEND_URL: process.env.BACKEND_URL,
 		API_VERSION: process.env.API_VERSION,
+		APP_LINK_ANDROID_PACKAGE: process.env.APP_LINK_ANDROID_PACKAGE,
+		APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS:
+			process.env.APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS,
+		APP_LINK_IOS_APP_IDS: process.env.APP_LINK_IOS_APP_IDS,
 
 		// Client-side variables
 		NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

@@ -9,17 +9,11 @@ import {
 	NotFoundException,
 	ServiceUnavailableException,
 } from "@nestjs/common"
-import {
-	createHash,
-	createHmac,
-	randomBytes,
-	randomInt,
-	randomUUID,
-	timingSafeEqual,
-} from "node:crypto"
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
+import { isDesignatedGoogleOnboardingReviewer } from "@repo/auth/onboarding-admin"
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
@@ -59,6 +53,7 @@ import {
 } from "@/common/security/actor-policy"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
+import { isSelfProfileChange } from "@/common/security/self-profile"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
@@ -67,12 +62,7 @@ import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-accoun
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
-const APPLICANT_EMAIL_CODE_TTL_MS = 10 * 60 * 1000
 const logger = new Logger("UsersService")
-
-function newApplicantEmailCode() {
-	return String(randomInt(1_000_000)).padStart(6, "0")
-}
 
 function applicantEmailCodeIdentifier(userId: string) {
 	return `applicant-email-verification:${userId}`
@@ -264,19 +254,24 @@ export class UsersService {
 		tx: PageAccessWriter,
 		userId: string,
 		allowedRoutes: readonly AppRoutePath[],
-		grantedById?: string | null
+		grantedById?: string | null,
+		options: { keepUntouched?: boolean } = {}
 	) {
 		// This application shares its database with the full accounting system.
 		// Replace invoice-app grants without removing access owned by other modules.
-		await tx
-			.delete(userPageAccess)
-			.where(
-				and(eq(userPageAccess.userId, userId), inArray(userPageAccess.routePath, APP_ROUTE_PATHS))
-			)
+		// SET-10: on an edit only the removed grants are deleted, so an untouched
+		// grant keeps who granted it and when.
+		const removable = options.keepUntouched
+			? APP_ROUTE_PATHS.filter(route => !allowedRoutes.includes(route))
+			: APP_ROUTE_PATHS
+		if (removable.length > 0)
+			await tx
+				.delete(userPageAccess)
+				.where(and(eq(userPageAccess.userId, userId), inArray(userPageAccess.routePath, removable)))
 
 		if (allowedRoutes.length === 0) return
 
-		await tx.insert(userPageAccess).values(
+		const insert = tx.insert(userPageAccess).values(
 			allowedRoutes.map(routePath => ({
 				userId,
 				routePath,
@@ -285,6 +280,7 @@ export class UsersService {
 				updatedAt: new Date(),
 			}))
 		)
+		await (options.keepUntouched ? insert.onConflictDoNothing() : insert)
 	}
 
 	private async assertUserManager(
@@ -519,10 +515,12 @@ export class UsersService {
 		await assertPasswordNotBreached(password)
 	}
 
-	private async assertAnotherCompanyAdministrator(
+	/** Also used by the self-service account deletion (ACC-5B). */
+	async assertAnotherCompanyAdministrator(
 		tx: DbTransaction,
 		targetUserId: string,
-		companyId: string
+		companyId: string,
+		refusal = "At least one active company Admin must remain."
 	) {
 		await tx.execute(
 			sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${companyId}`}))`
@@ -540,8 +538,7 @@ export class UsersService {
 				)
 			)
 			.limit(1)
-		if (!anotherAdmin)
-			throw new BadRequestException("At least one active company Admin must remain.")
+		if (!anotherAdmin) throw new BadRequestException(refusal)
 	}
 
 	/** Do not apply a decision about company authority to a concurrently changed account. */
@@ -630,10 +627,7 @@ export class UsersService {
 	}
 
 	async registerApplicant(input: RegisterAccountDto, sourceIp = "unknown") {
-		const applicant = await this.applicantRegistrationOperation(() =>
-			this.createRegistration(input, sourceIp, true)
-		)
-		return { ...applicant, verificationRequired: true as const }
+		return this.applicantRegistrationOperation(() => this.createRegistration(input, sourceIp, true))
 	}
 
 	private async createRegistration(
@@ -654,14 +648,6 @@ export class UsersService {
 		await this.assertPasswordPolicy(password, { name, email })
 		const passwordHash = await this.hashPassword(password)
 		const id = randomUUID()
-		const code = requiresOnboarding ? newApplicantEmailCode() : null
-		const verification = code
-			? {
-					identifier: applicantEmailCodeIdentifier(id),
-					value: hashApplicantEmailCode((await getAuth().$context).secret, id, code),
-					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
-				}
-			: null
 		try {
 			await this.db.transaction(async tx => {
 				await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`registration:${email}`}))`)
@@ -698,14 +684,13 @@ export class UsersService {
 					password: passwordHash,
 				})
 				await tx.insert(passwordHistory).values({ userId: id, passwordHash })
-				if (verification) {
+				if (requiresOnboarding) {
 					await tx.insert(gamPageCollections).values({
 						moduleKey: APPLICANT_ONBOARDING_COLLECTION,
 						collectionKey: id,
 						payload: initialApplicantApplication,
 						updatedBy: id,
 					})
-					await tx.insert(verifications).values(verification)
 				} else {
 					await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
 				}
@@ -727,7 +712,6 @@ export class UsersService {
 			}
 			throw error
 		}
-		if (code) await this.sendApplicantCode(email, code)
 		return { id, email }
 	}
 
@@ -743,59 +727,14 @@ export class UsersService {
 		}
 	}
 
-	private async sendApplicantCode(email: string, code: string) {
-		try {
-			const result = await this.emailService.sendApplicantVerificationCode(email, code)
-			if (result.success) return
-		} catch {
-			// Do not expose recipient information or mail diagnostics.
-		}
-		logger.warn("Applicant verification email could not be sent.")
-	}
-
-	async resendApplicantEmail(email: string, sourceIp = "unknown") {
-		const normalizedEmail = email.trim().toLowerCase()
-		return this.applicantRegistrationOperation(async () => {
-			await this.enforceApplicantCodeBudgets("resend", normalizedEmail, sourceIp, 3)
-			const code = newApplicantEmailCode()
-			const secret = (await getAuth().$context).secret
-			const shouldSend = await this.db.transaction(async tx => {
-				const [user] = await tx
-					.select({
-						id: users.id,
-						emailVerified: users.emailVerified,
-						isSuspended: users.isSuspended,
-					})
-					.from(users)
-					.where(
-						and(
-							eq(users.email, normalizedEmail),
-							eq(users.restrictedRedirectPath, APPLICANT_ONBOARDING_PATH)
-						)
-					)
-					.for("update")
-				if (!user || user.emailVerified || user.isSuspended) return false
-				const identifier = applicantEmailCodeIdentifier(user.id)
-				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
-				await tx.insert(verifications).values({
-					identifier,
-					value: hashApplicantEmailCode(secret, user.id, code),
-					expiresAt: new Date(Date.now() + APPLICANT_EMAIL_CODE_TTL_MS),
-				})
-				return true
-			})
-			if (shouldSend) await this.sendApplicantCode(normalizedEmail, code)
-			return { message: "If verification is needed, a new code will be sent." }
-		})
-	}
-
+	/** Existing codes can still establish email ownership until they expire. */
 	async verifyApplicantEmail(
 		input: { email: string; code: string; password: string },
 		sourceIp = "unknown"
 	) {
 		const email = input.email.trim().toLowerCase()
 		return this.applicantRegistrationOperation(async () => {
-			await this.enforceApplicantCodeBudgets("verify", email, sourceIp, 8)
+			await this.enforceApplicantCodeBudgets(email, sourceIp)
 			const invalid = () =>
 				new BadRequestException("Invalid or expired verification code or password")
 			const authContext = await getAuth().$context
@@ -851,17 +790,12 @@ export class UsersService {
 		})
 	}
 
-	private async enforceApplicantCodeBudgets(
-		action: "resend" | "verify",
-		email: string,
-		sourceIp: string,
-		maxPerEmail: number
-	) {
+	private async enforceApplicantCodeBudgets(email: string, sourceIp: string) {
 		for (const [scope, key, limit] of [
 			["ip", sourceIp, 30],
-			["email", email, maxPerEmail],
+			["email", email, 8],
 		] as const) {
-			if (!(await this.consumeResetBudget(`applicant-${action}-${scope}`, key, limit)).allowed)
+			if (!(await this.consumeResetBudget(`applicant-verify-${scope}`, key, limit)).allowed)
 				throw new HttpException(
 					"Too many verification attempts. Please try again later.",
 					HttpStatus.TOO_MANY_REQUESTS
@@ -1114,6 +1048,17 @@ export class UsersService {
 		return this.hydrateOne(user)
 	}
 
+	/** SET-9: nobody changes their own role or deactivates themself. */
+	private assertNotSelfDemotion(current: UserRow, change: UpdateUserDto) {
+		// Legacy role labels count as Admin, as the users contract returns them.
+		const currentRole = current.role === "accountant" ? "accountant" : "super_administrator"
+		const roleChanged = change.role !== undefined && change.role !== currentRole
+		if (roleChanged || (current.isAdmin && change.isAdmin === false))
+			throw new BadRequestException("You cannot change your own role.")
+		if (change.isSuspended === true && !current.isSuspended)
+			throw new BadRequestException("You cannot delete or deactivate your own account.")
+	}
+
 	/**
 	 * Update a user
 	 */
@@ -1123,21 +1068,7 @@ export class UsersService {
 		updateUserDto = Object.fromEntries(
 			Object.entries(updateUserDto).filter(([, value]) => value !== undefined)
 		)
-		const selfFields = new Set([
-			"id",
-			"name",
-			"firstname",
-			"lastname",
-			"fullname",
-			"phoneNumber",
-			"address",
-			"nationality",
-			"birthdate",
-			"gender",
-			"image",
-		])
-		const selfProfileOnly =
-			id === actorId && Object.keys(updateUserDto).every(key => selfFields.has(key))
+		const selfProfileOnly = id === actorId && isSelfProfileChange(updateUserDto)
 		const actor = await (
 			selfProfileOnly || updateUserDto.clientWorkspaceIds !== undefined
 				? requireHomeActor
@@ -1244,6 +1175,16 @@ export class UsersService {
 			nextAllowedRoutes.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
 		)
 			throw new ForbiddenException("Accountants cannot be granted user administration pages")
+		// SET-10: nobody but a company Admin gains an administrator-only page,
+		// whatever role label a legacy account carries.
+		if (
+			!nextIsAdmin &&
+			!isPlatformAdministrator(id) &&
+			allowedRoutesInput?.some(
+				route => !previousRoutes.has(route) && !ACCOUNTANT_APP_ROUTE_PATHS.includes(route)
+			)
+		)
+			throw new ForbiddenException("Staff cannot be granted administrator-only pages")
 
 		const removesAdministrator =
 			currentUser.isAdmin &&
@@ -1287,6 +1228,24 @@ export class UsersService {
 						await this.assertAnotherActiveUserManagementAdmin(id)
 					}
 				}
+				// SET-9: the last active Admin cannot move their own sign-in address; a
+				// typo would lock the whole company out.
+				if (
+					id === actor.id &&
+					currentUser.isAdmin &&
+					currentUser.companyId &&
+					changes.email !== undefined &&
+					changes.email !== currentUser.email.toLowerCase()
+				) {
+					await this.assertAnotherCompanyAdministrator(
+						tx,
+						id,
+						currentUser.companyId,
+						"Add another active company Admin before changing your own email."
+					)
+				}
+				// After the last-Admin rule, which keeps its own message.
+				if (id === actor.id) this.assertNotSelfDemotion(currentUser, updateUserDto)
 
 				const [row] = await tx
 					.update(users)
@@ -1314,7 +1273,9 @@ export class UsersService {
 					await this.replaceClientWorkspaces(tx, actor, row, clientWorkspaceIds, assignmentFirm!)
 
 				if (pageAccessChanged) {
-					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
+					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id, {
+						keepUntouched: true,
+					})
 				}
 
 				// Invalidate sessions in the same transaction as security or assignment changes.
@@ -1471,6 +1432,8 @@ export class UsersService {
 			throw new BadRequestException("Current password is required")
 		const user = await this.findOne(id)
 		if (!selfService) assertManagedCompanyUser(actor, user)
+		if (isDesignatedGoogleOnboardingReviewer(user))
+			throw new ForbiddenException("This onboarding reviewer signs in with Google.")
 		const account = selfService
 			? await this.verifyCurrentPassword(actor.id, options.currentPassword!)
 			: await this.getCredentialAccount(id)
@@ -1563,13 +1526,11 @@ export class UsersService {
 			.where(eq(verifications.identifier, `password-reset:${user.email.toLowerCase()}`))
 	}
 
-	/** Shared database budget avoids a per-worker throttle bypass; identifiers contain only hashes. */
-	private async consumeResetBudget(
-		purpose: string,
-		key: string,
-		limit: number,
-		windowMs = 60 * 60 * 1000
-	) {
+	/**
+	 * Shared database budget avoids a per-worker throttle bypass; identifiers contain only hashes.
+	 * Also used by the self-service account deletion (ACC-5B).
+	 */
+	async consumeResetBudget(purpose: string, key: string, limit: number, windowMs = 60 * 60 * 1000) {
 		const identifier = `security-reset-limit:${createHash("sha256").update(`${purpose}:${key}`).digest("hex")}`
 		return this.db.transaction(async tx => {
 			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${identifier}))`)
@@ -1632,9 +1593,31 @@ export class UsersService {
 		return response
 	}
 
+	private async allowsEmailPasswordRecovery(
+		db: Pick<DbTransaction, "select">,
+		user: Pick<UserRow, "id" | "email" | "companyId" | "emailVerified" | "restrictedRedirectPath">
+	) {
+		if (isDesignatedGoogleOnboardingReviewer(user)) return false
+		if (user.emailVerified !== false) return true
+		if (user.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH) return false
+		// The application also identifies public sign-ups after workspace approval.
+		const [application] = await db
+			.select({ collectionKey: gamPageCollections.collectionKey })
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, APPLICANT_ONBOARDING_COLLECTION),
+					eq(gamPageCollections.collectionKey, user.id)
+				)
+			)
+			.limit(1)
+		return !application
+	}
+
 	private async issuePasswordResetLink(email: string) {
 		const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-		if (!user || user.isSuspended) return
+		if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(this.db, user)))
+			return
 		const token = randomBytes(32).toString("hex")
 		const tokenHash = createHash("sha256").update(token).digest("hex")
 		const identifier = `password-reset:${email.toLowerCase()}`
@@ -1677,7 +1660,8 @@ export class UsersService {
 				.from(users)
 				.where(eq(users.email, normalizedEmail))
 				.for("update")
-			if (!user || user.isSuspended) throw invalid()
+			if (!user || user.isSuspended || !(await this.allowsEmailPasswordRecovery(tx, user)))
+				throw invalid()
 			const [verification] = await tx
 				.select()
 				.from(verifications)

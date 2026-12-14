@@ -1,0 +1,77 @@
+# Approved navigation
+
+The mobile arrangement from guide §1. It changes where things are, not who may use them: every destination keeps the web's page grant and workflow. FND-4 builds the shell from this document.
+
+## Main navigation
+
+| Tab          | Destination                                                          | Web route (page grant)      |
+| ------------ | -------------------------------------------------------------------- | --------------------------- |
+| Dashboard    | Financial overview, filters, matching invoices, CSV export           | `/dashboard`                |
+| Invoices     | Register, create/edit draft, detail, saved PDFs                      | `/accounting/sales-invoice` |
+| Credit Memos | Source invoice, request, approval, posting, memo PDF, linked refunds | `/accounting/credit-memo` (opened by either invoice grant, as on the server; CRD-1) |
+| More         | Everything below                                                     | —                           |
+
+## More
+
+**Setup**: the same eight destinations, in the web's order (`apps/web/core/components/sidebar/invoice-navigation.ts`):
+
+| #   | Destination           | Web route                       |
+| --- | --------------------- | ------------------------------- |
+| 1   | Company Profile       | `/accounting/company-profile`   |
+| 2   | Invoice Setup         | `/accounting/invoice-setup`     |
+| 3   | Tax Settings          | `/accounting/tax-configuration` |
+| 4   | Branch & Numbering    | `/settings/branches`            |
+| 5   | Terminals             | `/accounting/pos-terminals`     |
+| 6   | Customers             | `/accounting/customers`         |
+| 7   | Products and Services | `/accounting/products-services` |
+| 8   | User Management       | `/accounting/user-management`   |
+
+**Offline and downtime** (under More, or as contextual links from an invoice):
+
+| Destination      | Web route                                                     |
+| ---------------- | ------------------------------------------------------------- |
+| Offline Queue    | the device's draft queue (no web page; `offline-protocol.md`) |
+| Downtime Records | `/accounting/manual-invoices`                                 |
+| Reconciliation   | `/accounting/offline-reconciliation`                          |
+| Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
+
+**Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
+
+**Open-source licences** (BRAND-3): a row above Sign out, shown to every signed-in user. It needs no grant and makes no request. It opens Flutter's licence page (`showLicensePage`) over the shell; it is not a destination and has no route.
+
+## Workspace shell
+
+Company and branch selection stay reachable from the context banner under the app bar, as on the web (M04). "All branches" is a reporting context only and never issues (P04). See `workspace-switch.md` (WSP-1).
+
+## Rules
+
+- **Visibility comes from page grants**, read from `GET /api/v1/workspace-data/route-access` → `allowedRoutes`. Hide a destination the user isn't granted. Hiding isn't authorization: the server rechecks every request (PRD D6). Never unlock a destination from a role label.
+- A **read-only workspace** (`isReadOnlyWorkspace`) shows the same destinations with mutations hidden, or disabled with the reason (G08).
+- **Gated features** (`gated-features.md`) never get a destination, even if a route or contract exists.
+- Don't add destinations for retired modules (procurement, purchasing, payroll, general ledger, tax-return filing, subscription billing, platform operations; guide §1).
+
+## Implementation (FND-4)
+
+| Piece                                                                                                                                                                                          | File                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Capability keys, computed from server facts exactly as the DOMAIN-MODEL table says                                                                                                             | `lib/core/access/capabilities.dart`         |
+| Reading the facts: `GET /workspace-data/route-access` (`allowedRoutes`) and the session (`isReadOnlyWorkspace`, `isFirmAdmin`, `isAdmin`, `workspaceRole`, `isClientWorkspace`), per workspace | `lib/core/access/access_provider.dart`      |
+| Destinations, their visibility rule and their placeholder action                                                                                                                               | `lib/core/navigation/destinations.dart`     |
+| Shell (bottom navigation, More, denied deep links, leaving a revoked destination)                                                                                                              | `lib/core/navigation/shell/app_shell.dart`  |
+| Shared P11 states: loading, refreshing, empty, denied, failed, offline, unconfirmed                                                                                                            | `lib/shared/widgets/states/view_state.dart` |
+
+- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). Offline Queue needs `invoice.draft.write`, so it is hidden in "All branches" and in read-only workspaces.
+- **Mobile paths** are `/dashboard`, `/invoices`, `/credit-memos`, `/more` and `/more/<destination>`. Only these exact paths are accepted as a sign-in return-to.
+- **Deep links** to a destination the user may not see show the denied state, never the screen. The exception is Account, which opens read-only without `account.profile.manage` ([account-profile.md](account-profile.md), ACC-6).
+- **Read-only workspaces**: an action whose key is missing only because of `isReadOnlyWorkspace` is shown disabled with the reason "This workspace is read-only. Changes, uploads and retries are turned off." Any other missing key hides it.
+- **Refresh**: grants are re-read for every new workspace, on app resume (after more than 60 s away, as part of the full session and workspace check in [resume-revalidation.md](resume-revalidation.md)), on a tab tap, and on pull-to-refresh in More. While a refresh runs, the earlier screen stays with a progress bar (refreshing). If the new grants take away the destination on screen, the shell goes to the first allowed tab and says "You no longer have access to …". A server change to a user's grants also ends their sessions (`users.update`), so in practice the next request signs them out and the next session carries the new grants; the shell handles both.
+- **Failures** map to P11 states by status and type only: 403 is denied, timeouts and lost connections are offline (never a sign-out, P01), anything else is failed, with Retry.
+- `setup.branch.manage` checks write on `/accounting/company-profile`, the grant the server checks when branches are saved (DOMAIN-MODEL table).
+
+## Transitions (UIUX-P4)
+
+- A sub-screen opens along the shared axis (Android; iOS keeps its push and
+  the swipe back). A tab replaces a tab with a fade through.
+- With reduced motion there is no transition.
+- Forms hide the navigation pill; the collection form now does too.
+- The rules and tokens are in `docs/brand.md`, "Layout, status and motion".

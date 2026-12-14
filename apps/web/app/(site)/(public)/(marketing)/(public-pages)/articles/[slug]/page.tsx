@@ -4,11 +4,13 @@ import { ArticlePage } from "@/features/landing/components/marketing-knowledge"
 import { findMarketingArticle, marketingArticles } from "@/features/landing/lib/marketing-knowledge"
 import { marketingMetadata } from "@/features/landing/lib/marketing-metadata"
 
+type ArticleProps = { params: Promise<{ slug: string }> }
+
 export function generateStaticParams() {
 	return marketingArticles.map(({ slug }) => ({ slug }))
 }
 
-export async function generateMetadata({ params }: PageProps<"/articles/[slug]">) {
+export async function generateMetadata({ params }: ArticleProps) {
 	const { slug } = await params
 	const article = findMarketingArticle(slug)
 	if (!article) notFound()
@@ -20,7 +22,7 @@ export async function generateMetadata({ params }: PageProps<"/articles/[slug]">
 	)
 }
 
-export default async function Article({ params }: PageProps<"/articles/[slug]">) {
+export default async function Article({ params }: ArticleProps) {
 	const { slug } = await params
 	const article = findMarketingArticle(slug)
 	if (!article) notFound()

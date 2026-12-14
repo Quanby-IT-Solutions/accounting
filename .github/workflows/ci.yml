@@ -200,3 +200,20 @@ jobs:
           path: packages/contracts/mobile/*.json
           if-no-files-found: error
           retention-days: 90
+
+  # FND-2. Non-blocking. Builds the disposable mobile sandbox exactly as a
+  # developer does (harness-owned Postgres container, schema push,
+  # seed:invoicing, the firm administrator and read-only accounts created
+  # through the API), checks every role's server facts, then deletes it.
+  # Credentials are generated per run, written to a 0600 file on the runner
+  # and never uploaded or logged.
+  mobile-sandbox:
+    name: Mobile sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @repo/e2e-web sandbox -- --once

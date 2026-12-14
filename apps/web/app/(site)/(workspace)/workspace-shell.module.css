@@ -24,8 +24,12 @@
 	overflow: clip;
 	border: 1px solid var(--workspace-border);
 	border-radius: var(--radius-panel);
-	background: var(--workspace-surface);
+	background: var(--background);
 	box-shadow: none;
+}
+
+:global(.dark) .inset {
+	--background: var(--workspace-background);
 }
 
 .inset :global(.psms-summary-card) {

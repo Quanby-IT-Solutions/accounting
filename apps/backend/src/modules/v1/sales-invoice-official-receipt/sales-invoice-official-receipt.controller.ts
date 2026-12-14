@@ -13,9 +13,11 @@ import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { InvoicePreviewRefused } from "./invoice-totals-preview"
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -46,6 +48,20 @@ async function templateResponse<T>(operation: Promise<T>): Promise<T> {
 	}
 }
 
+/** INV-5 (AC3): a refused preview names its lines and fields in `data.fieldErrors`. */
+async function previewResponse<T>(operation: Promise<T>): Promise<T> {
+	try {
+		return await operation
+	} catch (error) {
+		if (error instanceof InvoicePreviewRefused)
+			throw new ORPCError("BAD_REQUEST", {
+				message: error.message,
+				data: { fieldErrors: error.fieldErrors },
+			})
+		return templateResponse(Promise.reject(error))
+	}
+}
+
 @Controller()
 export class SalesInvoiceOfficialReceiptController {
 	constructor(
@@ -64,12 +80,26 @@ export class SalesInvoiceOfficialReceiptController {
 	@QlegalAccess()
 	async get(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.get).handler(async ({ input }) =>
-			this.service.getAuditedDetail(input.id, actorId)
+			this.service.getAuditedDetailView(input.id, actorId)
+		)
+	}
+
+	// DLV-3 (RF-6, P15): a scanned QR's invoice ID grants nothing. The invoice
+	// grant is required and a refusal audited; the invoice must be in this
+	// account's company and branch scope (404 otherwise, disclosing nothing).
+	@Implement(v1.salesInvoices.scanLookup)
+	@RequireAnyPage("/accounting/sales-invoice")
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice scan" })
+	async scanLookup(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.scanLookup).handler(async ({ input }) =>
+			this.service.scanLookup(input.id, session.user.id)
 		)
 	}
 
 	@Implement(v1.salesInvoices.create)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-4 (AC5): a refused draft save answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice draft" })
 	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
 			templateResponse(
@@ -80,6 +110,7 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.update)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice draft" })
 	async update(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.update).handler(async ({ input }) =>
 			templateResponse(
@@ -90,6 +121,8 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.post)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-8 (AC5): a refused post answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice post" })
 	async post(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
 			templateResponse(this.service.post(input.id, session.user.id))
@@ -157,6 +190,16 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
+	@Implement(v1.salesInvoices.previewTotals)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	// INV-5 (AC5): a refused totals preview answers the same 403 and is audited once.
+	@AuditPageDenial({ module: "sales-invoice", entityName: "Sales invoice preview" })
+	async previewTotals(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.previewTotals).handler(async ({ input }) =>
+			previewResponse(this.service.previewTotals(input, session.user.id))
+		)
+	}
+
 	@Implement(v1.salesInvoices.recordPrint)
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async recordPrint(@Session() session: UserSession) {
@@ -176,6 +219,8 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.updateTemplate)
 	@RequireAnyPage("/accounting/receipt-template")
+	// SET-3 (G08, P15): a refused template save is audited.
+	@AuditPageDenial({ module: "receipt-template", entityName: "Invoice template" })
 	async updateTemplate(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.updateTemplate).handler(async ({ input }) =>
 			templateResponse(this.service.updateTemplate(input, session.user.id))

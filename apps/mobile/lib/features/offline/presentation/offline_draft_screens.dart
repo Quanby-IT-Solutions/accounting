@@ -1,0 +1,970 @@
+import 'dart:convert';
+
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/offline/data/offline_preparation.dart';
+import 'package:mobile/features/offline/data/offline_sync.dart';
+import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
+import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/local_db/local_database.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/quick_action.dart';
+import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'offline_draft_screens.g.dart';
+
+/// How an offline draft always reads (AC4): never issued, never an official
+/// number.
+const draftNotIssued = 'Draft – not issued';
+
+/// The current workspace's offline drafts, newest first. Hand-written: the
+/// generator can't name drift's generated row type.
+final offlineDraftsProvider = FutureProvider.autoDispose<List<OfflineDraft>>((
+  ref,
+) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  if (workspace == null) return const [];
+  return ref.read(offlineDraftStoreProvider).list(CacheContext.of(workspace));
+});
+
+/// While online with a live lease, saves the customers the offline editor
+/// offers (walk-in first, then active), until the lease ends. Best effort:
+/// no answer leaves the saved list as it was.
+@riverpod
+Future<void> offlineCustomersRefresh(Ref ref) async {
+  // Read once, not watched: stay alive until the refresh is done.
+  final link = ref.keepAlive();
+  try {
+    await _refreshOfflineCustomers(ref);
+  } finally {
+    link.close();
+  }
+}
+
+Future<void> _refreshOfflineCustomers(Ref ref) async {
+  final workspace = ref.read(currentWorkspaceProvider);
+  final access = await ref.read(accessProvider.future);
+  if (workspace == null ||
+      workspace.branchId == null ||
+      access == null ||
+      !access.can(Capability.invoiceDraftWrite)) {
+    return;
+  }
+  try {
+    // The lease itself, read from the store: a provider read here could see
+    // it still loading and skip the refresh.
+    final context = CacheContext.of(workspace);
+    final lease =
+        (await ref.read(preparedSnapshotStoreProvider).check(context)).snapshot;
+    if (lease == null) return;
+    final customers = offlineCustomersOf(
+      await ref.read(customersRepositoryProvider).load(),
+    );
+    await ref.read(workspaceCacheStoreProvider).write(
+      context,
+      offlineCustomersResource,
+      [for (final c in customers) c.toJson()],
+      expiresAt: lease.leaseExpiresAt,
+    );
+    ref.invalidate(offlineCustomersProvider);
+  } catch (_) {
+    // Offline or refused: keep what is saved.
+  }
+}
+
+/// Whether preparing this phone is what stands between the user and an
+/// offline draft: the grant and a concrete branch are already there.
+bool _canPrepare(WidgetRef ref) {
+  final branch = ref.watch(currentWorkspaceProvider)?.branchHeader;
+  return branch != null &&
+      branch != 'all' &&
+      (ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ??
+          false);
+}
+
+/// The route of the queue's own "Prepare for offline" action (OFF-1).
+const _preparePath = '/more/offline-queue/prepare';
+
+/// Why the queue's other actions wait until this phone is prepared.
+const _prepareFirst = 'Prepare this phone first.';
+
+/// More → Offline Queue (OFF-2 lists, OFF-3 syncs): the phone's offline
+/// state in one card with its one action, the capture and sync actions
+/// under it, and this workspace's offline drafts, each "Draft – not issued".
+class OfflineQueueScreen extends ConsumerStatefulWidget {
+  const OfflineQueueScreen(this.destination, {super.key});
+
+  final Destination destination;
+
+  @override
+  ConsumerState<OfflineQueueScreen> createState() => _OfflineQueueScreenState();
+}
+
+class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(offlineCustomersRefreshProvider.future);
+      // OFF-3: sync on open (foreground only).
+      if (mounted) await _sync();
+    });
+  }
+
+  Future<void> _sync() async {
+    await ref.read(offlineSyncProvider.notifier).run();
+    if (mounted) ref.invalidate(offlineDraftsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const StateView(ViewState.loading);
+    if (!widget.destination.visible(access)) {
+      return const StateView(ViewState.denied);
+    }
+    // A new lease (OFF-1 prepared while this page sits below it) saves the
+    // customers again.
+    ref.listen(offlineLeaseProvider, (previous, next) {
+      final before = previous?.value?.snapshot?.revision;
+      final now = next.value?.snapshot?.revision;
+      if (now != null && now != before) {
+        ref.invalidate(offlineCustomersRefreshProvider);
+        ref.read(offlineCustomersRefreshProvider.future);
+      }
+    });
+    final theme = Theme.of(context);
+    final lease = ref.watch(offlineLeaseProvider);
+    final ready = ref.watch(offlineCaptureReadyProvider);
+    final canPrepare = _canPrepare(ref);
+    final unprepared = canPrepare && !lease.isLoading && !ready;
+    final drafts = ref.watch(offlineDraftsProvider);
+    final sync = ref.watch(offlineSyncProvider);
+    final pending =
+        drafts.value
+            ?.where(
+              (d) => const {
+                'captured',
+                'pending',
+                'unconfirmed',
+              }.contains(d.status),
+            )
+            .length ??
+        0;
+
+    // Each action's availability, decided as on every destination: the
+    // grant, the resume check (WSP-4) and setup readiness (WSP-3).
+    final revalidation = ref.watch(resumeRevalidationProvider);
+    final issues = widget.destination.actions.any(
+      (action) =>
+          issuingCapabilities.contains(action.capability) &&
+          access.can(action.capability),
+    );
+    final readiness = issues
+        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        : IssueReadiness.notApplicable;
+    final shown = [
+      for (final action in widget.destination.actions.where((a) => !a.overflow))
+        if (actionAvailability(
+              access,
+              action.capability,
+              revalidation: revalidation,
+              readiness: readiness,
+            )
+            case final availability
+            when availability != ActionAvailability.hidden)
+          (action, availability),
+    ];
+    final prepare = shown.where((e) => e.$1.route == _preparePath).firstOrNull;
+    final others = shown.where((e) => e.$1.route != _preparePath).toList();
+    // An unprepared phone can always open the preparation; the other
+    // actions wait for it (UX-013).
+    final prepareEnabled =
+        prepare != null &&
+        (unprepared || prepare.$2 == ActionAvailability.enabled);
+    // Every reason an action is disabled, each said once.
+    final reasons = <String>{
+      if (prepare != null && !prepareEnabled) ?disabledReason(prepare.$2),
+      for (final (_, availability) in others)
+        ?(disabledReason(availability) ?? (unprepared ? _prepareFirst : null)),
+    };
+
+    void open(GatedActionSpec action) {
+      final route = action.route;
+      if (route != null) {
+        context.push(route);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('${action.label} is not available yet.'),
+        ),
+      );
+    }
+
+    final expires = lease.value?.snapshot?.leaseExpiresAt;
+    final (
+      IconData icon,
+      String title,
+      OfflineTone tone,
+      String? line,
+    ) = lease.isLoading
+        ? (
+            Icons.hourglass_empty,
+            'Checking this phone…',
+            OfflineTone.neutral,
+            null,
+          )
+        : ready
+        ? (
+            Icons.cloud_done_outlined,
+            'Ready for offline',
+            OfflineTone.ready,
+            expires == null
+                ? 'Drafts can be captured without a connection.'
+                : 'Until ${formatManilaInstant(expires)}, Philippine time.',
+          )
+        : lease.value?.expired == true
+        ? (
+            Icons.timer_off_outlined,
+            'Offline preparation ended',
+            OfflineTone.caution,
+            'Prepare again while online to capture drafts offline.',
+          )
+        : canPrepare
+        ? (
+            Icons.cloud_off_outlined,
+            'Not prepared for offline',
+            OfflineTone.neutral,
+            'This phone isn’t prepared for offline yet.',
+          )
+        : (
+            Icons.cloud_off_outlined,
+            'Offline capture is off',
+            OfflineTone.neutral,
+            'New drafts can’t be captured offline in this workspace. Drafts '
+                'already on this phone stay listed.',
+          );
+
+    Widget? prepareButton;
+    if (prepare != null) {
+      final label = Text(prepare.$1.label);
+      final iconOf = Icon(prepare.$1.icon);
+      final onPressed = prepareEnabled ? () => open(prepare.$1) : null;
+      const size = Size(48, AppSizes.controlSmall);
+      // Filled while it is what the phone needs; quiet once prepared.
+      prepareButton = ready
+          ? FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(minimumSize: size),
+              onPressed: onPressed,
+              icon: iconOf,
+              label: label,
+            )
+          : FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: size),
+              onPressed: onPressed,
+              icon: iconOf,
+              label: label,
+            );
+    }
+
+    return ListView(
+      padding: AppLayout.scrollPadding(
+        context,
+        const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      ),
+      children: [
+        OfflineStatusCard(
+          icon: icon,
+          title: title,
+          tone: tone,
+          lines: [?line],
+          live: true,
+          action: prepareButton,
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              QuickActionRow(
+                actions: [
+                  for (final (action, availability) in others)
+                    QuickAction(
+                      icon: action.icon,
+                      label: action.label,
+                      primary: true,
+                      onPressed:
+                          availability == ActionAvailability.enabled &&
+                              !unprepared
+                          ? () => open(action)
+                          : null,
+                    ),
+                  QuickAction(
+                    icon: Icons.sync,
+                    label: sync.running
+                        ? 'Syncing…'
+                        : pending == 0
+                        ? 'Nothing to sync'
+                        : 'Sync now ($pending)',
+                    onPressed: sync.running || pending == 0 ? null : _sync,
+                  ),
+                ],
+              ),
+              for (final reason in reasons) ...[
+                const SizedBox(height: AppSpacing.s12),
+                Text(reason, style: AppTypography.helper(theme)),
+              ],
+              if (sync.lastRun case final run? when run.sent > 0) ...[
+                const SizedBox(height: AppSpacing.s12),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Last sync: ${run.synced} synced, ${run.failed} '
+                    'failed, ${run.unconfirmed} unconfirmed.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s24),
+        const OfflineSectionTitle('Offline drafts'),
+        drafts.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (_, _) => const OfflineNote(
+            'The offline drafts could not be read on this phone.',
+            icon: Icons.error_outline,
+          ),
+          data: (list) => list.isEmpty
+              ? const AppEmptyState(
+                  kind: EmptyKind.noData,
+                  icon: Icons.edit_note,
+                  // UIUX-P4 (P4): what this is, then what to do next.
+                  title: 'Nothing waiting to sync',
+                  message: 'No offline drafts for this workspace.',
+                )
+              : OfflineChunkedCard<OfflineDraft>(
+                  items: list,
+                  rowBuilder: (draft) => OfflineDraftTile(draft: draft),
+                ),
+        ),
+        // What the list is, under it (UIUX-P5 rule 1).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s4,
+            AppSpacing.s12,
+            AppSpacing.s4,
+            0,
+          ),
+          child: Text(
+            'Drafts captured offline wait here. They are drafts only: '
+            'nothing is issued on this phone. Syncing sends each one '
+            'once, in capture order; each becomes a server draft to '
+            'review and post online.',
+            style: AppTypography.helper(theme),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// How each offline draft status reads (OFF-3 AC5): its own words, always a
+/// draft. Never "issued" (P12).
+String offlineStatusLabel(String status) => switch (status) {
+  'captured' || 'pending' => 'Waiting to sync',
+  'syncing' => 'Syncing',
+  'synced' => 'Synced: server draft',
+  'failed' => 'Failed',
+  'unconfirmed' => 'Unconfirmed',
+  'discarded' => 'Discarded',
+  _ => 'Unknown state',
+};
+
+/// The status as the row's pill: one word and its icon (UIUX-P5). The full
+/// words stay in what a screen reader hears ([offlineStatusLabel]).
+(String, StatusTone) offlineStatusPill(String status) => switch (status) {
+  'captured' => ('Captured', StatusTone.neutral),
+  'pending' => ('Waiting', StatusTone.outlined),
+  'syncing' => ('Syncing', StatusTone.outlined),
+  'synced' => ('Synced', StatusTone.strong),
+  'failed' => ('Failed', StatusTone.danger),
+  'unconfirmed' => ('Unconfirmed', StatusTone.outlined),
+  'discarded' => ('Discarded', StatusTone.neutral),
+  _ => ('Unknown', StatusTone.neutral),
+};
+
+/// One offline draft as a flat row: its OFF reference, the customer saved
+/// on this phone, the capture time (device time, Philippine) and line
+/// count, its sync state as a pill and the permanent "Draft – not issued"
+/// tag (OFF-2 AC4, OFF-3). A synced draft shows its server record and
+/// reference and opens its server draft for review; a failed one keeps its
+/// reason and can be edited as a new draft. Never an official number, and
+/// no amount: nothing is priced or summed on this phone.
+class OfflineDraftTile extends ConsumerWidget {
+  const OfflineDraftTile({super.key, required this.draft});
+
+  final OfflineDraft draft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final payload = jsonDecode(draft.payloadJson);
+    final lines = payload is Map && payload['lineItems'] is List
+        ? (payload['lineItems'] as List).length
+        : 0;
+    final customerId = payload is Map ? payload['customerId'] : null;
+    final customer = ref
+        .watch(offlineCustomersProvider)
+        .value
+        ?.where((c) => c.id == customerId)
+        .firstOrNull
+        ?.name;
+    final captured = formatManilaInstant(draft.capturedAt);
+    final state = offlineStatusLabel(draft.status);
+    final synced = draft.status == 'synced' && draft.serverRecordId != null;
+    final mapping = synced
+        ? ' #${draft.serverRecordId}, reference ${draft.serverSerial ?? '—'}'
+        : '';
+    final error = draft.lastError;
+    final summary =
+        '$draftNotIssued. ${draft.offReference}. $state$mapping. Captured '
+        '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
+        '${error == null ? '' : ' $error'}';
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final (word, tone) = offlineStatusPill(draft.status);
+    final pill = StatusPill(word, tone: tone);
+    final indent = stacked ? 0.0 : AppSizes.avatar + AppSpacing.s12;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                draft.offReference,
+                style: AppTypography.rowTitle(
+                  theme,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+            if (!stacked) ...[const SizedBox(width: AppSpacing.s12), pill],
+          ],
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          '${customer == null ? '' : '$customer · '}Captured $captured '
+          '(device time) · $lines ${lines == 1 ? 'line' : 'lines'}',
+          style: AppTypography.helper(theme),
+        ),
+        if (synced) ...[
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            'Server draft #${draft.serverRecordId} · reference '
+            '${draft.serverSerial ?? '—'}',
+            style: AppTypography.helper(theme),
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: AppSpacing.s4),
+          Text(error, style: theme.textTheme.bodyMedium),
+        ],
+        const SizedBox(height: AppSpacing.s8),
+        Wrap(
+          spacing: AppSpacing.s8,
+          runSpacing: AppSpacing.s8,
+          children: [
+            if (stacked) pill,
+            const StatusPill(draftNotIssued, tone: StatusTone.tag),
+          ],
+        ),
+      ],
+    );
+    Widget action(String label, IconData icon, VoidCallback onPressed) =>
+        Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: indent,
+            top: AppSpacing.s12,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, AppSizes.controlSmall),
+              ),
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: Text(label),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            container: true,
+            label: summary,
+            excludeSemantics: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!stacked) ...[
+                  AppAvatar(
+                    icon: switch (draft.status) {
+                      'synced' => Icons.cloud_done_outlined,
+                      'failed' => Icons.error_outline,
+                      'unconfirmed' => Icons.help_outline,
+                      'syncing' => Icons.sync,
+                      _ => Icons.edit_note,
+                    },
+                  ),
+                  const SizedBox(width: AppSpacing.s12),
+                ],
+                Expanded(child: details),
+              ],
+            ),
+          ),
+          if (synced)
+            // The server draft's detail (INV-2, owner decision): its
+            // INV-8 entry says whether it can be edited and posted
+            // here; offline drafts are posted on the web for now.
+            action(
+              'Review draft',
+              Icons.rate_review_outlined,
+              () => context.push('/invoices/${draft.serverRecordId}'),
+            ),
+          if (draft.status == 'failed')
+            // A new operation (new UUID and reference); this one stays
+            // recorded as failed (AC5).
+            action(
+              'Edit as new draft',
+              Icons.edit_outlined,
+              () => context.push(
+                '/more/offline-queue/new',
+                extra: draft.payloadJson,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Captures one draft offline (OFF-2, M24, F6): the cached customer and
+/// typed lines, saved to the encrypted `offline_draft` table with its
+/// operation UUID and OFF reference before anything is confirmed. No network
+/// is used.
+class OfflineDraftScreen extends ConsumerStatefulWidget {
+  const OfflineDraftScreen({super.key, this.prefill});
+
+  /// A failed draft's stored payload, to edit as a new draft (OFF-3 AC5).
+  final String? prefill;
+
+  @override
+  ConsumerState<OfflineDraftScreen> createState() => _OfflineDraftScreenState();
+}
+
+class _LineFields {
+  final description = TextEditingController();
+  final quantity = TextEditingController(text: '1');
+  final unitPrice = TextEditingController();
+
+  OfflineLine get line => OfflineLine(
+    description: description.text,
+    quantity: quantity.text,
+    unitPrice: unitPrice.text,
+  );
+
+  void dispose() {
+    description.dispose();
+    quantity.dispose();
+    unitPrice.dispose();
+  }
+}
+
+class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
+  final _lines = <_LineFields>[];
+  int? _customerId;
+
+  @override
+  void initState() {
+    super.initState();
+    final payload = widget.prefill == null ? null : jsonDecode(widget.prefill!);
+    if (payload is Map) {
+      final customer = payload['customerId'];
+      if (customer is int) _customerId = _initialCustomer = customer;
+      for (final line in payload['lineItems'] as List? ?? const []) {
+        if (line is! Map) continue;
+        final fields = _LineFields();
+        fields.description.text = '${line['description'] ?? ''}';
+        fields.quantity.text = '${line['quantity'] ?? ''}';
+        fields.unitPrice.text = '${line['unitPrice'] ?? ''}';
+        _lines.add(fields);
+      }
+    }
+    if (_lines.isEmpty) _lines.add(_LineFields());
+    _initial = _entered;
+  }
+
+  /// What was on the form when it opened, to know whether leaving loses
+  /// input (U2).
+  late final String _initial;
+  int? _initialCustomer;
+  final _scroll = ScrollController();
+
+  String get _entered => jsonEncode([
+    for (final l in _lines)
+      [l.description.text, l.quantity.text, l.unitPrice.text],
+  ]);
+
+  bool get _dirty =>
+      _saved == null &&
+      (_entered != _initial || _customerId != _initialCustomer);
+
+  void _refuse(OfflineDraftProblem problem) {
+    setState(() {
+      _saving = false;
+      _problem = problem;
+    });
+    // The banner is at the top of the form.
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: AppMotion.of(context, AppMotion.durationStandard),
+        curve: AppMotion.enterCurve,
+      );
+    }
+  }
+
+  OfflineDraftProblem? _problem;
+  bool _saving = false;
+  OfflineDraft? _saved;
+
+  @override
+  void dispose() {
+    for (final line in _lines) {
+      line.dispose();
+    }
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(List<OfflineCustomer> customers) async {
+    if (_saving) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final access = ref.read(accessProvider).value;
+    // AC5: refused locally without the key, or without a live lease for
+    // exactly this user, company and branch.
+    if (workspace == null ||
+        access == null ||
+        !access.can(Capability.invoiceDraftWrite) ||
+        !ref.read(offlineCaptureReadyProvider)) {
+      _refuse(OfflineDraftProblem.notReady);
+      return;
+    }
+    if (customers.isEmpty) {
+      _refuse(OfflineDraftProblem.noCustomers);
+      return;
+    }
+    final customer = _customerId ?? customers.first.id;
+    final lines = [for (final l in _lines) l.line];
+    if (lines.any((l) => !l.valid)) {
+      _refuse(OfflineDraftProblem.lines);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
+    final context = CacheContext.of(workspace);
+    final store = ref.read(offlineDraftStoreProvider);
+    try {
+      if (await store.unsynced(context) >= maxUnsyncedDrafts) {
+        if (mounted) _refuse(OfflineDraftProblem.tooMany);
+        return;
+      }
+      final capturedAt = DateTime.now().toUtc();
+      final createdAt = canonicalInstant(capturedAt);
+      final uuid = newOperationUuid();
+      final payload = offlinePayload(
+        companyId: workspace.companyId,
+        branchId: workspace.branchId!,
+        customerId: customer,
+        capturedAt: capturedAt,
+        lines: lines,
+      );
+      final json = canonicalJson(payload);
+      if (utf8.encode(json).length > maxPayloadBytes) {
+        if (mounted) _refuse(OfflineDraftProblem.tooLarge);
+        return;
+      }
+      final saved = await store.capture(
+        context,
+        operationUuid: uuid,
+        offReference: formatOfflineReference(createdAt, uuid),
+        capturedAt: DateTime.parse(createdAt),
+        payloadJson: json,
+      );
+      if (!mounted) return;
+      ref.invalidate(offlineDraftsProvider);
+      setState(() {
+        _saving = false;
+        _saved = saved;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _refuse(OfflineDraftProblem.notReady);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ready = ref.watch(offlineCaptureReadyProvider);
+    final lease = ref.watch(offlineLeaseProvider);
+    final customers = ref.watch(offlineCustomersProvider).value ?? const [];
+    final saved = _saved;
+    if (saved != null) {
+      return ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        ),
+        children: [
+          const OfflineStatusCard(
+            icon: Icons.check_circle_outline,
+            tone: OfflineTone.ready,
+            title: 'Saved offline',
+            live: true,
+            lines: [
+              'It is saved on this phone only. It will be sent when you sync '
+                  'online, and reviewed and posted online. No invoice number '
+                  'is given here.',
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          GroupedListCard(children: [OfflineDraftTile(draft: saved)]),
+          const SizedBox(height: AppSpacing.s24),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.control),
+            ),
+            onPressed: () => context.canPop()
+                ? context.pop()
+                : context.go('/more/offline-queue'),
+            child: const Text('Back to Offline Queue'),
+          ),
+        ],
+      );
+    }
+    if (lease.isLoading) return const StateView(ViewState.loading);
+    if (!ready) {
+      const off =
+          'Offline capture is off: prepare this phone for this workspace '
+          'while online first (More → Offline Queue → Prepare for offline).';
+      // A missing grant or "All branches" is a real refusal; otherwise the
+      // phone only needs preparing (UX-013).
+      if (!_canPrepare(ref)) {
+        return const StateView(ViewState.denied, message: off);
+      }
+      // At the top of the screen with the page's margins, like every
+      // other state (UIUX-P5): not a card floating in the middle.
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SingleChildScrollView(
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          ),
+          child: AppEmptyState(
+            kind: EmptyKind.noData,
+            icon: Icons.install_mobile,
+            title: 'Prepare this phone first',
+            message: off,
+            actionLabel: 'Prepare for offline',
+            onAction: () => context.push('/more/offline-queue/prepare'),
+          ),
+        ),
+      );
+    }
+    final selected = _customerId ?? customers.firstOrNull?.id;
+    final problem = _problem;
+    void edited(String _) => setState(() {});
+    const amount = TextInputType.numberWithOptions(decimal: true);
+    // One line: its number, what was sold, then quantity and price side by
+    // side, as a flat row of the Lines group.
+    Widget lineRow(int index, _LineFields fields) => Padding(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Line ${index + 1}',
+              style: AppTypography.groupLabel(theme),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          TextField(
+            controller: fields.description,
+            onChanged: edited,
+            decoration: InputDecoration(
+              labelText: 'Description, line ${index + 1}',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: fields.quantity,
+                  onChanged: edited,
+                  keyboardType: amount,
+                  decoration: InputDecoration(
+                    labelText: 'Quantity, line ${index + 1}',
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              Expanded(
+                child: TextField(
+                  controller: fields.unitPrice,
+                  onChanged: edited,
+                  keyboardType: amount,
+                  decoration: InputDecoration(
+                    labelText: 'Unit price, line ${index + 1}',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final sections = <Widget>[
+      if (problem != null) ...[
+        FormErrorBanner(message: problem.message),
+        const SizedBox(height: AppSpacing.s16),
+      ],
+      ShellHeading(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+          child: Semantics(
+            header: true,
+            child: Text('New offline draft', style: theme.textTheme.titleLarge),
+          ),
+        ),
+      ),
+      // Always in view at the top: what this form makes (P12).
+      const OfflineNote(
+        'Saved on this phone without a connection; prices and taxes are '
+        'checked when it is reviewed online.',
+        title: 'Offline draft – not issued',
+        icon: Icons.cloud_off_outlined,
+      ),
+      const SizedBox(height: AppSpacing.s16),
+      const OfflineSectionTitle('Customer'),
+      if (customers.isEmpty)
+        OfflineNote(OfflineDraftProblem.noCustomers.message)
+      else
+        DropdownButtonFormField<int>(
+          isExpanded: true,
+          initialValue: selected,
+          decoration: const InputDecoration(labelText: 'Customer'),
+          items: [
+            for (final c in customers)
+              DropdownMenuItem(
+                value: c.id,
+                child: Text(c.walkIn ? '${c.name} (walk-in)' : c.name),
+              ),
+          ],
+          onChanged: (id) => setState(() => _customerId = id),
+        ),
+      const SizedBox(height: AppSpacing.s16),
+      const OfflineSectionTitle('Lines'),
+      GroupedListCard(
+        children: [
+          for (final (index, fields) in _lines.indexed) lineRow(index, fields),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s8,
+              vertical: AppSpacing.s4,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, AppSizes.controlSmall),
+                ),
+                onPressed: () => setState(() => _lines.add(_LineFields())),
+                icon: const Icon(Icons.add),
+                label: const Text('Add line'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ];
+    return UnsavedChangesGuard(
+      dirty: _dirty,
+      formName: 'offline draft',
+      child: ActionFooterLayout(
+        actions: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.control),
+            ),
+            onPressed: _saving ? null : () => _save(customers),
+            icon: _saving
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(_saving ? 'Saving…' : 'Save offline draft'),
+          ),
+        ],
+        builder: (context, inline) => ListView(
+          controller: _scroll,
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [...sections, ...inline],
+        ),
+      ),
+    );
+  }
+}

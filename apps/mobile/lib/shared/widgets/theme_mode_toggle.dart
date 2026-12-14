@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
 
 /// A simple switch widget for toggling between light and dark mode.
 ///
@@ -25,7 +26,7 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.light_mode,
             size: 18,
             color: !isDark
-                ? Theme.of(context).colorScheme.primary
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
                 : Theme.of(
                     context,
                   ).colorScheme.onSurface.withValues(alpha: 0.5),
@@ -46,7 +47,7 @@ class ThemeModeSwitch extends ConsumerWidget {
             Icons.dark_mode,
             size: 18,
             color: isDark
-                ? Theme.of(context).colorScheme.primary
+                ? BrandColors.accentInk(Theme.of(context).colorScheme)
                 : Theme.of(
                     context,
                   ).colorScheme.onSurface.withValues(alpha: 0.5),
@@ -64,16 +65,15 @@ class ThemeModeSwitch extends ConsumerWidget {
   }
 }
 
-/// An icon button that cycles through theme modes: System -> Light -> Dark -> System.
+/// An icon button that switches between light and dark, nothing else.
 ///
-/// The icon changes to reflect the current mode:
-/// - System: brightness_auto
-/// - Light: light_mode
-/// - Dark: dark_mode
+/// Until it is first tapped the app follows the phone's setting; the icon
+/// and label always say the look on screen now (a sun for light, a moon
+/// for dark), and a tap changes to the other.
 class ThemeModeIconButton extends ConsumerWidget {
   const ThemeModeIconButton({super.key, this.size, this.showTooltip = true});
 
-  /// The size of the icon. Defaults to 24.0.
+  /// The size of the icon. Defaults to 22.
   final double? size;
 
   /// Whether to show a tooltip with the current mode name.
@@ -82,38 +82,37 @@ class ThemeModeIconButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
-    final displayName = ref.watch(themeModeDisplayNameProvider);
+    final dark = switch (themeMode) {
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      ThemeMode.light => false,
+      ThemeMode.dark => true,
+    };
+    final displayName = dark ? 'Dark' : 'Light';
+    final icon = dark ? Icons.dark_mode : Icons.light_mode;
+    final nextMode = dark ? ThemeMode.light : ThemeMode.dark;
 
-    final IconData icon;
-    final ThemeMode nextMode;
-
-    switch (themeMode) {
-      case ThemeMode.system:
-        icon = Icons.brightness_auto;
-        nextMode = ThemeMode.light;
-      case ThemeMode.light:
-        icon = Icons.light_mode;
-        nextMode = ThemeMode.dark;
-      case ThemeMode.dark:
-        icon = Icons.dark_mode;
-        nextMode = ThemeMode.system;
-    }
-
+    // REL-2: the label sits on the button's own semantics node (TalkBack and
+    // VoiceOver read it); a wrapping Tooltip widget does not label it.
+    final label = 'Theme: $displayName. Tap to change';
+    // UIUX-P5: a round tonal button, 44 dp inside a 48 dp target.
+    final colors = Theme.of(context).colorScheme;
     final button = IconButton(
-      icon: Icon(icon, size: size),
+      icon: Icon(icon, size: size ?? 22),
+      style: ButtonStyle(
+        backgroundColor: WidgetStatePropertyAll(colors.surfaceContainerHigh),
+        foregroundColor: WidgetStatePropertyAll(colors.onSurface),
+        fixedSize: const WidgetStatePropertyAll(Size.square(44)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+      ),
+      tooltip: showTooltip ? label : null,
       onPressed: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(nextMode);
       },
     );
 
-    if (showTooltip) {
-      return Tooltip(
-        message: 'Theme: $displayName\nTap to change',
-        child: button,
-      );
-    }
-
-    return button;
+    return showTooltip ? button : Semantics(label: label, child: button);
   }
 }
 
@@ -315,49 +314,55 @@ class ThemeModeListTile extends ConsumerWidget {
     ThemeMode currentMode,
   ) {
     showModalBottomSheet<void>(
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
       context: context,
       builder: (BuildContext context) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Select Theme Mode',
-                  style: Theme.of(context).textTheme.titleLarge,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'Select Theme Mode',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              ),
-              const Divider(height: 0.5, thickness: 0.5),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.system,
-                'System',
-                'Follow device settings',
-                Icons.brightness_auto,
-                currentMode == ThemeMode.system,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.light,
-                'Light',
-                'Always use light theme',
-                Icons.light_mode,
-                currentMode == ThemeMode.light,
-              ),
-              _buildOption(
-                context,
-                ref,
-                ThemeMode.dark,
-                'Dark',
-                'Always use dark theme',
-                Icons.dark_mode,
-                currentMode == ThemeMode.dark,
-              ),
-              const SizedBox(height: 8),
-            ],
+                const Divider(height: 0.5, thickness: 0.5),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.system,
+                  'System',
+                  'Follow device settings',
+                  Icons.brightness_auto,
+                  currentMode == ThemeMode.system,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.light,
+                  'Light',
+                  'Always use light theme',
+                  Icons.light_mode,
+                  currentMode == ThemeMode.light,
+                ),
+                _buildOption(
+                  context,
+                  ref,
+                  ThemeMode.dark,
+                  'Dark',
+                  'Always use dark theme',
+                  Icons.dark_mode,
+                  currentMode == ThemeMode.dark,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
@@ -376,7 +381,10 @@ class ThemeModeListTile extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
-      leading: Icon(icon, color: isSelected ? colorScheme.primary : null),
+      leading: Icon(
+        icon,
+        color: isSelected ? BrandColors.accentInk(colorScheme) : null,
+      ),
       title: Text(
         title,
         style: TextStyle(
@@ -385,7 +393,7 @@ class ThemeModeListTile extends ConsumerWidget {
       ),
       subtitle: Text(subtitle),
       trailing: isSelected
-          ? Icon(Icons.check_circle, color: colorScheme.primary)
+          ? Icon(Icons.check_circle, color: BrandColors.accentInk(colorScheme))
           : null,
       onTap: () {
         ref.read(themeControllerProvider.notifier).setThemeMode(mode);

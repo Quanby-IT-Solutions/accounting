@@ -70,6 +70,8 @@ function controllerFixture(recordPrint) {
 			if (name === "@/common/qlegal/qlegal-access")
 				return { QlegalAccess: decorator, QlegalActor: decorator }
 			if (name === "@/common/security/require-any-page") return { RequireAnyPage: decorator }
+			// mobile-app (DLV-1 to DLV-3): the controller marks its audited refusals.
+			if (name === "@/common/security/audit-page-denial") return { AuditPageDenial: decorator }
 			if (name === "@/config/api-versions.config")
 				return { v1: { salesInvoices: new Proxy({}, { get: (_, key) => key }) } }
 			if (name.startsWith("./")) return new Proxy({}, { get: () => class {} })

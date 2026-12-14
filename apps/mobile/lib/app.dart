@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/app_info/update_required.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
 
@@ -18,12 +20,17 @@ class App extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'Quanby E-Invoicing',
+      title: 'invoices.ph',
       debugShowCheckedModeBanner: false,
       themeMode: mode,
       theme: light,
       darkTheme: dark,
       routerConfig: router,
+      // Session and workspace are checked again on resume (WSP-4). A build
+      // below the server's minimum sees only the update screen (REL-8).
+      builder: (context, child) => UpdateRequiredGate(
+        child: ResumeRevalidationScope(child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

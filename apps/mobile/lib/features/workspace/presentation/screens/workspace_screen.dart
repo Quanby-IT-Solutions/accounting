@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
+import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
 /// Fixed text for a failed workspace load. Never a server message (P14).
 String workspaceErrorMessage(Object? error) => switch (error) {
@@ -20,6 +27,11 @@ const _rejectedNotice =
 /// Company and branch selection (MOB-2). Shown after sign-in until a
 /// workspace is resolved, after a switch, and after the server refuses the
 /// workspace.
+///
+/// UIUX-P5 (the workspace pickers of Slack, Notion and Revolut): the
+/// heading names the job, the company is a row with its avatar, branches
+/// are large rows in one hairline group, "All branches" stands apart under
+/// "Reporting", and Continue is pinned at the bottom.
 class WorkspaceScreen extends ConsumerWidget {
   const WorkspaceScreen({super.key});
 
@@ -34,7 +46,7 @@ class WorkspaceScreen extends ConsumerWidget {
       body = _Message(
         title: 'Workspace not loaded',
         message: workspaceErrorMessage(state.error),
-        action: FilledButton(
+        action: AppButton(
           onPressed: controller.retry,
           child: const Text('Retry'),
         ),
@@ -54,13 +66,14 @@ class WorkspaceScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Choose workspace'),
+      appBar: authBar(
         actions: [
           TextButton(
-            onPressed: () => ref.read(authStateProvider.notifier).signOut(),
+            style: authLinkStyle,
+            onPressed: () => signOutWithDraftCheck(context, ref),
             child: const Text('Sign out'),
           ),
+          const SizedBox(width: AppSpacing.s8),
         ],
       ),
       body: SafeArea(child: body),
@@ -68,6 +81,14 @@ class WorkspaceScreen extends ConsumerWidget {
   }
 }
 
+const _pagePadding = EdgeInsets.fromLTRB(
+  AppSpacing.s24,
+  AppSpacing.s8,
+  AppSpacing.s24,
+  AppSpacing.s24,
+);
+
+/// A load that failed: a neutral icon tile, what happened, one action.
 class _Message extends StatelessWidget {
   const _Message({
     required this.title,
@@ -82,28 +103,57 @@ class _Message extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            action,
-          ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.s24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: authMaxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Icon(
+                      Icons.cloud_off_outlined,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              Text(
+                title,
+                style: AppTypography.subScreenTitle(theme),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s24),
+              action,
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
+/// Why the chooser is back: an icon and words on the caution wash.
 class _Notice extends StatelessWidget {
   const _Notice(this.text);
 
@@ -111,41 +161,125 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      color: colors.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Text(text, style: TextStyle(color: colors.onErrorContainer)),
+    final theme = Theme.of(context);
+    final (fill, ink) = BrandColors.status(
+      theme.colorScheme,
+      StatusHue.caution,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s24),
+      child: Semantics(
+        container: true,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.s12),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: AppRadii.mediumRadius,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Icon(Icons.info_outline, size: 20, color: ink),
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _CompanyList extends ConsumerWidget {
+/// Above this many companies the list gets a search field.
+const workspaceSearchThreshold = 8;
+
+class _CompanyList extends ConsumerStatefulWidget {
   const _CompanyList({required this.step});
 
   final ChooseCompany step;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CompanyList> createState() => _CompanyListState();
+}
+
+class _CompanyListState extends ConsumerState<_CompanyList> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final step = widget.step;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final searchable = step.companies.length > workspaceSearchThreshold;
+    final query = searchable ? _query.trim().toLowerCase() : '';
+    final companies = [
+      for (final company in step.companies)
+        if (company.displayName.toLowerCase().contains(query)) company,
+    ];
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: _pagePadding,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
+        const AuthHeading(
+          'Choose workspace',
+          subtitle: 'Pick the company you’re working for.',
+        ),
+        const SizedBox(height: AppSpacing.s24),
         if (step.rejected) const _Notice(_rejectedNotice),
-        Text('Seller company', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        for (final company in step.companies)
-          ListTile(
-            title: Text(company.displayName),
-            subtitle: company.isHome ? const Text('Your firm') : null,
-            trailing: company.id == step.currentCompanyId
-                ? const Icon(Icons.check)
-                : const Icon(Icons.chevron_right),
-            onTap: () => ref
-                .read(workspaceControllerProvider.notifier)
-                .chooseCompany(company.id),
+        if (searchable) ...[
+          TextField(
+            onChanged: (value) => setState(() => _query = value),
+            textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(
+              labelText: 'Search companies',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s16),
+        ],
+        const AppGroupLabel('Seller company'),
+        if (companies.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            child: Text(
+              'No companies match.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          GroupedListCard(
+            dividerIndent: 72,
+            children: [
+              for (final company in companies)
+                ListTile(
+                  minTileHeight: 64,
+                  leading: AppAvatar(name: company.displayName),
+                  title: Text(
+                    company.displayName,
+                    style: AppTypography.rowTitle(theme),
+                  ),
+                  subtitle: company.isHome ? const Text('Your firm') : null,
+                  selected: company.id == step.currentCompanyId,
+                  selectedColor: colors.onSurface,
+                  selectedTileColor: colors.surfaceContainer,
+                  trailing: company.id == step.currentCompanyId
+                      ? const Icon(Icons.check)
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => ref
+                      .read(workspaceControllerProvider.notifier)
+                      .chooseCompany(company.id),
+                ),
+            ],
           ),
       ],
     );
@@ -167,50 +301,36 @@ const _allBranches = -1;
 class _BranchListState extends ConsumerState<_BranchList> {
   late int? _selected = widget.step.preselected;
 
+  /// One large row: the radio, the name and its note, and a check on the
+  /// one that is selected (never colour alone).
+  Widget _option(int id, String title, String? subtitle) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selected = _selected == id;
+    return RadioListTile<int>(
+      value: id,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s8,
+        vertical: AppSpacing.s4,
+      ),
+      title: Text(title, style: AppTypography.rowTitle(theme)),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle, style: AppTypography.helper(theme)),
+      selected: selected,
+      activeColor: colors.onSurface,
+      secondary: selected ? Icon(Icons.check, color: colors.onSurface) : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final step = widget.step;
     final theme = Theme.of(context);
     final controller = ref.read(workspaceControllerProvider.notifier);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (step.rejected) const _Notice(_rejectedNotice),
-        Text(step.companyName, style: theme.textTheme.titleMedium),
-        if (step.canSwitchCompany)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: controller.switchWorkspace,
-              child: const Text('Choose another company'),
-            ),
-          ),
-        const SizedBox(height: 8),
-        Text('Branch', style: theme.textTheme.labelLarge),
-        RadioGroup<int>(
-          groupValue: _selected,
-          onChanged: (value) => setState(() => _selected = value),
-          child: Column(
-            children: [
-              for (final branch in step.directory.branches)
-                RadioListTile<int>(
-                  value: branch.id,
-                  title: Text(branch.label),
-                  subtitle: branch.isHeadOffice
-                      ? const Text('Head office')
-                      : null,
-                ),
-              if (step.offersAllBranches)
-                const RadioListTile<int>(
-                  value: _allBranches,
-                  title: Text('All branches'),
-                  subtitle: Text('Reports only. Invoices need one branch.'),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
+    return ActionFooterLayout(
+      actions: [
+        AppButton(
           onPressed: _selected == null
               ? null
               : () => controller.chooseBranch(
@@ -219,6 +339,86 @@ class _BranchListState extends ConsumerState<_BranchList> {
           child: const Text('Continue'),
         ),
       ],
+      builder: (context, inline) => ListView(
+        padding: _pagePadding,
+        children: [
+          const AuthHeading(
+            'Choose workspace',
+            subtitle: 'Pick the branch you’re working in.',
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          if (step.rejected) const _Notice(_rejectedNotice),
+          // The company, as who you are working for.
+          Row(
+            children: [
+              AppAvatar(name: step.companyName, size: 48),
+              const SizedBox(width: AppSpacing.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      step.companyName,
+                      style: AppTypography.rowTitle(theme),
+                    ),
+                    Text('Company', style: AppTypography.helper(theme)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (step.canSwitchCompany)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                style: authLinkStyle,
+                onPressed: controller.switchWorkspace,
+                child: const Text('Choose another company'),
+              ),
+            ),
+          const SizedBox(height: AppSpacing.s16),
+          RadioGroup<int>(
+            groupValue: _selected,
+            onChanged: (value) => setState(() => _selected = value),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (step.directory.branches.isNotEmpty) ...[
+                  const AppGroupLabel('Branch'),
+                  GroupedListCard(
+                    children: [
+                      for (final branch in step.directory.branches)
+                        _option(
+                          branch.id,
+                          branch.label,
+                          branch.isHeadOffice ? 'Head office' : null,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.s16),
+                ],
+                if (step.offersAllBranches) ...[
+                  // Apart from the branches: it reports, it cannot issue
+                  // (P04).
+                  const AppGroupLabel('Reporting'),
+                  GroupedListCard(
+                    children: [
+                      _option(
+                        _allBranches,
+                        'All branches',
+                        'Reports only. Invoices need one branch.',
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          ...inline,
+        ],
+      ),
     );
   }
 }

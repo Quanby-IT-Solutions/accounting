@@ -13,6 +13,7 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { z } from "zod"
 
 import { ClientWorkspacesService } from "./client-workspaces.service"
+import { WorkspaceSwitchDenials } from "./workspace-switch-denials"
 
 const identifier = z
 	.string()
@@ -28,7 +29,10 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 @Controller({ path: "client-workspaces", version: "1" })
 export class ClientWorkspacesController {
-	constructor(private readonly service: ClientWorkspacesService) {}
+	constructor(
+		private readonly service: ClientWorkspacesService,
+		private readonly denials: WorkspaceSwitchDenials = new WorkspaceSwitchDenials()
+	) {}
 	private caller(session: UserSession) {
 		if (!session?.user?.id || !session.session?.id)
 			throw new UnauthorizedException("An authenticated session is required.")
@@ -58,11 +62,14 @@ export class ClientWorkspacesController {
 	@Post("switch")
 	switch(@Session() session: UserSession, @Body() body: unknown) {
 		const caller = this.caller(session)
-		return this.service.switch(
-			caller.userId,
-			caller.sessionId,
-			parse(z.object({ companyId: identifier }).strict(), body).companyId
-		)
+		const companyId = parse(z.object({ companyId: identifier }).strict(), body).companyId
+		// A refusal is audited after the switch transaction rolls back (WSP-1).
+		return this.service
+			.switch(caller.userId, caller.sessionId, companyId)
+			.catch(async (error: unknown) => {
+				await this.denials.record(caller.userId, caller.sessionId, companyId, error)
+				throw error
+			})
 	}
 	@Get(":id/members")
 	members(@Session() session: UserSession, @Param("id") id: string) {

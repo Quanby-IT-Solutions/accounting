@@ -11,6 +11,7 @@ import { and, eq, gt } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
+import { ApplicantUserIdSchema } from "@repo/contracts/applicant-onboarding"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
@@ -20,10 +21,17 @@ import {
 	isPlatformAdministrator,
 	requireHomeActor,
 } from "./actor-policy"
+import {
+	AUDIT_PAGE_DENIAL,
+	recordPageDenial,
+	type PageDenialAudit,
+	type PageDenialReason,
+} from "./audit-page-denial"
 import { isBirMonitoringOfficerId, requireBirMonitoringAccess } from "./bir-monitoring-access"
 import { parseWorkspaceBranchHeader, resolveCompanyBranchScope } from "./company-branch-scope"
-import { assertActionPageAccess } from "./page-access"
+import { assertActionPageAccess, requirementApplies } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
+import { isSelfProfileChange } from "./self-profile"
 import { bindWorkspaceActor } from "./workspace-context"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
@@ -47,6 +55,30 @@ function isWorkspaceIdentity(value: unknown): value is string {
 	)
 }
 
+/** Better Auth's APIError for a session it refuses (status "UNAUTHORIZED", statusCode 401). */
+function isUnauthorizedAuthError(error: unknown): boolean {
+	if (!error || typeof error !== "object") return false
+	const { statusCode, status } = error as { statusCode?: unknown; status?: unknown }
+	return statusCode === 401 || status === "UNAUTHORIZED"
+}
+
+/**
+ * The request's session without renewing it. A session Better Auth refuses
+ * while projecting the workspace (suspended or locked account, missing user)
+ * is a 401, not an unexpected 500, so clients treat it as revocation (FND-3).
+ */
+async function readSession(headers: Record<string, string | string[] | undefined> | undefined) {
+	try {
+		return await getAuth().api.getSession({
+			headers: fromNodeHeaders(headers ?? {}),
+			query: { disableRefresh: true },
+		})
+	} catch (error) {
+		if (isUnauthorizedAuthError(error)) throw new UnauthorizedException("Your session has expired")
+		throw error
+	}
+}
+
 function isApplicantAction(method: string, path: string, userId: string) {
 	if (path === "/onboarding/application") return method === "GET" || method === "PUT"
 	if (path === "/onboarding/application/submit" || path === "/onboarding/application/documents")
@@ -67,7 +99,7 @@ function isOnboardingReviewAction(method: string, path: string) {
 	if (path === "/onboarding/review") return method === "GET"
 	const segments = path.split("/")
 	const [, module, route, userId, action, documentId] = segments
-	if (module !== "onboarding" || !userId || !APPLICANT_DOCUMENT_ID.test(userId)) return false
+	if (module !== "onboarding" || !ApplicantUserIdSchema.safeParse(userId).success) return false
 	if (route === "review") {
 		return (
 			(method === "GET" && segments.length === 4) ||
@@ -104,12 +136,7 @@ export class FreshActorGuard implements CanActivate {
 		const expectedUserId = request.headers?.["x-workspace-user-id"]
 		const hasWorkspaceBinding = expectedCompanyId !== undefined || expectedUserId !== undefined
 		const session =
-			request.session === undefined
-				? await getAuth().api.getSession({
-						headers: fromNodeHeaders(request.headers ?? {}),
-						query: { disableRefresh: true },
-					})
-				: request.session
+			request.session === undefined ? await readSession(request.headers) : request.session
 		// Authentication and explicit integration guards decide anonymous/optional access.
 		if (!session?.user?.id) {
 			if (isBirMonitoring)
@@ -134,7 +161,6 @@ export class FreshActorGuard implements CanActivate {
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
 		if (homeActor.onboardingRequired) {
 			if (
-				homeActor.emailVerified !== true ||
 				homeActor.mustChangePassword ||
 				homeActor.companyId !== null ||
 				hasWorkspaceBinding ||
@@ -190,8 +216,12 @@ export class FreshActorGuard implements CanActivate {
 			request.method === "POST" &&
 			(pathname === "/upload/single" || pathname === "/upload/multiple") &&
 			request.query?.folder === "signatures"
+		// ACC-5B: closing one's own login is not company accounting work.
+		const isOwnAccountDeletion =
+			request.method === "POST" && pathname === "/account-deletion-requests"
 		const isOwnAccountChange =
 			isPasswordChange ||
+			isOwnAccountDeletion ||
 			(request.method === "PATCH" && pathname === ownPath) ||
 			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
 			isOwnSignatureUpload
@@ -281,14 +311,44 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
+		const declaredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
+			REQUIRED_PAGE_ACCESS,
+			[context.getHandler(), context.getClass()]
+		)
+		// SET-9: a profile-only edit of the user's own account is not user administration.
+		const isOwnUserPatch = request.method === "PATCH" && pathname === ownPath
+		const isOwnProfileEdit = isOwnUserPatch && isSelfProfileChange(request.body)
+		const isUserAdministration = Boolean(
+			declaredPages && "userAdministration" in declaredPages && !isOwnProfileEdit
+		)
+		// An OCR scan needs an invoice entry page only for a sales invoice (INV-12).
+		const requiredPages =
+			declaredPages &&
+			("userAdministration" in declaredPages
+				? isUserAdministration
+				: requirementApplies(declaredPages, request))
+				? declaredPages
+				: undefined
+		// Opt-in (DSH-1, WSP-3): a marked endpoint's refusals are audited.
+		const audit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
+			context.getHandler(),
+			context.getClass(),
+		])
+		const auditRefusal = async (reason: PageDenialReason) => {
+			if (audit && requiredPages)
+				await recordPageDenial(actor, requiredPages, request, audit, reason)
+		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
-			!isOwnAccountChange &&
+			// SET-9: a viewer's own-account exemption covers profile fields only.
+			(!isOwnAccountChange || (isOwnUserPatch && !isOwnProfileEdit)) &&
 			!isNoticeAcknowledgement &&
 			!isWorkspaceManagement
-		)
+		) {
+			await auditRefusal("read_only_workspace")
 			throw new ForbiddenException("This client workspace is read-only")
+		}
 		if (
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!actor.isAdmin &&
@@ -298,6 +358,7 @@ export class FreshActorGuard implements CanActivate {
 			!isNoticeAcknowledgement &&
 			!isWorkspaceManagement
 		) {
+			await auditRefusal("read_only_company_access")
 			throw new ForbiddenException("This account has read-only company access")
 		}
 		if (
@@ -308,13 +369,22 @@ export class FreshActorGuard implements CanActivate {
 			pathname?.startsWith("/users") &&
 			!isOwnAccountChange
 		) {
+			await auditRefusal("administrator_required")
 			throw new ForbiddenException("Company administrator access is required for user management")
 		}
-		const requiredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
-			REQUIRED_PAGE_ACCESS,
-			[context.getHandler(), context.getClass()]
-		)
-		if (requiredPages) await assertActionPageAccess(actor, requiredPages, request)
+		if (requiredPages) {
+			try {
+				await assertActionPageAccess(actor, requiredPages, request)
+			} catch (error) {
+				if (error instanceof ForbiddenException) await auditRefusal("page_grant")
+				throw error
+			}
+		}
+		// SET-9: a page grant alone is not enough to administer staff accounts.
+		if (isUserAdministration && !actor.isAdmin && !isPlatformAdministrator(actor.id)) {
+			await auditRefusal("administrator_required")
+			throw new ForbiddenException("Company administrator access is required for user management")
+		}
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user
 		request.currentActor = actor

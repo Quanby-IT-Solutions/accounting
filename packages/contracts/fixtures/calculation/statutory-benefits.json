@@ -1,0 +1,450 @@
+{
+	"category": "statutory_benefits",
+	"label": "Verified statutory benefits",
+	"cases": [
+		{
+			"id": "senior-citizen-meal",
+			"title": "Senior citizen 20% on a classified VAT-inclusive item: VAT exempt, then 20% off",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"header": {
+						"beneficiaryIdType": "senior_citizen",
+						"beneficiaryIdNo": "SC-SYNTHETIC-0001",
+						"discountBeneficiaryName": "Synthetic Senior Buyer",
+						"discountBeneficiaryAddress": "1 Synthetic Street, Legazpi City",
+						"statutoryBenefitVerification": {
+							"identityVerified": true,
+							"personalUseVerified": true,
+							"evidenceReference": "Synthetic fixture: ID sighted",
+							"scPwd20DocumentsVerified": true
+						}
+					},
+					"lines": [
+						{
+							"description": "Synthetic meal",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12",
+							"product": "sc_pwd_20"
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "320.00",
+					"vatableAmount": "0.00",
+					"vatExemptAmount": "800.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "0.00",
+					"netAmount": "800.00",
+					"scPwdDiscount": "200.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "800.00",
+					"amountPaid": "800.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vat_exempt",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "1120.00",
+						"discountAmount": "320.00",
+						"vatAmount": "0.00",
+						"netAmount": "800.00",
+						"grossAmount": "1120.00"
+					}
+				],
+				"statutoryDiscountBreakdown": [
+					{
+						"lineNo": 1,
+						"policyCode": "sc_pwd_20",
+						"policyVersion": "2026-11-28",
+						"beneficiaryType": "senior_citizen",
+						"discountSource": "statutory",
+						"discountBasis": "net_of_vat",
+						"vatTreatment": "exempt",
+						"statutoryDiscountRate": "0.2",
+						"vatExemptionRate": "0.12",
+						"eligibleGrossAmount": "1120.00",
+						"lessVat": "120.00",
+						"amountNetOfVat": "1000.00",
+						"discountBase": "1000.00",
+						"discountAmount": "200.00",
+						"vatExemptionAmount": "120.00",
+						"outputVat": "0.00",
+						"netAmount": "800.00",
+						"vatExemptSales": "800.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "320.00",
+					"grandTotal": "800.00",
+					"outputVat": "0.00",
+					"scPwdDiscount": "200.00",
+					"subtotal": "1120.00",
+					"tenderedAmount": "800.00",
+					"totalAmountDue": "800.00",
+					"vatExemptSales": "800.00",
+					"vatableSales": "0.00",
+					"withholdingTax": "0.00",
+					"zeroRatedSales": "0.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱1,120.00",
+				"invoice.discountAmount": "₱320.00",
+				"invoice.vatableAmount": "₱0.00",
+				"invoice.vatExemptAmount": "₱800.00",
+				"invoice.zeroRatedAmount": "₱0.00",
+				"invoice.outputVatAmount": "₱0.00",
+				"invoice.netAmount": "₱800.00",
+				"invoice.scPwdDiscount": "₱200.00",
+				"invoice.withholdingTax": "₱0.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱800.00",
+				"invoice.amountPaid": "₱800.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱1,120.00",
+				"lines[0].discountAmount": "₱320.00",
+				"lines[0].vatAmount": "₱0.00",
+				"lines[0].netAmount": "₱800.00",
+				"lines[0].grossAmount": "₱1,120.00",
+				"statutoryDiscountBreakdown[0].eligibleGrossAmount": "₱1,120.00",
+				"statutoryDiscountBreakdown[0].lessVat": "₱120.00",
+				"statutoryDiscountBreakdown[0].amountNetOfVat": "₱1,000.00",
+				"statutoryDiscountBreakdown[0].discountBase": "₱1,000.00",
+				"statutoryDiscountBreakdown[0].discountAmount": "₱200.00",
+				"statutoryDiscountBreakdown[0].vatExemptionAmount": "₱120.00",
+				"statutoryDiscountBreakdown[0].outputVat": "₱0.00",
+				"statutoryDiscountBreakdown[0].netAmount": "₱800.00",
+				"statutoryDiscountBreakdown[0].vatExemptSales": "₱800.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱320.00",
+				"summary.grandTotal": "₱800.00",
+				"summary.outputVat": "₱0.00",
+				"summary.scPwdDiscount": "₱200.00",
+				"summary.subtotal": "₱1,120.00",
+				"summary.tenderedAmount": "₱800.00",
+				"summary.totalAmountDue": "₱800.00",
+				"summary.vatExemptSales": "₱800.00",
+				"summary.vatableSales": "₱0.00",
+				"summary.withholdingTax": "₱0.00",
+				"summary.zeroRatedSales": "₱0.00"
+			}
+		},
+		{
+			"id": "pwd-two-units",
+			"title": "PWD 20% on two units of a classified item",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"header": {
+						"beneficiaryIdType": "pwd",
+						"beneficiaryIdNo": "PWD-SYNTHETIC-0001",
+						"discountBeneficiaryName": "Synthetic Senior Buyer",
+						"discountBeneficiaryAddress": "1 Synthetic Street, Legazpi City",
+						"statutoryBenefitVerification": {
+							"identityVerified": true,
+							"personalUseVerified": true,
+							"evidenceReference": "Synthetic fixture: ID sighted",
+							"scPwd20DocumentsVerified": true
+						}
+					},
+					"lines": [
+						{
+							"description": "Synthetic medicine",
+							"quantity": "2",
+							"unitPrice": "280.00",
+							"tax": "VAT12",
+							"product": "sc_pwd_20"
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "560.00",
+					"discountAmount": "160.00",
+					"vatableAmount": "0.00",
+					"vatExemptAmount": "400.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "0.00",
+					"netAmount": "400.00",
+					"scPwdDiscount": "100.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "400.00",
+					"amountPaid": "400.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vat_exempt",
+						"vatInclusive": true,
+						"quantity": "2.0000",
+						"unitPrice": "280.00",
+						"discountAmount": "160.00",
+						"vatAmount": "0.00",
+						"netAmount": "400.00",
+						"grossAmount": "560.00"
+					}
+				],
+				"statutoryDiscountBreakdown": [
+					{
+						"lineNo": 1,
+						"policyCode": "sc_pwd_20",
+						"policyVersion": "2026-11-28",
+						"beneficiaryType": "pwd",
+						"discountSource": "statutory",
+						"discountBasis": "net_of_vat",
+						"vatTreatment": "exempt",
+						"statutoryDiscountRate": "0.2",
+						"vatExemptionRate": "0.12",
+						"eligibleGrossAmount": "560.00",
+						"lessVat": "60.00",
+						"amountNetOfVat": "500.00",
+						"discountBase": "500.00",
+						"discountAmount": "100.00",
+						"vatExemptionAmount": "60.00",
+						"outputVat": "0.00",
+						"netAmount": "400.00",
+						"vatExemptSales": "400.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "160.00",
+					"grandTotal": "400.00",
+					"outputVat": "0.00",
+					"scPwdDiscount": "100.00",
+					"subtotal": "560.00",
+					"tenderedAmount": "400.00",
+					"totalAmountDue": "400.00",
+					"vatExemptSales": "400.00",
+					"vatableSales": "0.00",
+					"withholdingTax": "0.00",
+					"zeroRatedSales": "0.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱560.00",
+				"invoice.discountAmount": "₱160.00",
+				"invoice.vatableAmount": "₱0.00",
+				"invoice.vatExemptAmount": "₱400.00",
+				"invoice.zeroRatedAmount": "₱0.00",
+				"invoice.outputVatAmount": "₱0.00",
+				"invoice.netAmount": "₱400.00",
+				"invoice.scPwdDiscount": "₱100.00",
+				"invoice.withholdingTax": "₱0.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱400.00",
+				"invoice.amountPaid": "₱400.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱280.00",
+				"lines[0].discountAmount": "₱160.00",
+				"lines[0].vatAmount": "₱0.00",
+				"lines[0].netAmount": "₱400.00",
+				"lines[0].grossAmount": "₱560.00",
+				"statutoryDiscountBreakdown[0].eligibleGrossAmount": "₱560.00",
+				"statutoryDiscountBreakdown[0].lessVat": "₱60.00",
+				"statutoryDiscountBreakdown[0].amountNetOfVat": "₱500.00",
+				"statutoryDiscountBreakdown[0].discountBase": "₱500.00",
+				"statutoryDiscountBreakdown[0].discountAmount": "₱100.00",
+				"statutoryDiscountBreakdown[0].vatExemptionAmount": "₱60.00",
+				"statutoryDiscountBreakdown[0].outputVat": "₱0.00",
+				"statutoryDiscountBreakdown[0].netAmount": "₱400.00",
+				"statutoryDiscountBreakdown[0].vatExemptSales": "₱400.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱160.00",
+				"summary.grandTotal": "₱400.00",
+				"summary.outputVat": "₱0.00",
+				"summary.scPwdDiscount": "₱100.00",
+				"summary.subtotal": "₱560.00",
+				"summary.tenderedAmount": "₱400.00",
+				"summary.totalAmountDue": "₱400.00",
+				"summary.vatExemptSales": "₱400.00",
+				"summary.vatableSales": "₱0.00",
+				"summary.withholdingTax": "₱0.00",
+				"summary.zeroRatedSales": "₱0.00"
+			}
+		},
+		{
+			"id": "senior-citizen-unclassified-item",
+			"title": "A verified senior citizen buying an unclassified item gets no benefit",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"header": {
+						"beneficiaryIdType": "senior_citizen",
+						"beneficiaryIdNo": "SC-SYNTHETIC-0001",
+						"discountBeneficiaryName": "Synthetic Senior Buyer",
+						"discountBeneficiaryAddress": "1 Synthetic Street, Legazpi City",
+						"statutoryBenefitVerification": {
+							"identityVerified": true,
+							"personalUseVerified": true,
+							"evidenceReference": "Synthetic fixture: ID sighted",
+							"scPwd20DocumentsVerified": true
+						}
+					},
+					"lines": [
+						{
+							"description": "Synthetic unclassified item",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12"
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1120.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1120.00",
+					"amountPaid": "1120.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vatable",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "1120.00",
+						"discountAmount": "0.00",
+						"vatAmount": "120.00",
+						"netAmount": "1120.00",
+						"grossAmount": "1120.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "0.00",
+					"grandTotal": "1120.00",
+					"outputVat": "120.00",
+					"scPwdDiscount": "0.00",
+					"subtotal": "1120.00",
+					"tenderedAmount": "1120.00",
+					"totalAmountDue": "1120.00",
+					"vatExemptSales": "0.00",
+					"vatableSales": "1000.00",
+					"withholdingTax": "0.00",
+					"zeroRatedSales": "0.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱1,120.00",
+				"invoice.discountAmount": "₱0.00",
+				"invoice.vatableAmount": "₱1,000.00",
+				"invoice.vatExemptAmount": "₱0.00",
+				"invoice.zeroRatedAmount": "₱0.00",
+				"invoice.outputVatAmount": "₱120.00",
+				"invoice.netAmount": "₱1,120.00",
+				"invoice.scPwdDiscount": "₱0.00",
+				"invoice.withholdingTax": "₱0.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱1,120.00",
+				"invoice.amountPaid": "₱1,120.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱1,120.00",
+				"lines[0].discountAmount": "₱0.00",
+				"lines[0].vatAmount": "₱120.00",
+				"lines[0].netAmount": "₱1,120.00",
+				"lines[0].grossAmount": "₱1,120.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱0.00",
+				"summary.grandTotal": "₱1,120.00",
+				"summary.outputVat": "₱120.00",
+				"summary.scPwdDiscount": "₱0.00",
+				"summary.subtotal": "₱1,120.00",
+				"summary.tenderedAmount": "₱1,120.00",
+				"summary.totalAmountDue": "₱1,120.00",
+				"summary.vatExemptSales": "₱0.00",
+				"summary.vatableSales": "₱1,000.00",
+				"summary.withholdingTax": "₱0.00",
+				"summary.zeroRatedSales": "₱0.00"
+			}
+		},
+		{
+			"id": "senior-citizen-missing-address",
+			"title": "A benefit without the beneficiary's address is refused",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": true,
+			"input": {
+				"invoice": {
+					"header": {
+						"beneficiaryIdType": "senior_citizen",
+						"beneficiaryIdNo": "SC-SYNTHETIC-0001",
+						"discountBeneficiaryName": "Synthetic Senior Buyer",
+						"statutoryBenefitVerification": {
+							"identityVerified": true,
+							"personalUseVerified": true,
+							"evidenceReference": "Synthetic fixture: ID sighted",
+							"scPwd20DocumentsVerified": true
+						}
+					},
+					"lines": [
+						{
+							"description": "Synthetic meal",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12",
+							"product": "sc_pwd_20"
+						}
+					]
+				}
+			},
+			"refused": {
+				"status": 400,
+				"message": "Record the verified beneficiary category, ID, name and address before applying a statutory benefit."
+			}
+		}
+	]
+}

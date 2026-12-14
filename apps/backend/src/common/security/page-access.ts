@@ -6,12 +6,18 @@ import {
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	CORE_APP_ROUTE_PATHS,
 	isRouteAllowedByUser,
+	USER_MANAGEMENT_ROUTE,
 	type AppRoutePath,
 } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { userPageAccess } from "@repo/db/schema"
 
 import { isPlatformAdministrator, type CurrentActor } from "./actor-policy"
+import {
+	OCR_INVOICE_DOCUMENT_TYPE,
+	OCR_INVOICE_PAGES,
+	ocrDocumentTypeOf,
+} from "./ocr-document-page"
 import type { PageAccessRequirement } from "./require-any-page"
 
 const SETUP_PAGES: Record<string, AppRoutePath> = {
@@ -28,9 +34,12 @@ function object(value: unknown): Record<string, unknown> {
 
 export function requiredActionPages(
 	requirement: PageAccessRequirement,
-	request: { body?: unknown; params?: unknown }
+	request: { body?: unknown; params?: unknown; query?: unknown }
 ): readonly AppRoutePath[] {
 	if ("routes" in requirement) return requirement.routes
+	if ("userAdministration" in requirement) return [USER_MANAGEMENT_ROUTE]
+	if ("ocrDocument" in requirement)
+		return requirementApplies(requirement, request) ? OCR_INVOICE_PAGES : []
 	if ("customerMutation" in requirement)
 		return object(request.body).mode === "create"
 			? [
@@ -45,10 +54,22 @@ export function requiredActionPages(
 	return page ? [page] : []
 }
 
+/**
+ * Whether [requirement] applies to this request at all. Only an OCR scan of
+ * a sales invoice needs a page (INV-12); a scan of another document type
+ * keeps its earlier rules: no page check and no denial audit.
+ */
+export function requirementApplies(
+	requirement: PageAccessRequirement,
+	request: { body?: unknown; params?: unknown; query?: unknown }
+): boolean {
+	return !("ocrDocument" in requirement) || ocrDocumentTypeOf(request) === OCR_INVOICE_DOCUMENT_TYPE
+}
+
 export async function assertActionPageAccess(
 	actor: CurrentActor,
 	requirement: PageAccessRequirement,
-	request: { body?: unknown; params?: unknown }
+	request: { body?: unknown; params?: unknown; query?: unknown }
 ) {
 	if (actor.isClientWorkspace) {
 		const required = requiredActionPages(requirement, request)

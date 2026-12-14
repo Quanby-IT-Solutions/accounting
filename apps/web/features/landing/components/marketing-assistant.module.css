@@ -15,7 +15,7 @@
 	gap: 10px;
 	border: 0;
 	border-radius: 999px;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	padding: 8px 16px;
 	color: #fff;
 	font-size: 14px;
@@ -37,7 +37,7 @@
 
 .launcher:hover,
 .headerControls button:hover {
-	background: #124d3c;
+	background: var(--marketing-action-hover);
 }
 
 .panel {
@@ -48,7 +48,7 @@
 	overflow: hidden;
 	border: 1px solid var(--marketing-border);
 	border-radius: 16px;
-	background: #fff;
+	background: var(--marketing-surface);
 	font-size: 14px;
 	box-shadow: 0 22px 46px #0b3c2f38;
 }
@@ -64,7 +64,7 @@
 	justify-content: space-between;
 	gap: 8px;
 	border-bottom: 1px solid #ffffff40;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	padding: 9px 13px 8px;
 	color: #fff;
 }
@@ -102,7 +102,7 @@
 	align-items: center;
 	gap: 4px;
 	border-radius: 8px;
-	background: #fff;
+	background: var(--marketing-surface);
 	padding: 7px;
 	color: var(--marketing-navy);
 }
@@ -115,7 +115,7 @@
 }
 
 .toolbar {
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	padding: 12px 16px;
 	color: #fff;
 }
@@ -141,7 +141,7 @@
 
 .bubble {
 	border-radius: 14px;
-	background: #e6f9ef;
+	background: var(--marketing-assistant-bubble, #e6f9ef);
 	padding: 12px;
 	font-size: 14px;
 	line-height: 1.72;
@@ -150,7 +150,7 @@
 
 .bubble[data-visitor="true"] {
 	align-self: flex-end;
-	background: var(--marketing-navy);
+	background: var(--marketing-action);
 	color: #fff;
 }
 
@@ -191,7 +191,7 @@
 	min-width: 0;
 	border: 1px solid var(--marketing-border);
 	border-radius: 8px;
-	background: #fff;
+	background: var(--marketing-surface);
 	padding: 8px 11px;
 	color: var(--marketing-foreground);
 	font-size: 16px;

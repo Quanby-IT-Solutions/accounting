@@ -83,6 +83,11 @@ it("records the actual terminal invoice series, including a preserved allocator 
 			id: "8",
 			mode: "edit",
 			branch: "Branch",
+			// mobile-app merge: the terminal save requires its identifiers (SET-6).
+			terminalCode: "T01",
+			machineIdentificationNo: "MIN-1",
+			serialNo: "SN-1",
+			trainingMode: "Enabled",
 			sequencePrefix: "T01-",
 			sequenceStart: 1,
 			sequenceNext: 8,

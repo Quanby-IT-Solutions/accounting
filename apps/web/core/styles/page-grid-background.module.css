@@ -1,0 +1,42 @@
+.background {
+	--page-grid-line: color-mix(in srgb, var(--brand-forest) 9%, transparent);
+	--page-grid-major: color-mix(in srgb, var(--brand-forest) 4%, transparent);
+	position: relative;
+	isolation: isolate;
+	background: var(--auth-background);
+}
+
+.background::before {
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	background-image:
+		linear-gradient(var(--page-grid-major) 1px, transparent 1px),
+		linear-gradient(90deg, var(--page-grid-major) 1px, transparent 1px),
+		linear-gradient(var(--page-grid-line) 1px, transparent 1px),
+		linear-gradient(90deg, var(--page-grid-line) 1px, transparent 1px);
+	background-size:
+		240px 240px,
+		240px 240px,
+		48px 48px,
+		48px 48px;
+	mask-image: radial-gradient(ellipse at 50% 45%, #000 35%, #0008 78%, transparent 100%);
+	content: "";
+	pointer-events: none;
+}
+
+:global(.dark) .background {
+	--page-grid-line: rgb(255 255 255 / 6%);
+	--page-grid-major: rgb(255 255 255 / 2%);
+	background-image:
+		radial-gradient(
+			ellipse 43% 54% at 80% 33%,
+			color-mix(in srgb, var(--brand-verified) 27%, transparent),
+			transparent 76%
+		),
+		radial-gradient(
+			ellipse 44% 48% at 15% 86%,
+			color-mix(in srgb, var(--brand-verified) 13%, transparent),
+			transparent 75%
+		);
+}

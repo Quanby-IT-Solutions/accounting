@@ -1,0 +1,36 @@
+{
+  "companyId": "c1",
+  "branchId": 1,
+  "recordOrigin": "historical",
+  "sourceCustomerName": "Old Buyer Co.",
+  "sourceCustomerTin": "123-456-789-000",
+  "sourceCustomerAddress": "12 Rizal St, Cebu City",
+  "evidenceType": "client_ledger_extract",
+  "sourceReference": "AGTS/January.xlsx · JANUARY · B137:L137",
+  "originalInvoiceNo": "0002359",
+  "historicalSellerVatRegistrationType": "vat",
+  "historicalFactsConfirmed": false,
+  "historicalReceivableConfirmed": false,
+  "transactionDate": "2025-01-02",
+  "documentType": "sales_invoice",
+  "salesType": "cash",
+  "notes": "From the January ledger",
+  "lineItems": [
+    {
+      "description": "LOA service fee",
+      "quantity": "1",
+      "unitPrice": "1120.00",
+      "historicalTaxType": "vatable",
+      "recordedVatAmount": "120.00",
+      "vatInclusive": true
+    },
+    {
+      "description": "Courier",
+      "quantity": "2",
+      "unitPrice": "50.00",
+      "discountAmount": "10.00",
+      "historicalTaxType": "vat_exempt",
+      "vatInclusive": true
+    }
+  ]
+}

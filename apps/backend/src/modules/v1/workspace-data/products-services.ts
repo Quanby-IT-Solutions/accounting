@@ -2,6 +2,10 @@ import { sql } from "drizzle-orm"
 import { z } from "zod"
 
 import {
+	productServiceSaveIssue,
+	ProductServiceSaveSchema,
+} from "@repo/contracts/src/product-service-dto"
+import {
 	STATUTORY_CATEGORY_CODES,
 	type StatutoryDiscountClassification,
 } from "@repo/contracts/statutory-benefits"
@@ -191,7 +195,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				ORDER BY p.created_at ASC
 			`),
 			db.execute(sql`
-				SELECT id, code, name, tax_type AS "taxType", rate
+				SELECT id, code, name, tax_type AS "taxType", rate, is_default AS "isDefault"
 				FROM tax_configurations
 				WHERE company_id = ${company.id} AND is_active = true
 				ORDER BY code ASC
@@ -252,12 +256,14 @@ export async function GET(session: DataSession): Promise<Response> {
 			name: string
 			taxType: string
 			rate: string
+			isDefault?: boolean
 		}>(taxRows).map(row => ({
 			id: String(row.id),
 			code: String(row.code),
 			name: String(row.name),
 			taxType: String(row.taxType),
 			rate: String(row.rate),
+			isDefault: row.isDefault === true,
 		}))
 
 		return Response.json({
@@ -291,11 +297,14 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		const company = await getCompany(db, session.user.id)
 		if (!company) return Response.json({ message: "No company found for user." }, { status: 409 })
 
-		const body = (await request.json()) as Record<string, unknown>
+		const raw = (await request.json().catch(() => null)) as unknown
+		const body = (
+			raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {}
+		) as Record<string, unknown>
 		const hasSalesAccount = Object.prototype.hasOwnProperty.call(body, "salesAccount")
 		const hasInventoryAccount = Object.prototype.hasOwnProperty.call(body, "inventoryAccount")
 		const hasCogsAccount = Object.prototype.hasOwnProperty.call(body, "cogsAccount")
-		const id = body.id as string | undefined
+		const id = body.id === null || body.id === undefined ? undefined : String(body.id)
 		const mode = body.mode as string | undefined
 		if (mode === "edit" && (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) {
 			return Response.json(
@@ -303,7 +312,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 400 }
 			)
 		}
-		const quickCreate = body.quickCreate === true && mode !== "edit"
+		// SET-8: the published DTO (`@repo/contracts` product-service-dto). The
+		// web form's rules now also fail here; today's web bodies still parse.
+		const parsed = ProductServiceSaveSchema.safeParse(body)
+		if (!parsed.success)
+			return Response.json(productServiceSaveIssue(parsed.error), { status: 400 })
+		const draft = parsed.data
+		const quickCreate = draft.quickCreate && mode !== "edit"
 		const hasClassification = Object.prototype.hasOwnProperty.call(
 			body,
 			"statutoryDiscountClassification"
@@ -315,50 +330,34 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					{
 						message:
 							"Review statutory classifications in the product catalog before applying a benefit.",
+						field: "statutoryDiscountClassification",
 					},
 					{ status: 400 }
 				)
-			const parsed = ClassificationInputSchema.safeParse(body.statutoryDiscountClassification)
-			if (!parsed.success)
+			// Eligibility is the reviewer's evidence and categories only; nothing
+			// is inferred from the item's name (SET-8 AC2).
+			const reviewed = ClassificationInputSchema.safeParse(body.statutoryDiscountClassification)
+			if (!reviewed.success)
 				return Response.json(
-					{ message: parsed.error.issues.map(issue => issue.message).join(" ") },
+					{
+						message: reviewed.error.issues.map(issue => issue.message).join(" "),
+						field: "statutoryDiscountClassification",
+					},
 					{ status: 400 }
 				)
 			classification = {
-				...parsed.data,
+				...reviewed.data,
 				version: 1,
 				reviewedById: session.user.id,
 				reviewedAt: new Date().toISOString(),
 			}
 		}
-		if (quickCreate) {
-			body.status = "Active"
-			body.cost = "0"
-			body.discountable = "No"
-			body.description = String(body.description ?? "").trim() || String(body.name ?? "").trim()
-		}
-		if (!String(body.name ?? "").trim())
-			return Response.json({ message: "Item name is required." }, { status: 400 })
-		if (
-			![body.unitPrice ?? 0, body.cost ?? 0].every(
-				value => Number.isFinite(Number(value)) && Number(value) >= 0
-			)
-		)
-			return Response.json(
-				{ message: "Price and cost must be valid non-negative amounts." },
-				{ status: 400 }
-			)
+		const name = draft.name
+		const description = quickCreate ? draft.description || name : draft.description
 		const now = new Date()
-		const status = STATUS_TO_DB[String(body.status ?? "Draft")]
-		if (!status) return Response.json({ message: "Select a valid item status." }, { status: 400 })
-		const itemType = normalizeItemType(body.type)
-		if (!itemType) {
-			return Response.json({ message: "Invalid product/service type." }, { status: 400 })
-		}
-		let sku = String(body.sku ?? "").trim()
-		if (itemType === "product" && !sku && !quickCreate) {
-			return Response.json({ message: "SKU is required for Products." }, { status: 400 })
-		}
+		const status = quickCreate ? "active" : STATUS_TO_DB[draft.status]!
+		const itemType = normalizeItemType(draft.type)!
+		let sku = draft.sku
 		if (!sku) {
 			const existing =
 				mode === "edit" && id
@@ -371,8 +370,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			sku = existing?.sku || `${itemType.toUpperCase()}-${crypto.randomUUID()}`
 		}
 		const barcode = itemType === "product" ? generateBarcode(sku) : ""
-		const discountable = String(body.discountable ?? "Yes") === "Yes"
-		const isFood = String(body.isFood ?? "No") === "Yes"
+		const discountable = quickCreate ? false : draft.discountable === "Yes"
+		const isFood = draft.isFood === "Yes"
 		const foodReady = await foodColumnReady(db)
 		if (isFood && !foodReady) {
 			return Response.json(
@@ -474,14 +473,44 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 409 }
 			)
 
-		// Tax treatment is selected on the invoice, not on the reusable catalog item.
-		const taxConfigId = null
+		// A catalog item has a tax treatment only when one is sent (the invoice
+		// editor's inline item, R2-F5); an edit that sends none keeps the saved one.
+		const hasTaxConfig = draft.taxConfigId !== null && draft.taxConfigId !== undefined
+		const taxConfigId = hasTaxConfig ? Number(draft.taxConfigId) : null
+		if (hasTaxConfig) {
+			const [tax] = rows<{ taxType: string; rate: string; regime: string | null }>(
+				await db.execute(sql`
+					SELECT t.tax_type::text AS "taxType", t.rate, c.business_tax_regime AS regime
+					FROM tax_configurations t
+					JOIN companies c ON c.id = t.company_id
+					WHERE t.id = ${taxConfigId} AND t.company_id = ${company.id} AND t.is_active = true
+					LIMIT 1
+				`)
+			)
+			if (!tax)
+				return Response.json(
+					{ message: "Choose an active tax treatment of your company.", field: "taxConfigId" },
+					{ status: 400 }
+				)
+			if (
+				tax.regime === "non_vat" &&
+				(!["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) ||
+					Number(tax.rate) !== 0)
+			)
+				return Response.json(
+					{
+						message: "Choose a Non-VAT, exempt, or out-of-scope tax treatment.",
+						field: "taxConfigId",
+					},
+					{ status: 400 }
+				)
+		}
 		const salesAccountId = salesAccount?.id ?? null
 		const inventoryAccountId = itemType === "product" ? (inventoryAccount?.id ?? null) : null
 		const cogsAccountId = itemType === "product" ? (cogsAccount?.id ?? null) : null
-		const unitPrice = String(body.unitPrice ?? "0")
-		const cost = String(body.cost ?? "0")
-		const unit = String(body.unit ?? "").trim()
+		const unitPrice = draft.unitPrice
+		const cost = quickCreate ? "0" : draft.cost
+		const unit = draft.unit
 
 		let savedId: number | undefined
 		if (mode === "edit" && id) {
@@ -490,19 +519,19 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				SET
 					sku                 = ${sku},
 					barcode             = ${barcode},
-					name                = ${String(body.name ?? "")},
-					description         = ${String(body.description ?? "")},
+					name                = ${name},
+					description         = ${description},
 					type                = ${itemType}::product_type,
 					unit                = ${unit},
 					unit_price          = ${unitPrice},
 					cost                = ${cost},
-					tax_config_id       = ${taxConfigId},
+					tax_config_id       = CASE WHEN ${hasTaxConfig} THEN ${taxConfigId} ELSE tax_config_id END,
 					sales_account_id    = CASE WHEN ${hasSalesAccount} THEN ${salesAccountId} ELSE sales_account_id END,
 					inventory_account_id = CASE WHEN ${hasInventoryAccount} THEN ${inventoryAccountId} ELSE inventory_account_id END,
 					cogs_account_id     = CASE WHEN ${hasCogsAccount} THEN ${cogsAccountId} ELSE cogs_account_id END,
 					discountable        = ${discountable},
 					statutory_discount_classification = CASE WHEN ${hasClassification} THEN ${classification === null ? null : JSON.stringify(classification)}::jsonb ELSE statutory_discount_classification END,
-					notes               = ${body.notes ? String(body.notes) : null},
+					notes               = ${draft.notes || null},
 					status              = ${status}::product_status,
 					updated_at          = ${now}
 				WHERE id = ${Number(id)} AND company_id = ${company.id}
@@ -524,8 +553,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${company.id},
 					${sku},
 					${barcode},
-					${String(body.name ?? "")},
-					${String(body.description ?? "")},
+					${name},
+					${description},
 					${itemType}::product_type,
 					${unit},
 					${unitPrice},
@@ -536,7 +565,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${cogsAccountId},
 					${discountable},
 					${classification === null ? null : JSON.stringify(classification)}::jsonb,
-					${body.notes ? String(body.notes) : null},
+					${draft.notes || null},
 					${status}::product_status,
 					${now},
 					${now}
@@ -565,11 +594,11 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				module: "products-services",
 				entityName: "product_service",
 				entityId: String(savedId),
-				activity: `${mode === "edit" ? "Edited" : "Created"} ${itemType} ${String(body.name ?? sku)}`,
+				activity: `${mode === "edit" ? "Edited" : "Created"} ${itemType} ${name || sku}`,
 				reference: sku || null,
 				newValues: {
 					sku,
-					name: String(body.name ?? ""),
+					name,
 					type: itemType,
 					status,
 					unitPrice,
@@ -582,7 +611,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		const cause = error instanceof Error && error.cause ? error.cause : error
 		if (cause && typeof cause === "object" && "code" in cause && cause.code === "23505") {
 			return Response.json(
-				{ message: "SKU already exists for this company. Use a different SKU." },
+				{ message: "SKU already exists for this company. Use a different SKU.", field: "sku" },
 				{ status: 409 }
 			)
 		}

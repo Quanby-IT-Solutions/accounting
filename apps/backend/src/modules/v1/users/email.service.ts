@@ -20,12 +20,14 @@ export type BuyerDocumentSendResult =
 
 @Injectable()
 export class EmailService {
-	private transporter: ReturnType<typeof nodemailer.createTransport> | null
-	private mail: ReturnType<typeof getMailDeliveryConfiguration>
+	private readonly transporter
+	private readonly mail
 
 	constructor() {
 		this.mail = getMailDeliveryConfiguration(process.env)
-		this.transporter = this.mail ? nodemailer.createTransport(this.mail.transport) : null
+		this.transporter =
+			this.mail?.resend ??
+			(this.mail?.transport ? nodemailer.createTransport(this.mail.transport) : null)
 	}
 
 	private getFrontendUrl(): string {
@@ -62,7 +64,7 @@ export class EmailService {
 		}
 
 		const mailOptions = {
-			from: `"${BRAND_NAME}" <${this.mail.sender}>`,
+			from: this.mail.resend ? this.mail.sender : `"${BRAND_NAME}" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,
@@ -121,16 +123,16 @@ export class EmailService {
 		})
 	}
 
-	async sendApplicantVerificationCode(to: string, code: string) {
+	/**
+	 * ACC-5B: tell a company administrator that a user closed their own login.
+	 * The caller builds the body (`account-deletion-requested-email.template.ts`).
+	 */
+	async sendAccountDeletionRequestedEmail(to: string, html: string) {
 		return this.sendMail({
 			to,
-			subject: `Verify your ${BRAND_NAME} email address`,
-			html: buildTwoFactorCodeEmailTemplate({
-				code,
-				purpose: "applicant-email",
-				expiresInMinutes: 10,
-			}),
-			errorMessage: "Failed to send applicant verification email:",
+			subject: `${BRAND_NAME} - Account Deletion Request`,
+			html,
+			errorMessage: "Failed to send account deletion email:",
 		})
 	}
 
@@ -144,7 +146,7 @@ export class EmailService {
 			return { success: false, messageId: null, errorCategory: "configuration" }
 		try {
 			const info = await this.transporter.sendMail({
-				from: `"${BRAND_NAME}" <${this.mail.sender}>`,
+				from: this.mail.resend ? this.mail.sender : `"${BRAND_NAME}" <${this.mail.sender}>`,
 				to: params.to,
 				subject: params.subject,
 				html: `${params.html}<div style="margin-top:24px;padding-top:16px;border-top:1px solid ${EMAIL_THEME.border};color:${EMAIL_THEME.mutedForeground};font:12px ${EMAIL_THEME.font}">${BRAND_IDENTITY}</div>`,
@@ -162,7 +164,7 @@ export class EmailService {
 					: null
 			return { success: true, messageId, errorCategory: null }
 		} catch {
-			// SMTP diagnostics can contain credentials or recipient data; expose only a safe category.
+			// Transport diagnostics can contain credentials or recipient data; expose only a safe category.
 			return { success: false, messageId: null, errorCategory: "transport" }
 		}
 	}

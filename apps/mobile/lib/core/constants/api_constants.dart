@@ -68,9 +68,42 @@ class ApiConstants {
 
   static String get versionedUrl => '$baseUrl/$apiVersion';
 
+  /// The server's software identity and minimum app versions (REL-7,
+  /// REL-8). Public.
+  static String get mobileAppInfo => '$versionedUrl/mobile/app-info';
+
   // Auth endpoints (Better Auth, served by the accounting backend under
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
+
+  /// Public account creation (`RegistrationController`, ACC-4). No session.
+  static String get registration => '$versionedUrl/registration';
+
+  /// `users.resetPassword` for [userId]: the required change (ACC-2).
+  static String resetPassword(String userId) =>
+      '$versionedUrl/users/${Uri.encodeComponent(userId)}/reset-password';
+
+  // The signed-in user's own account (ACC-6): `users.get` and `users.update`,
+  // `users.getEsign` and `users.setEsign`, and the validated upload with its
+  // authorised download.
+  static String user(String userId) =>
+      '$versionedUrl/users/${Uri.encodeComponent(userId)}';
+  static String userEsign(String userId) => '${user(userId)}/esign';
+  static String get uploadSingle => '$versionedUrl/upload/single';
+  static String get uploadContent => '$versionedUrl/upload/content';
+
+  /// Password recovery before sign-in (`users.requestForgotPassword` and
+  /// `users.completeForgotPassword`, ACC-3).
+  static String get requestForgotPassword =>
+      '$versionedUrl/users/forgot-password/request';
+  static String get completeForgotPassword =>
+      '$versionedUrl/users/forgot-password/reset';
+
+  // Email second factor (Better Auth twoFactor plugin, ACC-1).
+  static String get sendSignInCode => '$versionedUrl/auth/two-factor/send-otp';
+  static String get verifySignInCode =>
+      '$versionedUrl/auth/two-factor/verify-otp';
+  static String get disableTwoFactor => '$versionedUrl/auth/two-factor/disable';
   static String get signOut => '$versionedUrl/auth/sign-out';
   static String get getSession => '$versionedUrl/auth/get-session';
 
@@ -80,4 +113,93 @@ class ApiConstants {
   static String get switchClientWorkspace =>
       '$versionedUrl/client-workspaces/switch';
   static String get branchWorkspaces => '$versionedUrl/branch-workspaces';
+
+  /// The user's page grants (`allowedRoutes`), for visibility only (FND-4).
+  static String get routeAccess => '$versionedUrl/workspace-data/route-access';
+
+  /// The server's invoice report: totals and counts for a period
+  /// (`invoiceReports.overview`, DSH-1).
+  static String get invoiceReports => '$versionedUrl/invoice-reports';
+
+  /// The same report as a CSV file (`invoiceReports.exportCsv`, DSH-2).
+  static String get invoiceReportsCsv => '$versionedUrl/invoice-reports/csv';
+
+  /// Invoices (`salesInvoices.list` and `salesInvoices.get`). The legacy
+  /// "official receipt" in the path does not change what a primary invoice
+  /// is (guide M06).
+  static String get salesInvoices =>
+      '$versionedUrl/sales-invoice-official-receipt/invoices';
+
+  /// The saved PDF archive (`transaction_documents`, INV-2): the list, and
+  /// `/{id}/content` for the exact archived bytes.
+  static String get documents => '$versionedUrl/accounting/documents';
+
+  /// Server-rendered invoice PDF; for a draft, watermarked "DRAFT - NOT
+  /// ISSUED" (INV-2).
+  static String get invoicePdf => '$versionedUrl/accounting/invoice-pdf';
+
+  /// An invoice's credit memos (`invoiceCredits.listCreditMemos`), its
+  /// refunds (`/refunds`) and a posted memo's PDF (`/{id}/pdf`) (CRD-1).
+  static String get invoiceCredits => '$versionedUrl/invoice-credits';
+
+  /// Records a collection on an issued invoice (`payments.create`, COL-1),
+  /// lists an invoice's collections and reads one (`payments.list`,
+  /// `payments.get`, COL-2). The other payments routes stay gated (REL-1).
+  static String get collections => '$versionedUrl/payments';
+
+  /// A buyer link for an issued invoice (`einvoiceFunctional.createBuyerLink`,
+  /// DLV-1).
+  static String get buyerLink => '$versionedUrl/einvoice/buyer-link';
+
+  /// Emails an issued invoice to the buyer (`einvoiceFunctional.sendToBuyer`,
+  /// DLV-2).
+  static String get buyerEmail => '$versionedUrl/einvoice/send';
+
+  /// The public buyer view of one invoice (`einvoiceFunctional.publicInvoice`,
+  /// `{token}`, and `/pdf`, DLV-4). Sent without a session or workspace.
+  static String get buyerPublicInvoice => '$versionedUrl/einvoice/buyer';
+
+  /// Prepares the device for offline capture (`GET /offline/prepare`, OFF-1):
+  /// the `/offline/context` answer, with the invoice write grant and a
+  /// concrete branch required.
+  static String get offlinePrepare => '$versionedUrl/offline/prepare';
+
+  /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
+  static String get offlineSync => '$versionedUrl/offline/sync';
+
+  /// Legacy manual invoices of a period (`einvoiceFunctional.manualInvoices`,
+  /// OFF-5), scoped to the workspace branch.
+  static String get manualInvoices => '$versionedUrl/einvoice/manual-invoices';
+
+  /// The downtime report (`einvoiceFunctional.downtimeInvoices`); OFF-5 reads
+  /// only its paper register rows, in All branches.
+  static String get downtimeInvoices =>
+      '$versionedUrl/einvoice/downtime-invoices';
+
+  /// A paper register record's source-record PDF copy (`/{id}/copy`, OFF-5).
+  /// The server answers only in All branches.
+  static String get downtimePaperInvoices =>
+      '$versionedUrl/einvoice/downtime-paper-invoices';
+
+  /// Historical reserved offline number blocks (`einvoiceFunctional
+  /// .offlineBlocks`, GET only; OFF-6 never reserves).
+  static String get offlineBlocks => '$versionedUrl/einvoice/offline-blocks';
+
+  /// Offline references mapped to server serials, and the adjustment notices
+  /// (`einvoiceFunctional.offlineReconciliation`, OFF-6).
+  static String get offlineReconciliation =>
+      '$versionedUrl/einvoice/offline-reconciliation';
+
+  /// An Offline Sync Adjustment Notice PDF: `.../{id}/pdf` (OFF-6).
+  static String get offlineSyncNotices =>
+      '$versionedUrl/einvoice/offline-sync-notices';
+
+  /// An invoice's buyer delivery attempts
+  /// (`einvoiceFunctional.buyerDeliveryHistory`, DLV-2).
+  static String get buyerDeliveryHistory =>
+      '$versionedUrl/einvoice/buyer-delivery-history';
+
+  /// Asks for the signed-in user's account to be deleted (ACC-5).
+  static String get accountDeletionRequests =>
+      '$versionedUrl/account-deletion-requests';
 }

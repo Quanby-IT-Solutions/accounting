@@ -32,6 +32,8 @@ import {
 	type CurrentActor,
 } from "@/common/security/actor-policy"
 
+import { ensureWalkInCustomer } from "../workspace-data/walk-in-customer"
+
 type Client = Pick<DBClient, "select" | "insert" | "update" | "delete" | "execute">
 type Home = typeof companies.$inferSelect
 
@@ -600,6 +602,7 @@ export class ClientWorkspacesService {
 						.set({ companyId: id, branchId: null, updatedAt: new Date() })
 						.where(and(eq(users.id, actor.id), isNull(users.companyId)))
 				}
+				await ensureWalkInCustomer(tx, id, actor.id)
 				await tx.insert(companyOnboardingProgress).values({ companyId: id, updatedById: actor.id })
 				await tx.insert(companyWorkspaceMemberships).values({
 					companyId: id,

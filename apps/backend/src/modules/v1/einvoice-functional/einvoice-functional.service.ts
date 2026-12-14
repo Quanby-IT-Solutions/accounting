@@ -733,6 +733,7 @@ export class EinvoiceFunctionalService {
 						)
 					: []
 				if (input.id && !before) throw new NotFoundException("Branch not found in this workspace.")
+				if (before) await this.assertBranchCodeCanChange(tx, companyId, before, seriesCode)
 				const [saved] = rowsOf<BranchRegistration>(
 					await tx.execute(
 						before
@@ -789,6 +790,52 @@ export class EinvoiceFunctionalService {
 		return saved
 	}
 
+	/**
+	 * SET-5: invoice series and issued numbers are keyed by the series code, so a
+	 * new code on a branch that has any would restart its counter. Only an
+	 * unused branch may change its code; nothing else about the series moves.
+	 * Runs inside the branch save, with the branch row already locked.
+	 */
+	private async assertBranchCodeCanChange(
+		tx: SeriesTransaction,
+		companyId: string,
+		before: BranchRegistration,
+		seriesCode: string
+	) {
+		const saved = before.seriesCode || before.code
+		const previous = saved ? seriesBranchCode(saved) : null
+		if (!previous || previous === seriesCode) return
+		// The lock series saves and reservations hold while they work. They take
+		// it before the branch rows, so waiting for it here could deadlock: a
+		// busy lock is answered as a conflict instead.
+		const [lock] = rowsOf<{ locked: boolean }>(
+			await tx.execute(
+				sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${`invoice-series-config:${companyId}`}, 0)) AS locked`
+			)
+		)
+		if (!lock?.locked)
+			throw new ConflictException(
+				"Invoice series are being changed in this workspace. Try again in a moment."
+			)
+		const aliases = [previous, fiveDigitBranchCode(previous)]
+		const [usage] = rowsOf<{ used: boolean }>(
+			await tx.execute(sql`
+				SELECT (
+					EXISTS (SELECT 1 FROM branch_document_series
+						WHERE company_id = ${companyId} AND branch_code IN (${aliases[0]}, ${aliases[1]}))
+					OR EXISTS (SELECT 1 FROM sales_invoice
+						WHERE company_id = ${companyId} AND series_branch_code IN (${aliases[0]}, ${aliases[1]}))
+					OR EXISTS (SELECT 1 FROM offline_number_blocks
+						WHERE company_id = ${companyId} AND branch_code IN (${aliases[0]}, ${aliases[1]}))
+				) AS used
+			`)
+		)
+		if (usage?.used)
+			throw new ConflictException(
+				"This branch already has an invoice series or issued numbers, so its series code cannot change."
+			)
+	}
+
 	private async branchReadAliases(
 		directory: { id: number; code: string }[],
 		branchId: number | null,
@@ -833,9 +880,11 @@ export class EinvoiceFunctionalService {
 				name: string
 				address: string
 				isHeadOffice: boolean
+				isActive?: boolean
 			}>(
 				await this.db.execute(sql`
-					SELECT id, code, name, address, is_head_office AS "isHeadOffice"
+					SELECT id, code, name, address, is_head_office AS "isHeadOffice",
+						(is_active AND status = 'active') AS "isActive"
 					FROM branches WHERE company_id = ${companyId} ${branchFilter}
 					ORDER BY is_head_office DESC, code
 				`)
@@ -847,6 +896,7 @@ export class EinvoiceFunctionalService {
 				address: row.address,
 				tinBranchSuffix: /^\d{5}$/.test(row.code) ? row.code : "",
 				isHeadOffice: row.isHeadOffice || seriesBranchCode(row.code) === HEAD_OFFICE_SERIES_CODE,
+				isActive: row.isActive,
 			}))
 		}
 		const rows = rowsOf<{
@@ -856,10 +906,12 @@ export class EinvoiceFunctionalService {
 			address: string
 			tinBranchSuffix: string | null
 			isHeadOffice: boolean
+			isActive?: boolean
 		}>(
 			await this.db.execute(sql`
 				SELECT id, COALESCE(series_code, code) AS code, name, address,
-					tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice"
+					tin_branch_suffix AS "tinBranchSuffix", is_head_office AS "isHeadOffice",
+					(is_active AND status = 'active') AS "isActive"
 				FROM branches WHERE company_id = ${companyId} ${branchFilter}
 				ORDER BY is_head_office DESC, series_code NULLS LAST, code
 			`)
@@ -871,6 +923,7 @@ export class EinvoiceFunctionalService {
 			address: row.address,
 			tinBranchSuffix: row.tinBranchSuffix ?? "",
 			isHeadOffice: row.isHeadOffice || seriesBranchCode(row.code) === HEAD_OFFICE_SERIES_CODE,
+			isActive: row.isActive,
 		}))
 	}
 

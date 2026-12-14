@@ -22,6 +22,7 @@ import {
 	APPLICANT_DOCUMENT_MAX_BYTES,
 	ApplicantApplicationVersionSchema,
 	ApplicantDocumentKindSchema,
+	ApplicantUserIdSchema,
 } from "@repo/contracts/applicant-onboarding"
 
 import { withHttpErrors } from "@/common/security/orpc-http-error"
@@ -139,7 +140,7 @@ export class ApplicantOnboardingDocumentController {
 		@Param("userId") userId: string,
 		@Param("documentId") documentId: string
 	) {
-		if (!z.uuid().safeParse(userId).success || !z.uuid().safeParse(documentId).success)
+		if (!ApplicantUserIdSchema.safeParse(userId).success || !z.uuid().safeParse(documentId).success)
 			throw new BadRequestException("Invalid application document.")
 		const { bytes, filename } = await this.service.download(
 			sessionUserId(session),

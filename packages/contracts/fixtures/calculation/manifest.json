@@ -1,0 +1,116 @@
+{
+	"schemaVersion": 1,
+	"guideSection": "docs/mobile-app-implementation-handoff.md §6",
+	"generator": "pnpm --filter @repo/backend fixtures:calculation",
+	"categories": [
+		{
+			"id": "vat_inclusive",
+			"label": "VAT-inclusive lines",
+			"file": "vat-inclusive.json",
+			"cases": 2,
+			"errorCases": 0,
+			"status": "covered"
+		},
+		{
+			"id": "vat_exclusive",
+			"label": "VAT-exclusive lines",
+			"file": "vat-exclusive.json",
+			"cases": 2,
+			"errorCases": 0,
+			"status": "covered"
+		},
+		{
+			"id": "vat_exempt_zero_rated",
+			"label": "VAT-exempt and zero-rated lines",
+			"file": "vat-exempt-zero-rated.json",
+			"cases": 2,
+			"errorCases": 0,
+			"status": "covered"
+		},
+		{
+			"id": "non_vat_split",
+			"label": "Non-VAT SSPT/exempt splits",
+			"file": "non-vat-split.json",
+			"cases": 2,
+			"errorCases": 0,
+			"status": "covered"
+		},
+		{
+			"id": "mixed_treatment",
+			"label": "Mixed treatment",
+			"file": "mixed-treatment.json",
+			"cases": 2,
+			"errorCases": 0,
+			"status": "covered"
+		},
+		{
+			"id": "ordinary_discounts",
+			"label": "Ordinary discounts",
+			"file": "ordinary-discounts.json",
+			"cases": 3,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "statutory_benefits",
+			"label": "Verified statutory benefits",
+			"file": "statutory-benefits.json",
+			"cases": 4,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "cwt",
+			"label": "Creditable withholding tax (CWT)",
+			"file": "cwt.json",
+			"cases": 2,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "partial_collections",
+			"label": "Partial collections",
+			"file": "partial-collections.json",
+			"cases": 1,
+			"errorCases": 0,
+			"status": "pending",
+			"pending": {
+				"owner": "COL-1",
+				"gate": "PRD D1",
+				"reason": "No collection endpoint is mounted yet."
+			}
+		},
+		{
+			"id": "returns_price_credits",
+			"label": "Returns and price credits",
+			"file": "returns-price-credits.json",
+			"cases": 3,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "refund_settlements",
+			"label": "Refund settlements",
+			"file": "refund-settlements.json",
+			"cases": 2,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "zero_rounding_edges",
+			"label": "Zero and rounding edges",
+			"file": "zero-rounding-edges.json",
+			"cases": 4,
+			"errorCases": 1,
+			"status": "covered"
+		},
+		{
+			"id": "rejected_legacy_facts",
+			"label": "Rejected ambiguous legacy facts",
+			"file": "rejected-legacy-facts.json",
+			"cases": 5,
+			"errorCases": 5,
+			"status": "covered"
+		}
+	]
+}

@@ -40,6 +40,9 @@ type OfflineSession = {
 	session?: { expiresAt?: Date | string | number }
 } | null
 
+/** OFF-2: the same 403, told apart so the refusal is audited as such. */
+export class OfflineWorkspaceMismatch extends ForbiddenException {}
+
 @Injectable()
 export class OfflineService {
 	private readonly db = createDBClient()
@@ -152,7 +155,7 @@ export class OfflineService {
 			throw new BadRequestException("This offline draft is too large to sync.")
 		const workspace = await this.workspace(session)
 		if (input.companyId !== workspace.companyId)
-			throw new ForbiddenException(
+			throw new OfflineWorkspaceMismatch(
 				"Sign in to the company that created this offline draft before syncing."
 			)
 		if (

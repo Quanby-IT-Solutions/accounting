@@ -1,0 +1,279 @@
+{
+	"category": "mixed_treatment",
+	"label": "Mixed treatment",
+	"cases": [
+		{
+			"id": "mixed-vat-exempt-zero",
+			"title": "VATable, exempt and zero-rated lines together",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic vatable item",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12"
+						},
+						{
+							"description": "Synthetic exempt item",
+							"quantity": "1",
+							"unitPrice": "500.00",
+							"tax": "VATEX"
+						},
+						{
+							"description": "Synthetic zero-rated item",
+							"quantity": "1",
+							"unitPrice": "300.00",
+							"tax": "ZERO"
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "1920.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "1000.00",
+					"vatExemptAmount": "500.00",
+					"zeroRatedAmount": "300.00",
+					"outputVatAmount": "120.00",
+					"netAmount": "1920.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "1920.00",
+					"amountPaid": "1920.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vatable",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "1120.00",
+						"discountAmount": "0.00",
+						"vatAmount": "120.00",
+						"netAmount": "1120.00",
+						"grossAmount": "1120.00"
+					},
+					{
+						"lineNo": 2,
+						"taxType": "vat_exempt",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "500.00",
+						"discountAmount": "0.00",
+						"vatAmount": "0.00",
+						"netAmount": "500.00",
+						"grossAmount": "500.00"
+					},
+					{
+						"lineNo": 3,
+						"taxType": "zero_rated",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "300.00",
+						"discountAmount": "0.00",
+						"vatAmount": "0.00",
+						"netAmount": "300.00",
+						"grossAmount": "300.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "0.00",
+					"grandTotal": "1920.00",
+					"outputVat": "120.00",
+					"scPwdDiscount": "0.00",
+					"subtotal": "1920.00",
+					"tenderedAmount": "1920.00",
+					"totalAmountDue": "1920.00",
+					"vatExemptSales": "500.00",
+					"vatableSales": "1000.00",
+					"withholdingTax": "0.00",
+					"zeroRatedSales": "300.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱1,920.00",
+				"invoice.discountAmount": "₱0.00",
+				"invoice.vatableAmount": "₱1,000.00",
+				"invoice.vatExemptAmount": "₱500.00",
+				"invoice.zeroRatedAmount": "₱300.00",
+				"invoice.outputVatAmount": "₱120.00",
+				"invoice.netAmount": "₱1,920.00",
+				"invoice.scPwdDiscount": "₱0.00",
+				"invoice.withholdingTax": "₱0.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱1,920.00",
+				"invoice.amountPaid": "₱1,920.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱1,120.00",
+				"lines[0].discountAmount": "₱0.00",
+				"lines[0].vatAmount": "₱120.00",
+				"lines[0].netAmount": "₱1,120.00",
+				"lines[0].grossAmount": "₱1,120.00",
+				"lines[1].unitPrice": "₱500.00",
+				"lines[1].discountAmount": "₱0.00",
+				"lines[1].vatAmount": "₱0.00",
+				"lines[1].netAmount": "₱500.00",
+				"lines[1].grossAmount": "₱500.00",
+				"lines[2].unitPrice": "₱300.00",
+				"lines[2].discountAmount": "₱0.00",
+				"lines[2].vatAmount": "₱0.00",
+				"lines[2].netAmount": "₱300.00",
+				"lines[2].grossAmount": "₱300.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱0.00",
+				"summary.grandTotal": "₱1,920.00",
+				"summary.outputVat": "₱120.00",
+				"summary.scPwdDiscount": "₱0.00",
+				"summary.subtotal": "₱1,920.00",
+				"summary.tenderedAmount": "₱1,920.00",
+				"summary.totalAmountDue": "₱1,920.00",
+				"summary.vatExemptSales": "₱500.00",
+				"summary.vatableSales": "₱1,000.00",
+				"summary.withholdingTax": "₱0.00",
+				"summary.zeroRatedSales": "₱300.00"
+			}
+		},
+		{
+			"id": "mixed-inclusive-exclusive",
+			"title": "A VAT-inclusive and a VAT-exclusive line together",
+			"seller": "vat",
+			"kind": "invoice",
+			"error": false,
+			"input": {
+				"invoice": {
+					"lines": [
+						{
+							"description": "Synthetic inclusive item",
+							"quantity": "1",
+							"unitPrice": "1120.00",
+							"tax": "VAT12"
+						},
+						{
+							"description": "Synthetic exclusive item",
+							"quantity": "1",
+							"unitPrice": "1000.00",
+							"tax": "VAT12",
+							"vatInclusive": false
+						}
+					]
+				}
+			},
+			"expected": {
+				"invoice": {
+					"status": "paid",
+					"paymentStatus": "paid",
+					"salesType": "cash",
+					"sellerVatRegistrationType": "vat",
+					"grossAmount": "2120.00",
+					"discountAmount": "0.00",
+					"vatableAmount": "2000.00",
+					"vatExemptAmount": "0.00",
+					"zeroRatedAmount": "0.00",
+					"outputVatAmount": "240.00",
+					"netAmount": "2240.00",
+					"scPwdDiscount": "0.00",
+					"withholdingTax": "0.00",
+					"additionalVat": "0.00",
+					"totalAmountDue": "2240.00",
+					"amountPaid": "2240.00",
+					"balanceDue": "0.00"
+				},
+				"lines": [
+					{
+						"lineNo": 1,
+						"taxType": "vatable",
+						"vatInclusive": true,
+						"quantity": "1.0000",
+						"unitPrice": "1120.00",
+						"discountAmount": "0.00",
+						"vatAmount": "120.00",
+						"netAmount": "1120.00",
+						"grossAmount": "1120.00"
+					},
+					{
+						"lineNo": 2,
+						"taxType": "vatable",
+						"vatInclusive": false,
+						"quantity": "1.0000",
+						"unitPrice": "1000.00",
+						"discountAmount": "0.00",
+						"vatAmount": "120.00",
+						"netAmount": "1000.00",
+						"grossAmount": "1000.00"
+					}
+				],
+				"summary": {
+					"additionalVat": "0.00",
+					"balanceDue": "0.00",
+					"changeAmount": "0.00",
+					"discountTotal": "0.00",
+					"grandTotal": "2240.00",
+					"outputVat": "240.00",
+					"scPwdDiscount": "0.00",
+					"subtotal": "2120.00",
+					"tenderedAmount": "2240.00",
+					"totalAmountDue": "2240.00",
+					"vatExemptSales": "0.00",
+					"vatableSales": "2000.00",
+					"withholdingTax": "0.00",
+					"zeroRatedSales": "0.00"
+				}
+			},
+			"display": {
+				"invoice.grossAmount": "₱2,120.00",
+				"invoice.discountAmount": "₱0.00",
+				"invoice.vatableAmount": "₱2,000.00",
+				"invoice.vatExemptAmount": "₱0.00",
+				"invoice.zeroRatedAmount": "₱0.00",
+				"invoice.outputVatAmount": "₱240.00",
+				"invoice.netAmount": "₱2,240.00",
+				"invoice.scPwdDiscount": "₱0.00",
+				"invoice.withholdingTax": "₱0.00",
+				"invoice.additionalVat": "₱0.00",
+				"invoice.totalAmountDue": "₱2,240.00",
+				"invoice.amountPaid": "₱2,240.00",
+				"invoice.balanceDue": "₱0.00",
+				"lines[0].unitPrice": "₱1,120.00",
+				"lines[0].discountAmount": "₱0.00",
+				"lines[0].vatAmount": "₱120.00",
+				"lines[0].netAmount": "₱1,120.00",
+				"lines[0].grossAmount": "₱1,120.00",
+				"lines[1].unitPrice": "₱1,000.00",
+				"lines[1].discountAmount": "₱0.00",
+				"lines[1].vatAmount": "₱120.00",
+				"lines[1].netAmount": "₱1,000.00",
+				"lines[1].grossAmount": "₱1,000.00",
+				"summary.additionalVat": "₱0.00",
+				"summary.balanceDue": "₱0.00",
+				"summary.changeAmount": "₱0.00",
+				"summary.discountTotal": "₱0.00",
+				"summary.grandTotal": "₱2,240.00",
+				"summary.outputVat": "₱240.00",
+				"summary.scPwdDiscount": "₱0.00",
+				"summary.subtotal": "₱2,120.00",
+				"summary.tenderedAmount": "₱2,240.00",
+				"summary.totalAmountDue": "₱2,240.00",
+				"summary.vatExemptSales": "₱0.00",
+				"summary.vatableSales": "₱2,000.00",
+				"summary.withholdingTax": "₱0.00",
+				"summary.zeroRatedSales": "₱0.00"
+			}
+		}
+	]
+}

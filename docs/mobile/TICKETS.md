@@ -1,6 +1,6 @@
 # TICKETS — Q-Invoicing mobile app
 
-Primary build guide. Each ticket is one branch from `electronic-invoicing` and one small PR. Guide IDs (M screens, P policies, F flows, G gaps) refer to the *Quanby mobile implementation handoff* (5 Dec 2026). Names come from [DOMAIN-MODEL.md](../DOMAIN-MODEL.md); constraints and decisions come from [PRD.md](../PRD.md). The mobile app lives in `apps/mobile` (Flutter); backend changes are additive and must leave the web unchanged (SYNC-2 diff).
+Primary build guide. Each ticket is committed and pushed to the `mobile-app` branch (created from `electronic-invoicing`); there is no per-ticket PR. Review happens when `mobile-app` is merged into `electronic-invoicing`. Guide IDs (M screens, P policies, F flows, G gaps) refer to the *Quanby mobile implementation handoff* (5 Dec 2026). Names come from [DOMAIN-MODEL.md](../DOMAIN-MODEL.md); constraints and decisions come from [PRD.md](../PRD.md). The mobile app lives in `apps/mobile` (Flutter); backend changes are additive and must leave the web unchanged (SYNC-2 diff).
 
 Create the issues with the ported script:
 `node scripts/tickets-to-issues.mjs docs/mobile/TICKETS.md --project <number> --project-owner Quanby-IT-Solutions --dry-run`
@@ -134,7 +134,7 @@ As a mobile developer, I want a versioned contract artifact with examples so tha
 - No RBAC key: this is build infrastructure.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 none
@@ -168,7 +168,7 @@ As a mobile developer, I want a disposable sandbox with one synthetic account pe
 - Synthetic data only (guide §10).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-1
@@ -207,7 +207,7 @@ As an authenticated user, I want my mobile session to renew while I work and to 
 - Risky flow RF-1 Session (DOMAIN-MODEL).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-1
@@ -244,7 +244,7 @@ As an authenticated user, I want to see only the destinations my page grants all
 - Builds on the MOB-1 `app_router.dart` and `home_screen.dart`.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-3
@@ -281,7 +281,7 @@ As a QA engineer, I want server-produced calculation fixtures that both the web 
 - Synthetic data only (guide §10).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-1
@@ -321,7 +321,7 @@ As an authenticated user whose account has two-factor enabled, I want to enter t
 - Risky flow RF-1 Session (DOMAIN-MODEL).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-3
@@ -357,7 +357,7 @@ As an authenticated user with a temporary password, I want to be taken to set a 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 ACC-1
@@ -393,7 +393,7 @@ As a person who forgot their password, I want to request a reset email and finis
 - No capability key: this is a pre-sign-in flow. If the app isn't installed, the same link opens the web page as today.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-3
@@ -428,7 +428,7 @@ As a new user, I want to create an account in the app so that I can start withou
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 ACC-2
@@ -467,7 +467,7 @@ As a user with `account.profile.manage` permission, I want to request deletion o
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `security_events`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 ACC-4
@@ -503,7 +503,7 @@ As a user with `account.profile.manage` permission, I want to update my profile,
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `user_esigns`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-4
@@ -540,7 +540,7 @@ As a user with `account.profile.manage` permission, I want to change my password
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `two_factors`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 ACC-1
@@ -579,7 +579,7 @@ As a user with `workspace.company.switch` permission, I want to switch the selle
 - Risky flow RF-2 Workspace switch (DOMAIN-MODEL).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-4
@@ -616,7 +616,7 @@ As an authenticated user on a shared phone, I want the app to keep each workspac
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `cache_entry`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-1
@@ -656,7 +656,7 @@ As a user with `invoice.draft.write` permission, I want the app to tell me exact
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `company_onboarding_progress`, `setup_checklist`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-1
@@ -690,7 +690,7 @@ As an authenticated user, I want the app to recheck my session and workspace whe
 - Risky flows RF-1 Session and RF-2 Workspace switch (DOMAIN-MODEL).
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-2
@@ -729,7 +729,7 @@ As a user with `dashboard.report.view` permission, I want to see the server's in
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-2
@@ -763,7 +763,7 @@ As a user with `dashboard.report.view` permission, I want to preview and export 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 DSH-1
@@ -801,7 +801,7 @@ As a user with `invoice.register.view` permission, I want to search my workspace
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-2
@@ -840,7 +840,7 @@ As a user with `invoice.register.view` permission, I want to open an invoice's s
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `transaction_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-1
@@ -876,7 +876,7 @@ As a user with `invoice.document.retry` permission, I want to retry a failed PDF
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `transaction_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-2
@@ -912,7 +912,7 @@ As a user with `invoice.draft.write` permission, I want to search and pick a buy
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `customers`, `products_services`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-7, SET-8
@@ -949,7 +949,7 @@ As a user with `invoice.draft.write` permission, I want to fill an invoice and s
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `receipt_templates`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-4, FND-5, WSP-3
@@ -987,7 +987,7 @@ As a user with `invoice.post.write` permission, I want to post a cash invoice on
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-5
@@ -1024,7 +1024,7 @@ As a user with `invoice.post.write` permission, I want to issue a charge invoice
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `customers`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6
@@ -1062,7 +1062,7 @@ As a user with `invoice.post.write` permission, I want to reopen a saved draft a
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6
@@ -1097,7 +1097,7 @@ As a user with `invoice.draft.write` permission, I want to review each line's ta
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice_line`, `tax_configurations`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6, FND-5
@@ -1133,7 +1133,7 @@ As a user with `invoice.draft.write` permission, I want to record a verified sta
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-9
@@ -1169,7 +1169,7 @@ As a user with `setup.catalog.manage` permission, I want to add an item inline w
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `products_services`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6
@@ -1203,7 +1203,7 @@ As a user with `invoice.draft.write` permission, I want to photograph or upload 
 - `apps/backend/src/modules/ocr/ocr.controller.ts`; capability `invoice.draft.write`.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6
@@ -1240,7 +1240,7 @@ As a user with `invoice.draft.write` permission, I want to review OCR fields and
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-12
@@ -1276,7 +1276,7 @@ As a user with `invoice.draft.write` permission, I want to save evidence of a hi
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`, `sales_invoice_line`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-6
@@ -1317,7 +1317,7 @@ As a user with `setup.company.manage` permission, I want to edit my company's id
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `companies`, `company_onboarding_progress`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-3
@@ -1353,7 +1353,7 @@ As a user with `setup.company.manage` permission, I want to record permits, regi
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `companies`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1390,7 +1390,7 @@ As a user with `setup.invoice.manage` permission, I want to adjust the invoice t
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `receipt_templates`, `branch_document_series`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1426,7 +1426,7 @@ As a user with `setup.tax.manage` permission, I want to maintain tax configurati
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `tax_configurations`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1463,7 +1463,7 @@ As a user with `setup.branch.manage` permission, I want to manage branches and t
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `branches`, `branch_document_series`, `document_series`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1500,7 +1500,7 @@ As a user with `setup.terminal.manage` permission, I want to register and mainta
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `pos_terminals`, `branches`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-5
@@ -1537,7 +1537,7 @@ As a user with `setup.customer.manage` permission, I want to maintain customers 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `customers`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1574,7 +1574,7 @@ As a user with `setup.catalog.manage` permission, I want to maintain products an
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `products_services`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1611,7 +1611,7 @@ As a user with `setup.user.manage` permission, I want to create, edit and deacti
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-1
@@ -1647,7 +1647,7 @@ As a user with `setup.user.manage` permission, I want to change a staff member's
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `users`, `user_page_access`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 SET-9
@@ -1683,7 +1683,7 @@ As a user with `credit.memo.view` permission, I want to see credit memos and ref
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `refund_transactions`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-2
@@ -1720,7 +1720,7 @@ As a user with `credit.memo.request` permission, I want to request a credit memo
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `sales_invoice_line`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-1, INV-6
@@ -1756,7 +1756,7 @@ As a user with `credit.memo.approve` permission, I want to approve or reject pen
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-2
@@ -1792,7 +1792,7 @@ As a user with `credit.memo.post` permission, I want to post an approved memo an
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_returns`, `adjustment_documents`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-3
@@ -1829,7 +1829,7 @@ As a user with `credit.refund.manage` permission, I want to request a refund lin
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `refund_transactions`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-4
@@ -1865,7 +1865,7 @@ As a user with `credit.refund.manage` permission, I want to approve, reject and 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `refund_transactions`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-5
@@ -1902,7 +1902,7 @@ As a user with `invoice.delivery.send` permission, I want to create a buyer link
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `buyer_invoice_links`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-2
@@ -1937,7 +1937,7 @@ As a user with `invoice.delivery.send` permission, I want to email an invoice to
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `invoice_delivery_events`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 DLV-1
@@ -1973,7 +1973,7 @@ As a user with `invoice.register.view` permission, I want to scan a printed invo
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 DLV-4
@@ -2009,7 +2009,7 @@ As a public buyer-link holder, I want the link to open my invoice in the app or 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `buyer_invoice_links`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 DLV-1, ACC-3
@@ -2046,7 +2046,7 @@ As a user with `invoice.draft.write` permission, I want to prepare my phone for 
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `prepared_snapshot`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 WSP-2, INV-6
@@ -2082,7 +2082,7 @@ As a user with `invoice.draft.write` permission, I want to capture invoice draft
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-1
@@ -2120,7 +2120,7 @@ As a user with `invoice.draft.write` permission, I want my offline drafts to syn
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`, `sales_invoice`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-2
@@ -2156,7 +2156,7 @@ As a user with `invoice.draft.write` permission, I want to be warned about unsyn
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_draft`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-3
@@ -2190,7 +2190,7 @@ As a user with `downtime.manual.view` permission, I want to review manual invoic
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-4
@@ -2225,7 +2225,7 @@ As a user with `downtime.reconciliation.view` permission, I want to see how offl
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `offline_number_blocks`, `offline_number_usage`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-4
@@ -2260,7 +2260,7 @@ As a user with `downtime.report.view` permission, I want to view and export what
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 FND-4
@@ -2295,7 +2295,7 @@ As a user with `downtime.paper.record` permission, I want to record a paper invo
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `looseleaf_source_documents`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-7
@@ -2329,7 +2329,7 @@ As a security reviewer, I want automated proof that the app exposes none of the 
 - Guide §8; P15. No capability key: this checks the whole app.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 CRD-6, OFF-8
@@ -2362,7 +2362,7 @@ As a user who relies on a screen reader or large text, I want every screen to be
 - Flutter semantics, golden tests at large text scale. No capability key: this covers every screen.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-8, CRD-6, DLV-3
@@ -2395,7 +2395,7 @@ As an operator, I want proof that upgrades, reinstalls and moving to a new phone
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `cache_entry`, `offline_draft`, `operation_record`, `prepared_snapshot`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 OFF-4
@@ -2428,7 +2428,7 @@ As a QA engineer, I want the access and safety rows run with evidence so that te
 - Synthetic data only. No capability key: QA activity.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 REL-1, REL-2, REL-3
@@ -2461,7 +2461,7 @@ As a product owner, I want the remaining matrix rows run and owners' sign-off re
 - Real PostgreSQL concurrency and storage recovery are evidenced separately (guide §10). No capability key.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 REL-4
@@ -2493,7 +2493,7 @@ As a product owner, I want the app submitted to both stores with accurate privac
 - Bundle and application ID `com.quanby.einvoicing`. No capability key.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 REL-5, ACC-5
@@ -2532,7 +2532,7 @@ As a user with `collection.payment.record` permission, I want to record a paymen
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_payments`, `operation_record`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 INV-7
@@ -2566,7 +2566,7 @@ As a user with `collection.payment.record` permission, I want to see a charge in
 - Schema: use the table and column names exactly as listed in DOMAIN-MODEL.md for `sales_payments`. If this ticket needs a column that is not listed there, add it to DOMAIN-MODEL.md in the same pull request first.
 
 **Definition of done:**
-Code + tests merged · acceptance criteria pass · audit/permission checks verified · PR reviewed · docs updated.
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
 
 **Dependencies:**
 COL-1

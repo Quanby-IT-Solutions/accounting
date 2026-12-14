@@ -1,0 +1,6 @@
+# apps/mobile/Gemfile
+source "https://rubygems.org"
+
+# Pinned through Gemfile.lock (STR-6: fastlane 2.243.0, Bundler 4). Update with
+# `bundle update fastlane` and commit the lock.
+gem "fastlane"

@@ -25,6 +25,8 @@ import {
 	type OcrUploadTicket,
 } from "@repo/contracts"
 
+import { forgetOcrUploadType, rememberOcrUploadType } from "@/common/security/ocr-document-page"
+
 import { ocrRequestId } from "./ocr-request-id"
 import { validateOcrFile } from "./ocr.validation"
 import { PaddleOcrService } from "./paddleocr.service"
@@ -106,6 +108,7 @@ export class OcrUploadService implements OnModuleInit, OnModuleDestroy {
 		upload.buffer.fill(0)
 		upload.parts.fill(0)
 		this.uploads.delete(id)
+		forgetOcrUploadType(id)
 		this.reservedBytes -= upload.metadata.size
 	}
 
@@ -163,6 +166,8 @@ export class OcrUploadService implements OnModuleInit, OnModuleDestroy {
 			controller: new AbortController(),
 		})
 		this.reservedBytes += metadata.size
+		// The page guard reads the type of a part or process request from here.
+		rememberOcrUploadType(id, metadata.documentType)
 		return {
 			uploadId: id,
 			chunkBytes: OCR_UPLOAD_CHUNK_BYTES,

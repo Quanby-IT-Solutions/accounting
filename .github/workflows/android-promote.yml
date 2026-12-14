@@ -1,0 +1,52 @@
+name: Android promote (Play production)
+
+# STR-10: manual only, behind the store-production environment's required
+# reviewer. Promotes the latest internal release; never builds.
+on:
+  workflow_dispatch:
+    inputs:
+      rollout:
+        description: "Share of production users (0.1 = 10 %). 1.0 completes the rollout."
+        required: true
+        default: "0.1"
+        type: choice
+        options: ["0.1", "0.2", "0.5", "1.0"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote internal to production
+    runs-on: ubuntu-24.04
+    environment: store-production
+    timeout-minutes: 15
+    env:
+      APP_IDENTIFIER: ${{ vars.APP_IDENTIFIER }}
+      ROLLOUT: ${{ inputs.rollout }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/Gemfile
+      # No update check, changelog or usage report from fastlane.
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_OPT_OUT_USAGE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: apps/mobile
+
+      - name: Promote
+        working-directory: apps/mobile/android
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bundle exec fastlane android promote

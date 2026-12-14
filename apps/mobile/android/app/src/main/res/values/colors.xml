@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BRAND-1: forest, behind the mint receipt of the adaptive icon. -->
+    <color name="ic_launcher_background">#0B3C2F</color>
+</resources>

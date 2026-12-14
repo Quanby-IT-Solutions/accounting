@@ -16,6 +16,8 @@ on:
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
       - "scripts/check-apk-assets.sh"
+      # FND-5: test/fixtures/calculation_test.dart runs the shared fixtures.
+      - "packages/contracts/fixtures/calculation/**"
   push:
     branches: [electronic-invoicing]
     paths:
@@ -25,6 +27,7 @@ on:
       - "packages/observability/src/redaction-manifest.json"
       - "packages/observability/src/redaction.ts"
       - "scripts/check-apk-assets.sh"
+      - "packages/contracts/fixtures/calculation/**"
   workflow_dispatch:
 
 permissions:
@@ -137,3 +140,13 @@ jobs:
           if echo "$manifest" | grep -E 'debuggable\([^)]*\)=true'; then
             echo "release APK is debuggable"; exit 1
           fi
+
+      # STR-5: Play requires 16 KB page support for apps targeting Android 15+.
+      - name: Build release app bundle
+        run: >
+          flutter build appbundle --release
+          --obfuscate --split-debug-info=build/debug-info
+          --dart-define=API_BASE_URL=https://api.invalid/api
+
+      - name: Native libraries are 16 KB aligned
+        run: python3 -I tool/check_16kb_alignment.py build/app/outputs/bundle/release/app-release.aab

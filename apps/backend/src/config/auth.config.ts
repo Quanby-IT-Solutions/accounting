@@ -22,7 +22,8 @@ interface JsonResponse {
  * This allows the same Better Auth instance to handle all API versions.
  */
 function createAuthMiddleware(versionedAuthPaths: string[]) {
-	const handler = toNodeHandler(getAuth())
+	const auth = getAuth()
+	const handler = toNodeHandler(auth)
 
 	return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
 		const url = req.url ?? ""
@@ -32,6 +33,15 @@ function createAuthMiddleware(versionedAuthPaths: string[]) {
 
 		if (matchedPath) {
 			const path = url.slice(matchedPath.length).split("?")[0]
+			if (path === "/providers" && req.method === "GET") {
+				res.setHeader("Content-Type", "application/json")
+				res.setHeader("Cache-Control", "no-store")
+				const google = auth.options.socialProviders?.google
+				res.end(
+					JSON.stringify({ google: typeof google === "object" && google.disableSignUp === false })
+				)
+				return
+			}
 			// Login/callback creation is also checked by databaseHooks.session.create.
 			const publicAuthPath =
 				path?.startsWith("/sign-in/") ||

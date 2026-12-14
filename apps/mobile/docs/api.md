@@ -6,12 +6,12 @@ How the mobile app reaches the backend, and where to find the pinned contract it
 
 The app takes its base URL from `--dart-define=API_BASE_URL=…` (`lib/core/constants/api_constants.dart`). Every path in the contract is appended to `<API_BASE_URL>/v1`, for example `<API_BASE_URL>/v1/sales-invoice-official-receipt/invoices`.
 
-| Environment | `API_BASE_URL`                                                                                           | Notes                                                                                                                                                                                                |
-| ----------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Development | Debug default `http://10.0.2.2:3000/api` (Android emulator), `http://localhost:3000/api` (iOS simulator) | Local backend on `:3000`. A physical phone needs `API_BASE_URL` set to the machine's LAN address, and that origin added to the local backend `.env` (`CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS`). |
-| Sandbox     | Not published yet                                                                                        | Published by FND-2 (disposable environment with synthetic accounts, never the shared `invoicing` database).                                                                                          |
-| Staging     | Not provisioned                                                                                          | No staging API host exists. The backend team publishes one here when it does; until then, test against the sandbox.                                                                                  |
-| Production  | `https://qcas-be.quanbyit.com/api`                                                                       | The API host, not the web host `https://qcas.quanbyit.com`. Release builds require `https://`.                                                                                                       |
+| Environment | `API_BASE_URL`                                                                                                                  | Notes                                                                                                                                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Development | Debug default `http://10.0.2.2:3000/api` (Android emulator), `http://localhost:3000/api` (iOS simulator)                        | Local backend on `:3000`. A physical phone needs `API_BASE_URL` set to the machine's LAN address, and that origin added to the local backend `.env` (`CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS`).                                               |
+| Sandbox     | `http://10.0.2.2:3000/api` (Android emulator), `http://localhost:3000/api` (iOS simulator); a phone uses the host's LAN address | `pnpm --filter @repo/e2e-web sandbox` (FND-2): a disposable stack with its own database, seeded with `seed:invoicing`, never the shared `invoicing` database. Accounts: `accounts.md`. A phone needs `SANDBOX_EXTRA_ORIGINS=http://<LAN IP>:3000`. |
+| Staging     | Not provisioned                                                                                                                 | No staging API host exists. The backend team publishes one here when it does; until then, test against the sandbox.                                                                                                                                |
+| Production  | `https://qcas-be.quanbyit.com/api`                                                                                              | The API host, not the web host `https://qcas.quanbyit.com`. Release builds require `https://`.                                                                                                                                                     |
 
 Call the **backend host**. The web host also answers `/api/v1/*` through its proxy, but its other API-like URLs are Next.js adapters that exist only in the web app (see "Web-only adapters" below).
 
@@ -58,6 +58,52 @@ The artifact lists these under `moneyAsNumber` rather than hiding them. Send exa
 
 - `invoiceCredits.requestCreditMemo` input `returnAmount`, `outputVatAmount` and `invoiceCredits.requestRefund` input `refundAmount` are JSON numbers in the contract.
 - `POST /accounting/invoice-pdf` draft `receipt` amounts are JSON numbers. The draft renderer only lays out a PDF; never treat its numbers as authoritative totals.
+
+## App version and minimum version (REL-7, REL-8)
+
+Once the installed build is known (`package_info_plus`, read at start-up), the Android and iOS apps add two headers to every request (`lib/services/api/app_version_interceptor.dart`):
+
+| Header           | Value                                             |
+| ---------------- | ------------------------------------------------- |
+| `X-App-Version`  | The installed version, `x.y.z` (no build number). |
+| `X-App-Platform` | `android` or `ios`.                               |
+
+A request without `X-App-Platform` is the web app or another client; the server never checks its version.
+
+`GET <API_BASE_URL>/v1/mobile/app-info` is public (no session) and sent with `Cache-Control: no-store`. It returns the registered software identity shown on the About screen and the oldest build the server accepts on each platform (`null` means every build is accepted):
+
+```json
+{
+	"softwareName": "Quanby E-Invoicing",
+	"softwareVersion": "1.0.0",
+	"softwareVersionLabel": "Version 1",
+	"minVersion": { "android": "1.0.1", "ios": null }
+}
+```
+
+The app asks at start-up and each time it returns to the foreground (`AppUpdateGate`, `lib/core/app_info/`). When the installed version is older than its platform's minimum, the app shows only the "Update required" screen, with a button to the store. Versions compare as numbers (`1.9.0` is older than `1.10.0`). If the server can't be reached or its answer can't be read, the app carries on as it was.
+
+The server also refuses a write (any method except `GET`, `HEAD` and `OPTIONS`) from an older build with `426`:
+
+```json
+{
+	"success": false,
+	"error": {
+		"code": "APP_UPDATE_REQUIRED",
+		"message": "This version of the app is no longer supported. Update to 1.0.1 or later.",
+		"details": { "platform": "android", "minimumVersion": "1.0.1" }
+	},
+	"timestamp": "2026-12-13T02:00:00.000Z"
+}
+```
+
+On a `426` the app reads `error.details.minimumVersion` and shows the same screen. Reads are never refused, so a screen that is already open keeps loading. A missing or unreadable `X-App-Version` from a mobile platform counts as older.
+
+**Raising the minimum.** Publish the fixed build to Google Play and the App Store first and wait until it is available. Then set `MOBILE_MIN_VERSION_ANDROID` and/or `MOBILE_MIN_VERSION_IOS` (`x.y.z`) in the backend environment and restart the backend. Unset, or a value that is not `x.y.z`, means every build is accepted. There is no database setting.
+
+**Store links.** The Update button opens `https://play.google.com/store/apps/details?id=com.quanby.einvoicing` on Android. On iOS it opens the address passed at build time with `--dart-define=APP_STORE_URL=https://apps.apple.com/…`; without it, an App Store search for invoices.ph.
+
+**Known limitation.** Better Auth sign-in is mounted outside the Nest middleware, so an old build can still sign in. The start-up check blocks it right after.
 
 ## Web-only adapters
 

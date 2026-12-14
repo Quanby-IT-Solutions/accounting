@@ -70,6 +70,9 @@ const { UsersController } = load("apps/backend/src/modules/v1/users/users.contro
 	},
 	"@repo/contracts": contracts,
 	"@/common/security/actor-policy": { isPlatformAdministrator: () => false },
+	// mobile-app (SET-9): the controller marks its audited refusals.
+	"@/common/security/audit-page-denial": { AuditPageDenial: () => () => {} },
+	"@/common/security/require-any-page": { RequireUserAdministration: () => () => {} },
 	"@/common/security/orpc-http-error": errorMapping,
 	"@/common/security/password-reset-rate-limit.exception": rateLimit,
 	"@/config/api-versions.config": { v1: contracts.v1Contract },

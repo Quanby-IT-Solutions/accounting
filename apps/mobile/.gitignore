@@ -51,3 +51,24 @@ android/key.properties
 
 # Local `flutter analyze` output dumps
 analyze*.txt
+
+# Store release (STR-11): Apple and Play key material, store binaries and
+# fastlane output must never be committed.
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+AuthKey_*.p8
+*service-account*.json
+*.aab
+*.ipa
+*.dSYM.zip
+**/fastlane/report.xml
+**/fastlane/Preview.html
+**/fastlane/screenshots
+**/fastlane/test_output
+# fastlane rewrites this lane list on every run; DEPLOYMENT.md is the doc.
+**/fastlane/README.md
+# Local gem installs (bundle install --path / BUNDLE_PATH).
+/.bundle/
+/vendor/bundle/

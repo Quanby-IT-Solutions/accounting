@@ -125,6 +125,8 @@ export const BranchRecordSchema = z.object({
 	address: z.string(),
 	tinBranchSuffix: z.string(),
 	isHeadOffice: z.boolean(),
+	/** Additive (SET-5): `is_active` and status `active`. */
+	isActive: z.boolean().optional(),
 })
 
 export const BranchDirectorySchema = z.object({

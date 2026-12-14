@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"generator": "pnpm --filter @repo/backend fixtures:documents",
+	"note": "Rendered by the backend from synthetic data. PDF bytes carry render times, so these samples are not diff-checked; regenerate them when a layout changes.",
+	"samples": [
+		{
+			"file": "vat-invoice.pdf",
+			"layout": "vat_invoice"
+		},
+		{
+			"file": "non-vat-invoice.pdf",
+			"layout": "non_vat_invoice"
+		},
+		{
+			"file": "non-vat-mixed-invoice.pdf",
+			"layout": "non_vat_mixed_invoice"
+		},
+		{
+			"file": "long-multi-page-invoice.pdf",
+			"layout": "vat_invoice"
+		},
+		{
+			"file": "draft-invoice.pdf",
+			"layout": "vat_invoice (draft)"
+		},
+		{
+			"file": "credit-memo.pdf",
+			"layout": "credit_memo"
+		}
+	]
+}

@@ -7,6 +7,7 @@ import {
 	InvoicePdfSchema,
 	ListSalesInvoicesSchema,
 	PostSalesInvoiceSchema,
+	PreviewSalesInvoiceTotalsSchema,
 	QlegalServiceInvoiceSchema,
 	ReceiptTemplateSchema,
 	RecordQlegalPlatformFeeSchema,
@@ -16,6 +17,7 @@ import {
 	SalesInvoiceIdSchema,
 	SalesInvoiceReceiptPreviewSchema,
 	SalesInvoiceSchema,
+	SalesInvoiceTotalsPreviewSchema,
 	UpdateReceiptTemplateSchema,
 	UpdateSalesInvoiceSchema,
 } from "./sales-invoice-official-receipt.schema.js"
@@ -42,6 +44,19 @@ export const salesInvoicesContract = {
 		})
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceSchema),
+
+	// DLV-3: a scanned invoice QR. Answers only whether this account can open
+	// the invoice in its current workspace (the invoice grant is checked and a
+	// refusal audited); the detail is then read with `get`.
+	scanLookup: oc
+		.route({
+			method: "GET",
+			path: "/sales-invoice-official-receipt/invoices/{id}/scan",
+			summary: "Check a scanned invoice QR",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(SalesInvoiceIdSchema)
+		.output(z.object({ id: z.number().int().positive() })),
 
 	create: oc
 		.route({
@@ -122,6 +137,17 @@ export const salesInvoicesContract = {
 		})
 		.input(SalesInvoiceIdSchema)
 		.output(SalesInvoiceReceiptPreviewSchema),
+
+	// INV-5: totals for an unsaved invoice; nothing is written.
+	previewTotals: oc
+		.route({
+			method: "POST",
+			path: "/sales-invoice-official-receipt/totals-preview",
+			summary: "Preview the server's totals for an unsaved sales invoice",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(PreviewSalesInvoiceTotalsSchema)
+		.output(SalesInvoiceTotalsPreviewSchema),
 
 	recordPrint: oc
 		.route({

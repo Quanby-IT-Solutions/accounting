@@ -14,6 +14,14 @@ const InvoiceNumberDigitsSchema = z
 	.max(MAX_INVOICE_NUMBER_DIGITS)
 
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/**
+ * Where an invoice comes from (INV-1). Historical imports first, then paper
+ * (manual) invoices, then drafts; everything else is system-issued
+ * electronic. Only `electronic` invoices can be credited or delivered.
+ */
+export const InvoiceSourceSchema = z.enum(["electronic", "draft", "historical", "manual"])
+
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
 const NonNegativeMoneyStringSchema = MoneyStringSchema.refine(
@@ -299,6 +307,11 @@ export const SalesPaymentSchema = z.object({
 })
 
 export const SalesInvoiceSchema = z.object({
+	// Register mode only (INV-1): the row's source and buyer display name.
+	source: InvoiceSourceSchema.optional(),
+	buyerName: z.string().nullable().optional(),
+	// Detail mode only (Release 2 QA): cash collected, without withholding settled.
+	cashPaid: MoneyStringSchema.optional(),
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
 	offlineProvisionalNumber: z.string().nullable().optional(),
@@ -421,6 +434,14 @@ export const ListSalesInvoicesSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 	terminalId: z.number().int().positive().optional(),
 	customerId: z.number().int().positive().optional(),
+	// Register mode (INV-1): with `limit`, the server pages, filters these in
+	// the query and checks the register's page grant. Without it, the list is
+	// unchanged.
+	from: DateStringSchema.optional(),
+	to: DateStringSchema.optional(),
+	source: InvoiceSourceSchema.optional(),
+	limit: z.number().int().min(1).max(100).optional(),
+	offset: z.number().int().min(0).max(1_000_000).optional(),
 })
 
 export const SalesInvoiceIdSchema = z.object({
@@ -501,6 +522,61 @@ export const CreateSalesInvoiceSchema = z
 		lineItems: z.array(CreateSalesInvoiceLineSchema).min(1),
 	})
 	.superRefine(validateBeneficiaryIdPair)
+
+/**
+ * INV-5: the input of a totals preview. It is the draft-save body, so a
+ * preview and the save that follows are priced from the same request.
+ */
+export const PreviewSalesInvoiceTotalsSchema = CreateSalesInvoiceSchema
+
+/** The fields a refused preview can name (INV-5 AC3). */
+export const salesInvoicePreviewFields = [
+	"customerId",
+	"productServiceId",
+	"quantity",
+	"unitPrice",
+	"discountAmount",
+	"taxConfigId",
+	"withholdingTax",
+	"statutoryBenefitVerification",
+] as const
+
+/**
+ * One reason a preview was refused: the 1-based line it is about (`null` for
+ * the whole invoice), the field it names when it names one, and the server's
+ * message. Sent as `data.fieldErrors` on the 400.
+ */
+export const SalesInvoicePreviewFieldErrorSchema = z.object({
+	line: z.number().int().positive().nullable(),
+	field: z.enum(salesInvoicePreviewFields).nullable(),
+	message: z.string(),
+})
+
+/** One priced line of a preview: a saved line without its ID. */
+export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({ id: true })
+
+/**
+ * INV-5: the server's totals for an unsaved invoice. Nothing is written and
+ * no number is allocated; `preview` is always true so a client can't mistake
+ * it for a saved invoice. Every amount is a decimal string (P05).
+ */
+export const SalesInvoiceTotalsPreviewSchema = z.object({
+	preview: z.literal(true),
+	/** The Philippine business date the server priced it for (P06). */
+	transactionDate: DateStringSchema,
+	sellerVatRegistrationType: SellerVatRegistrationTypeSchema,
+	grossAmount: MoneyStringSchema,
+	discountAmount: MoneyStringSchema,
+	vatableAmount: MoneyStringSchema,
+	vatExemptAmount: MoneyStringSchema,
+	zeroRatedAmount: MoneyStringSchema,
+	outputVatAmount: MoneyStringSchema,
+	netAmount: MoneyStringSchema,
+	statutoryDiscountAmount: MoneyStringSchema,
+	withholdingTax: MoneyStringSchema,
+	amountDue: MoneyStringSchema,
+	lines: z.array(SalesInvoiceTotalsPreviewLineSchema),
+})
 
 export const UpdateSalesInvoiceSchema = z
 	.object({
@@ -860,3 +936,5 @@ export type UpdateSalesInvoiceInput = z.infer<typeof UpdateSalesInvoiceSchema>
 export type RecordQlegalPlatformFeeInput = z.infer<typeof RecordQlegalPlatformFeeSchema>
 export type RecordQlegalSalesInvoiceInput = z.infer<typeof RecordQlegalSalesInvoiceSchema>
 export type ReceiptTemplate = z.infer<typeof ReceiptTemplateSchema>
+export type SalesInvoiceTotalsPreview = z.infer<typeof SalesInvoiceTotalsPreviewSchema>
+export type SalesInvoicePreviewFieldError = z.infer<typeof SalesInvoicePreviewFieldErrorSchema>

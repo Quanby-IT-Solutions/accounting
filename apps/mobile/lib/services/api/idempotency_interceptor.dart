@@ -1,0 +1,261 @@
+import 'dart:math';
+
+import 'package:dio/dio.dart';
+
+/// The write register (WSP-3, P08, P09, PRD D15). Every write the app may
+/// resend after a lost response is listed here and in
+/// `apps/mobile/docs/write-operations.md`, with a replay test in
+/// `apps/backend/test/mobile-idempotency.e2e-spec.ts`. Only an operation
+/// proven replay-safe there is resent automatically.
+enum WriteOperation {
+  setupSkipStep('setup.skipStep', replaySafe: true),
+  setupFinishOnboarding('setup.finishOnboarding', replaySafe: true),
+  setupSaveCompany('setup.saveCompany', replaySafe: true),
+
+  /// SET-9: creates one staff account (`users.create`). Not resent
+  /// automatically: a lost answer is shown, and the user saves again with
+  /// the same key.
+  userCreate('user.create', replaySafe: false),
+
+  /// SET-9: edits or deactivates one staff account (`users.update`). Not
+  /// resent automatically.
+  userUpdate('user.update', replaySafe: false),
+
+  /// INV-3: re-runs the archive worker for one saved PDF. It never touches the
+  /// invoice or its payments. The same key returns the stored answer, so a
+  /// resend after a lost answer cannot prepare the PDF twice.
+  documentRetry('document.retry', replaySafe: true),
+
+  /// SET-7: creates or edits one customer ({mode, id, ...draft}). Not
+  /// resent automatically: a lost answer is shown, and the user saves again
+  /// with the same key.
+  customerSave('customer.save', replaySafe: false),
+
+  /// SET-8: creates or edits one catalog item ({mode, id, ...draft}). Not
+  /// resent automatically: a lost answer is shown, and the user saves again
+  /// with the same key.
+  catalogSave('catalog.save', replaySafe: false),
+
+  /// SET-4: creates one tax configuration (`POST /setup/save-step`, step
+  /// `tax`). Not resent automatically: a lost answer is shown, and the user
+  /// saves again with the same key.
+  taxCreate('tax.create', replaySafe: false),
+
+  /// SET-4: edits one tax configuration (`PATCH /setup/records/tax/{id}`).
+  /// Not resent automatically.
+  taxUpdate('tax.update', replaySafe: false),
+
+  /// SET-4: archives or restores one tax configuration
+  /// (`PATCH /setup/records/tax/{id}/status`). Not resent automatically.
+  taxStatus('tax.status', replaySafe: false),
+
+  /// resent automatically: its replay e2e test has not run.
+  branchSave('branch.save', replaySafe: false),
+
+  /// SET-5: saves one branch's series for one document type
+  branchSeriesSave('branchSeries.save', replaySafe: false),
+
+  /// SET-3: saves the invoice template (`PUT /sales-invoice-official-receipt/
+  /// receipt-template/{companyId}`). Not resent automatically: a lost answer
+  /// is shown, and the user saves again with the same key.
+  setupSaveTemplate('setup.saveTemplate', replaySafe: false),
+
+  /// SET-6: creates or edits one POS terminal ({mode, id, ...draft}). Not
+  /// resent automatically: no test proves that this route replays its stored
+  /// answer, so a lost answer is shown and the list reloaded.
+  terminalSave('pos-terminal.save', replaySafe: false),
+
+  /// INV-6: creates and posts one cash invoice
+  /// (`POST /sales-invoice-official-receipt/invoices`). Never resent
+  /// automatically: a lost answer shows "Outcome unknown", and only the
+  /// user's Try again sends it again, with the same key and the stored
+  /// payload (`operation_record`), which the server posts once.
+  ///
+  /// INV-14's Save Historical Draft is the same route with
+  /// `recordOrigin: "historical"`, sent the same way; the server keeps that
+  /// record a draft (no number, payment or post).
+  invoiceCreate('invoice.create', replaySafe: false),
+
+  /// INV-8: saves an eligible draft
+  /// (`PATCH /sales-invoice-official-receipt/invoices/{id}`), keeping its
+  /// record ID. Never resent automatically: a lost answer shows "Outcome
+  /// unknown", and only the user's Try again resends, with the same key and
+  /// the stored payload (`operation_record`).
+  invoiceUpdate('invoice.update', replaySafe: false),
+
+  /// INV-8: posts a saved draft
+  /// (`POST /sales-invoice-official-receipt/invoices/{id}/post`). Never
+  /// resent automatically; the server posts a record once and returns an
+  /// already posted invoice unchanged.
+  invoicePost('invoice.post', replaySafe: false),
+
+  /// CRD-2: requests one credit memo for an invoice line
+  /// (`POST /invoice-credits`). The `operation_record` UUID is both the
+  /// body's `requestId` and the key. Replay-safe: the same key and body
+  /// return the same memo and one row exists, and a changed body is refused
+  /// (`credit-request.e2e-spec.ts`), so a lost answer is resent once.
+  creditMemoRequest('credit.request', replaySafe: true),
+
+  /// CRD-3: approves one pending credit memo with a reason
+  /// (`POST /invoice-credits/{id}/approve`, `{id, notes}`). Replay-safe: the
+  /// same key and body return the stored answer and approve once, and a
+  /// changed body is a 409 (`credit-approval.e2e-spec.ts`).
+  creditMemoApprove('credit.approve', replaySafe: true),
+
+  /// CRD-3: rejects one pending credit memo with a reason, releasing its
+  /// reservation (`POST /invoice-credits/{id}/reject`, `{id, reason}`).
+  /// Replay-safe, proven as approval is.
+  creditMemoReject('credit.reject', replaySafe: true),
+
+  /// CRD-5: requests one refund linked to a posted credit memo
+  /// (`POST /invoice-credits/refunds`). The `operation_record` UUID is both
+  /// `requestId` and the key. Replay-safe: the same key and body give one
+  /// refund, and a changed body is a 409 (`refund-request.e2e-spec.ts`).
+  creditRefundRequest('credit.refundRequest', replaySafe: true),
+
+  /// COL-1: records one collection on an issued invoice (`POST /payments`).
+  /// The `operation_record` UUID is the key. Replay-safe: the same key and
+  /// body give one payment and the same answer, and a changed body is a 409
+  /// (`collection-record.e2e-spec.ts`).
+  collectionRecord('collection.record', replaySafe: true),
+
+  /// OFF-3: syncs one offline draft (`POST /offline/sync`, the original
+  /// `mutationId`, `createdAt`, `offlineReference` and stored payload). The
+  /// draft's UUID is the key. Replay-safe: the same operation gives one
+  /// server draft and the same answer, also sent twice at once
+  /// (`offline-sync-replay.e2e-spec.ts`), so a lost answer is resent once
+  /// and an unconfirmed draft is sent again on the next sync.
+  offlineSync('offline.sync', replaySafe: true),
+
+  /// OFF-8: records one paper original in the downtime register
+  /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
+  /// and body return the same record and one row exists, and a changed body
+  /// with that key is a 409 (`downtime-paper-record.e2e-spec.ts`). Under a
+  /// new key the server's facts hash keeps it single too.
+  downtimePaperRecord('downtime.paperRecord', replaySafe: true),
+
+  /// CRD-6: approves one pending linked refund with a reason
+  /// (`POST /invoice-credits/refunds/{id}/approve`, `{id, notes}`).
+  /// Replay-safe: the same key and body return the stored answer, and a
+  /// changed body is a 409 (`refund-decision.e2e-spec.ts`).
+  creditRefundApprove('credit.refundApprove', replaySafe: true),
+
+  /// CRD-6: rejects one unposted linked refund with a reason, freeing its
+  /// memo (`POST /invoice-credits/refunds/{id}/reject`, `{id, reason}`).
+  /// Replay-safe, proven as approval is.
+  creditRefundReject('credit.refundReject', replaySafe: true),
+
+  /// ACC-6: edits the signed-in user's own profile fields or avatar
+  /// (`PATCH /users/{id}`). Not resent automatically: a lost answer is shown,
+  /// and the user saves again with the same key.
+  accountUpdateProfile('account.updateProfile', replaySafe: false),
+
+  /// ACC-6: saves or removes the signed-in user's own signature
+  /// (`POST /users/{id}/esign`). Not resent automatically.
+  accountSetSignature('account.setSignature', replaySafe: false),
+
+  /// ACC-6: uploads one avatar or signature image
+  /// (`POST /upload/single`). Never resent: every upload gets a new key.
+  accountUploadImage('account.uploadImage', replaySafe: false),
+
+  /// CRD-4: posts one approved credit memo (`POST /invoice-credits/{id}/post`).
+  /// The `operation_record` UUID is the key. Never resent automatically:
+  /// after a lost answer the app re-reads the histories first, and only the
+  /// user's Try again resends the same UUID and payload. The server posts a
+  /// memo once (`credit-post.e2e-spec.ts`).
+  creditMemoPost('credit.post', replaySafe: false),
+
+  /// CRD-6: posts one approved linked refund
+  /// (`POST /invoice-credits/refunds/{id}/post`). The `operation_record`
+  /// UUID is the key. Never resent automatically: after a lost answer the
+  /// app re-reads the refund history first, and only the user's Try again
+  /// resends the same UUID and payload. The server posts a refund once
+  /// (`refund-decision.e2e-spec.ts`).
+  creditRefundPost('credit.refundPost', replaySafe: false),
+
+  /// DLV-2: emails one issued invoice to the buyer (`POST /einvoice/send`,
+  /// `{id}`). The `operation_record` UUID is the key. Never resent
+  /// automatically (a mail timeout is never resent): after a lost answer
+  /// the app offers "Check again", which re-reads the delivery history.
+  /// Only the user's Send again resends the same UUID and payload; the
+  /// server keeps a sent answer under that key (`buyer-email.e2e-spec.ts`).
+  invoiceEmail('invoice.email', replaySafe: false);
+
+  const WriteOperation(this.id, {required this.replaySafe});
+
+  final String id;
+
+  /// Proven by the replay e2e test: the same key and body give the stored
+  /// answer, and the write takes effect once.
+  final bool replaySafe;
+}
+
+/// `RequestOptions.extra` keys.
+const idempotencyKeyExtra = 'idempotencyKey';
+const writeOperationExtra = 'writeOperation';
+
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+);
+final _random = Random.secure();
+
+/// A new key for one intent: a random UUID v4. A retry of the same intent
+/// reuses it; a changed request is a new intent with a new key (P09).
+String newIdempotencyKey() {
+  final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// The options a registered write is sent with.
+Options writeOptions(WriteOperation operation, String key) => Options(
+  extra: {idempotencyKeyExtra: key, writeOperationExtra: operation.id},
+);
+
+/// Adds `Idempotency-Key` to a write that carries one in its extras. The
+/// backend's IdempotencyInterceptor stores the answer per user, company and
+/// key: the same request again gets the stored answer, and a different
+/// request with that key gets 409.
+class IdempotencyInterceptor extends Interceptor {
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final key = options.extra[idempotencyKeyExtra];
+    final write = !const {'GET', 'HEAD', 'OPTIONS'}.contains(options.method);
+    if (write && key is String && _uuid.hasMatch(key)) {
+      options.headers['Idempotency-Key'] = key;
+    }
+    handler.next(options);
+  }
+}
+
+/// Whether [error] means the request may have reached the server but its
+/// answer was lost: the only case where the same intent is resent.
+bool responseLost(DioException error) => switch (error.type) {
+  DioExceptionType.connectionError ||
+  DioExceptionType.receiveTimeout ||
+  DioExceptionType.sendTimeout ||
+  DioExceptionType.unknown => error.response == null,
+  _ => false,
+};
+
+/// Sends a registered write. If its answer is lost and [operation] is
+/// replay-safe, sends it once more with the same key; the server then
+/// answers with what it stored, so the write still takes effect once (P08).
+/// Anything else (a refusal, paused writes, a second loss) reaches the
+/// caller.
+Future<T> sendWrite<T>(
+  WriteOperation operation,
+  Future<T> Function(Options options) send, {
+  String? key,
+}) async {
+  final options = writeOptions(operation, key ?? newIdempotencyKey());
+  try {
+    return await send(options);
+  } on DioException catch (error) {
+    if (!operation.replaySafe || !responseLost(error)) rethrow;
+    return send(options);
+  }
+}

@@ -1,0 +1,489 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/core/format/business_date.dart';
+import 'package:mobile/core/format/money.dart';
+import 'package:mobile/services/api/api_client.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'dashboard_report.g.dart';
+
+/// Invoice statuses the report filters by (`InvoiceReportStatusSchema`).
+enum ReportStatus {
+  draft('draft', 'Draft'),
+  posted('posted', 'Posted'),
+  paid('paid', 'Paid'),
+  partiallyPaid('partially_paid', 'Partially paid'),
+  voided('voided', 'Voided'),
+  refunded('refunded', 'Refunded'),
+  cancelled('cancelled', 'Cancelled');
+
+  const ReportStatus(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+/// Delivery states the report filters by (`InvoiceReportDeliverySchema`).
+/// "Sent" is what the server can confirm: SMTP accepted the message, not
+/// that it reached the inbox.
+enum ReportDelivery {
+  notSent('not_sent', 'No recorded send'),
+  pending('pending', 'Send attempt pending'),
+  sent('sent', 'SMTP accepted'),
+  failed('failed', 'Send failed'),
+  unknown('unknown', 'Unknown (legacy)');
+
+  const ReportDelivery(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+/// What the dashboard asks for. The company and branch come from the
+/// workspace headers; [branchId] only narrows "All branches" to one branch.
+class ReportFilters {
+  const ReportFilters({
+    required this.from,
+    required this.to,
+    this.branchId,
+    this.status,
+    this.delivery,
+    this.search = '',
+  });
+
+  /// This month so far, in Manila.
+  factory ReportFilters.monthToDate([DateTime? now]) {
+    final today = BusinessDate.todayInManila(now);
+    return ReportFilters(from: today.startOfMonth, to: today);
+  }
+
+  final BusinessDate from;
+  final BusinessDate to;
+  final int? branchId;
+  final ReportStatus? status;
+  final ReportDelivery? delivery;
+  final String search;
+
+  /// Why this period cannot be asked for, or `null`.
+  String? get periodError => reportPeriodError(from, to);
+
+  ReportFilters copyWith({
+    BusinessDate? from,
+    BusinessDate? to,
+    int? Function()? branchId,
+    ReportStatus? Function()? status,
+    ReportDelivery? Function()? delivery,
+    String? search,
+  }) => ReportFilters(
+    from: from ?? this.from,
+    to: to ?? this.to,
+    branchId: branchId == null ? this.branchId : branchId(),
+    status: status == null ? this.status : status(),
+    delivery: delivery == null ? this.delivery : delivery(),
+    search: search ?? this.search,
+  );
+
+  /// The `GET /invoice-reports` query.
+  Map<String, String> toQuery() => {
+    'from': from.toIso(),
+    'to': to.toIso(),
+    'branchId': ?branchId?.toString(),
+    'status': ?status?.wire,
+    'deliveryStatus': ?delivery?.wire,
+    if (search.trim().isNotEmpty) 'search': search.trim(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReportFilters &&
+      other.from == from &&
+      other.to == to &&
+      other.branchId == branchId &&
+      other.status == status &&
+      other.delivery == delivery &&
+      other.search == search;
+
+  @override
+  int get hashCode => Object.hash(from, to, branchId, status, delivery, search);
+}
+
+/// The server's totals for the period (`InvoiceReportTotalsSchema`). Amounts
+/// stay decimal strings (P05); nothing here is computed on the device.
+class ReportTotals {
+  const ReportTotals({
+    required this.recordCount,
+    required this.issuedCount,
+    required this.draftCount,
+    required this.voidedCount,
+    required this.cancelledCount,
+    required this.originalInvoiced,
+    required this.credits,
+    required this.netInvoiced,
+    required this.outstanding,
+    required this.tenderRefunds,
+  });
+
+  final int recordCount;
+  final int issuedCount;
+  final int draftCount;
+  final int voidedCount;
+  final int cancelledCount;
+  final String originalInvoiced;
+  final String credits;
+  final String netInvoiced;
+  final String outstanding;
+  final String tenderRefunds;
+}
+
+/// One invoice behind the totals (`InvoiceReportRowSchema`), shown in the
+/// preview (DSH-2). Amounts stay decimal strings (P05); the app never sums
+/// rows, the totals are the server's.
+class ReportRow {
+  const ReportRow({
+    required this.id,
+    required this.invoiceNo,
+    required this.issueDate,
+    required this.branchName,
+    required this.customerName,
+    required this.status,
+    required this.delivery,
+    required this.originalAmount,
+    required this.creditAmount,
+    required this.netAmount,
+    required this.outstanding,
+    required this.tenderRefunds,
+    required this.includedInTotals,
+  });
+
+  final int id;
+
+  /// As the server wrote it: leading zeros are kept.
+  final String invoiceNo;
+  final BusinessDate issueDate;
+  final String? branchName;
+  final String? customerName;
+  final ReportStatus status;
+  final ReportDelivery delivery;
+  final String originalAmount;
+  final String creditAmount;
+  final String netAmount;
+  final String outstanding;
+
+  /// Recorded tender refunds. Shown apart from the net amount: they are
+  /// never subtracted from it (M05).
+  final String tenderRefunds;
+
+  /// False for drafts, voided or cancelled invoices and historical imports,
+  /// which the server leaves out of the amounts.
+  final bool includedInTotals;
+}
+
+/// One Manila day of the period (`analytics.daily`, DSH-3). The server
+/// lists only days with at least one issued invoice. Amounts stay decimal
+/// strings (P05).
+class ReportDay {
+  const ReportDay({
+    required this.date,
+    required this.netInvoiced,
+    required this.appliedPayments,
+    required this.issuedCount,
+  });
+
+  final BusinessDate date;
+  final String netInvoiced;
+
+  /// Settled on that day's invoices, including withholding.
+  final String appliedPayments;
+  final int issuedCount;
+}
+
+/// The server's settlement figures and per-day series for the period
+/// (`analytics`, DSH-3). Older servers leave it out.
+class ReportAnalytics {
+  const ReportAnalytics({
+    required this.appliedPayments,
+    required this.fullySettledCount,
+    required this.openBalanceCount,
+    required this.daily,
+  });
+
+  final String appliedPayments;
+  final int fullySettledCount;
+  final int openBalanceCount;
+
+  /// In date order, one entry per day, at most [maxReportDays].
+  final List<ReportDay> daily;
+}
+
+class DashboardReport {
+  const DashboardReport({
+    required this.generatedAt,
+    required this.totals,
+    this.analytics,
+    this.rows = const [],
+    this.rowLimit = previewRowLimit,
+    this.truncated = false,
+  });
+
+  final DateTime generatedAt;
+  final ReportTotals totals;
+
+  /// Null when the server sent none: the dashboard then draws no chart.
+  final ReportAnalytics? analytics;
+
+  /// The first matching invoices, at most [rowLimit] (DSH-2). They come from
+  /// the same request, and so the same filters, as [totals].
+  final List<ReportRow> rows;
+  final int rowLimit;
+
+  /// More invoices match than [rows] holds.
+  final bool truncated;
+}
+
+/// The most rows the server previews (`INVOICE_REPORT_PREVIEW_LIMIT`).
+const previewRowLimit = 100;
+
+/// The most invoices one CSV may hold (`INVOICE_REPORT_EXPORT_LIMIT`). Above
+/// it the app asks for a narrower range and sends nothing.
+const csvExportLimit = 10000;
+
+/// The server answered something that is not a report. Shown as "failed",
+/// never as numbers.
+class MalformedReport implements Exception {
+  const MalformedReport();
+}
+
+DashboardReport parseDashboardReport(Object? body) {
+  if (body is! Map) throw const MalformedReport();
+  final totals = body['totals'];
+  final generatedAt = DateTime.tryParse('${body['generatedAt']}');
+  if (totals is! Map || generatedAt == null) throw const MalformedReport();
+  int count(String key) {
+    final value = totals[key];
+    if (value is int && value >= 0) return value;
+    throw const MalformedReport();
+  }
+
+  String money(String key) {
+    final value = totals[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedReport();
+  }
+
+  final rowLimit = body['rowLimit'];
+  final truncated = body['truncated'];
+  final rows = body['rows'];
+  if (rowLimit is! int ||
+      rowLimit < 1 ||
+      rowLimit > previewRowLimit ||
+      truncated is! bool ||
+      rows is! List ||
+      rows.length > rowLimit) {
+    throw const MalformedReport();
+  }
+
+  return DashboardReport(
+    rowLimit: rowLimit,
+    truncated: truncated,
+    rows: [for (final row in rows) parseReportRow(row)],
+    generatedAt: generatedAt,
+    analytics: body['analytics'] == null
+        ? null
+        : parseReportAnalytics(body['analytics']),
+    totals: ReportTotals(
+      recordCount: count('recordCount'),
+      issuedCount: count('issuedCount'),
+      draftCount: count('draftCount'),
+      voidedCount: count('voidedCount'),
+      cancelledCount: count('cancelledCount'),
+      originalInvoiced: money('originalInvoiced'),
+      credits: money('credits'),
+      netInvoiced: money('netInvoiced'),
+      outstanding: money('outstanding'),
+      tenderRefunds: money('tenderRefunds'),
+    ),
+  );
+}
+
+/// The analytics block, strictly: a figure that is not a decimal string, a
+/// date that is not one, a day listed twice or more days than a period can
+/// hold makes the whole report "failed".
+ReportAnalytics parseReportAnalytics(Object? analytics) {
+  if (analytics is! Map) throw const MalformedReport();
+  String money(Map<Object?, Object?> from, String key) {
+    final value = from[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedReport();
+  }
+
+  int count(String key) {
+    final value = analytics[key];
+    if (value is int && value >= 0) return value;
+    throw const MalformedReport();
+  }
+
+  final daily = analytics['daily'];
+  if (daily is! List || daily.length > maxReportDays) {
+    throw const MalformedReport();
+  }
+  final days = <ReportDay>[];
+  final seen = <BusinessDate>{};
+  for (final day in daily) {
+    if (day is! Map) throw const MalformedReport();
+    final issueDate = day['issueDate'];
+    final date = issueDate is String ? BusinessDate.tryParse(issueDate) : null;
+    final issued = day['issuedCount'];
+    if (date == null || !seen.add(date) || issued is! int || issued < 1) {
+      throw const MalformedReport();
+    }
+    days.add(
+      ReportDay(
+        date: date,
+        netInvoiced: money(day, 'netInvoiced'),
+        appliedPayments: money(day, 'appliedPayments'),
+        issuedCount: issued,
+      ),
+    );
+  }
+  days.sort((a, b) => a.date.compareTo(b.date));
+  return ReportAnalytics(
+    appliedPayments: money(analytics, 'appliedPayments'),
+    fullySettledCount: count('fullySettledCount'),
+    openBalanceCount: count('openBalanceCount'),
+    daily: days,
+  );
+}
+
+/// One preview row, strictly: anything unexpected makes the whole report
+/// "failed" rather than showing a guess.
+ReportRow parseReportRow(Object? row) {
+  if (row is! Map) throw const MalformedReport();
+  String money(String key) {
+    final value = row[key];
+    if (value is String && isDecimalString(value)) return value;
+    throw const MalformedReport();
+  }
+
+  String? optionalText(String key) {
+    final value = row[key];
+    if (value == null || value is String) return value as String?;
+    throw const MalformedReport();
+  }
+
+  final id = row['id'];
+  final invoiceNo = row['invoiceNo'];
+  final issueDate = row['issueDate'] is String
+      ? BusinessDate.tryParse(row['issueDate'] as String)
+      : null;
+  final status = ReportStatus.values
+      .where((s) => s.wire == row['status'])
+      .firstOrNull;
+  final delivery = ReportDelivery.values
+      .where((d) => d.wire == row['deliveryStatus'])
+      .firstOrNull;
+  final included = row['includedInTotals'];
+  if (id is! int ||
+      id <= 0 ||
+      invoiceNo is! String ||
+      issueDate == null ||
+      status == null ||
+      delivery == null ||
+      included is! bool) {
+    throw const MalformedReport();
+  }
+  return ReportRow(
+    id: id,
+    invoiceNo: invoiceNo,
+    issueDate: issueDate,
+    branchName: optionalText('branchName'),
+    customerName: optionalText('customerName'),
+    status: status,
+    delivery: delivery,
+    originalAmount: money('originalAmount'),
+    creditAmount: money('creditAmount'),
+    netAmount: money('netAmount'),
+    outstanding: money('outstanding'),
+    tenderRefunds: money('tenderRefunds'),
+    includedInTotals: included,
+  );
+}
+
+/// The server's CSV of the report (`invoiceReports.exportCsv`, DSH-2): the
+/// exact bytes it wrote, unchanged.
+class CsvExport {
+  const CsvExport({
+    required this.fileName,
+    required this.bytes,
+    required this.rowCount,
+  });
+
+  final String fileName;
+  final Uint8List bytes;
+  final int rowCount;
+}
+
+/// The server answered something that is not a CSV export.
+class MalformedCsvExport implements Exception {
+  const MalformedCsvExport();
+}
+
+CsvExport parseCsvExport(Object? body) {
+  if (body is! Map) throw const MalformedCsvExport();
+  final fileName = body['fileName'];
+  final mimeType = body['mimeType'];
+  final encoded = body['bodyBase64'];
+  final rowCount = body['rowCount'];
+  if (fileName is! String ||
+      mimeType != 'text/csv' ||
+      encoded is! String ||
+      rowCount is! int ||
+      rowCount < 0 ||
+      rowCount > csvExportLimit) {
+    throw const MalformedCsvExport();
+  }
+  final Uint8List bytes;
+  try {
+    bytes = base64Decode(encoded);
+  } on FormatException {
+    throw const MalformedCsvExport();
+  }
+  return CsvExport(fileName: fileName, bytes: bytes, rowCount: rowCount);
+}
+
+/// `invoiceReports.overview` (`GET /invoice-reports`). The server checks the
+/// page grant, the workspace and the period again, and audits a refusal.
+class DashboardRepository {
+  DashboardRepository(this._dio);
+
+  final Dio _dio;
+
+  Future<DashboardReport> overview(ReportFilters filters) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.invoiceReports,
+      queryParameters: filters.toQuery(),
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parseDashboardReport(response.data);
+  }
+
+  /// `invoiceReports.exportCsv` (`GET /invoice-reports/csv`) with the same
+  /// query as [overview], so the file matches the totals and the preview.
+  /// Up to 10,000 rows travel as base64 JSON, so this request alone waits
+  /// up to a minute. A refusal is 403, audited by the server.
+  Future<CsvExport> exportCsv(ReportFilters filters) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.invoiceReportsCsv,
+      queryParameters: filters.toQuery(),
+      options: Options(
+        headers: {'Cache-Control': 'no-store'},
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    return parseCsvExport(response.data);
+  }
+}
+
+@riverpod
+DashboardRepository dashboardRepository(Ref ref) =>
+    DashboardRepository(ref.watch(dioProvider));

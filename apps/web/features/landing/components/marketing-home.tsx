@@ -3,6 +3,9 @@ import Link from "next/link"
 import { Calendar03Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { cn } from "@/core/lib/utils"
+import grid from "@/core/styles/page-grid-background.module.css"
+
 import { MarketingAccountLinks } from "./marketing-account-links"
 import { documentChecklist } from "./marketing-information-content"
 
@@ -47,7 +50,7 @@ const services = [
 const steps = [
 	{
 		title: "Create an account",
-		description: "Verify your email address, then sign in to open your e-invoicing application.",
+		description: "Create an account and open your e-invoicing application.",
 	},
 	{
 		title: "Submit your details and documents",
@@ -108,7 +111,7 @@ function HomeSection({
 
 function HomeHero() {
 	return (
-		<section className="marketing-home-hero">
+		<section className={cn("marketing-home-hero", grid.background)}>
 			<div className="marketing-container">
 				<p className="marketing-eyebrow">BIR Electronic Invoicing</p>
 				<h1 className="marketing-home-title">{accreditation}</h1>

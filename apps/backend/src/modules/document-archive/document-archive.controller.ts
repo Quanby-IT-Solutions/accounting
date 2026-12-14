@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { AuditPageDenial } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
 import { ArchiveAccessService } from "./archive-access.service"
@@ -25,6 +26,8 @@ function recordId(value: string | undefined) {
 
 @Controller({ path: "accounting/documents", version: "1" })
 @RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+// A refused saved document (list, content, retry) is audited (INV-2, P15).
+@AuditPageDenial({ module: "document-archive", entityName: "Saved document" })
 export class DocumentArchiveController {
 	constructor(
 		private readonly documents: DocumentArchiveService,
