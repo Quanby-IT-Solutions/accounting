@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { AccountDeletionModule } from "./account-deletion/account-deletion.module"
 import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
@@ -39,6 +40,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		SupportModule,
 		TaxpayerExportModule,
 		UsersModule,
+		AccountDeletionModule,
 	],
 })
 export class V1Module {}

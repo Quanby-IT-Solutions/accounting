@@ -17,6 +17,8 @@ export const SECURITY_EVENT_TYPES = [
 	"permission_snapshot",
 	"password_change",
 	"failed_login",
+	// ACC-5B: a user closed their own login; the records are kept.
+	"account_deletion_requested",
 ] as const
 
 export const SECURITY_REPORT_TYPES = [

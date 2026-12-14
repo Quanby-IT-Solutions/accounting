@@ -121,6 +121,19 @@ export class EmailService {
 		})
 	}
 
+	/**
+	 * ACC-5B: tell a company administrator that a user closed their own login.
+	 * The caller builds the body (`account-deletion-requested-email.template.ts`).
+	 */
+	async sendAccountDeletionRequestedEmail(to: string, html: string) {
+		return this.sendMail({
+			to,
+			subject: `${BRAND_NAME} - Account Deletion Request`,
+			html,
+			errorMessage: "Failed to send account deletion email:",
+		})
+	}
+
 	async sendBuyerDocument(params: {
 		to: string
 		subject: string

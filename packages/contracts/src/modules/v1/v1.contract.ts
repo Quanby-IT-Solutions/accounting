@@ -1,5 +1,6 @@
 import { oc, type EnhancedContractRouter } from "@orpc/contract"
 
+import { accountDeletionContract } from "./account-deletion/account-deletion.contract.js"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
 import { healthContract } from "./health/health.contract.js"
@@ -30,6 +31,7 @@ type V1FeatureContracts = {
 	invoiceReports: typeof invoiceReportsContract
 	releaseLog: typeof releaseLogContract
 	mobileApp: typeof mobileAppContract
+	accountDeletion: typeof accountDeletionContract
 }
 
 export type V1Contract = EnhancedContractRouter<
@@ -52,5 +54,6 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		invoiceReports: invoiceReportsContract,
 		releaseLog: releaseLogContract,
 		mobileApp: mobileAppContract,
+		accountDeletion: accountDeletionContract,
 	})
 )

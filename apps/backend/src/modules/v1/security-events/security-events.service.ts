@@ -662,6 +662,9 @@ export class SecurityEventsService {
 				return `${event.userName ?? event.email ?? "An account"} changed password.`
 			case "failed_login":
 				return `${event.userName ?? event.email ?? "An account"} had a failed login attempt.`
+			// ACC-5B: the login is suspended; the account and its records are kept.
+			case "account_deletion_requested":
+				return `${event.userName ?? event.email ?? "An account"} requested account deletion.`
 			default:
 				return `${event.eventType} event`
 		}

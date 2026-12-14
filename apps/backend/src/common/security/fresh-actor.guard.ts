@@ -128,8 +128,12 @@ export class FreshActorGuard implements CanActivate {
 			request.method === "POST" &&
 			(pathname === "/upload/single" || pathname === "/upload/multiple") &&
 			request.query?.folder === "signatures"
+		// ACC-5B: closing one's own login is not company accounting work.
+		const isOwnAccountDeletion =
+			request.method === "POST" && pathname === "/account-deletion-requests"
 		const isOwnAccountChange =
 			isPasswordChange ||
+			isOwnAccountDeletion ||
 			(request.method === "PATCH" && pathname === ownPath) ||
 			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
 			isOwnSignatureUpload
