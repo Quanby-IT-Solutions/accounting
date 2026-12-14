@@ -1,30 +1,16 @@
-# Privacy Policy and Terms of Use links (ACC-10)
+# Web legal page addresses (ACC-10)
 
-The web shows **Privacy Policy** and **Terms of Use** in its public footer
-(`apps/web/features/landing/components/marketing-frame.tsx`). The app links to
-the same web pages; it has no copy of its own.
+The privacy and terms links on sign-in, registration and About are STR-3's
+(`lib/core/legal/legal_links.dart`, addresses from `PRIVACY_POLICY_URL` and
+`TERMS_URL`). ACC-10's own footer and More rows were removed when
+`mobile-app` was merged.
 
-| Where | What |
-| --- | --- |
-| Sign in | "Privacy Policy · Terms of Use" under "New here? Create account" |
-| Registration | The same footer under "Already have an account? Sign in" |
-| More → About | Two rows under "Open-source licences", above Sign out |
-
-## Address
-
+What remains is the address of the web's own pages, used by the public pages,
+Ask Assistant and the applicant consent:
 `https://<first APP_LINK_HOSTS host>/privacy-policy` and `/terms-of-use`
-(`lib/core/navigation/legal_links.dart`, `legalPageUrl`). That host is the web
-host that serves the `.well-known` files (DLV-4), and the staff QR uses it the
-same way (QR-1). With `APP_LINK_HOSTS` unset the app can't know the web
-address, so the links are hidden rather than pointing somewhere wrong.
+(`lib/core/navigation/legal_links.dart`, `legalPageUrl`). With
+`APP_LINK_HOSTS` unset there is no address. The page opens in the browser
+through `linkOpenerProvider`; if nothing can open it, one fixed message says
+so (P14).
 
-## Opening
-
-The page opens in the browser (`url_launcher`, external application) through
-`linkOpenerProvider`, so tests use a fake. If nothing can open it, one fixed
-message says so; the address is never shown or logged (P14).
-
-## Tests
-
-`test/legal_links_test.dart`: the address, hidden without a host, both links
-open the right page, the failure message, 48 dp targets, and the More rows.
+Covered by `test/web_legal_links_test.dart` and `test/public_info_test.dart`.
