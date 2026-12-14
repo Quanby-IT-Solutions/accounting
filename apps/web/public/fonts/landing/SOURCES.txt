@@ -17,3 +17,8 @@ Latin Extended asset: https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nV
 Latin Extended includes U+20B1 (Philippine peso); the Latin subset does not.
 These are official Google Fonts subsets, downloaded unchanged.
 Inter-OFL.txt applies to Inter.
+
+montserrat-latin-variable.woff2
+Source: https://invoices.ph/_next/static/media/montserrat_latin_variable-s.p.0s216eisv2o7-.woff2
+This is the unchanged Latin subset served by invoices.ph.
+Montserrat-OFL.txt applies to Montserrat.

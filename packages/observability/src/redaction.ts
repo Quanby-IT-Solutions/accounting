@@ -49,6 +49,11 @@ export const MONEY_DETAIL_PATHS = [
 	"/accounting/invoice-pdf",
 ] as const
 
+function isApplicantDataPath(path: string | undefined): boolean {
+	const route = path?.split("?")[0]?.replace(/^\/api\/v\d+/i, "")
+	return Boolean(route && /^\/(?:registration|onboarding)(?:\/|$)/i.test(route))
+}
+
 function normalizeKey(key: string): string {
 	return key.toLowerCase().replace(/[-_]/g, "")
 }
@@ -163,12 +168,11 @@ export function redact<T>(value: T, depth = 0, key?: string): T {
 }
 
 /**
- * What a request body becomes in a log line: a byte count on money-detail
- * paths (unknown nested payloads are dropped, never passed through), otherwise
- * a redacted copy.
+ * Omit applicant data and email codes. Count bytes for money-detail bodies and
+ * redact individual fields on other routes.
  */
 export function logBody(path: string | undefined, body: unknown): unknown {
-	if (body === undefined || body === null) return undefined
+	if (body === undefined || body === null || isApplicantDataPath(path)) return undefined
 	if (isMoneyDetailPath(path)) {
 		const bytes =
 			typeof body === "string"

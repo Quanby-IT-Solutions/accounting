@@ -1,6 +1,11 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common"
 import { eq } from "drizzle-orm"
 
+import {
+	getOnboardingAdminAccess,
+	isDesignatedGoogleOnboardingReviewer,
+} from "@repo/auth/onboarding-admin"
+import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import { createDBClient } from "@repo/db/client"
 import { users } from "@repo/db/schema"
 
@@ -18,6 +23,8 @@ export type CurrentActor = Pick<
 	| "lockedAt"
 	| "mustChangePassword"
 > & {
+	emailVerified?: boolean
+	onboardingRequired?: boolean
 	homeCompanyId?: string | null
 	branchId?: number | null
 	/** Verified per-request selection; never changes the user's assigned branch. */
@@ -29,14 +36,7 @@ export type CurrentActor = Pick<
 
 /** Platform authority is an explicit deployment grant, never a legacy role label. */
 export function isPlatformAdministrator(actorId: string | null | undefined): boolean {
-	return Boolean(
-		actorId &&
-		(process.env.PLATFORM_ADMIN_USER_IDS ?? "")
-			.split(",")
-			.map(value => value.trim())
-			.filter(Boolean)
-			.includes(actorId)
-	)
+	return getOnboardingAdminAccess(actorId).isPlatformAdmin
 }
 
 export async function requireHomeActor(
@@ -51,6 +51,8 @@ export async function requireHomeActor(
 			branchId: users.branchId,
 			name: users.name,
 			email: users.email,
+			emailVerified: users.emailVerified,
+			restrictedRedirectPath: users.restrictedRedirectPath,
 			role: users.role,
 			isAdmin: users.isAdmin,
 			isSuspended: users.isSuspended,
@@ -66,7 +68,13 @@ export async function requireHomeActor(
 	if (actor.mustChangePassword && !options.allowPasswordChangeRequired) {
 		throw new ForbiddenException("Change your password before continuing")
 	}
-	return actor
+	const { restrictedRedirectPath, ...homeActor } = actor
+	return {
+		...homeActor,
+		onboardingRequired:
+			restrictedRedirectPath === APPLICANT_ONBOARDING_PATH &&
+			!isDesignatedGoogleOnboardingReviewer(actor),
+	}
 }
 
 export async function requireCurrentActor(
@@ -128,7 +136,8 @@ export function assertManagedCompanyUser(
 	if (
 		!isCompanyAdministrator(actor) ||
 		target.companyId !== actor.companyId ||
-		isPlatformAdministrator(target.id)
+		isPlatformAdministrator(target.id) ||
+		getOnboardingAdminAccess(target.id).isOnboardingAdmin
 	) {
 		throw new ForbiddenException("Company administrator access is required for this user")
 	}

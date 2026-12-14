@@ -4,6 +4,7 @@ import { BRAND_IDENTITY, BRAND_NAME } from "@repo/contracts/product-identity"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { cn } from "@/core/lib/utils"
+import grid from "@/core/styles/page-grid-background.module.css"
 
 import { AuthThemeControls } from "./auth-theme-controls"
 import styles from "./login-page-shell.module.css"
@@ -39,7 +40,7 @@ export function LoginPageShell({
 	contentClassName?: string
 }) {
 	return (
-		<main className={styles.page}>
+		<main className={cn(styles.page, grid.background)}>
 			<header className={styles.topbar}>
 				<Link href="/" className={styles.backLink}>
 					<svg

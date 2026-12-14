@@ -53,7 +53,7 @@ export function useRegisterMutation() {
 		onSuccess: result => {
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
 			window.location.assign(
-				result.signedIn ? "/accounting/company-profile" : "/login?registered=1"
+				result.signedIn ? "/onboarding" : "/login?registered=1&redirect=%2Fonboarding"
 			)
 		},
 	})

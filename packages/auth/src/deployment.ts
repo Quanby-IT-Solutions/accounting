@@ -1,3 +1,5 @@
+import type { ResendMailMessage, ResendMailResult } from "./resend-mail.js"
+
 type DeploymentEnvironment = Readonly<Record<string, string | undefined>>
 
 export const ACCOUNTING_AUTH_COOKIE_PREFIX = "quanby-accounting"
@@ -62,8 +64,9 @@ export function getAuthCookieSettings(environment: DeploymentEnvironment) {
 	}
 }
 
-interface MailDeliveryConfiguration {
+interface SmtpMailConfiguration {
 	sender: string
+	resend?: never
 	transport: {
 		service?: string
 		host: string
@@ -76,11 +79,34 @@ interface MailDeliveryConfiguration {
 	}
 }
 
-/** No transporter is created in on-premise mode until an SMTP host is explicit. */
+interface ResendMailConfiguration {
+	sender: string
+	resend: { sendMail(message: ResendMailMessage): Promise<ResendMailResult> }
+	transport?: never
+}
+
 export function getMailDeliveryConfiguration(
 	environment: DeploymentEnvironment
-): MailDeliveryConfiguration | null {
+): SmtpMailConfiguration | ResendMailConfiguration | null {
 	const onPremise = isOnPremise(environment)
+	const resendApiKey = environment.RESEND_API_KEY?.trim()
+	const resendSender = environment.RESEND_FROM_EMAIL?.trim()
+	if (resendApiKey || resendSender) {
+		if (!resendApiKey || !resendSender) {
+			throw new Error("RESEND_API_KEY and RESEND_FROM_EMAIL must both be configured")
+		}
+		if (/\s/.test(resendApiKey)) throw new Error("Invalid RESEND_API_KEY")
+		if (/[\r\n]/.test(resendSender)) throw new Error("Invalid RESEND_FROM_EMAIL")
+		return {
+			sender: resendSender,
+			resend: {
+				async sendMail(message) {
+					const { sendResendMail } = await import("./resend-mail.js")
+					return sendResendMail(resendApiKey, resendSender, message)
+				},
+			},
+		}
+	}
 	const sender = environment.EMAIL_USER?.trim()
 	const password = environment.EMAIL_PASS
 	if (!onPremise) {
@@ -120,5 +146,4 @@ export function getMailDeliveryConfiguration(
 	}
 }
 
-export const MAIL_UNAVAILABLE_MESSAGE =
-	"Mail delivery is unavailable. Configure email credentials or an on-premise SMTP server."
+export const MAIL_UNAVAILABLE_MESSAGE = "Mail delivery is unavailable. Configure Resend or SMTP."

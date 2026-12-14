@@ -5,13 +5,13 @@ import { buildEmailLayout } from "../layout"
 export type TwoFactorEmailPurpose = "login" | "enable" | "disable"
 
 type TwoFactorCodeEmailTemplateParams = {
-	name: string
+	name?: string
 	code: string
 	purpose: TwoFactorEmailPurpose
 	expiresInMinutes?: number
 }
 
-function getMessage(purpose: TwoFactorEmailPurpose): {
+function getMessage(purpose: TwoFactorCodeEmailTemplateParams["purpose"]): {
 	title: string
 	subtitle: string
 	body: string
@@ -57,7 +57,7 @@ export function buildTwoFactorCodeEmailTemplate(params: TwoFactorCodeEmailTempla
 		title: message.title,
 		subtitle: message.subtitle,
 		content: `
-			<p>Hello <strong>${name}</strong>,</p>
+			${name ? `<p>Hello <strong>${name}</strong>,</p>` : ""}
 			<p>${message.body}</p>
 			<p class="italic-note">For your protection, enter this code only on official ${BRAND_NAME} pages.</p>
 			<div class="card">

@@ -4,10 +4,11 @@ import { useEffect } from "react"
 
 const LOADER_ART = ".invoice-loading-screen .invoice-logo-artwork"
 const SIDEBAR_ART = '[data-invoice-loader-target] [data-slot="qaccounting-brand"] img'
+const LOADER_VIEWBOX_WIDTH = 248
 const ICON_VIEWBOX_WIDTH = 90.84
 const WORDMARK_VIEWBOX_WIDTH = 225.935
 const WORDMARK_ICON_SCALE = 0.49746
-const ARTWORK_INSET = 10
+const LOADER_ICON_LEFT = 16.06
 const FLIGHT_DURATION_MS = 420
 
 function visibleElement<T extends HTMLElement>(selector: string) {
@@ -18,29 +19,34 @@ function visibleElement<T extends HTMLElement>(selector: string) {
 
 function flyToSidebar(start: DOMRect, target: HTMLImageElement) {
 	const end = target.getBoundingClientRect()
-	if (!end.width || !end.height || end.right <= 0 || end.left >= window.innerWidth) return
+	if (!start.width || !end.width || !end.height || end.right <= 0 || end.left >= window.innerWidth)
+		return
 
-	// Expanded sidebar artwork uses the same icon at the start of its wordmark.
+	// The collapsed sidebar receives the icon from the left side of the loader wordmark.
 	const wordmark = target.closest('[data-slot="brand-copy"]')
-	const wordmarkScale = end.width / WORDMARK_VIEWBOX_WIDTH
-	const iconWidth = wordmark ? ICON_VIEWBOX_WIDTH * WORDMARK_ICON_SCALE * wordmarkScale : end.width
-	const inset = wordmark ? ARTWORK_INSET * wordmarkScale * (1 - WORDMARK_ICON_SCALE) : 0
+	const loaderScale = start.width / LOADER_VIEWBOX_WIDTH
+	const fromWidth =
+		loaderScale * (wordmark ? WORDMARK_VIEWBOX_WIDTH : ICON_VIEWBOX_WIDTH * WORDMARK_ICON_SCALE)
+	const fromHeight = (fromWidth * end.height) / end.width
+	const fromLeft =
+		start.left + (wordmark ? (start.width - fromWidth) / 2 : loaderScale * LOADER_ICON_LEFT)
+	const fromTop = start.top + (start.height - fromHeight) / 2
 	const background = document.createElement("div")
 	background.className = "invoice-loading-screen pointer-events-none"
 	background.setAttribute("aria-hidden", "true")
 
 	const logo = document.createElement("img")
-	logo.src = (target.currentSrc || target.src).includes("-reversed.svg")
-		? "/brand/invoices-ph-icon-reversed.svg"
-		: "/brand/invoices-ph-icon-full.svg"
+	logo.src = wordmark
+		? "/brand/invoices-ph-horizontal-reversed.svg"
+		: "/brand/invoices-ph-icon-reversed.svg"
 	logo.alt = ""
 	logo.setAttribute("aria-hidden", "true")
 	Object.assign(logo.style, {
 		position: "fixed",
-		left: `${start.left}px`,
-		top: `${start.top}px`,
-		width: `${start.width}px`,
-		height: `${start.height}px`,
+		left: `${fromLeft}px`,
+		top: `${fromTop}px`,
+		width: `${fromWidth}px`,
+		height: `${fromHeight}px`,
 		transformOrigin: "top left",
 		maxWidth: "none",
 		pointerEvents: "none",
@@ -59,7 +65,7 @@ function flyToSidebar(start: DOMRect, target: HTMLImageElement) {
 			{ transform: "translate(0, 0) scale(1)", opacity: 1 },
 			{ opacity: 1, offset: 0.75 },
 			{
-				transform: `translate(${end.left + inset - start.left}px, ${end.top + inset - start.top}px) scale(${iconWidth / start.width})`,
+				transform: `translate(${end.left - fromLeft}px, ${end.top - fromTop}px) scale(${end.width / fromWidth})`,
 				opacity: 0,
 			},
 		],

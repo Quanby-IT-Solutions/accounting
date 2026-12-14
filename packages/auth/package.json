@@ -17,6 +17,10 @@
 			"types": "./dist/deployment.d.ts",
 			"default": "./dist/deployment.js"
 		},
+		"./onboarding-admin": {
+			"types": "./dist/onboarding-admin.d.ts",
+			"default": "./dist/onboarding-admin.js"
+		},
 		"./secret-schema": {
 			"types": "./dist/secret-schema.d.ts",
 			"default": "./dist/secret-schema.js"

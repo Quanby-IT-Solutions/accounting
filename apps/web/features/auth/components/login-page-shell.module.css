@@ -1,32 +1,9 @@
 .page {
-	--login-grid-line: color-mix(in srgb, var(--brand-forest) 9%, transparent);
-	--login-grid-major: color-mix(in srgb, var(--brand-forest) 4%, transparent);
-	position: relative;
-	isolation: isolate;
 	display: flex;
 	min-height: 100svh;
 	flex-direction: column;
 	padding: 24px 32px 18px;
-	background: var(--auth-background);
 	color: var(--auth-foreground);
-}
-.page::before {
-	position: absolute;
-	z-index: -1;
-	inset: 0;
-	background-image:
-		linear-gradient(var(--login-grid-major) 1px, transparent 1px),
-		linear-gradient(90deg, var(--login-grid-major) 1px, transparent 1px),
-		linear-gradient(var(--login-grid-line) 1px, transparent 1px),
-		linear-gradient(90deg, var(--login-grid-line) 1px, transparent 1px);
-	background-size:
-		240px 240px,
-		240px 240px,
-		48px 48px,
-		48px 48px;
-	mask-image: radial-gradient(ellipse at 50% 45%, #000 35%, #0008 78%, transparent 100%);
-	content: "";
-	pointer-events: none;
 }
 .topbar {
 	display: flex;
@@ -35,7 +12,7 @@
 	justify-content: space-between;
 	gap: 16px;
 	padding-bottom: 14px;
-	border-bottom: 1px solid var(--login-grid-line);
+	border-bottom: 1px solid var(--page-grid-line);
 }
 .backLink {
 	display: inline-flex;
@@ -243,16 +220,21 @@
 .footer::after {
 	width: 48px;
 	height: 1px;
-	background: var(--login-grid-line);
+	background: var(--page-grid-line);
 	content: "";
 }
 :global(.dark) .page {
-	--login-grid-line: color-mix(in srgb, var(--brand-mint) 10%, transparent);
-	--login-grid-major: color-mix(in srgb, var(--brand-mint) 4%, transparent);
+	--auth-foreground: #f5f5f5;
+	--auth-primary: #2b2b2b;
+	--auth-primary-hover: #3a3a3a;
+	--auth-primary-soft: #f5f5f5;
 }
 :global(.dark) .card {
-	border-top-color: var(--brand-verified);
-	box-shadow: none;
+	border: 1px solid rgb(255 255 255 / 16%);
+	border-top-color: rgb(255 255 255 / 24%);
+	background: linear-gradient(145deg, rgb(24 24 24 / 76%), rgb(10 10 10 / 89%));
+	box-shadow: var(--auth-card-shadow);
+	backdrop-filter: blur(16px);
 }
 @media (max-width: 1000px) {
 	.content {

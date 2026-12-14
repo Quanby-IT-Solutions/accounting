@@ -1,6 +1,8 @@
 import { createEnv } from "@t3-oss/env-core"
 import { z } from "zod"
 
+import { ApplicantUserIdSchema } from "@repo/contracts/applicant-onboarding"
+
 /**
  * Type-safe environment variable validation for Backend API
  *
@@ -53,6 +55,7 @@ export const env = createEnv({
 		// OAuth (optional)
 		GOOGLE_CLIENT_ID: z.string().optional(),
 		GOOGLE_CLIENT_SECRET: z.string().optional(),
+		GOOGLE_OAUTH_ENABLED: z.enum(["true", "false"]).optional(),
 
 		// AUTH-1: unset = warn only (today); "true" = refuse a missing or placeholder secret
 		AUTH_SECRET_ENFORCE: z.string().optional(),
@@ -110,6 +113,24 @@ export const env = createEnv({
 		// REL-8: unset = every mobile build may write (today); "x.y.z" = older builds get 426 on writes. An invalid value counts as unset.
 		MOBILE_MIN_VERSION_ANDROID: z.string().optional(),
 		MOBILE_MIN_VERSION_IOS: z.string().optional(),
+		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
+		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
+			.string()
+			.trim()
+			.refine(value => {
+				const [userId, email, extra] = value.split(":")
+				return (
+					extra === undefined &&
+					ApplicantUserIdSchema.safeParse(userId).success &&
+					z.email().safeParse(email).success
+				)
+			}, "Expected an existing user ID and verified email in user-id:email format")
+			.optional(),
+
+		// Transactional email (optional)
+		RESEND_API_KEY: z.string().optional(),
+		RESEND_FROM_EMAIL: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

@@ -268,10 +268,18 @@
 	overflow: hidden;
 	border: 1px solid var(--glass-edge);
 	border-radius: var(--radius-panel);
-	background: var(--brand-forest);
+	background: var(--auth-rail);
 	color: var(--brand-mint);
 	box-shadow: inset 1px 1px 0 var(--glass-highlight);
 	animation: itemEnter 780ms 120ms ease-out both;
+}
+
+:global(.dark) .visualPane {
+	background-image: radial-gradient(
+		ellipse at 50% 41%,
+		color-mix(in srgb, var(--brand-verified) 18%, transparent),
+		transparent 67%
+	);
 }
 
 .visualTopline {

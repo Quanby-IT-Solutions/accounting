@@ -9,6 +9,7 @@ export const SUPPORT_TICKETS_ROUTE = "/accounting/support-tickets" as const
 export const TAXPAYER_EXPORT_ROUTE = "/accounting/taxpayer-export" as const
 export const SERVICE_NOTICES_ROUTE = "/accounting/service-notices" as const
 export const OPERATIONS_REPORT_ROUTE = "/accounting/operations-report" as const
+export const ONBOARDING_APPLICATIONS_ROUTE = "/accounting/onboarding-applications" as const
 
 const CORE_VISITABLE_APP_ROUTES = [
 	{ path: DASHBOARD_ROUTE, label: "Dashboard", category: "Workspace" },
@@ -53,6 +54,12 @@ const CORE_VISITABLE_APP_ROUTES = [
 
 export const CORE_APP_ROUTE_PATHS = CORE_VISITABLE_APP_ROUTES.map(route => route.path)
 export const ADMINISTRATOR_MODULE_ROUTES = [
+	{
+		path: ONBOARDING_APPLICATIONS_ROUTE,
+		label: "Onboarding Applications",
+		category: "Setup",
+		navigation: true,
+	},
 	{
 		path: OPERATIONS_REPORT_ROUTE,
 		label: "Operations Report",
@@ -104,6 +111,7 @@ export const COMPANY_ADMIN_APP_ROUTE_PATHS: AppRoutePath[] = APP_ROUTE_PATHS.fil
 		path !== "/accounting/client-workspaces" &&
 		path !== RELEASE_LOG_ROUTE &&
 		path !== INCIDENT_REPORTS_ROUTE &&
+		path !== ONBOARDING_APPLICATIONS_ROUTE &&
 		path !== OPERATIONS_REPORT_ROUTE
 )
 
