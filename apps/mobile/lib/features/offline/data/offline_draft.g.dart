@@ -101,3 +101,49 @@ final class OfflineCustomersProvider
 }
 
 String _$offlineCustomersHash() => r'c88ae73b9ee408df464581e5deb3441bef8ae24e';
+
+/// The cached items of the current workspace, or an empty list.
+
+@ProviderFor(offlineItems)
+const offlineItemsProvider = OfflineItemsProvider._();
+
+/// The cached items of the current workspace, or an empty list.
+
+final class OfflineItemsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<OfflineItem>>,
+          List<OfflineItem>,
+          FutureOr<List<OfflineItem>>
+        >
+    with
+        $FutureModifier<List<OfflineItem>>,
+        $FutureProvider<List<OfflineItem>> {
+  /// The cached items of the current workspace, or an empty list.
+  const OfflineItemsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'offlineItemsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$offlineItemsHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<OfflineItem>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<OfflineItem>> create(Ref ref) {
+    return offlineItems(ref);
+  }
+}
+
+String _$offlineItemsHash() => r'c54ea4dbf18d47cc3bc076e606e543bb8be7ed5c';

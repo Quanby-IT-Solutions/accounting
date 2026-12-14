@@ -25,6 +25,7 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_document_t
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_layout_preview_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
@@ -601,6 +602,8 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                         ),
                         gap,
                         InvoicePreviewSection(controller: _draft),
+                        gap,
+                        InvoiceLayoutPreviewSection(controller: _draft),
                       ],
                     ),
                   ),

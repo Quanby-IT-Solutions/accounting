@@ -8,23 +8,23 @@ part of 'offline_draft_screens.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// While online with a live lease, saves the customers the offline editor
-/// offers (walk-in first, then active), until the lease ends. Best effort:
-/// no answer leaves the saved list as it was.
+/// While online with a live lease, saves the customers (walk-in first, then
+/// active) and catalog items the offline editor offers, until the lease ends.
+/// Best effort: no answer leaves the saved lists as they were.
 
 @ProviderFor(offlineCustomersRefresh)
 const offlineCustomersRefreshProvider = OfflineCustomersRefreshProvider._();
 
-/// While online with a live lease, saves the customers the offline editor
-/// offers (walk-in first, then active), until the lease ends. Best effort:
-/// no answer leaves the saved list as it was.
+/// While online with a live lease, saves the customers (walk-in first, then
+/// active) and catalog items the offline editor offers, until the lease ends.
+/// Best effort: no answer leaves the saved lists as they were.
 
 final class OfflineCustomersRefreshProvider
     extends $FunctionalProvider<AsyncValue<void>, void, FutureOr<void>>
     with $FutureModifier<void>, $FutureProvider<void> {
-  /// While online with a live lease, saves the customers the offline editor
-  /// offers (walk-in first, then active), until the lease ends. Best effort:
-  /// no answer leaves the saved list as it was.
+  /// While online with a live lease, saves the customers (walk-in first, then
+  /// active) and catalog items the offline editor offers, until the lease ends.
+  /// Best effort: no answer leaves the saved lists as they were.
   const OfflineCustomersRefreshProvider._()
     : super(
         from: null,

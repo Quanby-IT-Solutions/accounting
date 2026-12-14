@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -14,12 +16,21 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -27,12 +38,21 @@ import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/quick_action.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'offline_draft_screens.g.dart';
+
+/// The label of a line that is not a catalog item.
+const typedLineText = 'Typed line (not a catalog item)';
+
+/// Under the date preview, as the web words it.
+const offlineDateHelpText =
+    'This date uses this phone’s Philippine time. The server sets the final '
+    'invoice date on issuance after synchronization.';
 
 /// How an offline draft always reads (AC4): never issued, never an official
 /// number.
@@ -48,9 +68,9 @@ final offlineDraftsProvider = FutureProvider.autoDispose<List<OfflineDraft>>((
   return ref.read(offlineDraftStoreProvider).list(CacheContext.of(workspace));
 });
 
-/// While online with a live lease, saves the customers the offline editor
-/// offers (walk-in first, then active), until the lease ends. Best effort:
-/// no answer leaves the saved list as it was.
+/// While online with a live lease, saves the customers (walk-in first, then
+/// active) and catalog items the offline editor offers, until the lease ends.
+/// Best effort: no answer leaves the saved lists as they were.
 @riverpod
 Future<void> offlineCustomersRefresh(Ref ref) async {
   // Read once, not watched: stay alive until the refresh is done.
@@ -88,8 +108,67 @@ Future<void> _refreshOfflineCustomers(Ref ref) async {
       expiresAt: lease.leaseExpiresAt,
     );
     ref.invalidate(offlineCustomersProvider);
+    await _refreshOfflineItems(ref, context, lease.leaseExpiresAt);
   } catch (_) {
     // Offline or refused: keep what is saved.
+  }
+}
+
+/// RON-313: the items and their tax treatments, saved beside the customers.
+Future<void> _refreshOfflineItems(
+  Ref ref,
+  CacheContext context,
+  DateTime expiresAt,
+) async {
+  final catalog = await ref.read(catalogRepositoryProvider).load();
+  final taxes = await ref.read(invoiceTaxRepositoryProvider).load();
+  await ref.read(workspaceCacheStoreProvider).write(
+    context,
+    offlineItemsResource,
+    [for (final item in offlineItemsOf(catalog, taxes)) item.toJson()],
+    expiresAt: expiresAt,
+  );
+  ref.invalidate(offlineItemsProvider);
+}
+
+/// RON-316: the web's "Download unsynced drafts": a JSON file of what waits on
+/// this phone, shared and then deleted from the export folder.
+Future<void> downloadUnsyncedDrafts(BuildContext context, WidgetRef ref) async {
+  final workspace = ref.read(currentWorkspaceProvider);
+  if (workspace == null) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final platform = ref.read(jsonSharePlatformProvider);
+  final directory = ref.read(csvExportDirectoryProvider);
+  File? file;
+  try {
+    final json = unsyncedDraftsJson(
+      companyId: workspace.companyId,
+      exportedAt: DateTime.now(),
+      drafts: await ref
+          .read(offlineDraftStoreProvider)
+          .list(CacheContext.of(workspace)),
+      queued: await ref.read(queuedWritesProvider.future),
+    );
+    file = File('${(await directory(workspace)).path}/$unsyncedDraftsFileName');
+    await file.writeAsString(json, flush: true);
+    // A switch meanwhile: nothing of the other workspace is shared (P03).
+    if (ref.context.mounted &&
+        ref.read(currentWorkspaceProvider) == workspace) {
+      await platform.share(file, unsyncedDraftsFileName);
+    }
+  } catch (_) {
+    messenger?.showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          'The drafts couldn’t be downloaded. They are still on this phone.',
+        ),
+      ),
+    );
+  } finally {
+    try {
+      if (file != null && file.existsSync()) await file.delete();
+    } catch (_) {}
   }
 }
 
@@ -379,6 +458,19 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                   rowBuilder: (draft) => OfflineDraftTile(draft: draft),
                 ),
         ),
+        if ((drafts.value?.any(isUnsynced) ?? false) ||
+            (ref.watch(queuedWritesProvider).value?.isNotEmpty ?? false))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, AppSizes.controlSmall),
+              ),
+              onPressed: () => downloadUnsyncedDrafts(context, ref),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download unsynced drafts'),
+            ),
+          ),
         // What the list is, under it (UIUX-P5 rule 1).
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -675,10 +767,11 @@ Future<void> removeOfflineDraft(
   );
 }
 
-/// Captures one draft offline (OFF-2, M24, F6): the cached customer and
-/// typed lines, saved to the encrypted `offline_draft` table with its
-/// operation UUID and OFF reference before anything is confirmed. No network
-/// is used.
+/// Captures one draft offline (OFF-2, M24, F6) with the web's offline form
+/// (RON-313): the cached customer, the document and sale type, due date,
+/// catalog or typed lines and notes, saved to the encrypted `offline_draft`
+/// table with its operation UUID and OFF reference before anything is
+/// confirmed. No network is used.
 class OfflineDraftScreen extends ConsumerStatefulWidget {
   const OfflineDraftScreen({
     super.key,
@@ -701,11 +794,23 @@ class _LineFields {
   final quantity = TextEditingController(text: '1');
   final unitPrice = TextEditingController();
 
+  /// The picked catalog item, or `null` for a typed line.
+  OfflineItem? item;
+
   OfflineLine get line => OfflineLine(
-    description: description.text,
+    description: item?.name ?? description.text,
     quantity: quantity.text,
     unitPrice: unitPrice.text,
+    itemId: item?.id,
+    unit: item?.unit ?? '',
+    taxConfigId: item?.taxConfigId,
   );
+
+  /// Picks [picked] with its saved price, or goes back to a typed line.
+  void pick(OfflineItem? picked) {
+    item = picked;
+    unitPrice.text = picked?.unitPrice ?? '';
+  }
 
   void dispose() {
     description.dispose();
@@ -717,6 +822,10 @@ class _LineFields {
 class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   final _lines = <_LineFields>[];
   int? _customerId;
+  final _notes = TextEditingController();
+  SaleType _saleType = SaleType.cash;
+  InvoiceDocumentType _documentType = InvoiceDocumentType.salesInvoice;
+  String _dueDate = '';
 
   @override
   void initState() {
@@ -725,29 +834,83 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     if (payload is Map) {
       final customer = payload['customerId'];
       if (customer is int) _customerId = _initialCustomer = customer;
+      _documentType = InvoiceDocumentType.fromWire(payload['documentType']);
+      if (payload['salesType'] == SaleType.charge.wire) {
+        _saleType = SaleType.charge;
+      }
+      _dueDate = '${payload['dueDate'] ?? ''}';
+      _notes.text = '${payload['notes'] ?? ''}';
       for (final line in payload['lineItems'] as List? ?? const []) {
         if (line is! Map) continue;
         final fields = _LineFields();
         fields.description.text = '${line['description'] ?? ''}';
         fields.quantity.text = '${line['quantity'] ?? ''}';
         fields.unitPrice.text = '${line['unitPrice'] ?? ''}';
+        // What the failed draft held, even if the item is no longer saved.
+        if (line['productServiceId'] case final int id) {
+          fields.item = OfflineItem(
+            id: id,
+            name: fields.description.text,
+            unit: '${line['unit'] ?? ''}',
+            unitPrice: fields.unitPrice.text,
+            taxConfigId: line['taxConfigId'] is int
+                ? line['taxConfigId'] as int
+                : null,
+          );
+        }
         _lines.add(fields);
       }
     }
     if (_lines.isEmpty) _lines.add(_LineFields());
+    _initialDetails =
+        _documentType != InvoiceDocumentType.salesInvoice ||
+        _saleType != SaleType.cash ||
+        _dueDate.isNotEmpty;
     _initial = _entered;
   }
 
   /// What was on the form when it opened, to know whether leaving loses
   /// input (U2).
   late final String _initial;
+  late final bool _initialDetails;
   int? _initialCustomer;
   final _scroll = ScrollController();
 
   String get _entered => jsonEncode([
     for (final l in _lines)
-      [l.description.text, l.quantity.text, l.unitPrice.text],
+      [l.item?.id, l.description.text, l.quantity.text, l.unitPrice.text],
+    _documentType.wire,
+    _saleType.wire,
+    _dueDate,
+    _notes.text,
   ]);
+
+  Future<void> _pickType() async {
+    final picked = await showDocumentTypeSheet(
+      context,
+      allowed: InvoiceDocumentType.values,
+      current: _documentType,
+    );
+    if (picked != null && mounted) setState(() => _documentType = picked);
+  }
+
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final current = DateTime.tryParse(_dueDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current != null && !current.isBefore(today)
+          ? current
+          : today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 5, 12, 31),
+      helpText: 'Due date',
+    );
+    if (picked != null && mounted) {
+      setState(() => _dueDate = previewRequestDate(picked));
+    }
+  }
 
   bool get _dirty =>
       _saved == null &&
@@ -777,6 +940,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     for (final line in _lines) {
       line.dispose();
     }
+    _notes.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -824,6 +988,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         customerId: customer,
         capturedAt: capturedAt,
         lines: lines,
+        saleType: _saleType,
+        documentType: _documentType,
+        dueDate: _dueDate,
+        notes: _notes.text,
       );
       final json = canonicalJson(payload);
       if (utf8.encode(json).length > maxPayloadBytes) {
@@ -855,6 +1023,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final ready = ref.watch(offlineCaptureReadyProvider);
     final lease = ref.watch(offlineLeaseProvider);
     final customers = ref.watch(offlineCustomersProvider).value ?? const [];
+    final items = ref.watch(offlineItemsProvider).value ?? const [];
     final saved = _saved;
     if (saved != null) {
       return ListView(
@@ -946,14 +1115,46 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.s12),
-          TextField(
-            controller: fields.description,
-            onChanged: edited,
-            decoration: InputDecoration(
-              labelText: 'Description, line ${index + 1}',
+          if (items.isNotEmpty || fields.item != null) ...[
+            DropdownButtonFormField<String>(
+              key: ValueKey('offline-item-$index-${_lines.length}'),
+              isExpanded: true,
+              initialValue: '${fields.item?.id ?? ''}',
+              decoration: InputDecoration(labelText: 'Item, line ${index + 1}'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text(typedLineText)),
+                for (final item in items)
+                  DropdownMenuItem(
+                    value: '${item.id}',
+                    child: Text(item.label, overflow: TextOverflow.ellipsis),
+                  ),
+                // A picked item that is no longer saved stays picked.
+                if (fields.item case final picked?
+                    when !items.any((item) => item.id == picked.id))
+                  DropdownMenuItem(
+                    value: '${picked.id}',
+                    child: Text(picked.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) => setState(() {
+                if (value == '${fields.item?.id ?? ''}') return;
+                fields.pick(
+                  items.where((item) => '${item.id}' == value).firstOrNull,
+                );
+              }),
             ),
-          ),
-          const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+          if (fields.item == null) ...[
+            TextField(
+              controller: fields.description,
+              onChanged: edited,
+              decoration: InputDecoration(
+                labelText: 'Description, line ${index + 1}',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+          ],
           Row(
             children: [
               Expanded(
@@ -1044,6 +1245,98 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             ),
           ),
         ],
+      ),
+      const SizedBox(height: AppSpacing.s16),
+      // Under the lines, so the form still opens on who buys what; closed
+      // while it holds the usual cash sales invoice.
+      Card(
+        margin: EdgeInsets.zero,
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          initiallyExpanded: _initialDetails,
+          title: const Text('Invoice details'),
+          subtitle: Text(
+            [
+              _documentType.label,
+              _saleType.label,
+              if (_dueDate.isNotEmpty) 'due $_dueDate',
+            ].join(' \u00b7 '),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            0,
+            AppSpacing.s16,
+            AppSpacing.s16,
+          ),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InvoiceDocumentTypeTile(type: _documentType, onChange: _pickType),
+            const SizedBox(height: AppSpacing.s12),
+            Semantics(
+              container: true,
+              label: 'Sale type',
+              child: Wrap(
+                spacing: AppSpacing.s8,
+                runSpacing: AppSpacing.s8,
+                children: [
+                  for (final type in SaleType.values)
+                    ChoiceChip(
+                      label: Text(type.label),
+                      selected: _saleType == type,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      onSelected: (_) => setState(() => _saleType = type),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+            FactRow(
+              'Invoice date preview (Philippines)',
+              BusinessDate.todayInManila().toIso(),
+            ),
+            const SizedBox(height: AppSpacing.s4),
+            Text(offlineDateHelpText, style: AppTypography.helper(theme)),
+            const SizedBox(height: AppSpacing.s8),
+            Wrap(
+              spacing: AppSpacing.s8,
+              runSpacing: AppSpacing.s8,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, AppSizes.controlSmall),
+                  ),
+                  onPressed: _pickDueDate,
+                  icon: const Icon(Icons.event_outlined),
+                  label: Text(
+                    _dueDate.isEmpty
+                        ? 'Set due date (optional)'
+                        : 'Due date $_dueDate',
+                  ),
+                ),
+                if (_dueDate.isNotEmpty)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, AppSizes.controlSmall),
+                    ),
+                    onPressed: () => setState(() => _dueDate = ''),
+                    child: const Text('Clear due date'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: AppSpacing.s16),
+      TextField(
+        controller: _notes,
+        onChanged: edited,
+        minLines: 2,
+        maxLines: 6,
+        inputFormatters: [
+          LengthLimitingTextInputFormatter(offlineNotesMaxLength),
+        ],
+        decoration: const InputDecoration(labelText: 'Notes (optional)'),
       ),
     ];
     return UnsavedChangesGuard(
