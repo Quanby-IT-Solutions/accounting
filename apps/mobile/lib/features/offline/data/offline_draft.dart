@@ -4,8 +4,12 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
@@ -118,19 +122,76 @@ class OfflineCustomer {
   }
 }
 
-/// One line typed offline: free text, quantity and unit price as decimal
-/// strings (P05). The server prices and taxes it when the draft is reviewed
-/// online (F3).
+/// A catalog item the offline editor may pick (RON-313), saved while online
+/// with the tax treatment its tax code names, as the web's offline form reads
+/// it.
+class OfflineItem {
+  const OfflineItem({
+    required this.id,
+    required this.name,
+    this.sku = '',
+    this.unit = '',
+    this.unitPrice = '',
+    this.taxConfigId,
+  });
+
+  final int id;
+  final String name;
+  final String sku;
+  final String unit;
+
+  /// The server's decimal string (P05).
+  final String unitPrice;
+  final int? taxConfigId;
+
+  String get label => sku.isEmpty ? name : '$sku \u00b7 $name';
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'sku': sku,
+    'unit': unit,
+    'unitPrice': unitPrice,
+    'taxConfigId': taxConfigId,
+  };
+
+  static OfflineItem? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final name = json['name'];
+    if (id is! int || id <= 0 || name is! String) return null;
+    String text(String key) => json[key] is String ? json[key] as String : '';
+    final tax = json['taxConfigId'];
+    return OfflineItem(
+      id: id,
+      name: name,
+      sku: text('sku'),
+      unit: text('unit'),
+      unitPrice: text('unitPrice'),
+      taxConfigId: tax is int ? tax : null,
+    );
+  }
+}
+
+/// One offline line: a saved catalog item ([itemId]) or a typed
+/// description, with quantity and unit price as decimal strings (P05). The
+/// server prices and taxes it when the draft is reviewed online (F3).
 class OfflineLine {
   const OfflineLine({
     required this.description,
     required this.quantity,
     required this.unitPrice,
+    this.itemId,
+    this.unit = '',
+    this.taxConfigId,
   });
 
   final String description;
   final String quantity;
   final String unitPrice;
+  final int? itemId;
+  final String unit;
+  final int? taxConfigId;
 
   bool get valid {
     final qty = scaledDecimal(quantity, quantityPlaces);
@@ -169,25 +230,43 @@ enum OfflineDraftProblem {
   final String message;
 }
 
+/// The longest notes the web's offline form takes.
+const offlineNotesMaxLength = 8000;
+
 /// The `offline/sync` payload of one draft (`CreateSalesInvoiceSchema`):
 /// the prepared company and branch, the picked customer, the capture's
 /// Philippine date as the preview date (the server sets the issuance day,
-/// P06), a cash sale and the typed lines.
+/// P06), the sale type, the lines and, when entered, the document type, due
+/// date and notes (RON-313, the web's offline form).
 Map<String, Object?> offlinePayload({
   required String companyId,
   required int branchId,
   required int customerId,
   required DateTime capturedAt,
   required List<OfflineLine> lines,
+  SaleType saleType = SaleType.cash,
+  InvoiceDocumentType documentType = InvoiceDocumentType.salesInvoice,
+  String dueDate = '',
+  String notes = '',
 }) => {
   'companyId': companyId,
   'branchId': branchId,
   'customerId': customerId,
   'transactionDate': BusinessDate.todayInManila(capturedAt).toIso(),
-  'salesType': 'cash',
+  'salesType': saleType.wire,
+  if (documentType != InvoiceDocumentType.salesInvoice)
+    'documentType': documentType.wire,
+  if (dueDate.isNotEmpty) 'dueDate': dueDate,
+  if (notes.trim().isNotEmpty) 'notes': notes.trim(),
   'lineItems': [
     for (final line in lines)
       {
+        if (line.itemId != null) ...{
+          'productServiceId': line.itemId,
+          'unit': line.unit,
+          'discountAmount': '0',
+          if (line.taxConfigId != null) 'taxConfigId': line.taxConfigId,
+        },
         'description': line.description.trim(),
         'quantity': unscaled(
           scaledDecimal(line.quantity, quantityPlaces)!,
@@ -366,7 +445,9 @@ const offlineCustomersResource = 'offline.customers';
 /// active customers; INV-4's rule).
 List<OfflineCustomer> offlineCustomersOf(List<Customer> all) => [
   for (final customer in pickableCustomers(all))
-    if (int.tryParse(customer.id) case final id? when id > 0)
+    // As the web's offline form: never a blocked customer.
+    if (int.tryParse(customer.id) case final id?
+        when id > 0 && customer.arStatus.toLowerCase() != 'blocked')
       OfflineCustomer(id: id, name: customer.name, walkIn: isWalkIn(customer)),
 ];
 
@@ -384,6 +465,41 @@ Future<List<OfflineCustomer>> offlineCustomers(Ref ref) async {
       for (final row in cached)
         if (OfflineCustomer.fromJson(row) case final customer?) customer,
     ];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// The cache resource holding the catalog items the offline editor offers.
+const offlineItemsResource = 'offline.items';
+
+/// The items the offline editor offers: every active one, each with the tax
+/// treatment its tax code names (the web's offline form).
+List<OfflineItem> offlineItemsOf(Catalog catalog, List<TaxOption> taxes) => [
+  for (final item in catalog.items)
+    if (item.active)
+      if (int.tryParse(item.id) case final id? when id > 0)
+        OfflineItem(
+          id: id,
+          name: item.name,
+          sku: item.sku,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          taxConfigId: int.tryParse(defaultTaxFor(item, taxes) ?? ''),
+        ),
+];
+
+/// The cached items of the current workspace, or an empty list.
+@riverpod
+Future<List<OfflineItem>> offlineItems(Ref ref) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  if (workspace == null) return const [];
+  try {
+    final cached = await ref
+        .read(workspaceCacheStoreProvider)
+        .read(CacheContext.of(workspace), offlineItemsResource);
+    if (cached is! List) return const [];
+    return [for (final row in cached) ?OfflineItem.fromJson(row)];
   } catch (_) {
     return const [];
   }
