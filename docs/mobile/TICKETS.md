@@ -101,10 +101,12 @@ Create the issues with the ported script:
 67. COL-1 Record a collection on a charge invoice
 68. COL-2 Show payment history and receipts
 
-**Parity round (2026-12-14):** owner decision: mobile reaches parity with the web, only for features the web has.
+**Parity round (2026-12-14):** owner decision: mobile reaches parity with the web, only for features the web has; BIR gate 1 stays closed.
 69. ACC-8 Sign in with Google
 70. ACC-9 Submit an applicant onboarding application
 71. ACC-10 Link the web's privacy policy and terms of use
+72. INV-15 Download an issued invoice's JSON, sales data and audit history
+73. CRD-7 Download a posted credit memo's JSON
 
 ## 3. Tickets
 
@@ -1406,6 +1408,44 @@ INV-6
 
 ---
 
+**Title:** [INV-15] Download an issued invoice's JSON, sales data and audit history
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): mobile gets parity with the web, only for features the web has. The web's sales invoice page downloads an issued invoice as JSON (`GET /invoice-json/{id}`), its sales data as JSON (`/sales-data`) and, for an administrator, its audit history (`POST /invoice-audit/{id}`). The web also offers BIR JSON previews; BIR gate 1 stays closed, so those are not ported.
+
+**User story:**
+As a user with `invoice.register.view` permission, I want to download an issued invoice's data files from its detail so that I can keep or pass on the record without the web.
+
+**Acceptance criteria:**
+- *Given* an invoice that is posted, paid, partly paid or refunded, not historical, and posted (`postingStatus` absent or `posted`), *when* its detail opens, *then* "Download invoice data (JSON)" and "Download sales data (JSON)" are offered; a draft, historical, voided or unposted invoice offers none (the web's `canExportJson`).
+- *Given* a company administrator with write authority (`invoice.audit.download`), *when* the detail opens, *then* "Download audit history (JSON)" is offered too; nobody else sees it.
+- *Given* a tap, *when* the server answers JSON, *then* the exact bytes are shared under a name the app builds from the invoice number, and the file is deleted afterwards.
+- *Given* 403/404, 409, no connection or a non-JSON answer, *when* the download ends, *then* a fixed message says denied, needs review, offline or failed safety check; no server text is shown and nothing is shared.
+- *Given* the app, *when* any download runs, *then* no gated operation, `/invoice-json/{id}/eis-preview` path or `bir-eis` path is requested, and no visible text matches "Export JSON" (REL-1).
+- *Given* a user without the grant, *when* forcing a download, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The three downloads on the invoice detail; the shared share-and-delete pipeline.
+
+**Out of scope:**
+- BIR JSON preview and files (gate 1); any change to the exports.
+
+**Technical notes:**
+- `GET /invoice-json/{id}`, `GET /invoice-json/{id}/sales-data`, `POST /invoice-audit/{id}`; capabilities `invoice.register.view`, `invoice.audit.download`.
+- Write register: the audit POST is an export, not a `WriteOperation`; sent without an `Idempotency-Key`, never resent (`apps/mobile/docs/write-operations.md`).
+- Backend: opt-in page-denial audit on the three handlers (`module document-archive`, "Invoice data download"; `module sales-invoice`, "Invoice audit history").
+- Docs: `apps/mobile/docs/invoice-data-downloads.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-2
+
+---
+
 ## Epic: mobile-setup
 
 **Title:** [SET-1] Edit the company identity and registration
@@ -1992,6 +2032,41 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 CRD-5
+
+---
+
+**Title:** [CRD-7] Download a posted credit memo's JSON
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web's credit panel downloads a posted memo as JSON (`GET /invoice-credits/{id}/json`) beside its PDF.
+
+**User story:**
+As a user with `credit.memo.view` permission, I want to download a posted credit memo's JSON so that I can keep or pass on the adjustment record.
+
+**Acceptance criteria:**
+- *Given* a posted memo (`postingStatus == posted`, the web's rule), *when* its detail opens, *then* "Download credit memo data (JSON)" is offered; an unposted memo offers none.
+- *Given* a tap, *when* the server answers JSON, *then* the exact bytes are shared as `credit-memo-<number>.json` and the file is deleted afterwards.
+- *Given* 403/404, 409 or no connection, *when* the download ends, *then* a fixed message is shown and nothing is shared.
+- *Given* a user without the grant, *when* forcing a download, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The download on the credit memo detail.
+
+**Out of scope:**
+- Refund documents; any change to the export.
+
+**Technical notes:**
+- `GET /invoice-credits/{id}/json`; capability `credit.memo.view`.
+- Backend: opt-in page-denial audit (`module invoice-credits`, "Credit memo data download").
+- Reuses INV-15's download pipeline (`apps/mobile/docs/invoice-data-downloads.md`).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-4, INV-15
 
 ---
 

@@ -41,6 +41,11 @@ const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+// CRD-7: the posted memo's JSON download the mobile app calls.
+const auditCreditJson = SetMetadata(AUDIT_PAGE_DENIAL, {
+	module: "invoice-credits",
+	entityName: "Credit memo data download",
+} satisfies PageDenialAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -127,6 +132,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditJson
 	@Get("invoice-credits/:id/json")
 	@Version("1")
 	@Header("Cache-Control", "private, no-store")

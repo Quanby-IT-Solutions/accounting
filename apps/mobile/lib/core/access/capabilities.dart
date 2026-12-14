@@ -41,6 +41,10 @@ abstract final class Capability {
   static const invoicePostWrite = 'invoice.post.write';
   static const invoiceDocumentRetry = 'invoice.document.retry';
   static const invoiceDeliverySend = 'invoice.delivery.send';
+
+  /// INV-15: download an issued invoice's audit history
+  /// (`POST /invoice-audit/{id}`).
+  static const invoiceAuditDownload = 'invoice.audit.download';
   static const creditMemoView = 'credit.memo.view';
   static const creditMemoRequest = 'credit.memo.request';
   static const creditMemoApprove = 'credit.memo.approve';
@@ -74,6 +78,7 @@ abstract final class Capability {
     invoicePostWrite,
     invoiceDocumentRetry,
     invoiceDeliverySend,
+    invoiceAuditDownload,
     creditMemoView,
     creditMemoRequest,
     creditMemoApprove,
@@ -173,6 +178,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.invoicePostWrite: draft,
     Capability.invoiceDocumentRetry: f.write(GrantRoutes.salesInvoice),
     Capability.invoiceDeliverySend: f.write(GrantRoutes.salesInvoice),
+    // INV-15, the server's rule for `POST /invoice-audit/{id}`: the invoice
+    // grant, accounting write authority (a POST) and a company
+    // administrator who is not a viewer.
+    Capability.invoiceAuditDownload:
+        f.write(GrantRoutes.salesInvoice) && f.administrator,
     // The server's rule (CRD-1): the credit histories and memo PDF are
     // checked against `/accounting/sales-invoice`, which `isRouteAllowedByUser`
     // opens for either invoice grant; the web opens its Credit Memo page the

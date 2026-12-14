@@ -5,12 +5,14 @@ import {
 	Get,
 	Header,
 	Param,
+	SetMetadata,
 	StreamableFile,
 	UnauthorizedException,
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { z } from "zod"
 
+import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
 import { ArchiveAccessService } from "./archive-access.service"
@@ -83,6 +85,18 @@ const archivedInvoice = z.object({
 		totalAmountDue: amount.optional(),
 	}),
 })
+
+/**
+ * INV-15: the invoice JSON and sales-data downloads the mobile app calls
+ * audit a page-grant refusal (P15). This is exactly `@AuditPageDenial(...)`
+ * (`SetMetadata(AUDIT_PAGE_DENIAL, audit)`), applied this way because the
+ * spec stubs the controller's imports. The BIR preview routes stay unmarked
+ * and gated (REL-1).
+ */
+const invoiceDataAudit: PageDenialAudit = {
+	module: "document-archive",
+	entityName: "Invoice data download",
+}
 
 @Controller({ path: "invoice-json", version: "1" })
 @RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
@@ -188,6 +202,7 @@ export class InvoiceJsonController {
 	}
 
 	@Get(":id/sales-data")
+	@SetMetadata(AUDIT_PAGE_DENIAL, invoiceDataAudit)
 	@Header("Cache-Control", "private, no-store")
 	@Header("X-Content-Type-Options", "nosniff")
 	@Header("Link", '</api/v1/invoice-json/schemas/sales-data-v1>; rel="describedby"')
@@ -224,6 +239,7 @@ export class InvoiceJsonController {
 	}
 
 	@Get(":id")
+	@SetMetadata(AUDIT_PAGE_DENIAL, invoiceDataAudit)
 	@Header("Cache-Control", "private, no-store")
 	@Header("X-Content-Type-Options", "nosniff")
 	async download(@Session() session: UserSession | undefined, @Param("id") id: string) {

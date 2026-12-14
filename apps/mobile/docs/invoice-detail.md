@@ -73,6 +73,12 @@ A version whose archive entry is `failed` (still pending, with an error code) sh
 - 403 shows "You do not have permission to retry this PDF." and refreshes access. 404 shows the version is gone. 409 means a retry is already running. Only fixed wording is shown, never the server's text.
 - The backend is unchanged (no contract, schema or behaviour change). The archive worker's own backoff applies; the app does not add a delay between taps.
 
+## Data downloads (INV-15)
+
+An issued invoice (the web's `canExportJson`) shows a "Data downloads" group
+after the totals: its JSON and sales data, and for an administrator its audit
+history. See [`invoice-data-downloads.md`](invoice-data-downloads.md).
+
 ## Logs (P14)
 
 No PDF URL, document key or bytes are logged by the app. Requests and failures are classified by status and code only.

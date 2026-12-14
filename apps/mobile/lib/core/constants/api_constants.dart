@@ -138,8 +138,18 @@ class ApiConstants {
   static String get invoicePdf => '$versionedUrl/accounting/invoice-pdf';
 
   /// An invoice's credit memos (`invoiceCredits.listCreditMemos`), its
-  /// refunds (`/refunds`) and a posted memo's PDF (`/{id}/pdf`) (CRD-1).
+  /// refunds (`/refunds`), a posted memo's PDF (`/{id}/pdf`) (CRD-1) and
+  /// its JSON (`/{id}/json`, CRD-7).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
+
+  /// One issued invoice as JSON (`GET /invoice-json/{id}`), and its sales
+  /// data (`/sales-data`) (INV-15). Read-only; the BIR preview exports under
+  /// the same path stay gated (REL-1) and are never asked for.
+  static String invoiceJson(int id) => '$versionedUrl/invoice-json/$id';
+
+  /// One invoice's audit history as JSON (`POST /invoice-audit/{id}`,
+  /// INV-15). An export, not a change: sent without an `Idempotency-Key`.
+  static String invoiceAudit(int id) => '$versionedUrl/invoice-audit/$id';
 
   /// Records a collection on an issued invoice (`payments.create`, COL-1),
   /// lists an invoice's collections and reads one (`payments.list`,

@@ -19,13 +19,16 @@ import 'package:mobile/features/collections/presentation/widgets/collect_payment
 import 'package:mobile/features/delivery/data/buyer_link.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
+import 'package:mobile/features/invoices/data/invoice_data_download.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/features/invoices/presentation/widgets/data_downloads_group.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/quick_action.dart';
@@ -182,6 +185,11 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 _Lines(invoice: invoice),
                 gap,
                 _Totals(invoice: invoice),
+                // INV-15: the issued invoice's data files, as on the web.
+                if (canDownloadInvoiceData(invoice)) ...[
+                  gap,
+                  _DataDownloads(invoice: invoice),
+                ],
                 // DLV-2: what happened to each email, always fresh.
                 if (shareable) ...[
                   gap,
@@ -271,6 +279,46 @@ class _Header extends StatelessWidget {
               : 'Balance $balance of ${formatMoney(invoice.totalDue)}',
           progress: settled,
         ),
+      ],
+    );
+  }
+}
+
+/// INV-15: the invoice's JSON and sales data (either invoice grant, the
+/// server's rule) and, for a company administrator with write authority,
+/// its audit history. Each waits while access is being checked again
+/// (WSP-4). The BIR preview exports stay gated (REL-1) and are not offered.
+class _DataDownloads extends ConsumerWidget {
+  const _DataDownloads({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final revalidation = ref.watch(resumeRevalidationProvider);
+    final read = actionAvailability(
+      access,
+      Capability.invoiceRegisterView,
+      revalidation: revalidation,
+    );
+    final audit = actionAvailability(
+      access,
+      Capability.invoiceAuditDownload,
+      revalidation: revalidation,
+    );
+    DataDownloadRequest request(DataDownloadKind kind) =>
+        DataDownloadRequest(kind: kind, id: invoice.id, number: invoice.number);
+    return DataDownloadsGroup(
+      record: 'invoice-${invoice.id}',
+      items: [
+        if (read != ActionAvailability.hidden) ...[
+          (request(DataDownloadKind.invoiceJson), read),
+          (request(DataDownloadKind.salesData), read),
+        ],
+        if (audit != ActionAvailability.hidden)
+          (request(DataDownloadKind.auditHistory), audit),
       ],
     );
   }

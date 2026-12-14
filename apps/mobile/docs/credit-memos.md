@@ -82,3 +82,9 @@ written to `WorkspaceCacheStore`, and offline shows the offline state
   facts are `FactRow`s, with values at the right edge.
 - Not changed: in the history rows the status is part of the title
   ("RET-… · Posted"), which the tests read.
+
+## Credit memo JSON (CRD-7)
+
+A posted memo's detail offers "Download credit memo data (JSON)"
+(`GET /invoice-credits/{id}/json`, `credit.memo.view`), as the web's credit
+panel does. See [`invoice-data-downloads.md`](invoice-data-downloads.md).

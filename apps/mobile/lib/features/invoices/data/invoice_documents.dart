@@ -72,6 +72,7 @@ class InvoiceDetail {
     this.cashPaid,
     this.salesType = '',
     this.terms = '',
+    this.postingStatus,
   });
 
   final int id;
@@ -109,6 +110,10 @@ class InvoiceDetail {
   final String terms;
 
   bool get isCharge => salesType == 'credit';
+
+  /// `not_posted` or `posted` when the server sends it (INV-15: the data
+  /// downloads need a posted invoice, as on the web).
+  final String? postingStatus;
 
   bool get isDraft => status == 'draft';
 }
@@ -204,6 +209,7 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
         : null,
     salesType: text('salesType') ?? '',
     terms: text('terms') ?? '',
+    postingStatus: text('postingStatus'),
   );
 }
 
