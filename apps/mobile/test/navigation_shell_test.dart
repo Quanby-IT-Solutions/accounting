@@ -278,6 +278,11 @@ void main() {
           'Products and Services',
           'User Management',
           'Taxpayer Data Export', // SET-17 (approved append)
+          'Client Workspaces', // RON-320 (approved append)
+          'Onboarding Applications', // RON-321 (approved append)
+          'Operations Report', // RON-322 (approved append)
+          'Incident Reports', // RON-322 (approved append)
+          'Release Log', // RON-322 (approved append)
         ],
       );
     });

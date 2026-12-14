@@ -7,8 +7,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 /// Service notices (SUP-2): the web's Service Notices page
 /// (`apps/web/features/service-notices/components/service-notices.tsx`) over
 /// the same server routes (`apps/backend/src/modules/v1/service-notices/`).
-/// Publishing and withdrawing are platform administration and are not
-/// ported.
+/// Publishing and withdrawing are platform administration (RON-322).
 
 final _noticeId = RegExp(r'^[1-9]\d{0,18}$');
 
@@ -53,10 +52,17 @@ class ServiceNotice {
 }
 
 class ServiceNoticePage {
-  const ServiceNoticePage({required this.entries, required this.nextCursor});
+  const ServiceNoticePage({
+    required this.entries,
+    required this.nextCursor,
+    this.canPublish = false,
+  });
 
   final List<ServiceNotice> entries;
   final String? nextCursor;
+
+  /// The server's rule: a platform administrator, not a viewer (RON-322).
+  final bool canPublish;
 }
 
 String _string(Object? value) {
@@ -104,6 +110,7 @@ ServiceNoticePage parseServiceNoticePage(Object? json) {
           throw const FormatException('Expected a notice'),
     ],
     nextCursor: cursor == null ? null : _id(cursor),
+    canPublish: json['canPublish'] == true,
   );
 }
 

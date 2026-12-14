@@ -91,6 +91,18 @@ and a changed body with the same key is refused with 409.
 | `client.memberSave` | `POST /client-workspaces/{id}/members` | `{userId, role}` | as above | **No**. Online only, never queued or resent; no replay test has run. A lost answer is shown and the list re-read; the same request again keeps its key | none | RON-320 |
 | `client.memberRemove` | `DELETE /client-workspaces/{id}/members/{userId}` | none | as above | **No**. Online only, never queued or resent; no replay test has run. A lost answer is shown and the list re-read; the same request again keeps its key | none | RON-320 |
 | `onboarding.decide` | `POST /onboarding/review/{userId}/decision` | `{version, decision, note?}` | one per intent, kept while unknown | **No**. Online only; the application version stops a second decision (409). A lost answer is shown with Refresh | none | RON-321 |
+| `operations.probe` | `POST /operations-report/probe` | `{companyId, requestId}` | one per intent, kept while unknown; also `requestId` | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `operations.exercise` | `POST /operations-report/exercises` | `{companyId, requestId, ...form}` | one per intent, kept while unknown; also `requestId` | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `filing.prepare` | `POST /operations-report/filings` | `{companyId, from, to, requestId, ...}` | one per intent, kept while unknown; also `requestId` | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `filing.receipt` | `POST /operations-report/filings/{id}/receipt` | `{companyId, channel, ...}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `filing.publish` | `POST /operations-report/filings/{id}/publish` | `{companyId, sha256}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `incident.create` | `POST /incident-reports` | `{companyId, requestId, ...form}` | one per intent, kept while unknown; also `requestId` | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `incident.progress` | `POST /incident-reports/{id}/progress` | `{companyId, entry}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `incident.resolve` | `POST /incident-reports/{id}/resolve` | `{companyId, containedAt, resolvedAt, ...}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `release.create` | `POST /release-log` | `{version, ..., materialReview?}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `support.contacts` | `PUT /support-tickets/contacts` | `{channels, hours, escalation}` | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `notice.publish` | `POST /service-notices` | `{kind, title, body, requestId}` | one per intent, kept while unknown; also `requestId` | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
+| `notice.withdraw` | `POST /service-notices/{id}/withdraw` | none | one per intent, kept while unknown; as above | **No**. Online only, never queued or resent; no replay test has run | none | RON-322 |
 
 ### Account security writes (ACC-7)
 

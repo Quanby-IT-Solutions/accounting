@@ -6,6 +6,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/admin/presentation/platform_support_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/support/data/service_notices.dart';
 import 'package:mobile/features/support/presentation/support_screen.dart';
@@ -43,8 +44,8 @@ bool noticeAcknowledgementApplied(
 }
 
 /// Service notices (SUP-2, web parity): the company's active notices, paged,
-/// each acknowledged once. Read-only otherwise: publishing and withdrawing
-/// are platform administration, on the web.
+/// each acknowledged once. Where the server allows it, a platform
+/// administrator also publishes and withdraws them (RON-322).
 class ServiceNoticesScreen extends ConsumerStatefulWidget {
   const ServiceNoticesScreen({super.key});
 
@@ -138,7 +139,16 @@ class _ServiceNoticesScreenState extends ConsumerState<ServiceNoticesScreen> {
               ),
             ],
             data: (data) => [
-              const AppGroupLabel('Active notices'),
+              if (data.canPublish) ...[
+                PublishNoticeButton(
+                  enabled: !locked,
+                  onChanged: () => ref.invalidate(serviceNoticePageProvider),
+                ),
+                const SizedBox(height: AppSpacing.s16),
+              ],
+              AppGroupLabel(
+                data.canPublish ? 'Notice history' : 'Active notices',
+              ),
               if (data.entries.isEmpty)
                 const AppEmptyState(
                   kind: EmptyKind.noData,
@@ -148,10 +158,23 @@ class _ServiceNoticesScreenState extends ConsumerState<ServiceNoticesScreen> {
                 GroupedListCard(
                   children: [
                     for (final notice in data.entries)
-                      _NoticeRow(
-                        notice: notice,
-                        enabled: !locked,
-                        onAcknowledge: () => _acknowledge(notice.id),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _NoticeRow(
+                            notice: notice,
+                            enabled: !locked,
+                            onAcknowledge: () => _acknowledge(notice.id),
+                          ),
+                          if (data.canPublish && notice.active)
+                            WithdrawNoticeButton(
+                              noticeId: notice.id,
+                              enabled: !locked,
+                              onChanged: () =>
+                                  ref.invalidate(serviceNoticePageProvider),
+                            ),
+                        ],
                       ),
                   ],
                 ),

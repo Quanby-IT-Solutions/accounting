@@ -268,7 +268,24 @@ enum WriteOperation {
   /// (`POST /onboarding/review/{userId}/decision`). Online only, never resent
   /// automatically: the application's `version` stops a second decision
   /// (409), and after a lost answer the reviewer refreshes first.
-  onboardingDecide('onboarding.decide', replaySafe: false);
+  onboardingDecide('onboarding.decide', replaySafe: false),
+
+  /// RON-322: the platform administration writes (operations report,
+  /// incident reports, release log, support contacts, service notices).
+  /// Online only, never resent automatically: no replay test has run for
+  /// them. Where the server takes a `requestId`, it is the key.
+  operationsProbe('operations.probe', replaySafe: false),
+  operationsExercise('operations.exercise', replaySafe: false),
+  filingPrepare('filing.prepare', replaySafe: false),
+  filingReceipt('filing.receipt', replaySafe: false),
+  filingPublish('filing.publish', replaySafe: false),
+  incidentCreate('incident.create', replaySafe: false),
+  incidentProgress('incident.progress', replaySafe: false),
+  incidentResolve('incident.resolve', replaySafe: false),
+  releaseCreate('release.create', replaySafe: false),
+  supportContacts('support.contacts', replaySafe: false),
+  noticePublish('notice.publish', replaySafe: false),
+  noticeWithdraw('notice.withdraw', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

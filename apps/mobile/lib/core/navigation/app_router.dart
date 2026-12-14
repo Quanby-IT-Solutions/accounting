@@ -39,7 +39,10 @@ import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart';
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
+import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
+import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
+import 'package:mobile/features/admin/presentation/release_log_screen.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -735,6 +738,10 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'client-workspaces' => const ClientWorkspacesScreen(),
   // Onboarding application review (RON-321).
   'onboarding-applications' => const OnboardingApplicationsScreen(),
+  // Platform administration (RON-322).
+  'operations-report' => const OperationsReportScreen(),
+  'incident-reports' => const IncidentReportsScreen(),
+  'release-log' => const ReleaseLogScreen(),
   _ => DestinationPage(destination),
 };
 
