@@ -605,6 +605,7 @@ void main() {
         '/more/downtime-records/paper-$_paper',
         '/more/downtime-records/paper-$_paper/copy',
         '/more/reconciliation',
+        '/more/audit-trail', // RON-360
         '/more/downtime-report',
         '/more/downtime-report/record',
         '/more/account',

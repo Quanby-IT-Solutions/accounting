@@ -341,6 +341,15 @@ const shellDestinations = <Destination>[
     ticket: 'OFF-6',
   ),
   Destination(
+    id: 'audit-trail',
+    label: 'Audit trail',
+    icon: LucideIcons.scrollText,
+    path: '/more/audit-trail',
+    group: DestinationGroup.offline,
+    visible: _auditTrail,
+    ticket: 'RON-360',
+  ),
+  Destination(
     id: 'downtime-report',
     label: 'Downtime Report',
     icon: LucideIcons.fileText,
@@ -436,6 +445,8 @@ bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
 bool _reconciliation(Access a) =>
     a.can(Capability.downtimeReconciliationView) ||
     a.can(Capability.downtimeNumbersView);
+// RON-360: administrators only; the server still decides and audits.
+bool _auditTrail(Access a) => a.can(Capability.auditTrailView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
 bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
