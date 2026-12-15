@@ -134,6 +134,10 @@ import {
 } from "@/modules/v1/einvoice-functional/branch-series-policy"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import {
+	firstUnreservedNumber,
+	offlineNumberReservationEnabled,
+} from "@/modules/v1/sales-controls/offline-number-reservation-policy"
+import {
 	assertOfflineFinalIssuanceAllowed,
 	assertPaperInvoiceRecoveryAllowed,
 } from "@/modules/v1/sales-controls/paper-recovery-policy"
@@ -1357,7 +1361,16 @@ export class SalesInvoiceOfficialReceiptService {
 							throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 						}
 						// Raw node-postgres bigint values are strings; convert before incrementing.
-						const nextNo = Number(invoiceSequence.nextNo)
+						let nextNo = Number(invoiceSequence.nextNo)
+						// RON-340: with offline reservation on, skip numbers a phone holds.
+						if (offlineNumberReservationEnabled() && nextNo <= Number(invoiceSequence.endNo))
+							nextNo = await firstUnreservedNumber(tx, {
+								companyId: input.companyId,
+								documentTypes: [documentType, "invoice"],
+								scope: "company",
+								hasCounterScope: ready.branchSeries,
+								candidate: nextNo,
+							})
 						if (nextNo > Number(invoiceSequence.endNo)) {
 							throw new BadRequestException(`${documentLabel} series is exhausted.`)
 						}
@@ -5071,12 +5084,26 @@ export class SalesInvoiceOfficialReceiptService {
 				"This branch has no invoice series. Add one in Settings before issuing an invoice."
 			)
 		}
-		const taken = takeNextSerial({
+		let taken = takeNextSerial({
 			startNo: Number(series.startNo),
 			nextNo: Number(series.nextNo),
 			endNo: Number(series.endNo),
 		})
 		if ("error" in taken) throw new BadRequestException("The branch invoice series is exhausted.")
+		// RON-340: with offline reservation on, never hand out a number a phone holds.
+		if (offlineNumberReservationEnabled()) {
+			const free = await firstUnreservedNumber(tx, {
+				companyId: input.companyId,
+				documentTypes: [documentType],
+				scope: "branch",
+				branchCodes: codes,
+				hasCounterScope: ready.branchSeries,
+				candidate: taken.number,
+			})
+			if (free > Number(series.endNo))
+				throw new BadRequestException("The branch invoice series is exhausted.")
+			taken = { number: free, nextNo: free + 1 }
+		}
 		const [company] = await tx
 			.select({ digits: companies.invoiceNumberDigits })
 			.from(companies)

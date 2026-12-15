@@ -146,6 +146,10 @@ export const env = createEnv({
 				"Expected comma-separated Google OAuth client IDs (…apps.googleusercontent.com)"
 			)
 			.optional(),
+
+		// RON-340: unset = offline number reservation stays gated (the same 409 as today);
+		// "true" lets a phone reserve 20 official numbers for its concrete branch.
+		OFFLINE_NUMBER_RESERVATION_ENABLED: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

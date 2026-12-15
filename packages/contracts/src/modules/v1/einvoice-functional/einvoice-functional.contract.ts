@@ -18,12 +18,15 @@ import {
 	ManualInvoiceRowSchema,
 	NoticePdfSchema,
 	OfflineBlockSchema,
+	OfflineNumberReservationQuerySchema,
+	OfflineNumberReservationSchema,
 	OfflineReconciliationSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
 	RecordDowntimePaperResultSchema,
 	RecordDowntimePaperSchema,
 	ReserveOfflineBlockSchema,
+	ReserveOfflineNumbersSchema,
 	SaveBranchSchema,
 	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
@@ -72,6 +75,27 @@ export const einvoiceFunctionalContract = {
 			tags: [TAG],
 		})
 		.output(z.array(OfflineBlockSchema)),
+
+	// RON-340: off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true (409 gate, as today).
+	reserveOfflineNumbers: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/offline-number-reservations",
+			summary: "Reserve a block of official invoice numbers for this device and branch",
+			tags: [TAG],
+		})
+		.input(ReserveOfflineNumbersSchema)
+		.output(OfflineNumberReservationSchema),
+
+	offlineNumberReservations: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/offline-number-reservations",
+			summary: "List this user's reserved number blocks for a device in the branch workspace",
+			tags: [TAG],
+		})
+		.input(OfflineNumberReservationQuerySchema)
+		.output(z.array(OfflineNumberReservationSchema)),
 
 	saveBranchSeries: oc
 		.route({

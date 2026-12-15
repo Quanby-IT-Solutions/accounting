@@ -65,6 +65,60 @@ export const OfflineBlockSchema = z.object({
 	unused: z.number().int(),
 })
 
+/**
+ * RON-340: a phone reserves a fixed block of official invoice numbers for the
+ * workspace's concrete branch while online. The branch comes from the session
+ * workspace, never the body; the size is the server's. `requestId` makes the
+ * request idempotent (send it as the Idempotency-Key too).
+ */
+export const OFFLINE_RESERVATION_DOCUMENT_TYPES = [
+	"sales_invoice",
+	"service_invoice",
+	"commercial_invoice",
+] as const
+
+const OfflineDeviceIdSchema = z
+	.string()
+	.trim()
+	.regex(/^[A-Za-z0-9_-]{4,64}$/)
+
+export const ReserveOfflineNumbersSchema = z.object({
+	requestId: z.uuid(),
+	deviceId: OfflineDeviceIdSchema,
+	documentType: z.enum(OFFLINE_RESERVATION_DOCUMENT_TYPES).default("sales_invoice"),
+})
+
+export const OfflineNumberReservationQuerySchema = z.object({
+	deviceId: OfflineDeviceIdSchema,
+})
+
+export const OfflineReservedNumberSchema = z.object({
+	seriesNumber: z.number().int().positive(),
+	/** The official number exactly as it prints (prefix and leading zeros kept). */
+	invoiceNo: z.string(),
+	/** "unused" until an invoice takes it; "used" afterwards. Never reissued. */
+	status: z.string(),
+	salesInvoiceId: z.number().int().nullable(),
+})
+
+export const OfflineNumberReservationSchema = z.object({
+	id: z.number().int().positive(),
+	requestId: z.string(),
+	deviceId: z.string(),
+	branchId: z.number().int().positive(),
+	branchCode: z.string(),
+	seriesCode: z.string(),
+	documentType: z.string(),
+	startNo: z.number().int().positive(),
+	endNo: z.number().int().positive(),
+	size: z.number().int().positive(),
+	unused: z.number().int().nonnegative(),
+	numbers: z.array(OfflineReservedNumberSchema),
+	reservedAt: z.string(),
+	/** True when this answer repeats an earlier reservation for the same requestId. */
+	replayed: z.boolean(),
+})
+
 export const SaveBranchSeriesSchema = z.object({
 	branchCode: z.string().regex(/^(\d{3}|\d{5})$/),
 	documentType: z.enum([
