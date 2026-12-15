@@ -39,11 +39,14 @@ import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_estimate.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_estimate.dart';
+import 'package:mobile/features/offline/data/offline_invoice_face.dart';
+import 'package:mobile/features/offline/data/offline_issue.dart';
 import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
+import 'package:mobile/features/offline/presentation/offline_issue_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -219,6 +222,13 @@ Future<void> _refreshOfflineItems(
         expiresAt: expiresAt,
       );
   ref.invalidate(offlineTaxesProvider);
+  // RON-344: the seller details an official invoice prints. Apart, so a
+  // failure here never loses the customers, items and taxes just saved.
+  try {
+    await refreshOfflineInvoiceFace(ref, context, expiresAt);
+  } catch (_) {
+    // Offline or refused: keep what is saved.
+  }
 }
 
 /// RON-316: the web's "Download unsynced drafts": a JSON file of what waits on
@@ -331,7 +341,12 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
 
   Future<void> _sync() async {
     await ref.read(offlineSyncProvider.notifier).run();
-    if (mounted) ref.invalidate(offlineDraftsProvider);
+    if (mounted) {
+      ref
+        ..invalidate(offlineDraftsProvider)
+        ..invalidate(offlineIssuedInvoicesProvider)
+        ..invalidate(offlineNumberStockProvider);
+    }
   }
 
   @override
@@ -369,17 +384,29 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final unreachable = ref.watch(serverUnreachableProvider);
     final drafts = ref.watch(offlineDraftsProvider);
     final sync = ref.watch(offlineSyncProvider);
+    // RON-344: issued invoices are listed apart from the drafts.
+    final issuedInvoices = ref.watch(offlineIssuedInvoicesProvider).value;
     final pending =
-        drafts.value
-            ?.where(
-              (d) => const {
-                'captured',
-                'pending',
-                'unconfirmed',
-              }.contains(d.status),
-            )
-            .length ??
-        0;
+        (drafts.value
+                ?.where(
+                  (d) => const {
+                    'captured',
+                    'pending',
+                    'unconfirmed',
+                  }.contains(d.status),
+                )
+                .length ??
+            0) +
+        (issuedInvoices
+                ?.where(
+                  (i) => const {
+                    'issued',
+                    'syncing',
+                    'unconfirmed',
+                  }.contains(i.state),
+                )
+                .length ??
+            0);
 
     // Each action's availability: the grant and the resume check (WSP-4),
     // which offline does not turn off. Unfinished setup does not stop a
@@ -604,19 +631,49 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             'The offline drafts could not be read on this phone.',
             icon: Icons.error_outline,
           ),
-          data: (list) => list.isEmpty
-              ? const AppEmptyState(
-                  kind: EmptyKind.noData,
-                  icon: Icons.edit_note,
-                  // UIUX-P4 (P4): what this is, then what to do next.
-                  title: 'Nothing waiting to sync',
-                  message: 'No offline drafts for this workspace.',
-                )
-              : OfflineChunkedCard<OfflineDraft>(
-                  items: list,
-                  rowBuilder: (draft) => OfflineDraftTile(draft: draft),
-                ),
+          data: (all) {
+            // RON-344: an issued invoice is not a draft any more.
+            final list = [
+              for (final d in all)
+                if (d.status != offlineIssuedStatus) d,
+            ];
+            return list.isEmpty
+                ? const AppEmptyState(
+                    kind: EmptyKind.noData,
+                    icon: Icons.edit_note,
+                    // UIUX-P4 (P4): what this is, then what to do next.
+                    title: 'Nothing waiting to sync',
+                    message: 'No offline drafts for this workspace.',
+                  )
+                : OfflineChunkedCard<OfflineDraft>(
+                    items: list,
+                    rowBuilder: (draft) => OfflineDraftTile(draft: draft),
+                  );
+          },
         ),
+        if (issuedInvoices != null && issuedInvoices.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.s24),
+          const OfflineSectionTitle('Issued on this phone'),
+          OfflineChunkedCard<OfflineIssuedInvoice>(
+            items: issuedInvoices,
+            rowBuilder: (row) => OfflineIssuedTile(row: row),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              AppSpacing.s12,
+              AppSpacing.s4,
+              0,
+            ),
+            child: Text(
+              'Official invoices issued here with a reserved number. They '
+              'can’t be edited, removed or cancelled on this phone. Each is '
+              'sent once when you sync, and the server tells you if it needs '
+              'a review.',
+              style: AppTypography.helper(theme),
+            ),
+          ),
+        ],
         if ((drafts.value?.any(isUnsynced) ?? false) ||
             (ref.watch(queuedWritesProvider).value?.isNotEmpty ?? false))
           Align(
@@ -651,10 +708,17 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             0,
           ),
           child: Text(
-            'Drafts captured offline wait here. They are drafts only: '
-            'nothing is issued on this phone. Syncing sends each one '
-            'once, in capture order; each becomes a server draft to '
-            'review and post online.',
+            // RON-344: with reserved numbers on the phone, a draft can be
+            // issued; otherwise nothing is issued here, as before.
+            (ref.watch(offlineIssueStateProvider).value?.offered ?? false)
+                ? 'Drafts captured offline wait here. A draft stays a draft '
+                      'until you choose Issue invoice. Syncing sends each '
+                      'draft once, in capture order; each becomes a server '
+                      'draft to review and post online.'
+                : 'Drafts captured offline wait here. They are drafts only: '
+                      'nothing is issued on this phone. Syncing sends each one '
+                      'once, in capture order; each becomes a server draft to '
+                      'review and post online.',
             style: AppTypography.helper(theme),
           ),
         ),
@@ -664,10 +728,12 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
 }
 
 /// How each offline draft status reads (OFF-3 AC5): its own words, always a
-/// draft. Never "issued" (P12).
+/// draft. `issued` (RON-344) is an official invoice made on this phone with a
+/// reserved number, listed apart from the drafts.
 String offlineStatusLabel(String status) => switch (status) {
   'captured' || 'pending' => 'Waiting to sync',
   'syncing' => 'Syncing',
+  'issued' => 'Issued on this phone',
   'synced' => 'Synced: server draft',
   'failed' => 'Failed',
   'unconfirmed' => 'Unconfirmed',
@@ -681,6 +747,7 @@ String offlineStatusLabel(String status) => switch (status) {
   'captured' => ('Captured', StatusTone.neutral),
   'pending' => ('Waiting', StatusTone.outlined),
   'syncing' => ('Syncing', StatusTone.outlined),
+  'issued' => ('Issued', StatusTone.info),
   'synced' => ('Synced', StatusTone.strong),
   'failed' => ('Failed', StatusTone.danger),
   'unconfirmed' => ('Unconfirmed', StatusTone.outlined),
@@ -872,9 +939,11 @@ class OfflineDraftTile extends ConsumerWidget {
                 extra: draft.payloadJson,
               ),
             ),
+          // RON-344: the official invoice, when this phone has a number.
+          OfflineIssueAction(draft: draft, indent: indent),
           // RON-339: a provisional slip, made on the phone with no network;
           // never an invoice.
-          if (draft.status != 'discarded')
+          if (draft.status != 'discarded' && draft.status != 'issued')
             action(
               'Provisional slip',
               Icons.print_outlined,
@@ -949,7 +1018,7 @@ Future<void> _slipActions(
 /// OFF-9: whether a draft in [status] may be removed from the phone: the
 /// web's rule (anything not synced), and not while it is being sent.
 bool canRemoveOfflineDraft(String status) =>
-    status != 'synced' && status != 'syncing';
+    status != 'synced' && status != 'syncing' && status != offlineIssuedStatus;
 
 /// The web's confirmation (`offline-device-queue.tsx`), without its queued
 /// dependent changes: the phone queues none.

@@ -334,6 +334,9 @@ void main() {
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
         // RON-339: provisional slip, marked "Not an official invoice".
         'lib/features/offline/presentation/offline_draft_slip.dart',
+        // RON-344: the official invoice issued offline, built on the phone
+        // with a reserved number (owner authorization 2026-12-15).
+        'lib/features/offline/presentation/offline_invoice_pdf.dart',
       ]);
     });
 

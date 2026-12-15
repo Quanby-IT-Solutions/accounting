@@ -116,8 +116,11 @@ class OfflineDrafts extends Table {
   TextColumn get payloadJson => text().named('payload_json')();
   TextColumn get payloadHash => text().named('payload_hash')();
 
-  /// `captured`, `pending`, `syncing`, `synced`, `failed`, `unconfirmed` or
-  /// `discarded` (DOMAIN-MODEL state machine); never `issued`.
+  /// `captured`, `pending`, `syncing`, `synced`, `failed`, `unconfirmed`,
+  /// `discarded` or, since RON-344, `issued` (an official invoice issued and
+  /// printed on this phone with a reserved number: locked, never edited,
+  /// removed or sent as a draft; its `offline_issued_invoice` row holds the
+  /// facts and the sync).
   TextColumn get status => text()();
   TextColumn get serverRecordId =>
       text().named('server_record_id').nullable()();
@@ -207,6 +210,59 @@ class OfflineNumbers extends Table {
   ];
 }
 
+/// An official invoice issued on this phone with no connection (RON-344, owner
+/// of `offline_issued_invoice`): one row per offline draft that took a reserved
+/// number (`offline_number.operation_uuid` is the same UUID). It holds what was
+/// printed (number, date, exact figures, the seller facts as printed) and how
+/// the server answered when it synced. It is written in the transaction that
+/// takes the number and marks the draft `issued`, and is never edited or
+/// deleted afterwards, except to record the sync. Columns exactly as
+/// DOMAIN-MODEL.md lists them; never relabelled to another context (P03).
+@DataClassName('OfflineIssuedInvoice')
+class OfflineIssuedInvoices extends Table {
+  @override
+  String get tableName => 'offline_issued_invoice';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get env => text()();
+  TextColumn get userId => text().named('user_id')();
+  TextColumn get companyId => text().named('company_id')();
+  TextColumn get branchId => text().named('branch_id')();
+
+  /// The offline draft's operation UUID; also the sync's `operationId` and
+  /// `Idempotency-Key`.
+  TextColumn get operationUuid => text().named('operation_uuid').unique()();
+  TextColumn get deviceId => text().named('device_id')();
+  IntColumn get blockId => integer().named('block_id')();
+  IntColumn get seriesNumber => integer().named('series_number')();
+
+  /// The number exactly as printed (prefix and leading zeros kept, P05).
+  TextColumn get invoiceNo => text().named('invoice_no')();
+
+  /// The Asia/Manila date printed on the invoice (`YYYY-MM-DD`, P06).
+  TextColumn get issuedDate => text().named('issued_date')();
+
+  /// The device's UTC instant of issue in epoch milliseconds (provenance).
+  IntColumn get issuedAtDevice => integer().named('issued_at_device')();
+
+  /// The exact printed figures: the sync's `printedTotals`, decimal strings.
+  TextColumn get printedTotalsJson => text().named('printed_totals_json')();
+
+  /// The full printed invoice (seller, buyer, lines, totals) as JSON, so it
+  /// prints the same again later. Never holds a token or a URL.
+  TextColumn get printJson => text().named('print_json')();
+
+  /// `issued` (on this phone, not sent), `syncing`, `unconfirmed`, `synced`
+  /// or `refused` (the server refused it; it stays, with its reason).
+  TextColumn get state => text()();
+  TextColumn get serverInvoiceId =>
+      text().named('server_invoice_id').nullable()();
+
+  /// The server's answer to the sync (`totalsMatch`, `reviewReasons`, ...).
+  TextColumn get resultJson => text().named('result_json').nullable()();
+  TextColumn get lastError => text().named('last_error').nullable()();
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
@@ -215,7 +271,7 @@ class OfflineNumbers extends Table {
 /// `cache_entry`; migration 2 is INV-6's `operation_record`; migration 3 is
 /// OFF-1's `prepared_snapshot`; migration 4 is OFF-2's `offline_draft`;
 /// migration 5 is RON-339's `offline_draft_event`; migration 6 is RON-343's
-/// `offline_number`.
+/// `offline_number`; migration 7 is RON-344's `offline_issued_invoice`.
 @DriftDatabase(
   tables: [
     CacheEntries,
@@ -224,19 +280,20 @@ class OfflineNumbers extends Table {
     OfflineDrafts,
     OfflineDraftEvents,
     OfflineNumbers,
+    OfflineIssuedInvoices,
   ],
 )
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // A new database gets every table: cache_entry (1), operation_record
     // (2), prepared_snapshot (3), offline_draft (4), offline_draft_event (5)
-    // and offline_number (6).
+    // offline_number (6) and offline_issued_invoice (7).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
@@ -250,6 +307,9 @@ class LocalDatabase extends _$LocalDatabase {
       if (from < 5) await m.createTable(offlineDraftEvents);
       // Migration 6 (RON-343): offline_number. The others are untouched.
       if (from < 6) await m.createTable(offlineNumbers);
+      // Migration 7 (RON-344): offline_issued_invoice. The others are
+      // untouched.
+      if (from < 7) await m.createTable(offlineIssuedInvoices);
     },
   );
 }

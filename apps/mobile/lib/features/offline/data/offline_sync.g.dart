@@ -108,7 +108,7 @@ final class OfflineSyncProvider
   }
 }
 
-String _$offlineSyncHash() => r'968583cbec16c8b4d3a6cf0e6c9a1350cd862618';
+String _$offlineSyncHash() => r'e8ea0e95e77e2c691ef46b07be20add1666ea494';
 
 /// Foreground sync (OFF-3, F6, RF-5): only the signed-in user's drafts of
 /// the current company and branch, in capture order, each its original

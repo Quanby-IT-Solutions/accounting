@@ -616,7 +616,8 @@ class OfflineDraftStore {
                 (t) =>
                     t.id.equals(id) &
                     _of(t, context) &
-                    t.status.isNotIn(const ['synced', 'syncing']),
+                    // RON-344: an invoice issued on the phone is locked.
+                    t.status.isNotIn(const ['synced', 'syncing', 'issued']),
               ))
               .getSingleOrNull();
       if (draft == null) return false;

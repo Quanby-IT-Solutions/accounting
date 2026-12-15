@@ -211,6 +211,13 @@ class ApiConstants {
   static String get offlineNumberReservations =>
       '$versionedUrl/einvoice/offline-number-reservations';
 
+  /// An invoice issued on the phone with one of its reserved numbers
+  /// (`einvoiceFunctional.syncOfflineIssuedInvoice`, RON-344, POST). The
+  /// server answers 409 with no reason while its
+  /// `OFFLINE_NUMBER_RESERVATION_ENABLED` flag is off.
+  static String get offlineIssuedInvoices =>
+      '$versionedUrl/einvoice/offline-issued-invoices';
+
   /// Offline references mapped to server serials, and the adjustment notices
   /// (`einvoiceFunctional.offlineReconciliation`, OFF-6).
   static String get offlineReconciliation =>

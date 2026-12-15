@@ -268,7 +268,16 @@ class WorkspaceCacheStore {
   /// - With no unsynced draft and no undelivered audit event of a draft
   ///   removed offline (RON-339), or a database that can no longer be opened (its drafts are
   ///   unreadable to anyone), this is [purgeUser].
-  Future<void> purgeUserKeepingDrafts(String env, String userId) async {
+  ///
+  /// RON-344: with [issuedOnly] (a discard), everything but the invoices
+  /// issued on this phone and not yet synced goes: those carry an official
+  /// number that was printed, so they are never discarded silently. Their
+  /// number, draft row and audit events stay with them.
+  Future<void> purgeUserKeepingDrafts(
+    String env,
+    String userId, {
+    bool issuedOnly = false,
+  }) async {
     final file = await _dbFile(env, userId);
     if (!await file.exists()) return purgeUser(env, userId);
     var kept = 0;
@@ -281,9 +290,30 @@ class WorkspaceCacheStore {
         await (db.update(db.offlineDrafts)
               ..where((t) => t.status.equals('syncing')))
             .write(const OfflineDraftsCompanion(status: Value('unconfirmed')));
+        // RON-344: an invoice left syncing has no confirmed answer either.
+        await (db.update(
+          db.offlineIssuedInvoices,
+        )..where((t) => t.state.equals('syncing'))).write(
+          const OfflineIssuedInvoicesCompanion(state: Value('unconfirmed')),
+        );
         await (db.delete(
           db.offlineDrafts,
         )..where((t) => t.status.isIn(_unsyncedExcluded))).go();
+        // The synced ones are on the server; their drafts just went.
+        await (db.delete(
+          db.offlineIssuedInvoices,
+        )..where((t) => t.state.equals('synced'))).go();
+        if (issuedOnly) {
+          final keep = (await (db.select(
+            db.offlineIssuedInvoices,
+          )).get()).map((r) => r.operationUuid).toList();
+          await (db.delete(
+            db.offlineDrafts,
+          )..where((t) => t.operationUuid.isNotIn(keep))).go();
+          await (db.delete(
+            db.offlineDraftEvents,
+          )..where((t) => t.operationUuid.isNotIn(keep))).go();
+        }
         // RON-339: delivered audit events are on the server; undelivered
         // ones stay with the database (also of drafts removed offline).
         await (db.delete(
@@ -354,7 +384,24 @@ class WorkspaceCacheStore {
             ))
             .map((d) => d.operationUuid)
             .get();
-    return taken.where((n) => !drafts.contains(n.operationUuid)).length;
+    // RON-344: an invoice the server already recorded accounts for its
+    // number, even if marking the number used was interrupted.
+    final recorded =
+        await (db.select(db.offlineIssuedInvoices)..where(
+              (t) =>
+                  t.env.equals(env) &
+                  t.userId.equals(userId) &
+                  t.state.equals('synced'),
+            ))
+            .map((r) => r.operationUuid)
+            .get();
+    return taken
+        .where(
+          (n) =>
+              !drafts.contains(n.operationUuid) &&
+              !recorded.contains(n.operationUuid),
+        )
+        .length;
   }
 
   /// Unsynced offline drafts of [userId] in [env] on this device, every
@@ -374,6 +421,54 @@ class WorkspaceCacheStore {
       );
     return ((await query.getSingle()).read(count) ?? 0) +
         await _takenNumbersWithoutDraft(db, env, userId);
+  }
+
+  /// Invoices issued on this phone (RON-344) that the server has not recorded
+  /// yet, every context, for what a screen says about them. Only a database
+  /// already open in this run is asked (no file access): a screen that
+  /// can't tell says none, and the purges below check for themselves.
+  Future<int> unsyncedIssued(String env, String userId) async {
+    final open = _open[_userId(env, userId)];
+    if (open == null) return 0;
+    return _countUnsyncedIssued(await open, env, userId);
+  }
+
+  Future<int> _countUnsyncedIssued(
+    LocalDatabase db,
+    String env,
+    String userId,
+  ) async {
+    final count = db.offlineIssuedInvoices.id.count();
+    final query = db.selectOnly(db.offlineIssuedInvoices)
+      ..addColumns([count])
+      ..where(
+        db.offlineIssuedInvoices.env.equals(env) &
+            db.offlineIssuedInvoices.userId.equals(userId) &
+            db.offlineIssuedInvoices.state.isNotValue('synced'),
+      );
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
+  /// A discard (sign-out "Discard", "Clear this device" without keeping
+  /// drafts): [purgeUser], except that unsynced issued invoices (RON-344)
+  /// stay, with what they need.
+  Future<void> purgeUserDiscardingDrafts(String env, String userId) async {
+    int issued;
+    try {
+      final file = await _dbFile(env, userId);
+      issued = await file.exists()
+          ? await _countUnsyncedIssued(
+              await _database(env, userId),
+              env,
+              userId,
+            )
+          : 0;
+    } catch (_) {
+      // Unknown is not "none": keep what can't be read.
+      return purgeUserKeepingDrafts(env, userId, issuedOnly: true);
+    }
+    if (issued == 0) return purgeUser(env, userId);
+    return purgeUserKeepingDrafts(env, userId, issuedOnly: true);
   }
 
   /// The database file of [userId] in [env] (tests and diagnostics).
@@ -447,7 +542,11 @@ class WorkspacePurge {
     final store = _store;
     if (store == null) return;
     if (job['scope'] == 'user') {
-      await store.purgeUser(job['env'] as String, job['userId'] as String);
+      // RON-344: a discard still keeps invoices issued on the phone.
+      await store.purgeUserDiscardingDrafts(
+        job['env'] as String,
+        job['userId'] as String,
+      );
     } else if (job['scope'] == 'user-keep-drafts') {
       await store.purgeUserKeepingDrafts(
         job['env'] as String,

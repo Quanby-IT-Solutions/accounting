@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:mobile/features/offline/data/offline_issue.dart';
 import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
@@ -253,7 +254,12 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
     final sync = ref.listenManual(offlineSyncProvider, (_, _) {});
     try {
       await ref.read(offlineSyncProvider.notifier).run();
-      if (mounted) ref.invalidate(offlineDraftsProvider);
+      if (mounted) {
+        ref
+          ..invalidate(offlineDraftsProvider)
+          // RON-344: the invoices issued on this phone synced meanwhile.
+          ..invalidate(offlineIssuedInvoicesProvider);
+      }
     } finally {
       sync.close();
     }

@@ -100,7 +100,7 @@ void main() {
       // OFF-1 and OFF-2: migrations 3 and 4 (approved by the user, Dec 11).
       // RON-339: migration 5 (offline_draft_event), a pin update mobile-rules.md approves.
       // RON-343: migration 6 (offline_number), a pin update mobile-rules.md approves.
-      expect(db.schemaVersion, 6);
+      expect(db.schemaVersion, 7); // RON-344 (migration 7)
     });
 
     test('the key is a random 256-bit value kept in secure storage', () async {

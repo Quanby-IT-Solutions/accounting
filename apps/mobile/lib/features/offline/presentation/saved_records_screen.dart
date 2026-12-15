@@ -204,6 +204,11 @@ class _SavedRecordsScreenState extends ConsumerState<SavedRecordsScreen> {
     String message;
     try {
       final purge = ref.read(workspacePurgeProvider);
+      // RON-344: invoices issued on the phone and not yet synced are never
+      // removed, whatever was chosen.
+      final issued = await ref
+          .read(workspaceCacheStoreProvider)
+          .unsyncedIssued(env, userId);
       if (keep) {
         await purge.purgeUserKeepingDrafts(userId, env: env);
       } else {
@@ -211,7 +216,10 @@ class _SavedRecordsScreenState extends ConsumerState<SavedRecordsScreen> {
         await queuedStore.clear(env, userId);
       }
       await ref.read(offlineSessionStoreProvider).clear();
-      message = keep && waiting > 0
+      message = issued > 0
+          ? 'Saved copies were removed. Invoices issued on this phone are '
+                'still here until they reach the server.'
+          : keep && waiting > 0
           ? 'Saved copies were removed. Your unsynced drafts are still on '
                 'this phone.'
           : 'This phone’s saved workspace was removed.';
