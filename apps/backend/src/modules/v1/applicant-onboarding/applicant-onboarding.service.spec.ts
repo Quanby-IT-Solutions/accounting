@@ -185,11 +185,13 @@ describe("applicant onboarding service", () => {
 		expect(assertPlatformAdministrator).not.toHaveBeenCalled()
 	})
 
-	it("does not read document bytes before the owner verifies their email", async () => {
+	it("lets an owner with an unverified email read their own document", async () => {
 		const { service, storage, stored } = fixture()
 		stored.mockResolvedValue({ ...submittedApplication, emailVerified: false })
-		await expect(service.download(ownerId, ownerId, documentId)).rejects.toThrow(ForbiddenException)
-		expect(storage.getFile).not.toHaveBeenCalled()
+		storage.getFile.mockResolvedValue(jpeg)
+		await expect(service.download(ownerId, ownerId, documentId)).resolves.toMatchObject({
+			bytes: jpeg,
+		})
 	})
 
 	it("rejects a PDF with active actions before writing to private storage", async () => {

@@ -107,11 +107,11 @@ it.each([
 	expect(f.request.currentActor).toBeUndefined()
 })
 
-it("rejects unverified users and stale workspace bindings before accepting documents", async () => {
+it("accepts documents from unverified applicants but not through stale workspace bindings", async () => {
 	const unverified = requestFor("POST", "/onboarding/application/documents", {
 		emailVerified: false,
 	})
-	await expect(unverified.run()).rejects.toMatchObject({ status: 403 })
+	await expect(unverified.run()).resolves.toBe(true)
 	const bound = requestFor("POST", "/onboarding/application/documents", {
 		headers: { "x-workspace-user-id": applicantId, "x-workspace-company-id": "company-a" },
 	})

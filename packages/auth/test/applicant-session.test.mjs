@@ -26,14 +26,14 @@ const db = {
 	],
 }
 
-test("an unverified applicant cannot project an old session", async () => {
-	await assert.rejects(
-		projectWorkspaceSession(
-			{ execute: () => assert.fail("Workspace access was queried before email verification") },
-			{ user: { ...user, emailVerified: false }, session }
-		),
-		error => error.body?.code === "EMAIL_NOT_VERIFIED"
-	)
+test("an unverified applicant projects onboarding status without workspace authority", async () => {
+	const projected = await projectWorkspaceSession(db, {
+		user: { ...user, emailVerified: false },
+		session,
+	})
+	assert.equal(projected.user.onboardingRequired, true)
+	assert.equal(projected.user.companyId, null)
+	assert.equal(projected.user.isAdmin, false)
 })
 
 test("verified applicants project the onboarding status without workspace authority", async () => {

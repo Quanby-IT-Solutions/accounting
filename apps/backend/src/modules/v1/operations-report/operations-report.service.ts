@@ -10,7 +10,6 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
-import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { parsePhilippineBusinessDate } from "@/common/dates/philippine-business-date"
 import { assertPlatformAdministrator } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
@@ -388,7 +387,7 @@ export class OperationsReportService {
 			from,
 			to,
 			generatedAt: new Date(now).toISOString(),
-			lastProbeAt: row.lastProbeAt ? isoTimestamp(row.lastProbeAt) : null,
+			lastProbeAt: row.lastProbeAt ? new Date(row.lastProbeAt).toISOString() : null,
 			metrics,
 		}
 	}
@@ -417,14 +416,14 @@ export class OperationsReportService {
 			ON CONFLICT (company_id, request_id) DO NOTHING
 			RETURNING observed_at AS "observedAt"
 		`)
-		if (rows[0]) return { observedAt: isoTimestamp(rows[0].observedAt) }
+		if (rows[0]) return { observedAt: new Date(rows[0].observedAt).toISOString() }
 		const { rows: existing } = await this.db.execute<{ observedAt: Date | string }>(sql`
 			SELECT observed_at AS "observedAt" FROM public.operations_probe_samples
 			WHERE company_id = ${companyId} AND request_id = ${requestId}::uuid
 		`)
 		if (!existing[0])
 			throw new InternalServerErrorException("The probe sample could not be retrieved")
-		return { observedAt: isoTimestamp(existing[0].observedAt) }
+		return { observedAt: new Date(existing[0].observedAt).toISOString() }
 	}
 
 	async recordExercise(

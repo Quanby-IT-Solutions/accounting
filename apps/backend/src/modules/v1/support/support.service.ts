@@ -8,7 +8,6 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
-import { isoTimestamp } from "@/common/dates/database-timestamp"
 import {
 	assertPlatformAdministrator,
 	canWriteCompanyAccounting,
@@ -75,8 +74,10 @@ export class SupportService {
 		return {
 			tickets: page.map(ticket => ({
 				...ticket,
-				createdAt: isoTimestamp(ticket.createdAt),
-				firstResponseAt: ticket.firstResponseAt ? isoTimestamp(ticket.firstResponseAt) : null,
+				createdAt: new Date(ticket.createdAt).toISOString(),
+				firstResponseAt: ticket.firstResponseAt
+					? new Date(ticket.firstResponseAt).toISOString()
+					: null,
 			})),
 			nextCursor: tickets.length > pageSize ? page.at(-1)!.id : null,
 			contacts: contacts[0] ?? emptyContacts,

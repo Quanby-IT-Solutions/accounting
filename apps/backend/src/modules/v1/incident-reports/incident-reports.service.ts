@@ -10,7 +10,6 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
-import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { assertPlatformAdministrator } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -96,7 +95,7 @@ export class IncidentReportsService {
 				WHERE r.company_id = ${companyId} AND r.ended_at IS NULL
 			) signals ORDER BY "sourceAt" DESC, reference LIMIT ${PAGE_SIZE}
 		`)
-		return rows.map(row => ({ ...row, sourceAt: isoTimestamp(row.sourceAt) }))
+		return rows.map(row => ({ ...row, sourceAt: new Date(row.sourceAt).toISOString() }))
 	}
 
 	async list(actorId: string, { companyId, beforeId }: Inputs["list"]) {
@@ -132,14 +131,14 @@ export class IncidentReportsService {
 		`)
 		const entries = rows.slice(0, PAGE_SIZE).map(row => ({
 			...row,
-			startedAt: isoTimestamp(row.startedAt),
-			discoveredAt: row.discoveredAt ? isoTimestamp(row.discoveredAt) : null,
-			containedAt: row.containedAt ? isoTimestamp(row.containedAt) : null,
-			resolvedAt: row.resolvedAt ? isoTimestamp(row.resolvedAt) : null,
+			startedAt: new Date(row.startedAt).toISOString(),
+			discoveredAt: row.discoveredAt ? new Date(row.discoveredAt).toISOString() : null,
+			containedAt: row.containedAt ? new Date(row.containedAt).toISOString() : null,
+			resolvedAt: row.resolvedAt ? new Date(row.resolvedAt).toISOString() : null,
 			resolutionRecordedAt: row.resolutionRecordedAt
-				? isoTimestamp(row.resolutionRecordedAt)
+				? new Date(row.resolutionRecordedAt).toISOString()
 				: null,
-			createdAt: isoTimestamp(row.createdAt),
+			createdAt: new Date(row.createdAt).toISOString(),
 			reportingDeadline: row.discoveredAt
 				? new Date(new Date(row.discoveredAt).getTime() + REPORT_WINDOW_MS).toISOString()
 				: null,

@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
-import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { assertPlatformAdministrator } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -34,8 +33,8 @@ export class ReleaseLogService {
 		`)
 		const entries = rows.slice(0, PAGE_SIZE).map(row => ({
 			...row,
-			createdAt: isoTimestamp(row.createdAt),
-			deployedAt: isoTimestamp(row.deployedAt),
+			createdAt: new Date(row.createdAt).toISOString(),
+			deployedAt: new Date(row.deployedAt).toISOString(),
 		}))
 		return { entries, nextCursor: rows.length > PAGE_SIZE ? entries.at(-1)!.id : null }
 	}
