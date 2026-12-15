@@ -89,6 +89,7 @@
 		"migrate": "pnpm build && drizzle-kit migrate",
 		"seed": "tsx src/seed-cas-invoices.ts",
 		"seed:invoicing": "tsx src/seed-invoicing.ts",
+		"seed:local": "tsx src/seed.ts",
 		"seed:cas-invoices": "tsx src/seed-cas-invoices.ts",
 		"seed:cas-accounts": "tsx src/seed-cas-accounts.ts",
 		"seed:cas-client-portfolios": "tsx src/seed-cas-client-portfolios.ts",
