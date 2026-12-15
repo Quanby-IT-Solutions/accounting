@@ -45,7 +45,8 @@ void main() {
     ).allMatches(row.split('|')[2]).map((m) => m.group(1)!).toList();
     expect(await _columns(db, 'operation_record'), documented);
     // OFF-1 and OFF-2: migrations 3 and 4 (approved by the user, Dec 11).
-    expect(db.schemaVersion, 4);
+    // RON-339: migration 5 (offline_draft_event), a pin update mobile-rules.md approves.
+    expect(db.schemaVersion, 5);
   });
 
   test('migration 2 adds operation_record to a version 1 database and keeps '
@@ -72,7 +73,8 @@ void main() {
     expect(await db.select(db.cacheEntries).get(), hasLength(1));
     final version = await db.customSelect('PRAGMA user_version').getSingle();
     // OFF-1 and OFF-2: migrations 3 and 4 (approved by the user, Dec 11).
-    expect(version.read<int>('user_version'), 4);
+    // RON-339: migration 5 (offline_draft_event), a pin update mobile-rules.md approves.
+    expect(version.read<int>('user_version'), 5);
   });
 
   test('a record is saved pending, with its payload and hash, before it is '

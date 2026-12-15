@@ -689,6 +689,10 @@ GoRouter appRouter(Ref ref) {
                             prefill: state.extra is String
                                 ? state.extra as String
                                 : null,
+                            // RON-339: the draft it was edited from.
+                            editedFrom: state.extra is String
+                                ? state.uri.queryParameters['from']
+                                : null,
                           ),
                         ),
                       // A client's staff access (RON-320).

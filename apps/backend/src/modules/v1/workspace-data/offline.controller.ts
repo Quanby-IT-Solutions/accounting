@@ -24,9 +24,14 @@ import {
 import { RequireAnyPage, type PageAccessRequirement } from "@/common/security/require-any-page"
 
 import { OfflineService, OfflineWorkspaceMismatch } from "./offline"
+import { OfflineAuditUserMismatch } from "./offline-audit-events"
 
 const prepareAudit: PageDenialAudit = { module: "sales-invoice", entityName: "Offline preparation" }
 const syncAudit: PageDenialAudit = { module: "sales-invoice", entityName: "Offline draft sync" }
+const auditEventsAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Offline draft audit trail",
+}
 const prepareRequirement = {
 	routes: ["/accounting/sales-invoice"],
 } as const satisfies PageAccessRequirement
@@ -113,6 +118,39 @@ export class OfflineController {
 					request,
 					syncAudit,
 					error instanceof OfflineWorkspaceMismatch ? "other_workspace" : "page_grant"
+				)
+			throw error
+		}
+	}
+
+	/**
+	 * RON-339 (additive): the offline draft events a phone recorded, written
+	 * into `audit_logs` with the device time beside the server time. Same
+	 * grant, company and branch scope as `sync`; a refusal is audited the same
+	 * way (reason `other_workspace` for another company or another user).
+	 */
+	@Post("audit-events")
+	@HttpCode(200)
+	@Header("Cache-Control", "private, no-store")
+	async auditEvents(
+		@Session() session: UserSession,
+		@Body() body: unknown,
+		@Req() request: { currentActor?: CurrentActor; method?: string; originalUrl?: string }
+	) {
+		try {
+			return await this.offline.auditEvents(session, body)
+		} catch (error) {
+			if (error instanceof ForbiddenException && request.currentActor)
+				await recordPageDenial(
+					request.currentActor,
+					prepareRequirement,
+					request,
+					auditEventsAudit,
+					// Another user's events are another context (P03): audited as
+					// another workspace, like a draft of another company.
+					error instanceof OfflineWorkspaceMismatch || error instanceof OfflineAuditUserMismatch
+						? "other_workspace"
+						: "page_grant"
 				)
 			throw error
 		}

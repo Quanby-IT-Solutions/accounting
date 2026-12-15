@@ -255,8 +255,9 @@ class WorkspaceCacheStore {
   /// - A draft left `syncing` by an interrupted run has no confirmed answer:
   ///   it becomes `unconfirmed` and is sent again (the server records it once).
   ///   Nothing here ever marks a draft synced (AC4).
-  /// - With no unsynced draft, or a database that can no longer be opened
-  ///   (its drafts are unreadable to anyone), this is [purgeUser].
+  /// - With no unsynced draft and no undelivered audit event of a draft
+  ///   removed offline (RON-339), or a database that can no longer be opened (its drafts are
+  ///   unreadable to anyone), this is [purgeUser].
   Future<void> purgeUserKeepingDrafts(String env, String userId) async {
     final file = await _dbFile(env, userId);
     if (!await file.exists()) return purgeUser(env, userId);
@@ -273,8 +274,30 @@ class WorkspaceCacheStore {
         await (db.delete(
           db.offlineDrafts,
         )..where((t) => t.status.isIn(_unsyncedExcluded))).go();
+        // RON-339: delivered audit events are on the server; undelivered
+        // ones stay with the database (also of drafts removed offline).
+        await (db.delete(
+          db.offlineDraftEvents,
+        )..where((t) => t.deliveredAt.isNotNull())).go();
       });
-      kept = (await db.select(db.offlineDrafts).get()).length;
+      // A draft removed offline has only its events left to deliver: they
+      // keep the database as an unsynced draft does. (A synced draft's
+      // events alone do not: the draft is on the server, as before.)
+      final removed = db.offlineDraftEvents.event.equals('removed');
+      final removedOps =
+          await (db.selectOnly(db.offlineDraftEvents)
+                ..addColumns([db.offlineDraftEvents.operationUuid])
+                ..where(removed))
+              .map((row) => row.read(db.offlineDraftEvents.operationUuid)!)
+              .get();
+      kept =
+          (await db.select(db.offlineDrafts).get()).length +
+          (removedOps.isEmpty
+              ? 0
+              : (await (db.select(
+                      db.offlineDraftEvents,
+                    )..where((t) => t.operationUuid.isIn(removedOps))).get())
+                    .length);
     } catch (_) {
       kept = 0;
     }

@@ -332,6 +332,8 @@ void main() {
           .toList();
       expect(builds, [
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
+        // RON-339: provisional slip, marked "Not an official invoice".
+        'lib/features/offline/presentation/offline_draft_slip.dart',
       ]);
     });
 

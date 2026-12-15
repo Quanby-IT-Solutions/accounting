@@ -38,6 +38,7 @@ import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -848,9 +849,22 @@ class OfflineDraftTile extends ConsumerWidget {
               'Edit as new draft',
               Icons.edit_outlined,
               () => context.push(
-                '/more/offline-queue/new',
+                // RON-339: the source draft's operation, so its `edited`
+                // event is kept with the new capture.
+                Uri(
+                  path: '/more/offline-queue/new',
+                  queryParameters: {'from': draft.operationUuid},
+                ).toString(),
                 extra: draft.payloadJson,
               ),
+            ),
+          // RON-339: a provisional slip, made on the phone with no network;
+          // never an invoice.
+          if (draft.status != 'discarded')
+            action(
+              'Provisional slip',
+              Icons.print_outlined,
+              () => _slipActions(context, ref, draft),
             ),
           // OFF-9 (web parity): an unsynced draft can be removed from this
           // phone after a confirmation, never while a sync runs.
@@ -878,6 +892,44 @@ class OfflineDraftTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Print or share [draft]'s provisional slip (RON-339).
+Future<void> _slipActions(
+  BuildContext context,
+  WidgetRef ref,
+  OfflineDraft draft,
+) async {
+  final share = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Provisional slip: not an official invoice. It shows the draft '
+              'reference and an estimate only.',
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.print_outlined),
+            title: const Text('Print slip'),
+            onTap: () => Navigator.of(sheet).pop(false),
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share),
+            title: const Text('Share slip'),
+            onTap: () => Navigator.of(sheet).pop(true),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (share == null || !context.mounted) return;
+  await printOfflineDraftSlip(context, ref, draft, share: share);
 }
 
 /// OFF-9: whether a draft in [status] may be removed from the phone: the
@@ -953,8 +1005,13 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
   const OfflineDraftScreen({
     super.key,
     this.prefill,
+    this.editedFrom,
     this.doneLabel = 'Back to Offline Queue',
   });
+
+  /// RON-339: the operation UUID of the draft [prefill] came from; its
+  /// `edited` event is recorded with the new capture.
+  final String? editedFrom;
 
   /// The button under a saved draft.
   final String doneLabel;
@@ -1522,12 +1579,14 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         if (mounted) _refuse(OfflineDraftProblem.tooLarge);
         return;
       }
+      final from = widget.editedFrom;
       final saved = await store.capture(
         context,
         operationUuid: uuid,
         offReference: formatOfflineReference(createdAt, uuid),
         capturedAt: DateTime.parse(createdAt),
         payloadJson: json,
+        editedFrom: from == null ? null : await store.find(own, from),
       );
       if (!mounted) return;
       ref.invalidate(offlineDraftsProvider);

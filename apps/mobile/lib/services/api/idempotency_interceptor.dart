@@ -127,6 +127,13 @@ enum WriteOperation {
   /// and an unconfirmed draft is sent again on the next sync.
   offlineSync('offline.sync', replaySafe: true),
 
+  /// RON-339: delivers the offline draft audit trail (created, edited,
+  /// printed, removed; `POST /offline/audit-events`). Replay-safe: the server
+  /// writes each event ID once, the same key and body give the same answer,
+  /// and a changed body under the key is 409
+  /// (`offline-draft-audit.e2e-spec.ts`).
+  offlineAuditEvents('offline.auditEvents', replaySafe: true),
+
   /// OFF-8: records one paper original in the downtime register
   /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
   /// and body return the same record and one row exists, and a changed body

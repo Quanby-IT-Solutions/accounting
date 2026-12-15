@@ -7,6 +7,7 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/offline/data/offline_draft_events.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -202,6 +203,8 @@ class OfflineSync extends _$OfflineSync {
     final repository = ref.read(offlineSyncRepositoryProvider);
     state = const OfflineSyncState(running: true);
     var sent = 0, synced = 0, failed = 0, unconfirmed = 0;
+    // No connection or a workspace rejection: the rest waits, events too.
+    var stopped = false;
     try {
       for (var draft in await store.toSync(context)) {
         if (!ref.mounted) return;
@@ -241,6 +244,7 @@ class OfflineSync extends _$OfflineSync {
               lastError: draft.lastError,
             );
             sent--;
+            stopped = true;
             break;
           }
           final status = error.response?.statusCode;
@@ -259,6 +263,7 @@ class OfflineSync extends _$OfflineSync {
               lastError: draft.lastError,
             );
             sent--;
+            stopped = true;
             break;
           }
           final outcome = error.error is WritesPaused
@@ -319,6 +324,20 @@ class OfflineSync extends _$OfflineSync {
             lastError: OfflineSyncFailure.unconfirmed.message,
           );
           unconfirmed++;
+        }
+      }
+      // RON-339: the drafts' audit trail (created, edited, printed, removed),
+      // also of drafts removed from this phone. Best effort: what is not
+      // confirmed waits for the next sync.
+      if (!stopped && ref.mounted) {
+        try {
+          await deliverOfflineDraftEvents(
+            context: context,
+            store: ref.read(offlineDraftEventStoreProvider),
+            repository: ref.read(offlineDraftEventRepositoryProvider),
+          );
+        } catch (_) {
+          // The events stay on the phone for the next sync.
         }
       }
     } finally {

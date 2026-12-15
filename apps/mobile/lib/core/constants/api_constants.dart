@@ -181,6 +181,10 @@ class ApiConstants {
   /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
   static String get offlineSync => '$versionedUrl/offline/sync';
 
+  /// Delivers the offline draft audit trail (`POST /offline/audit-events`,
+  /// RON-339).
+  static String get offlineAuditEvents => '$versionedUrl/offline/audit-events';
+
   /// Legacy manual invoices of a period (`einvoiceFunctional.manualInvoices`,
   /// OFF-5), scoped to the workspace branch.
   static String get manualInvoices => '$versionedUrl/einvoice/manual-invoices';

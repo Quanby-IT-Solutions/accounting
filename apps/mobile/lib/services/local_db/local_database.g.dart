@@ -2617,6 +2617,678 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
   }
 }
 
+class $OfflineDraftEventsTable extends OfflineDraftEvents
+    with TableInfo<$OfflineDraftEventsTable, OfflineDraftEvent> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OfflineDraftEventsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _envMeta = const VerificationMeta('env');
+  @override
+  late final GeneratedColumn<String> env = GeneratedColumn<String>(
+    'env',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _companyIdMeta = const VerificationMeta(
+    'companyId',
+  );
+  @override
+  late final GeneratedColumn<String> companyId = GeneratedColumn<String>(
+    'company_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _eventUuidMeta = const VerificationMeta(
+    'eventUuid',
+  );
+  @override
+  late final GeneratedColumn<String> eventUuid = GeneratedColumn<String>(
+    'event_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _operationUuidMeta = const VerificationMeta(
+    'operationUuid',
+  );
+  @override
+  late final GeneratedColumn<String> operationUuid = GeneratedColumn<String>(
+    'operation_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _offReferenceMeta = const VerificationMeta(
+    'offReference',
+  );
+  @override
+  late final GeneratedColumn<String> offReference = GeneratedColumn<String>(
+    'off_reference',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _eventMeta = const VerificationMeta('event');
+  @override
+  late final GeneratedColumn<String> event = GeneratedColumn<String>(
+    'event',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _occurredAtDeviceMeta = const VerificationMeta(
+    'occurredAtDevice',
+  );
+  @override
+  late final GeneratedColumn<int> occurredAtDevice = GeneratedColumn<int>(
+    'occurred_at_device',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deliveredAtMeta = const VerificationMeta(
+    'deliveredAt',
+  );
+  @override
+  late final GeneratedColumn<int> deliveredAt = GeneratedColumn<int>(
+    'delivered_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    eventUuid,
+    operationUuid,
+    offReference,
+    event,
+    occurredAtDevice,
+    deliveredAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offline_draft_event';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfflineDraftEvent> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('env')) {
+      context.handle(
+        _envMeta,
+        env.isAcceptableOrUnknown(data['env']!, _envMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_envMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('company_id')) {
+      context.handle(
+        _companyIdMeta,
+        companyId.isAcceptableOrUnknown(data['company_id']!, _companyIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_companyIdMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('event_uuid')) {
+      context.handle(
+        _eventUuidMeta,
+        eventUuid.isAcceptableOrUnknown(data['event_uuid']!, _eventUuidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_eventUuidMeta);
+    }
+    if (data.containsKey('operation_uuid')) {
+      context.handle(
+        _operationUuidMeta,
+        operationUuid.isAcceptableOrUnknown(
+          data['operation_uuid']!,
+          _operationUuidMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_operationUuidMeta);
+    }
+    if (data.containsKey('off_reference')) {
+      context.handle(
+        _offReferenceMeta,
+        offReference.isAcceptableOrUnknown(
+          data['off_reference']!,
+          _offReferenceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_offReferenceMeta);
+    }
+    if (data.containsKey('event')) {
+      context.handle(
+        _eventMeta,
+        event.isAcceptableOrUnknown(data['event']!, _eventMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_eventMeta);
+    }
+    if (data.containsKey('occurred_at_device')) {
+      context.handle(
+        _occurredAtDeviceMeta,
+        occurredAtDevice.isAcceptableOrUnknown(
+          data['occurred_at_device']!,
+          _occurredAtDeviceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_occurredAtDeviceMeta);
+    }
+    if (data.containsKey('delivered_at')) {
+      context.handle(
+        _deliveredAtMeta,
+        deliveredAt.isAcceptableOrUnknown(
+          data['delivered_at']!,
+          _deliveredAtMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OfflineDraftEvent map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfflineDraftEvent(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      env: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}env'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      companyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}company_id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      eventUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}event_uuid'],
+      )!,
+      operationUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation_uuid'],
+      )!,
+      offReference: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}off_reference'],
+      )!,
+      event: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}event'],
+      )!,
+      occurredAtDevice: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}occurred_at_device'],
+      )!,
+      deliveredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}delivered_at'],
+      ),
+    );
+  }
+
+  @override
+  $OfflineDraftEventsTable createAlias(String alias) {
+    return $OfflineDraftEventsTable(attachedDatabase, alias);
+  }
+}
+
+class OfflineDraftEvent extends DataClass
+    implements Insertable<OfflineDraftEvent> {
+  final int id;
+  final String env;
+  final String userId;
+  final String companyId;
+
+  /// The concrete branch the draft was captured for.
+  final String branchId;
+  final String eventUuid;
+  final String operationUuid;
+  final String offReference;
+
+  /// `created`, `edited`, `printed` or `removed`.
+  final String event;
+
+  /// The device's UTC instant in epoch milliseconds (provenance, P06).
+  final int occurredAtDevice;
+
+  /// Device UTC epoch milliseconds of the server's confirmation; null while
+  /// it waits.
+  final int? deliveredAt;
+  const OfflineDraftEvent({
+    required this.id,
+    required this.env,
+    required this.userId,
+    required this.companyId,
+    required this.branchId,
+    required this.eventUuid,
+    required this.operationUuid,
+    required this.offReference,
+    required this.event,
+    required this.occurredAtDevice,
+    this.deliveredAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['env'] = Variable<String>(env);
+    map['user_id'] = Variable<String>(userId);
+    map['company_id'] = Variable<String>(companyId);
+    map['branch_id'] = Variable<String>(branchId);
+    map['event_uuid'] = Variable<String>(eventUuid);
+    map['operation_uuid'] = Variable<String>(operationUuid);
+    map['off_reference'] = Variable<String>(offReference);
+    map['event'] = Variable<String>(event);
+    map['occurred_at_device'] = Variable<int>(occurredAtDevice);
+    if (!nullToAbsent || deliveredAt != null) {
+      map['delivered_at'] = Variable<int>(deliveredAt);
+    }
+    return map;
+  }
+
+  OfflineDraftEventsCompanion toCompanion(bool nullToAbsent) {
+    return OfflineDraftEventsCompanion(
+      id: Value(id),
+      env: Value(env),
+      userId: Value(userId),
+      companyId: Value(companyId),
+      branchId: Value(branchId),
+      eventUuid: Value(eventUuid),
+      operationUuid: Value(operationUuid),
+      offReference: Value(offReference),
+      event: Value(event),
+      occurredAtDevice: Value(occurredAtDevice),
+      deliveredAt: deliveredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deliveredAt),
+    );
+  }
+
+  factory OfflineDraftEvent.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfflineDraftEvent(
+      id: serializer.fromJson<int>(json['id']),
+      env: serializer.fromJson<String>(json['env']),
+      userId: serializer.fromJson<String>(json['userId']),
+      companyId: serializer.fromJson<String>(json['companyId']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      eventUuid: serializer.fromJson<String>(json['eventUuid']),
+      operationUuid: serializer.fromJson<String>(json['operationUuid']),
+      offReference: serializer.fromJson<String>(json['offReference']),
+      event: serializer.fromJson<String>(json['event']),
+      occurredAtDevice: serializer.fromJson<int>(json['occurredAtDevice']),
+      deliveredAt: serializer.fromJson<int?>(json['deliveredAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'env': serializer.toJson<String>(env),
+      'userId': serializer.toJson<String>(userId),
+      'companyId': serializer.toJson<String>(companyId),
+      'branchId': serializer.toJson<String>(branchId),
+      'eventUuid': serializer.toJson<String>(eventUuid),
+      'operationUuid': serializer.toJson<String>(operationUuid),
+      'offReference': serializer.toJson<String>(offReference),
+      'event': serializer.toJson<String>(event),
+      'occurredAtDevice': serializer.toJson<int>(occurredAtDevice),
+      'deliveredAt': serializer.toJson<int?>(deliveredAt),
+    };
+  }
+
+  OfflineDraftEvent copyWith({
+    int? id,
+    String? env,
+    String? userId,
+    String? companyId,
+    String? branchId,
+    String? eventUuid,
+    String? operationUuid,
+    String? offReference,
+    String? event,
+    int? occurredAtDevice,
+    Value<int?> deliveredAt = const Value.absent(),
+  }) => OfflineDraftEvent(
+    id: id ?? this.id,
+    env: env ?? this.env,
+    userId: userId ?? this.userId,
+    companyId: companyId ?? this.companyId,
+    branchId: branchId ?? this.branchId,
+    eventUuid: eventUuid ?? this.eventUuid,
+    operationUuid: operationUuid ?? this.operationUuid,
+    offReference: offReference ?? this.offReference,
+    event: event ?? this.event,
+    occurredAtDevice: occurredAtDevice ?? this.occurredAtDevice,
+    deliveredAt: deliveredAt.present ? deliveredAt.value : this.deliveredAt,
+  );
+  OfflineDraftEvent copyWithCompanion(OfflineDraftEventsCompanion data) {
+    return OfflineDraftEvent(
+      id: data.id.present ? data.id.value : this.id,
+      env: data.env.present ? data.env.value : this.env,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      companyId: data.companyId.present ? data.companyId.value : this.companyId,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      eventUuid: data.eventUuid.present ? data.eventUuid.value : this.eventUuid,
+      operationUuid: data.operationUuid.present
+          ? data.operationUuid.value
+          : this.operationUuid,
+      offReference: data.offReference.present
+          ? data.offReference.value
+          : this.offReference,
+      event: data.event.present ? data.event.value : this.event,
+      occurredAtDevice: data.occurredAtDevice.present
+          ? data.occurredAtDevice.value
+          : this.occurredAtDevice,
+      deliveredAt: data.deliveredAt.present
+          ? data.deliveredAt.value
+          : this.deliveredAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineDraftEvent(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('eventUuid: $eventUuid, ')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('offReference: $offReference, ')
+          ..write('event: $event, ')
+          ..write('occurredAtDevice: $occurredAtDevice, ')
+          ..write('deliveredAt: $deliveredAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    eventUuid,
+    operationUuid,
+    offReference,
+    event,
+    occurredAtDevice,
+    deliveredAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfflineDraftEvent &&
+          other.id == this.id &&
+          other.env == this.env &&
+          other.userId == this.userId &&
+          other.companyId == this.companyId &&
+          other.branchId == this.branchId &&
+          other.eventUuid == this.eventUuid &&
+          other.operationUuid == this.operationUuid &&
+          other.offReference == this.offReference &&
+          other.event == this.event &&
+          other.occurredAtDevice == this.occurredAtDevice &&
+          other.deliveredAt == this.deliveredAt);
+}
+
+class OfflineDraftEventsCompanion extends UpdateCompanion<OfflineDraftEvent> {
+  final Value<int> id;
+  final Value<String> env;
+  final Value<String> userId;
+  final Value<String> companyId;
+  final Value<String> branchId;
+  final Value<String> eventUuid;
+  final Value<String> operationUuid;
+  final Value<String> offReference;
+  final Value<String> event;
+  final Value<int> occurredAtDevice;
+  final Value<int?> deliveredAt;
+  const OfflineDraftEventsCompanion({
+    this.id = const Value.absent(),
+    this.env = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.companyId = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.eventUuid = const Value.absent(),
+    this.operationUuid = const Value.absent(),
+    this.offReference = const Value.absent(),
+    this.event = const Value.absent(),
+    this.occurredAtDevice = const Value.absent(),
+    this.deliveredAt = const Value.absent(),
+  });
+  OfflineDraftEventsCompanion.insert({
+    this.id = const Value.absent(),
+    required String env,
+    required String userId,
+    required String companyId,
+    required String branchId,
+    required String eventUuid,
+    required String operationUuid,
+    required String offReference,
+    required String event,
+    required int occurredAtDevice,
+    this.deliveredAt = const Value.absent(),
+  }) : env = Value(env),
+       userId = Value(userId),
+       companyId = Value(companyId),
+       branchId = Value(branchId),
+       eventUuid = Value(eventUuid),
+       operationUuid = Value(operationUuid),
+       offReference = Value(offReference),
+       event = Value(event),
+       occurredAtDevice = Value(occurredAtDevice);
+  static Insertable<OfflineDraftEvent> custom({
+    Expression<int>? id,
+    Expression<String>? env,
+    Expression<String>? userId,
+    Expression<String>? companyId,
+    Expression<String>? branchId,
+    Expression<String>? eventUuid,
+    Expression<String>? operationUuid,
+    Expression<String>? offReference,
+    Expression<String>? event,
+    Expression<int>? occurredAtDevice,
+    Expression<int>? deliveredAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (env != null) 'env': env,
+      if (userId != null) 'user_id': userId,
+      if (companyId != null) 'company_id': companyId,
+      if (branchId != null) 'branch_id': branchId,
+      if (eventUuid != null) 'event_uuid': eventUuid,
+      if (operationUuid != null) 'operation_uuid': operationUuid,
+      if (offReference != null) 'off_reference': offReference,
+      if (event != null) 'event': event,
+      if (occurredAtDevice != null) 'occurred_at_device': occurredAtDevice,
+      if (deliveredAt != null) 'delivered_at': deliveredAt,
+    });
+  }
+
+  OfflineDraftEventsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? env,
+    Value<String>? userId,
+    Value<String>? companyId,
+    Value<String>? branchId,
+    Value<String>? eventUuid,
+    Value<String>? operationUuid,
+    Value<String>? offReference,
+    Value<String>? event,
+    Value<int>? occurredAtDevice,
+    Value<int?>? deliveredAt,
+  }) {
+    return OfflineDraftEventsCompanion(
+      id: id ?? this.id,
+      env: env ?? this.env,
+      userId: userId ?? this.userId,
+      companyId: companyId ?? this.companyId,
+      branchId: branchId ?? this.branchId,
+      eventUuid: eventUuid ?? this.eventUuid,
+      operationUuid: operationUuid ?? this.operationUuid,
+      offReference: offReference ?? this.offReference,
+      event: event ?? this.event,
+      occurredAtDevice: occurredAtDevice ?? this.occurredAtDevice,
+      deliveredAt: deliveredAt ?? this.deliveredAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (env.present) {
+      map['env'] = Variable<String>(env.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (companyId.present) {
+      map['company_id'] = Variable<String>(companyId.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (eventUuid.present) {
+      map['event_uuid'] = Variable<String>(eventUuid.value);
+    }
+    if (operationUuid.present) {
+      map['operation_uuid'] = Variable<String>(operationUuid.value);
+    }
+    if (offReference.present) {
+      map['off_reference'] = Variable<String>(offReference.value);
+    }
+    if (event.present) {
+      map['event'] = Variable<String>(event.value);
+    }
+    if (occurredAtDevice.present) {
+      map['occurred_at_device'] = Variable<int>(occurredAtDevice.value);
+    }
+    if (deliveredAt.present) {
+      map['delivered_at'] = Variable<int>(deliveredAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineDraftEventsCompanion(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('eventUuid: $eventUuid, ')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('offReference: $offReference, ')
+          ..write('event: $event, ')
+          ..write('occurredAtDevice: $occurredAtDevice, ')
+          ..write('deliveredAt: $deliveredAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$LocalDatabase extends GeneratedDatabase {
   _$LocalDatabase(QueryExecutor e) : super(e);
   $LocalDatabaseManager get managers => $LocalDatabaseManager(this);
@@ -2627,6 +3299,8 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
   late final $PreparedSnapshotsTable preparedSnapshots =
       $PreparedSnapshotsTable(this);
   late final $OfflineDraftsTable offlineDrafts = $OfflineDraftsTable(this);
+  late final $OfflineDraftEventsTable offlineDraftEvents =
+      $OfflineDraftEventsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2636,6 +3310,7 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
     operationRecords,
     preparedSnapshots,
     offlineDrafts,
+    offlineDraftEvents,
   ];
 }
 
@@ -3900,6 +4575,335 @@ typedef $$OfflineDraftsTableProcessedTableManager =
       OfflineDraft,
       PrefetchHooks Function()
     >;
+typedef $$OfflineDraftEventsTableCreateCompanionBuilder =
+    OfflineDraftEventsCompanion Function({
+      Value<int> id,
+      required String env,
+      required String userId,
+      required String companyId,
+      required String branchId,
+      required String eventUuid,
+      required String operationUuid,
+      required String offReference,
+      required String event,
+      required int occurredAtDevice,
+      Value<int?> deliveredAt,
+    });
+typedef $$OfflineDraftEventsTableUpdateCompanionBuilder =
+    OfflineDraftEventsCompanion Function({
+      Value<int> id,
+      Value<String> env,
+      Value<String> userId,
+      Value<String> companyId,
+      Value<String> branchId,
+      Value<String> eventUuid,
+      Value<String> operationUuid,
+      Value<String> offReference,
+      Value<String> event,
+      Value<int> occurredAtDevice,
+      Value<int?> deliveredAt,
+    });
+
+class $$OfflineDraftEventsTableFilterComposer
+    extends Composer<_$LocalDatabase, $OfflineDraftEventsTable> {
+  $$OfflineDraftEventsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get eventUuid => $composableBuilder(
+    column: $table.eventUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get offReference => $composableBuilder(
+    column: $table.offReference,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get event => $composableBuilder(
+    column: $table.event,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get occurredAtDevice => $composableBuilder(
+    column: $table.occurredAtDevice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OfflineDraftEventsTableOrderingComposer
+    extends Composer<_$LocalDatabase, $OfflineDraftEventsTable> {
+  $$OfflineDraftEventsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get eventUuid => $composableBuilder(
+    column: $table.eventUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get offReference => $composableBuilder(
+    column: $table.offReference,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get event => $composableBuilder(
+    column: $table.event,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get occurredAtDevice => $composableBuilder(
+    column: $table.occurredAtDevice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OfflineDraftEventsTableAnnotationComposer
+    extends Composer<_$LocalDatabase, $OfflineDraftEventsTable> {
+  $$OfflineDraftEventsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get env =>
+      $composableBuilder(column: $table.env, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get companyId =>
+      $composableBuilder(column: $table.companyId, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get eventUuid =>
+      $composableBuilder(column: $table.eventUuid, builder: (column) => column);
+
+  GeneratedColumn<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get offReference => $composableBuilder(
+    column: $table.offReference,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get event =>
+      $composableBuilder(column: $table.event, builder: (column) => column);
+
+  GeneratedColumn<int> get occurredAtDevice => $composableBuilder(
+    column: $table.occurredAtDevice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => column,
+  );
+}
+
+class $$OfflineDraftEventsTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $OfflineDraftEventsTable,
+          OfflineDraftEvent,
+          $$OfflineDraftEventsTableFilterComposer,
+          $$OfflineDraftEventsTableOrderingComposer,
+          $$OfflineDraftEventsTableAnnotationComposer,
+          $$OfflineDraftEventsTableCreateCompanionBuilder,
+          $$OfflineDraftEventsTableUpdateCompanionBuilder,
+          (
+            OfflineDraftEvent,
+            BaseReferences<
+              _$LocalDatabase,
+              $OfflineDraftEventsTable,
+              OfflineDraftEvent
+            >,
+          ),
+          OfflineDraftEvent,
+          PrefetchHooks Function()
+        > {
+  $$OfflineDraftEventsTableTableManager(
+    _$LocalDatabase db,
+    $OfflineDraftEventsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OfflineDraftEventsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OfflineDraftEventsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OfflineDraftEventsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> env = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> companyId = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> eventUuid = const Value.absent(),
+                Value<String> operationUuid = const Value.absent(),
+                Value<String> offReference = const Value.absent(),
+                Value<String> event = const Value.absent(),
+                Value<int> occurredAtDevice = const Value.absent(),
+                Value<int?> deliveredAt = const Value.absent(),
+              }) => OfflineDraftEventsCompanion(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                eventUuid: eventUuid,
+                operationUuid: operationUuid,
+                offReference: offReference,
+                event: event,
+                occurredAtDevice: occurredAtDevice,
+                deliveredAt: deliveredAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String env,
+                required String userId,
+                required String companyId,
+                required String branchId,
+                required String eventUuid,
+                required String operationUuid,
+                required String offReference,
+                required String event,
+                required int occurredAtDevice,
+                Value<int?> deliveredAt = const Value.absent(),
+              }) => OfflineDraftEventsCompanion.insert(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                eventUuid: eventUuid,
+                operationUuid: operationUuid,
+                offReference: offReference,
+                event: event,
+                occurredAtDevice: occurredAtDevice,
+                deliveredAt: deliveredAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OfflineDraftEventsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $OfflineDraftEventsTable,
+      OfflineDraftEvent,
+      $$OfflineDraftEventsTableFilterComposer,
+      $$OfflineDraftEventsTableOrderingComposer,
+      $$OfflineDraftEventsTableAnnotationComposer,
+      $$OfflineDraftEventsTableCreateCompanionBuilder,
+      $$OfflineDraftEventsTableUpdateCompanionBuilder,
+      (
+        OfflineDraftEvent,
+        BaseReferences<
+          _$LocalDatabase,
+          $OfflineDraftEventsTable,
+          OfflineDraftEvent
+        >,
+      ),
+      OfflineDraftEvent,
+      PrefetchHooks Function()
+    >;
 
 class $LocalDatabaseManager {
   final _$LocalDatabase _db;
@@ -3912,4 +4916,6 @@ class $LocalDatabaseManager {
       $$PreparedSnapshotsTableTableManager(_db, _db.preparedSnapshots);
   $$OfflineDraftsTableTableManager get offlineDrafts =>
       $$OfflineDraftsTableTableManager(_db, _db.offlineDrafts);
+  $$OfflineDraftEventsTableTableManager get offlineDraftEvents =>
+      $$OfflineDraftEventsTableTableManager(_db, _db.offlineDraftEvents);
 }

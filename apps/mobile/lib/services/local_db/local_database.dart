@@ -125,26 +125,67 @@ class OfflineDrafts extends Table {
   TextColumn get lastError => text().named('last_error').nullable()();
 }
 
+/// The audit trail of offline drafts (RON-339, owner of
+/// `offline_draft_event`): created, edited, printed and removed, each with
+/// the user and the device time. It outlives its draft (a removed draft's
+/// events are still delivered) and never holds a buyer, TIN, ID or amount.
+/// Delivered by `POST /offline/audit-events`; `delivered_at` is set when the
+/// server confirmed it.
+@DataClassName('OfflineDraftEvent')
+class OfflineDraftEvents extends Table {
+  @override
+  String get tableName => 'offline_draft_event';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get env => text()();
+  TextColumn get userId => text().named('user_id')();
+  TextColumn get companyId => text().named('company_id')();
+
+  /// The concrete branch the draft was captured for.
+  TextColumn get branchId => text().named('branch_id')();
+  TextColumn get eventUuid => text().named('event_uuid').unique()();
+  TextColumn get operationUuid => text().named('operation_uuid')();
+  TextColumn get offReference => text().named('off_reference')();
+
+  /// `created`, `edited`, `printed` or `removed`.
+  TextColumn get event => text()();
+
+  /// The device's UTC instant in epoch milliseconds (provenance, P06).
+  IntColumn get occurredAtDevice => integer().named('occurred_at_device')();
+
+  /// Device UTC epoch milliseconds of the server's confirmation; null while
+  /// it waits.
+  IntColumn get deliveredAt => integer().named('delivered_at').nullable()();
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
 /// Tables are added only through numbered migrations by their owning ticket
 /// (DOMAIN-MODEL "Cross-epic ownership risks"): migration 1 is WSP-2's
 /// `cache_entry`; migration 2 is INV-6's `operation_record`; migration 3 is
-/// OFF-1's `prepared_snapshot`; migration 4 is OFF-2's `offline_draft`.
+/// OFF-1's `prepared_snapshot`; migration 4 is OFF-2's `offline_draft`;
+/// migration 5 is RON-339's `offline_draft_event`.
 @DriftDatabase(
-  tables: [CacheEntries, OperationRecords, PreparedSnapshots, OfflineDrafts],
+  tables: [
+    CacheEntries,
+    OperationRecords,
+    PreparedSnapshots,
+    OfflineDrafts,
+    OfflineDraftEvents,
+  ],
 )
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // A new database gets every table: cache_entry (1), operation_record
-    // (2), prepared_snapshot (3) and offline_draft (4).
+    // (2), prepared_snapshot (3), offline_draft (4) and
+    // offline_draft_event (5).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
@@ -153,6 +194,9 @@ class LocalDatabase extends _$LocalDatabase {
       if (from < 3) await m.createTable(preparedSnapshots);
       // Migration 4 (OFF-2): offline_draft. The others are untouched.
       if (from < 4) await m.createTable(offlineDrafts);
+      // Migration 5 (RON-339): offline_draft_event. The others are
+      // untouched.
+      if (from < 5) await m.createTable(offlineDraftEvents);
     },
   );
 }

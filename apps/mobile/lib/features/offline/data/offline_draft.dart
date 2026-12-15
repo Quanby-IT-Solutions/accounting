@@ -11,6 +11,7 @@ import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
+import 'package:mobile/features/offline/data/offline_draft_events.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -448,34 +449,59 @@ class OfflineDraftStore {
   }
 
   /// Writes one captured draft and returns it as stored. Called before the
-  /// screen confirms anything (AC1).
+  /// screen confirms anything (AC1). RON-339: its `created` event is written
+  /// in the same transaction and, when it was [editedFrom] another draft
+  /// ("Edit as new draft"), that draft's `edited` event too.
   Future<OfflineDraft> capture(
     CacheContext context, {
     required String operationUuid,
     required String offReference,
     required DateTime capturedAt,
     required String payloadJson,
+    OfflineDraft? editedFrom,
   }) async {
     final db = await _database(context);
-    final id = await db
-        .into(db.offlineDrafts)
-        .insert(
-          OfflineDraftsCompanion.insert(
-            env: context.env,
-            userId: context.userId,
-            companyId: context.companyId,
-            branchId: context.branch,
-            offReference: offReference,
-            operationUuid: operationUuid,
-            capturedAtDevice: capturedAt.toUtc().millisecondsSinceEpoch,
-            payloadJson: payloadJson,
-            payloadHash: OperationRecordStore.hashOf(payloadJson),
-            status: 'captured',
-          ),
+    return db.transaction(() async {
+      final id = await db
+          .into(db.offlineDrafts)
+          .insert(
+            OfflineDraftsCompanion.insert(
+              env: context.env,
+              userId: context.userId,
+              companyId: context.companyId,
+              branchId: context.branch,
+              offReference: offReference,
+              operationUuid: operationUuid,
+              capturedAtDevice: capturedAt.toUtc().millisecondsSinceEpoch,
+              payloadJson: payloadJson,
+              payloadHash: OperationRecordStore.hashOf(payloadJson),
+              status: 'captured',
+            ),
+          );
+      final saved = await (db.select(
+        db.offlineDrafts,
+      )..where((t) => t.id.equals(id))).getSingle();
+      await recordOfflineDraftEvent(
+        db,
+        saved,
+        OfflineDraftEventKind.created,
+        userId: context.userId,
+        at: capturedAt,
+      );
+      if (editedFrom != null &&
+          editedFrom.env == context.env &&
+          editedFrom.userId == context.userId &&
+          editedFrom.companyId == context.companyId) {
+        await recordOfflineDraftEvent(
+          db,
+          editedFrom,
+          OfflineDraftEventKind.edited,
+          userId: context.userId,
+          at: capturedAt,
         );
-    return (db.select(
-      db.offlineDrafts,
-    )..where((t) => t.id.equals(id))).getSingle();
+      }
+      return saved;
+    });
   }
 
   /// [context]'s own rows. "All branches" covers every branch of its company
@@ -556,18 +582,43 @@ class OfflineDraftStore {
 
   /// OFF-9 (the web's "Remove local draft"): deletes [id] from this phone,
   /// only when it is [context]'s and not synced or being synced. Never
-  /// touches the server. Returns whether a row was removed.
-  Future<bool> remove(CacheContext context, int id) async {
+  /// touches the server. Returns whether a row was removed. RON-339: its
+  /// `removed` event is written in the same transaction and outlives the
+  /// draft, so it is delivered with the next sync.
+  Future<bool> remove(CacheContext context, int id, {DateTime? at}) async {
     final db = await _database(context);
-    final removed =
-        await (db.delete(db.offlineDrafts)..where(
-              (t) =>
-                  t.id.equals(id) &
-                  _of(t, context) &
-                  t.status.isNotIn(const ['synced', 'syncing']),
-            ))
-            .go();
-    return removed > 0;
+    return db.transaction(() async {
+      final draft =
+          await (db.select(db.offlineDrafts)..where(
+                (t) =>
+                    t.id.equals(id) &
+                    _of(t, context) &
+                    t.status.isNotIn(const ['synced', 'syncing']),
+              ))
+              .getSingleOrNull();
+      if (draft == null) return false;
+      final removed = await (db.delete(
+        db.offlineDrafts,
+      )..where((t) => t.id.equals(draft.id))).go();
+      if (removed == 0) return false;
+      await recordOfflineDraftEvent(
+        db,
+        draft,
+        OfflineDraftEventKind.removed,
+        userId: context.userId,
+        at: at ?? DateTime.now(),
+      );
+      return true;
+    });
+  }
+
+  /// [context]'s draft with [operationUuid], or `null` (RON-339).
+  Future<OfflineDraft?> find(CacheContext context, String operationUuid) async {
+    final db = await _database(context);
+    return (db.select(db.offlineDrafts)..where(
+          (t) => _of(t, context) & t.operationUuid.equals(operationUuid),
+        ))
+        .getSingleOrNull();
   }
 
   /// [context]'s drafts, newest first. Never another context's (P03).
