@@ -25,6 +25,7 @@ import { requireCompanyBranchScope } from "@/common/security/company-branch-scop
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceUser } from "@/common/security/workspace-user"
 
+import { offlineNumberClaim } from "../sales-invoice-official-receipt/offline-number-claim"
 import { SalesInvoiceOfficialReceiptService } from "../sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import {
 	OfflineAuditUserMismatch,
@@ -146,6 +147,8 @@ export class OfflineService {
 	}
 
 	async sync(session: OfflineSession, body: unknown): Promise<OfflineSyncResult> {
+		// RON-355: the server's receive time bounds the phone's creation-time claim.
+		const receivedAt = new Date()
 		const parsed = offlineSyncSchema.safeParse(body)
 		if (!parsed.success) {
 			if (parsed.error.issues.some(issue => issue.path[0] === "kind"))
@@ -210,12 +213,14 @@ export class OfflineService {
 		)
 		// Permissions are checked before looking up a receipt, including on retries.
 		const completed = await findOfflineReceipt(this.db, identity)
-		if (completed) {
-			await this.invoices.get(Number(completed.recordId), workspace.actor.id)
-			return completed
-		}
+		if (completed) return this.replayed(completed, workspace.actor.id)
 
 		const transactionNo = `OFFLINE-${input.mutationId}`
+		const numberClaim = offlineNumberClaim({
+			claimedCreatedAt: identity.offlineCreatedAt,
+			receivedAt,
+			deviceId: input.deviceId,
+		})
 		const existing = await this.findSalesDraft(transactionNo, identity)
 		if (existing) return existing
 		try {
@@ -226,6 +231,7 @@ export class OfflineService {
 					qlegalRequestHash: identity.requestHash,
 					draftOnly: true,
 					offlineReceipt: identity,
+					...(numberClaim ? { offlineNumberClaim: numberClaim } : {}),
 				},
 				workspace.actor.id
 			)
@@ -233,10 +239,7 @@ export class OfflineService {
 			// Unique-key races and a lost connection after COMMIT both replay the
 			// receipt. No retry ever invokes the posting/payment workflow.
 			const receipt = await findOfflineReceipt(this.db, identity)
-			if (receipt) {
-				await this.invoices.get(Number(receipt.recordId), workspace.actor.id)
-				return receipt
-			}
+			if (receipt) return this.replayed(receipt, workspace.actor.id)
 			const duplicate = await this.findSalesDraft(transactionNo, identity)
 			if (duplicate) return duplicate
 			throw error
@@ -247,6 +250,20 @@ export class OfflineService {
 				"The draft sync result could not be confirmed. Retry the same draft."
 			)
 		return receipt
+	}
+
+	/**
+	 * A repeated operation returns its stored result, never a second number or
+	 * audit row. RON-355: a later offline draft can since have moved to the next
+	 * free number, so the reference is the invoice's current number.
+	 */
+	private async replayed(receipt: OfflineSyncResult, actorId: string) {
+		const current = (await this.invoices.get(Number(receipt.recordId), actorId)) as
+			{ invoiceNo?: string | null } | null | undefined
+		const invoiceNo = current?.invoiceNo?.trim()
+		return invoiceNo && invoiceNo !== receipt.referenceNo
+			? { ...receipt, referenceNo: invoiceNo }
+			: receipt
 	}
 
 	/**

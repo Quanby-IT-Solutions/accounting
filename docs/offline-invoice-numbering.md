@@ -60,10 +60,33 @@ instant for review. The server selects the Philippine electronic issuance day;
 the device capture instant does not select or backdate that day.
 
 The timestamp controls the offline reference and local queue order. It **does not
-renumber previously issued invoices** or restore a global creation-time order
-after online transactions or another device have already received serials. A late
-offline draft receives the next available serial when accepted. Existing invoice
-series limits, locking and validation still apply.
+renumber previously issued invoices**. A late offline draft receives the next
+available serial when accepted, with one exception (RON-355, owner decision
+2026-12-15): **the invoice created first keeps the number**. When the offline
+draft syncs, the server looks, in the same company, series branch code and invoice
+type, for the lowest-numbered invoice created after the draft:
+
+- If that invoice is still a **draft**, it moves to the next free number and the
+  offline draft takes its number (reason `created_later`). Example: last number 9;
+  an offline draft created at 9:30, an online draft created at 9:31 that synced
+  first and got 10. When the offline draft syncs it gets 10 and the other draft
+  becomes 11.
+- If that invoice is already **posted**, it is never changed (P10); the offline
+  draft takes the next free number (reason `posted_kept`). Online invoices are
+  saved and posted in one step, so a draft that moves is in practice another
+  offline draft.
+- The phone's creation time is a claim. If it differs from the server's receive
+  time by more than `OFFLINE_CREATED_AT_MAX_SKEW_HOURS` (default 24), it is
+  ignored and the draft counts as created when received (reason
+  `clock_skew_ignored`).
+
+This happens in the draft's creation transaction, under the series counter lock,
+and the counter moves once: no gap and no duplicate. Every change writes one
+`audit_logs` row in that transaction (module `sales-invoice`, entity
+`Invoice number change`, RON-356). Repeating the same operation returns the same
+draft (with its current number) and writes nothing. There is no way to void,
+retire or release a number. Existing invoice series limits, locking and
+validation still apply.
 
 ## Older queued drafts and deployment
 

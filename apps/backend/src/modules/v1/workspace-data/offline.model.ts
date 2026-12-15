@@ -10,6 +10,8 @@ export const offlineSyncSchema = z
 		kind: z.literal("sales-draft"),
 		createdAt: z.string().optional(),
 		offlineReference: z.string().max(55).optional(),
+		/** RON-356 (additive, optional): the phone's device ID, recorded on a number change. */
+		deviceId: z.string().trim().min(1).max(64).optional(),
 		payload: z.record(z.string(), z.unknown()),
 	})
 	.strict()
