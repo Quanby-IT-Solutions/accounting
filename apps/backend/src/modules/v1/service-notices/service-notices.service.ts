@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { isoTimestamp } from "@/common/dates/database-timestamp"
 import {
 	isPlatformAdministrator,
 	requireCompanyActor,
@@ -22,11 +23,11 @@ type Notice = {
 	title: string
 	body: string
 	active: boolean
-	createdAt: Date
-	acknowledgedAt: Date | null
+	createdAt: Date | string
+	acknowledgedAt: Date | string | null
 	receiptCount: number | null
 }
-type Receipt = { acknowledgedAt: Date }
+type Receipt = { acknowledgedAt: Date | string }
 
 const pageSize = 50
 
@@ -65,8 +66,8 @@ export class ServiceNoticesService {
 		`)
 		const entries = rows.slice(0, pageSize).map(notice => ({
 			...notice,
-			createdAt: notice.createdAt.toISOString(),
-			acknowledgedAt: notice.acknowledgedAt?.toISOString() ?? null,
+			createdAt: isoTimestamp(notice.createdAt),
+			acknowledgedAt: notice.acknowledgedAt ? isoTimestamp(notice.acknowledgedAt) : null,
 		}))
 		return { entries, canPublish, nextCursor: rows.length > pageSize ? entries.at(-1)!.id : null }
 	}
@@ -108,7 +109,7 @@ export class ServiceNoticesService {
 			ON CONFLICT (notice_id, user_id) DO NOTHING
 			RETURNING acknowledged_at AS "acknowledgedAt"
 		`)
-		if (rows[0]) return { acknowledgedAt: rows[0].acknowledgedAt.toISOString() }
+		if (rows[0]) return { acknowledgedAt: isoTimestamp(rows[0].acknowledgedAt) }
 		const { rows: prior } = await this.db.execute<Receipt>(sql`
 			SELECT r.acknowledged_at AS "acknowledgedAt"
 			FROM public.service_notice_receipts r
@@ -117,7 +118,7 @@ export class ServiceNoticesService {
 				AND r.user_id = ${actor.id} AND n.active
 		`)
 		if (!prior[0]) throw new NotFoundException("Service notice not found")
-		return { acknowledgedAt: prior[0].acknowledgedAt.toISOString() }
+		return { acknowledgedAt: isoTimestamp(prior[0].acknowledgedAt) }
 	}
 
 	async withdraw(actorId: string, noticeId: string) {

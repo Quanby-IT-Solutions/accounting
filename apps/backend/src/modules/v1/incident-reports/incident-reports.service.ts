@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { assertPlatformAdministrator } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -26,12 +27,12 @@ type IncidentRow = Omit<
 	| "resolvedAt"
 	| "resolutionRecordedAt"
 > & {
-	startedAt: Date
-	createdAt: Date
-	discoveredAt: Date | null
-	containedAt: Date | null
-	resolvedAt: Date | null
-	resolutionRecordedAt: Date | null
+	startedAt: Date | string
+	createdAt: Date | string
+	discoveredAt: Date | string | null
+	containedAt: Date | string | null
+	resolvedAt: Date | string | null
+	resolutionRecordedAt: Date | string | null
 }
 
 const PAGE_SIZE = 30
@@ -52,7 +53,7 @@ export class IncidentReportsService {
 	async signals(actorId: string, { companyId }: Inputs["signals"]) {
 		await this.workspace(actorId, companyId)
 		const { rows } = await this.db.execute<
-			Omit<IncidentSignal, "sourceAt"> & { sourceAt: Date }
+			Omit<IncidentSignal, "sourceAt"> & { sourceAt: Date | string }
 		>(sql`
 			SELECT reference, source, "sourceAt" FROM (
 				SELECT 'PDF-' || id::text AS reference, 'document-archive' AS source,
@@ -95,7 +96,7 @@ export class IncidentReportsService {
 				WHERE r.company_id = ${companyId} AND r.ended_at IS NULL
 			) signals ORDER BY "sourceAt" DESC, reference LIMIT ${PAGE_SIZE}
 		`)
-		return rows.map(row => ({ ...row, sourceAt: row.sourceAt.toISOString() }))
+		return rows.map(row => ({ ...row, sourceAt: isoTimestamp(row.sourceAt) }))
 	}
 
 	async list(actorId: string, { companyId, beforeId }: Inputs["list"]) {
@@ -131,14 +132,16 @@ export class IncidentReportsService {
 		`)
 		const entries = rows.slice(0, PAGE_SIZE).map(row => ({
 			...row,
-			startedAt: row.startedAt.toISOString(),
-			discoveredAt: row.discoveredAt?.toISOString() ?? null,
-			containedAt: row.containedAt?.toISOString() ?? null,
-			resolvedAt: row.resolvedAt?.toISOString() ?? null,
-			resolutionRecordedAt: row.resolutionRecordedAt?.toISOString() ?? null,
-			createdAt: row.createdAt.toISOString(),
+			startedAt: isoTimestamp(row.startedAt),
+			discoveredAt: row.discoveredAt ? isoTimestamp(row.discoveredAt) : null,
+			containedAt: row.containedAt ? isoTimestamp(row.containedAt) : null,
+			resolvedAt: row.resolvedAt ? isoTimestamp(row.resolvedAt) : null,
+			resolutionRecordedAt: row.resolutionRecordedAt
+				? isoTimestamp(row.resolutionRecordedAt)
+				: null,
+			createdAt: isoTimestamp(row.createdAt),
 			reportingDeadline: row.discoveredAt
-				? new Date(row.discoveredAt.getTime() + REPORT_WINDOW_MS).toISOString()
+				? new Date(new Date(row.discoveredAt).getTime() + REPORT_WINDOW_MS).toISOString()
 				: null,
 		}))
 		return { entries, nextCursor: rows.length > PAGE_SIZE ? entries.at(-1)!.id : null }
@@ -181,9 +184,9 @@ export class IncidentReportsService {
 			const {
 				rows: [incident],
 			} = await tx.execute<{
-				discovery: Date
-				containedAt: Date | null
-				resolvedAt: Date | null
+				discovery: Date | string
+				containedAt: Date | string | null
+				resolvedAt: Date | string | null
 			}>(sql`
 				SELECT COALESCE(discovered_at, started_at) AS discovery,
 					contained_at AS "containedAt", ended_at AS "resolvedAt"
@@ -210,7 +213,7 @@ export class IncidentReportsService {
 			if (containedAt !== null) {
 				if (incident.containedAt)
 					throw new ConflictException("Containment is already recorded for this incident.")
-				if (containedAt < incident.discovery.getTime())
+				if (containedAt < new Date(incident.discovery).getTime())
 					throw new BadRequestException("Containment must follow discovery.")
 				await tx.execute(sql`
 					UPDATE public.incident_reports SET contained_at = ${new Date(containedAt).toISOString()}::timestamptz

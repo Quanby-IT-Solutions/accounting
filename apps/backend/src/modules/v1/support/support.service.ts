@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { isoTimestamp } from "@/common/dates/database-timestamp"
 import {
 	assertPlatformAdministrator,
 	canWriteCompanyAccounting,
@@ -22,8 +23,8 @@ type ContactFields = { channels: string; hours: string; escalation: string }
 type TicketRow = TicketFields & {
 	id: string
 	status: string
-	createdAt: Date
-	firstResponseAt: Date | null
+	createdAt: Date | string
+	firstResponseAt: Date | string | null
 	openedByCurrentUser: boolean
 }
 
@@ -74,8 +75,8 @@ export class SupportService {
 		return {
 			tickets: page.map(ticket => ({
 				...ticket,
-				createdAt: ticket.createdAt.toISOString(),
-				firstResponseAt: ticket.firstResponseAt?.toISOString() ?? null,
+				createdAt: isoTimestamp(ticket.createdAt),
+				firstResponseAt: ticket.firstResponseAt ? isoTimestamp(ticket.firstResponseAt) : null,
 			})),
 			nextCursor: tickets.length > pageSize ? page.at(-1)!.id : null,
 			contacts: contacts[0] ?? emptyContacts,

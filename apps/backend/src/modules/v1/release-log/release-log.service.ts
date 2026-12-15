@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { assertPlatformAdministrator } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -10,8 +11,8 @@ type ReleaseInput = V1Inputs["releaseLog"]["create"]
 type ListInput = V1Inputs["releaseLog"]["list"]
 type ReleaseEntry = V1Outputs["releaseLog"]["list"]["entries"][number]
 type ReleaseRow = Omit<ReleaseEntry, "createdAt" | "deployedAt"> & {
-	createdAt: Date
-	deployedAt: Date
+	createdAt: Date | string
+	deployedAt: Date | string
 }
 
 const PAGE_SIZE = 50
@@ -33,8 +34,8 @@ export class ReleaseLogService {
 		`)
 		const entries = rows.slice(0, PAGE_SIZE).map(row => ({
 			...row,
-			createdAt: row.createdAt.toISOString(),
-			deployedAt: row.deployedAt.toISOString(),
+			createdAt: isoTimestamp(row.createdAt),
+			deployedAt: isoTimestamp(row.deployedAt),
 		}))
 		return { entries, nextCursor: rows.length > PAGE_SIZE ? entries.at(-1)!.id : null }
 	}

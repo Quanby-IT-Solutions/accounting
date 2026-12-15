@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { isoTimestamp } from "@/common/dates/database-timestamp"
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { sanitizedEisDocumentResults } from "@/modules/bir-eis/eis-repository"
 import { eisValidationMessage } from "@/modules/bir-eis/eis-result-messages"
@@ -75,7 +76,7 @@ type AuditEvent = {
 	entityName: string
 	entityId: string
 	actorId: string | null
-	occurredAt: Date
+	occurredAt: Date | string
 	previous: Record<string, unknown> | null
 	result: Record<string, unknown> | null
 }
@@ -264,7 +265,7 @@ export class InvoiceAuditExportService {
 						eventCount: rows.length,
 						events: rows.map(event => ({
 							...event,
-							occurredAt: event.occurredAt.toISOString(),
+							occurredAt: isoTimestamp(event.occurredAt),
 							previous: auditFields(event.previous),
 							result: auditFields(event.result),
 						})),
