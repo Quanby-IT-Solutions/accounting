@@ -4,11 +4,13 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/invoices/data/inline_item.dart';
 import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_draft_events.dart';
 import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -39,6 +41,10 @@ enum OfflineSyncFailure {
   buyerDenied(
     'Your account can’t save new customers here, so the draft was not sent. '
     'Edit it as a new draft and pick a saved customer.',
+  ),
+  itemDenied(
+    'Your account can’t add catalog items here, so the draft was not sent. '
+    'Edit it as a new draft without adding the item to the catalog.',
   );
 
   const OfflineSyncFailure(this.message);
@@ -182,6 +188,48 @@ class OfflineSync extends _$OfflineSync {
     });
   }
 
+  /// [draft]'s payload with each new catalog item saved, or found by the SKU
+  /// given at capture, and its line naming it. The save's key is also fixed
+  /// at capture, so a resend never makes a second item.
+  Future<String> _withItems(OfflineDraft draft) async {
+    final catalog = ref.read(catalogRepositoryProvider);
+    final payload = {...jsonDecode(draft.payloadJson) as Map};
+    final lines = [...payload['lineItems'] as List];
+    for (final entry in offlineNewItems(payload)) {
+      final index = entry['line'] as int;
+      final line = {...lines[index] as Map};
+      final sku = '${entry['sku']}';
+      var id = (await catalog.load()).items
+          .where((item) => item.sku == sku)
+          .firstOrNull
+          ?.id;
+      id ??= await catalog.save(
+        quickCreateBody(
+          type: '${entry['type']}',
+          name: '${line['description']}',
+          unitPrice: '${line['unitPrice']}',
+          unit: '${line['unit'] ?? ''}',
+          sku: sku,
+          taxConfigId: line['taxConfigId']?.toString(),
+        ),
+        create: true,
+        key: '${entry['key']}',
+      );
+      final productId = int.tryParse(id ?? '');
+      if (productId == null) throw const MalformedCatalog();
+      lines[index] = {
+        ...line,
+        'productServiceId': productId,
+        'unit': line['unit'] ?? '',
+        'discountAmount': line['discountAmount'] ?? '0',
+      };
+    }
+    payload
+      ..remove(offlineItemsKey)
+      ..['lineItems'] = lines;
+    return canonicalJson(payload);
+  }
+
   Future<void> run() async {
     if (state.running) return;
     final workspace = ref.read(currentWorkspaceProvider);
@@ -211,6 +259,7 @@ class OfflineSync extends _$OfflineSync {
         await store.settle(context, draft.id, 'syncing');
         sent++;
         var savingBuyer = false;
+        var savingItem = false;
         try {
           if (_typedBuyer(draft) case final typed?) {
             savingBuyer = true;
@@ -219,6 +268,14 @@ class OfflineSync extends _$OfflineSync {
             await store.attachCustomer(context, draft.id, payload);
             draft = draft.copyWith(payloadJson: payload);
             savingBuyer = false;
+          }
+          if (offlineNewItems(jsonDecode(draft.payloadJson)).isNotEmpty) {
+            savingItem = true;
+            final payload = await _withItems(draft);
+            if (!ref.mounted) return;
+            await store.attachCustomer(context, draft.id, payload);
+            draft = draft.copyWith(payloadJson: payload);
+            savingItem = false;
           }
           final ack = await repository.sync(draft);
           await store.settle(
@@ -266,10 +323,27 @@ class OfflineSync extends _$OfflineSync {
             stopped = true;
             break;
           }
+          // The catalog's own reason, such as a type the company can't sell.
+          if (savingItem) {
+            if (catalogRefusalOf(error) case final refusal?) {
+              await store.settle(
+                context,
+                draft.id,
+                'failed',
+                lastError:
+                    'The new catalog item was refused: ${refusal.message} '
+                    'The draft was not sent.',
+              );
+              failed++;
+              continue;
+            }
+          }
           final outcome = error.error is WritesPaused
               ? (status: 'unconfirmed', failure: OfflineSyncFailure.paused)
               : status == 403 && savingBuyer
               ? (status: 'failed', failure: OfflineSyncFailure.buyerDenied)
+              : status == 403 && savingItem
+              ? (status: 'failed', failure: OfflineSyncFailure.itemDenied)
               : status == 403
               ? (status: 'failed', failure: OfflineSyncFailure.denied)
               : status != null &&
@@ -308,6 +382,14 @@ class OfflineSync extends _$OfflineSync {
             lastError: refused.message,
           );
           failed++;
+        } on MalformedCatalog {
+          await store.settle(
+            context,
+            draft.id,
+            'unconfirmed',
+            lastError: OfflineSyncFailure.unconfirmed.message,
+          );
+          unconfirmed++;
         } on MalformedCustomers {
           await store.settle(
             context,

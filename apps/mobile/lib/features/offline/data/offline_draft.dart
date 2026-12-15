@@ -181,6 +181,7 @@ class OfflineItem {
     this.taxConfigId,
     this.statutoryClassification,
     this.isFood = false,
+    this.type = '',
   });
 
   final int id;
@@ -198,6 +199,10 @@ class OfflineItem {
   /// A food or restaurant-meal item (the shared-bill discount).
   final bool isFood;
 
+  /// `Product`, `Service` or `Fee`; empty when it was saved before the type
+  /// was kept. The goods-only statutory programmes need it (RON-341).
+  final String type;
+
   String get label => sku.isEmpty ? name : '$sku \u00b7 $name';
 
   /// The record the online editor's benefit rules read.
@@ -208,6 +213,7 @@ class OfflineItem {
     'unit': unit,
     'unitPrice': unitPrice,
     'isFood': isFood ? 'Yes' : 'No',
+    if (type.isNotEmpty) 'type': type,
     'statutoryDiscountClassification': ?statutoryClassification,
   });
 
@@ -220,6 +226,7 @@ class OfflineItem {
     'taxConfigId': taxConfigId,
     'statutoryDiscountClassification': statutoryClassification,
     'isFood': isFood,
+    'type': type,
   };
 
   static OfflineItem? fromJson(Object? json) {
@@ -238,6 +245,7 @@ class OfflineItem {
       taxConfigId: tax is int ? tax : null,
       statutoryClassification: json['statutoryDiscountClassification'],
       isFood: json['isFood'] == true,
+      type: text('type'),
     );
   }
 }
@@ -331,6 +339,18 @@ const offlineNotesMaxLength = 8000;
 const offlineBuyerKey = 'offlineBuyer';
 const offlineNotesKey = 'offlineNotes';
 
+/// Lines that become new catalog items when the draft syncs:
+/// `{line (0-based), type, sku, key}`. The name, unit, price and tax are the
+/// line's own.
+const offlineItemsKey = 'offlineItems';
+
+/// The new catalog items [payload] still has to save.
+List<Map<String, Object?>> offlineNewItems(Object? payload) => [
+  if (payload is Map && payload[offlineItemsKey] is List)
+    for (final entry in payload[offlineItemsKey] as List)
+      if (entry is Map && entry['line'] is int) entry.cast<String, Object?>(),
+];
+
 /// A buyer typed offline: saved with the draft, and saved as (or matched
 /// with) a customer when it syncs, as the online save does first. The
 /// customer number and idempotency key are fixed at capture, so a resend
@@ -354,7 +374,9 @@ Object? offlineServerPayload(Object? payload) => payload is! Map
     ? payload
     : {
         for (final entry in payload.entries)
-          if (entry.key != offlineBuyerKey && entry.key != offlineNotesKey)
+          if (entry.key != offlineBuyerKey &&
+              entry.key != offlineNotesKey &&
+              entry.key != offlineItemsKey)
             '${entry.key}': entry.value,
       };
 
@@ -540,8 +562,9 @@ class OfflineDraftStore {
         .get();
   }
 
-  /// Adds the customer a typed buyer became to [id]'s payload, before its
-  /// first send. Only a payload with a typed buyer and no customer changes.
+  /// Adds what was saved for [id] before its first send to its payload: the
+  /// customer a typed buyer became, or the catalog items its new lines
+  /// became.
   Future<void> attachCustomer(
     CacheContext context,
     int id,
@@ -699,6 +722,7 @@ List<OfflineItem> offlineItemsOf(Catalog catalog, List<TaxOption> taxes) => [
           statutoryClassification:
               item.record['statutoryDiscountClassification'],
           isFood: isFoodItem(item),
+          type: item.type,
         ),
 ];
 

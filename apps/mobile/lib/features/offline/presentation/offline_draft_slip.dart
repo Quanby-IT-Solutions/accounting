@@ -10,6 +10,8 @@ import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_draft_events.dart';
+import 'package:mobile/features/offline/data/offline_estimate.dart';
+import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -20,12 +22,18 @@ import 'package:pdf/widgets.dart' as pw;
 /// phone with no network. It is never an invoice: it carries the OFF
 /// reference (a draft reference, never a serial), the seller name saved on
 /// the phone, the capture date, the buyer, the lines and an estimate of the
-/// gross less line discounts, all marked "Not an official invoice".
+/// totals (RON-341; gross less line discounts when they can't be worked out),
+/// all marked "Not an official invoice".
 
 /// The slip's banner, on every page.
 const notAnOfficialInvoice = 'NOT AN OFFICIAL INVOICE';
 
-/// What the estimate is, under it.
+/// Under the full estimate of the totals.
+const slipTotalsNote =
+    'Estimates made on this phone. The server confirms the VAT, discounts, '
+    'withholding and final total when the draft syncs.';
+
+/// What the gross estimate is, under it, when there is no full estimate.
 const slipEstimateNote =
     'Estimate only: quantity times unit price less line discounts, as entered '
     'on this phone. VAT, statutory and group discounts, withholding and the '
@@ -68,7 +76,12 @@ class OfflineDraftSlip {
     required this.buyer,
     required this.lines,
     required this.estimate,
+    this.totals,
   });
+
+  /// The full estimate, why there is none, or `null` when the saved tax
+  /// treatments weren't given.
+  final OfflineTotalsResult? totals;
 
   final String offReference;
   final String sellerName;
@@ -100,14 +113,36 @@ BigInt? slipLineCents(String quantity, String unitPrice, String discount) {
 
 /// The slip of [draft]: its stored payload read back, the buyer named as the
 /// phone knows it ([customerName] for a picked customer), never a TIN, ID or
-/// address.
+/// address. With the saved [taxes] and [items], it carries the full estimate.
 OfflineDraftSlip offlineDraftSlip(
   OfflineDraft draft, {
   required String sellerName,
   String? customerName,
+  OfflineTaxes? taxes,
+  List<OfflineItem> items = const [],
 }) {
   final decoded = jsonDecode(draft.payloadJson);
-  final payload = decoded is Map ? decoded : const {};
+  return offlineSlipOf(
+    decoded is Map ? decoded : const {},
+    offReference: draft.offReference,
+    capturedAt: draft.capturedAt,
+    sellerName: sellerName,
+    customerName: customerName,
+    taxes: taxes,
+    items: items,
+  );
+}
+
+/// [offlineDraftSlip] of a payload, also one not saved yet.
+OfflineDraftSlip offlineSlipOf(
+  Map<Object?, Object?> payload, {
+  required String offReference,
+  required DateTime capturedAt,
+  required String sellerName,
+  String? customerName,
+  OfflineTaxes? taxes,
+  List<OfflineItem> items = const [],
+}) {
   final typed = payload[offlineBuyerKey];
   final customerId = payload['customerId'];
   final buyer = typed is Map && '${typed['name'] ?? ''}'.trim().isNotEmpty
@@ -135,17 +170,45 @@ OfflineDraftSlip offlineDraftSlip(
     );
   }
   return OfflineDraftSlip(
-    offReference: draft.offReference,
+    offReference: offReference,
     sellerName: sellerName,
-    capturedAt: draft.capturedAt,
+    capturedAt: capturedAt,
     buyer: buyer,
     lines: lines,
     estimate: lines.isEmpty || total == null ? null : invoiceMoney(total),
+    totals: taxes == null ? null : estimateOfflineTotals(payload, taxes, items),
   );
 }
 
 String _money(String? value) =>
     value == null || value.isEmpty ? '-' : formatMoney(value, symbol: 'PHP ');
+
+/// The estimated totals as label and decimal string, leaving out what is
+/// zero apart from the total.
+List<(String, String)> estimateRows(OfflineTotals totals) => [
+  for (final (label, value) in [
+    ('Gross amount', totals.grossAmount),
+    ('Line discounts', totals.discountAmount),
+    ('VATable sales', totals.vatableAmount),
+    ('VAT-exempt sales', totals.vatExemptAmount),
+    ('Zero-rated sales', totals.zeroRatedAmount),
+    ('VAT', totals.outputVatAmount),
+    ('Statutory discount', totals.statutoryDiscountAmount),
+  ])
+    if (value != '0.00') (label, value),
+  ('Total', totals.netAmount),
+  if (totals.withholdingTax != '0.00') ...[
+    ('Less withholding tax', totals.withholdingTax),
+    for (final (type, label) in const [
+      ('vatable', 'Withheld on VATable sales'),
+      ('vat_exempt', 'Withheld on VAT-exempt sales'),
+      ('zero_rated', 'Withheld on zero-rated sales'),
+      ('non_vat', 'Withheld on Non-VAT sales'),
+    ])
+      if (totals.withholdingTaxAllocation?[type] case final amount?)
+        (label, amount),
+  ],
+];
 
 /// The slip as a PDF, built on the phone (no network).
 Future<Uint8List> offlineDraftSlipPdf(OfflineDraftSlip slip) {
@@ -222,11 +285,32 @@ Future<Uint8List> offlineDraftSlipPdf(OfflineDraftSlip slip) {
             ),
           ),
         pw.SizedBox(height: 8),
-        pw.Text(
-          'ESTIMATE (gross less line discounts): ${_money(slip.estimate)}',
-          style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-        ),
-        pw.Text(slipEstimateNote, style: const pw.TextStyle(fontSize: 7)),
+        if (slip.totals case final OfflineTotals totals) ...[
+          for (final (label, value) in estimateRows(totals))
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(label, style: const pw.TextStyle(fontSize: 8)),
+                pw.Text(_money(value), style: const pw.TextStyle(fontSize: 8)),
+              ],
+            ),
+          pw.Text(
+            'ESTIMATED AMOUNT DUE: ${_money(totals.amountDue)}',
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+          ),
+          pw.Text(slipTotalsNote, style: const pw.TextStyle(fontSize: 7)),
+        ] else ...[
+          pw.Text(
+            'ESTIMATE (gross less line discounts): ${_money(slip.estimate)}',
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+          ),
+          if (slip.totals case OfflineTotalsRefused(:final message))
+            pw.Text(
+              'No estimate of the totals: $message',
+              style: const pw.TextStyle(fontSize: 7),
+            ),
+          pw.Text(slipEstimateNote, style: const pw.TextStyle(fontSize: 7)),
+        ],
       ],
     ),
   );
@@ -256,6 +340,9 @@ Future<void> printOfflineDraftSlip(
     draft,
     sellerName: workspace.companyName,
     customerName: customers.where((c) => c.id == customerId).firstOrNull?.name,
+    // Watched by the draft's row, so they are loaded by now.
+    taxes: ref.read(offlineTaxesProvider).value,
+    items: ref.read(offlineItemsProvider).value ?? const [],
   );
   try {
     final bytes = await offlineDraftSlipPdf(slip);

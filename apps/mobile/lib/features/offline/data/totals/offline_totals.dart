@@ -44,8 +44,8 @@ class OfflineTotalsCatalog {
     this.items = const [],
   });
 
-  /// From the saved `offline.taxes` and `offline.items`. [itemTypes] is each
-  /// item's type by ID; the goods-only programmes need it.
+  /// From the saved `offline.taxes` and `offline.items`. Each item carries its
+  /// type (the goods-only programmes need it); [itemTypes] replaces it by ID.
   factory OfflineTotalsCatalog.fromSaved(
     OfflineTaxes taxes,
     List<OfflineItem> items, {
@@ -58,7 +58,7 @@ class OfflineTotalsCatalog {
         OfflineTotalsItem(
           id: item.id,
           name: item.name,
-          type: itemTypes[item.id],
+          type: itemTypes[item.id] ?? (item.type.isEmpty ? null : item.type),
           taxConfigId: item.taxConfigId,
           statutoryClassification: item.statutoryClassification,
           isFood: item.isFood,

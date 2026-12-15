@@ -30,11 +30,15 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_se
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
 import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_draft_export.dart';
+import 'package:mobile/features/offline/data/offline_estimate.dart';
+import 'package:mobile/features/offline/data/totals/offline_totals.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_estimate.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
@@ -709,6 +713,10 @@ class OfflineDraftTile extends ConsumerWidget {
               .firstOrNull
               ?.name;
     final captured = formatManilaInstant(draft.capturedAt);
+    // Kept loaded for the slip's estimate (RON-341).
+    ref
+      ..watch(offlineItemsProvider)
+      ..watch(offlineTaxesProvider);
     // All branches lists every branch's drafts, each naming its own.
     final workspace = ref.watch(currentWorkspaceProvider);
     final branch = workspace == null || workspace.branchId != null
@@ -1029,10 +1037,13 @@ const _newBuyer = -1;
 /// The words of the dropdown's typed buyer.
 const newBuyerText = 'New buyer (type the name)';
 
-/// What this form cannot work out, said once under it.
+/// What stays online, said once under the form.
 const offlineTotalsText =
-    'VAT, statutory discounts and totals are calculated when synced. Payments '
-    'and collections are recorded online only.';
+    'Payments and collections are recorded online only, and documents are '
+    'scanned online only.';
+
+/// Adds a typed line to the catalog when the draft syncs.
+const addToCatalogText = 'Add to Products and Services when synced';
 
 class _LineFields {
   final description = TextEditingController();
@@ -1049,6 +1060,10 @@ class _LineFields {
   int? taxConfigId;
   bool vatInclusive = true;
   bool excluded = false;
+
+  /// A typed line that becomes a catalog item of [newType] at sync.
+  bool addToCatalog = false;
+  String newType = newItemTypes.first;
 
   String get label {
     final picked = item;
@@ -1089,6 +1104,7 @@ class _LineFields {
   /// Picks [picked] with its saved price, or goes back to a typed line.
   void pick(OfflineItem? picked) {
     item = picked;
+    addToCatalog = false;
     unitPrice.text = picked?.unitPrice ?? '';
     unit = picked?.unit ?? '';
     taxConfigId = picked?.taxConfigId;
@@ -1118,6 +1134,9 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   final _notes = TextEditingController();
   final _terms = TextEditingController();
   final _withholding = TextEditingController();
+
+  /// The CWT split by tax class, one field per class.
+  final _allocation = <String, TextEditingController>{};
 
   /// Holds what the online editor's sections and body builder read: the
   /// buyer, benefit, group discount, reference and the rest. It never asks
@@ -1214,6 +1233,13 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       }
       _lines.add(fields);
     }
+    for (final entry in offlineNewItems(payload)) {
+      final index = entry['line'] as int;
+      if (index >= _lines.length) continue;
+      _lines[index]
+        ..addToCatalog = true
+        ..newType = '${entry['type']}';
+    }
   }
 
   /// The entries outside the buyer and lines, as the draft stored them.
@@ -1232,6 +1258,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     _draft.setNotes(_notes.text);
     _withholding.text = text('withholdingTax');
     _draft.setWithholdingTax(_withholding.text);
+    if (payload['withholdingTaxAllocation'] case final Map split) {
+      for (final MapEntry(:key, :value) in split.entries) {
+        _draft.setAllocation('$key', '$value');
+      }
+    }
     _draft.setBuyerEmail(text('buyerEmail'));
     _draft.setSendToBuyerOnPost(payload['sendToBuyerOnPost'] == true);
     _draft.setReferenceInvoiceNo(text('referenceInvoiceNo'));
@@ -1355,6 +1386,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           l.taxConfigId,
           l.vatInclusive,
           l.excluded,
+          if (l.addToCatalog) l.newType,
         ],
       _documentType.wire,
       _saleType.wire,
@@ -1362,6 +1394,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _draft.terms,
       _notes.text,
       _draft.withholdingTax,
+      _enteredSplit,
       if (_customerId == _newBuyer)
         [_draft.buyer.name, _draft.buyer.tin, _draft.buyer.address],
       _draft.buyerEmail,
@@ -1374,6 +1407,110 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _draft.groupDiscount.key,
     ]);
   }
+
+  /// The CWT split as typed, classes with an entry only.
+  Map<String, String> get _enteredSplit => {
+    for (final (type, _) in withholdingClasses)
+      if (_draft.allocationFor(type).trim().isNotEmpty)
+        type: _draft.allocationFor(type),
+  };
+
+  /// The `offline/sync` payload of the entries, with the phone-only notes.
+  /// Also what the estimate is worked out from. Every line must be priceable
+  /// ([_priceable]).
+  Map<String, Object?> _payload({
+    required String companyId,
+    required int branchId,
+    required int? customerId,
+    required DateTime capturedAt,
+    required List<OfflineLine> lines,
+  }) {
+    // The rest of the body as the online save builds it.
+    final extras = _draft.offlineBody(companyId, branchId);
+    final notes = '${extras['notes'] ?? ''}';
+    for (final key in const [
+      'companyId',
+      'branchId',
+      'customerId',
+      'transactionDate',
+      'documentType',
+      'salesType',
+      'dueDate',
+      'notes',
+      'lineItems',
+    ]) {
+      extras.remove(key);
+    }
+    final saleType = _draft.effectiveSaleType;
+    return offlinePayload(
+      companyId: companyId,
+      branchId: branchId,
+      customerId: customerId,
+      capturedAt: capturedAt,
+      lines: lines,
+      saleType: saleType,
+      documentType: _documentType,
+      dueDate: saleType == SaleType.charge ? _dueDate : '',
+      notes: notes,
+      extras: {
+        ...extras,
+        // The notes as typed, without the lines added for the buyer.
+        if (notes != _notes.text.trim()) offlineNotesKey: _notes.text,
+      },
+    );
+  }
+
+  /// Whether [line] has the numbers an estimate needs.
+  bool _priceable(OfflineLine line) => OfflineLine(
+    description: 'Line',
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+    discountAmount: line.discountAmount,
+  ).valid;
+
+  /// The split that applies to [result]'s priced lines, as the online form
+  /// works it out from the server's.
+  WithholdingAllocation _split(OfflineTotalsResult? result, String sellerType) {
+    if (result is! OfflineTotals || sellerType == 'non_vat') {
+      return const WithholdingAllocation();
+    }
+    return resolveWithholdingAllocation(_draft.withholdingTax, [
+      for (final line in result.lines)
+        (taxType: line.taxType ?? '', revenueAmount: line.revenueAmount),
+    ], _enteredSplit);
+  }
+
+  /// The split to save: the one that applies, or, with no estimate to check
+  /// it against, the amounts as entered (the server checks them).
+  Map<String, String>? _splitToSave(
+    OfflineTotalsResult? result,
+    String sellerType,
+  ) {
+    if (result is OfflineTotals) return _split(result, sellerType).allocation;
+    final entered = {
+      for (final MapEntry(:key, :value) in _enteredSplit.entries)
+        if (invoiceMoneyCents(value) case final cents? when cents > BigInt.zero)
+          key: invoiceMoney(cents),
+    };
+    return entered.isEmpty ? null : entered;
+  }
+
+  /// The new catalog items as the payload holds them, without the keys that
+  /// make each save happen once (given at capture).
+  List<Map<String, Object?>> get _newItems => [
+    for (final (index, line) in _lines.indexed)
+      if (line.item == null && line.addToCatalog)
+        {'line': index, 'type': line.newType},
+  ];
+
+  /// [saved] with the items the lines hold that are no longer saved.
+  List<OfflineItem> _withPicked(List<OfflineItem> saved) => [
+    ...saved,
+    for (final line in _lines)
+      if (line.item case final picked?
+          when !saved.any((item) => item.id == picked.id))
+        picked,
+  ];
 
   Future<void> _pickType() async {
     final picked = await showDocumentTypeSheet(
@@ -1435,6 +1572,9 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     _notes.dispose();
     _terms.dispose();
     _withholding.dispose();
+    for (final field in _allocation.values) {
+      field.dispose();
+    }
     _draft
       ..removeListener(_onDraft)
       ..dispose();
@@ -1497,6 +1637,27 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _refuse(OfflineDraftProblem.amounts);
       return;
     }
+    final taxes = ref.read(offlineTaxesProvider).value ?? const OfflineTaxes();
+    final items = ref.read(offlineItemsProvider).value ?? const <OfflineItem>[];
+    final result = estimateOfflineTotals(
+      {
+        ..._payload(
+          companyId: workspace.companyId,
+          branchId: branchId,
+          customerId: customer,
+          capturedAt: DateTime.now().toUtc(),
+          lines: lines,
+        ),
+        offlineItemsKey: _newItems,
+      },
+      taxes,
+      _withPicked(items),
+    );
+    if (_split(result, taxes.sellerType).error case final error?) {
+      _refuse(OfflineDraftProblem.amounts, error);
+      return;
+    }
+    final split = _splitToSave(result, taxes.sellerType);
     final benefit = _draft.benefit;
     if (benefit.selected &&
         [
@@ -1533,47 +1694,36 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       final capturedAt = DateTime.now().toUtc();
       final createdAt = canonicalInstant(capturedAt);
       final uuid = newOperationUuid();
-      // The rest of the body as the online save builds it.
-      final extras = _draft.offlineBody(workspace.companyId, branchId);
-      final notes = '${extras['notes'] ?? ''}';
-      for (final key in const [
-        'companyId',
-        'branchId',
-        'customerId',
-        'transactionDate',
-        'documentType',
-        'salesType',
-        'dueDate',
-        'notes',
-        'lineItems',
-      ]) {
-        extras.remove(key);
-      }
-      final saleType = _draft.effectiveSaleType;
-      final payload = offlinePayload(
-        companyId: workspace.companyId,
-        branchId: branchId,
-        customerId: customer,
-        capturedAt: capturedAt,
-        lines: lines,
-        saleType: saleType,
-        documentType: _documentType,
-        dueDate: saleType == SaleType.charge ? _dueDate : '',
-        notes: notes,
-        extras: {
-          ...extras,
-          if (typed)
-            offlineBuyerKey: offlineBuyer(
-              name: _draft.buyer.name,
-              tin: _draft.buyer.tin,
-              address: _draft.buyer.address,
-              capturedAt: capturedAt,
-              key: newIdempotencyKey(),
-            ),
-          // The notes as typed, without the lines added for the buyer.
-          if (notes != _notes.text.trim()) offlineNotesKey: _notes.text,
-        },
-      );
+      final newItems = [
+        for (final entry in _newItems)
+          {
+            ...entry,
+            // Fixed now: a resend finds or saves the same item.
+            'sku':
+                'MAN-${capturedAt.millisecondsSinceEpoch}-'
+                '${(entry['line'] as int) + 1}',
+            'key': newIdempotencyKey(),
+          },
+      ];
+      final payload = {
+        ..._payload(
+          companyId: workspace.companyId,
+          branchId: branchId,
+          customerId: customer,
+          capturedAt: capturedAt,
+          lines: lines,
+        ),
+        'withholdingTaxAllocation': ?split,
+        if (typed)
+          offlineBuyerKey: offlineBuyer(
+            name: _draft.buyer.name,
+            tin: _draft.buyer.tin,
+            address: _draft.buyer.address,
+            capturedAt: capturedAt,
+            key: newIdempotencyKey(),
+          ),
+        if (newItems.isNotEmpty) offlineItemsKey: newItems,
+      };
       final json = canonicalJson(payload);
       if (utf8.encode(json).length > maxPayloadBytes) {
         if (mounted) _refuse(OfflineDraftProblem.tooLarge);
@@ -1709,6 +1859,49 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final buyer = _draft.buyer;
     final problem = _problem;
     void edited(String _) => setState(_syncLines);
+    final canAddItems = canCreateItemInline(ref.watch(accessProvider).value);
+    // RON-341: the estimate of what is entered, as the sync will price it.
+    final typedLines = [for (final l in _lines) l.line];
+    final known = _withPicked(items);
+    Map<String, Object?>? entry;
+    OfflineTotalsResult? estimate;
+    if (workspace != null && typedLines.every(_priceable)) {
+      entry = {
+        ..._payload(
+          companyId: workspace.companyId,
+          branchId: workspace.branchId ?? _branchId ?? 0,
+          customerId: typedBuyer ? null : selected,
+          capturedAt: DateTime.now().toUtc(),
+          lines: typedLines,
+        ),
+        offlineItemsKey: _newItems,
+      };
+      estimate = estimateOfflineTotals(entry, taxes, known);
+    }
+    final split = _split(estimate, taxes.sellerType);
+    final toSave = _splitToSave(estimate, taxes.sellerType);
+    // Priced again with the split, so the card and slip show it.
+    if (entry != null && toSave != null && split.error == null) {
+      entry['withholdingTaxAllocation'] = toSave;
+      estimate = estimateOfflineTotals(entry, taxes, known);
+    }
+    final slip = entry == null
+        ? null
+        : offlineSlipOf(
+            {
+              ...entry,
+              if (typedBuyer) offlineBuyerKey: {'name': buyer.name},
+            },
+            offReference: 'Not saved yet',
+            capturedAt: DateTime.now(),
+            sellerName: workspace!.companyName,
+            customerName: customers
+                .where((c) => c.id == selected)
+                .firstOrNull
+                ?.name,
+            taxes: taxes,
+            items: known,
+          );
     Widget section(
       String title,
       String? subtitle,
@@ -1794,6 +1987,48 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.s12),
+            if (canAddItems || fields.addToCatalog) ...[
+              CheckboxListTile(
+                key: ValueKey('offline-new-item-$index'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: fields.addToCatalog,
+                title: const Text(addToCatalogText),
+                onChanged: (value) => setState(() {
+                  fields.addToCatalog = value == true;
+                  // As the online new item: it starts with a treatment.
+                  if (fields.addToCatalog) {
+                    fields.taxConfigId ??= int.tryParse(
+                      defaultTaxOption(taxes.options, taxes.sellerType)?.id ??
+                          '',
+                    );
+                  }
+                  _syncLines();
+                }),
+              ),
+              if (fields.addToCatalog)
+                Semantics(
+                  container: true,
+                  label: 'Item type, line ${index + 1}',
+                  child: Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      for (final type in newItemTypes)
+                        ChoiceChip(
+                          label: Text(type),
+                          selected: fields.newType == type,
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          onSelected: (_) => setState(() {
+                            fields.newType = type;
+                            _syncLines();
+                          }),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s12),
+            ],
           ],
           Row(
             children: [
@@ -2236,6 +2471,35 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             helperMaxLines: 4,
           ),
         ),
+        if (split.applies) ...[
+          const SizedBox(height: AppSpacing.s12),
+          Text(
+            withholdingAllocationTitle,
+            style: AppTypography.rowTitle(theme),
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            withholdingAllocationHelpText,
+            style: AppTypography.helper(theme),
+          ),
+          for (final (type, label) in split.classes) ...[
+            const SizedBox(height: AppSpacing.s12),
+            TextField(
+              key: ValueKey('offline-withholding-$type'),
+              controller: _allocation.putIfAbsent(
+                type,
+                () => TextEditingController(text: _draft.allocationFor(type)),
+              ),
+              onChanged: (value) => _draft.setAllocation(type, value),
+              keyboardType: amount,
+              decoration: InputDecoration(labelText: 'CWT on $label'),
+            ),
+          ],
+          if (split.error case final error?) ...[
+            const SizedBox(height: AppSpacing.s8),
+            FormErrorBanner(message: error),
+          ],
+        ],
       ], open: _draft.withholdingTax.isNotEmpty),
       section(
         'Statutory benefit',
@@ -2263,6 +2527,20 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ],
         decoration: const InputDecoration(labelText: 'Notes (optional)'),
       ),
+      // Once every line can be priced; an empty form stays short.
+      if (estimate != null) ...[
+        const SizedBox(height: AppSpacing.s16),
+        OfflineEstimateCard(
+          key: const ValueKey('offline-estimate'),
+          result: estimate,
+          untaxed: taxes.options.isEmpty
+              ? const []
+              : untaxedLines(entry!, known),
+          nonVatSeller: nonVat,
+        ),
+      ],
+      const SizedBox(height: AppSpacing.s8),
+      OfflineDraftLayout(key: const ValueKey('offline-layout'), slip: slip),
       const SizedBox(height: AppSpacing.s8),
       Text(offlineTotalsText, style: AppTypography.helper(theme)),
     ];
