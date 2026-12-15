@@ -351,7 +351,7 @@ void main() {
         r'`([a-z_]+)\??`',
       ).allMatches(row.split('|')[2]).map((m) => m.group(1)!).toList();
       expect(await columns('offline_issued_invoice'), documented);
-      expect(db.schemaVersion, 7);
+      expect(db.schemaVersion, 8); // RON-359
       final created = await db
           .customSelect(
             "SELECT sql FROM sqlite_master WHERE name = "
@@ -388,7 +388,7 @@ void main() {
       final version = await upgraded
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.read<int>('user_version'), 7);
+      expect(version.read<int>('user_version'), 8); // RON-359
     });
   });
 

@@ -125,6 +125,12 @@ class OfflineDrafts extends Table {
   TextColumn get serverRecordId =>
       text().named('server_record_id').nullable()();
   TextColumn get serverSerial => text().named('server_serial').nullable()();
+
+  /// RON-359 (migration 8): the number `server_serial` held before a later
+  /// sync returned a different one, so the row can say "Number changed from
+  /// X to Y". Null until the server's number changes. Phone-side only.
+  TextColumn get previousServerSerial =>
+      text().named('previous_server_serial').nullable()();
   TextColumn get lastError => text().named('last_error').nullable()();
 }
 
@@ -287,13 +293,13 @@ class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // A new database gets every table: cache_entry (1), operation_record
     // (2), prepared_snapshot (3), offline_draft (4), offline_draft_event (5)
-    // offline_number (6) and offline_issued_invoice (7).
+    // offline_number (6), offline_issued_invoice (7) and offline_draft.previous_server_serial (8).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
@@ -310,6 +316,12 @@ class LocalDatabase extends _$LocalDatabase {
       // Migration 7 (RON-344): offline_issued_invoice. The others are
       // untouched.
       if (from < 7) await m.createTable(offlineIssuedInvoices);
+      // Migration 8 (RON-359): offline_draft.previous_server_serial, a
+      // nullable column. Existing rows are untouched.
+      // (A database upgraded from before 4 got the column with the table.)
+      if (from >= 4 && from < 8) {
+        await m.addColumn(offlineDrafts, offlineDrafts.previousServerSerial);
+      }
     },
   );
 }
