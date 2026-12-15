@@ -1931,6 +1931,17 @@ class $OfflineDraftsTable extends OfflineDrafts
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _previousServerSerialMeta =
+      const VerificationMeta('previousServerSerial');
+  @override
+  late final GeneratedColumn<String> previousServerSerial =
+      GeneratedColumn<String>(
+        'previous_server_serial',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _lastErrorMeta = const VerificationMeta(
     'lastError',
   );
@@ -1957,6 +1968,7 @@ class $OfflineDraftsTable extends OfflineDrafts
     status,
     serverRecordId,
     serverSerial,
+    previousServerSerial,
     lastError,
   ];
   @override
@@ -2087,6 +2099,15 @@ class $OfflineDraftsTable extends OfflineDrafts
         ),
       );
     }
+    if (data.containsKey('previous_server_serial')) {
+      context.handle(
+        _previousServerSerialMeta,
+        previousServerSerial.isAcceptableOrUnknown(
+          data['previous_server_serial']!,
+          _previousServerSerialMeta,
+        ),
+      );
+    }
     if (data.containsKey('last_error')) {
       context.handle(
         _lastErrorMeta,
@@ -2154,6 +2175,10 @@ class $OfflineDraftsTable extends OfflineDrafts
         DriftSqlType.string,
         data['${effectivePrefix}server_serial'],
       ),
+      previousServerSerial: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}previous_server_serial'],
+      ),
       lastError: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}last_error'],
@@ -2191,6 +2216,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
   final String status;
   final String? serverRecordId;
   final String? serverSerial;
+  final String? previousServerSerial;
   final String? lastError;
   const OfflineDraft({
     required this.id,
@@ -2206,6 +2232,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
     required this.status,
     this.serverRecordId,
     this.serverSerial,
+    this.previousServerSerial,
     this.lastError,
   });
   @override
@@ -2227,6 +2254,9 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
     }
     if (!nullToAbsent || serverSerial != null) {
       map['server_serial'] = Variable<String>(serverSerial);
+    }
+    if (!nullToAbsent || previousServerSerial != null) {
+      map['previous_server_serial'] = Variable<String>(previousServerSerial);
     }
     if (!nullToAbsent || lastError != null) {
       map['last_error'] = Variable<String>(lastError);
@@ -2253,6 +2283,9 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
       serverSerial: serverSerial == null && nullToAbsent
           ? const Value.absent()
           : Value(serverSerial),
+      previousServerSerial: previousServerSerial == null && nullToAbsent
+          ? const Value.absent()
+          : Value(previousServerSerial),
       lastError: lastError == null && nullToAbsent
           ? const Value.absent()
           : Value(lastError),
@@ -2278,6 +2311,9 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
       status: serializer.fromJson<String>(json['status']),
       serverRecordId: serializer.fromJson<String?>(json['serverRecordId']),
       serverSerial: serializer.fromJson<String?>(json['serverSerial']),
+      previousServerSerial: serializer.fromJson<String?>(
+        json['previousServerSerial'],
+      ),
       lastError: serializer.fromJson<String?>(json['lastError']),
     );
   }
@@ -2298,6 +2334,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
       'status': serializer.toJson<String>(status),
       'serverRecordId': serializer.toJson<String?>(serverRecordId),
       'serverSerial': serializer.toJson<String?>(serverSerial),
+      'previousServerSerial': serializer.toJson<String?>(previousServerSerial),
       'lastError': serializer.toJson<String?>(lastError),
     };
   }
@@ -2316,6 +2353,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
     String? status,
     Value<String?> serverRecordId = const Value.absent(),
     Value<String?> serverSerial = const Value.absent(),
+    Value<String?> previousServerSerial = const Value.absent(),
     Value<String?> lastError = const Value.absent(),
   }) => OfflineDraft(
     id: id ?? this.id,
@@ -2333,6 +2371,9 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
         ? serverRecordId.value
         : this.serverRecordId,
     serverSerial: serverSerial.present ? serverSerial.value : this.serverSerial,
+    previousServerSerial: previousServerSerial.present
+        ? previousServerSerial.value
+        : this.previousServerSerial,
     lastError: lastError.present ? lastError.value : this.lastError,
   );
   OfflineDraft copyWithCompanion(OfflineDraftsCompanion data) {
@@ -2364,6 +2405,9 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
       serverSerial: data.serverSerial.present
           ? data.serverSerial.value
           : this.serverSerial,
+      previousServerSerial: data.previousServerSerial.present
+          ? data.previousServerSerial.value
+          : this.previousServerSerial,
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
     );
   }
@@ -2384,6 +2428,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
           ..write('status: $status, ')
           ..write('serverRecordId: $serverRecordId, ')
           ..write('serverSerial: $serverSerial, ')
+          ..write('previousServerSerial: $previousServerSerial, ')
           ..write('lastError: $lastError')
           ..write(')'))
         .toString();
@@ -2404,6 +2449,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
     status,
     serverRecordId,
     serverSerial,
+    previousServerSerial,
     lastError,
   );
   @override
@@ -2423,6 +2469,7 @@ class OfflineDraft extends DataClass implements Insertable<OfflineDraft> {
           other.status == this.status &&
           other.serverRecordId == this.serverRecordId &&
           other.serverSerial == this.serverSerial &&
+          other.previousServerSerial == this.previousServerSerial &&
           other.lastError == this.lastError);
 }
 
@@ -2440,6 +2487,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
   final Value<String> status;
   final Value<String?> serverRecordId;
   final Value<String?> serverSerial;
+  final Value<String?> previousServerSerial;
   final Value<String?> lastError;
   const OfflineDraftsCompanion({
     this.id = const Value.absent(),
@@ -2455,6 +2503,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
     this.status = const Value.absent(),
     this.serverRecordId = const Value.absent(),
     this.serverSerial = const Value.absent(),
+    this.previousServerSerial = const Value.absent(),
     this.lastError = const Value.absent(),
   });
   OfflineDraftsCompanion.insert({
@@ -2471,6 +2520,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
     required String status,
     this.serverRecordId = const Value.absent(),
     this.serverSerial = const Value.absent(),
+    this.previousServerSerial = const Value.absent(),
     this.lastError = const Value.absent(),
   }) : env = Value(env),
        userId = Value(userId),
@@ -2496,6 +2546,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
     Expression<String>? status,
     Expression<String>? serverRecordId,
     Expression<String>? serverSerial,
+    Expression<String>? previousServerSerial,
     Expression<String>? lastError,
   }) {
     return RawValuesInsertable({
@@ -2512,6 +2563,8 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
       if (status != null) 'status': status,
       if (serverRecordId != null) 'server_record_id': serverRecordId,
       if (serverSerial != null) 'server_serial': serverSerial,
+      if (previousServerSerial != null)
+        'previous_server_serial': previousServerSerial,
       if (lastError != null) 'last_error': lastError,
     });
   }
@@ -2530,6 +2583,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
     Value<String>? status,
     Value<String?>? serverRecordId,
     Value<String?>? serverSerial,
+    Value<String?>? previousServerSerial,
     Value<String?>? lastError,
   }) {
     return OfflineDraftsCompanion(
@@ -2546,6 +2600,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
       status: status ?? this.status,
       serverRecordId: serverRecordId ?? this.serverRecordId,
       serverSerial: serverSerial ?? this.serverSerial,
+      previousServerSerial: previousServerSerial ?? this.previousServerSerial,
       lastError: lastError ?? this.lastError,
     );
   }
@@ -2592,6 +2647,11 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
     if (serverSerial.present) {
       map['server_serial'] = Variable<String>(serverSerial.value);
     }
+    if (previousServerSerial.present) {
+      map['previous_server_serial'] = Variable<String>(
+        previousServerSerial.value,
+      );
+    }
     if (lastError.present) {
       map['last_error'] = Variable<String>(lastError.value);
     }
@@ -2614,6 +2674,7 @@ class OfflineDraftsCompanion extends UpdateCompanion<OfflineDraft> {
           ..write('status: $status, ')
           ..write('serverRecordId: $serverRecordId, ')
           ..write('serverSerial: $serverSerial, ')
+          ..write('previousServerSerial: $previousServerSerial, ')
           ..write('lastError: $lastError')
           ..write(')'))
         .toString();
@@ -6218,6 +6279,11 @@ class $$OfflineDraftsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get previousServerSerial => $composableBuilder(
+    column: $table.previousServerSerial,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get lastError => $composableBuilder(
     column: $table.lastError,
     builder: (column) => ColumnFilters(column),
@@ -6298,6 +6364,11 @@ class $$OfflineDraftsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get previousServerSerial => $composableBuilder(
+    column: $table.previousServerSerial,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get lastError => $composableBuilder(
     column: $table.lastError,
     builder: (column) => ColumnOrderings(column),
@@ -6366,6 +6437,11 @@ class $$OfflineDraftsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get previousServerSerial => $composableBuilder(
+    column: $table.previousServerSerial,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get lastError =>
       $composableBuilder(column: $table.lastError, builder: (column) => column);
 }
@@ -6416,6 +6492,7 @@ class $$OfflineDraftsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<String?> serverRecordId = const Value.absent(),
                 Value<String?> serverSerial = const Value.absent(),
+                Value<String?> previousServerSerial = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
               }) => OfflineDraftsCompanion(
                 id: id,
@@ -6431,6 +6508,7 @@ class $$OfflineDraftsTableTableManager
                 status: status,
                 serverRecordId: serverRecordId,
                 serverSerial: serverSerial,
+                previousServerSerial: previousServerSerial,
                 lastError: lastError,
               ),
           createCompanionCallback:
@@ -6448,6 +6526,7 @@ class $$OfflineDraftsTableTableManager
                 required String status,
                 Value<String?> serverRecordId = const Value.absent(),
                 Value<String?> serverSerial = const Value.absent(),
+                Value<String?> previousServerSerial = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
               }) => OfflineDraftsCompanion.insert(
                 id: id,
@@ -6463,6 +6542,7 @@ class $$OfflineDraftsTableTableManager
                 status: status,
                 serverRecordId: serverRecordId,
                 serverSerial: serverSerial,
+                previousServerSerial: previousServerSerial,
                 lastError: lastError,
               ),
           withReferenceMapper: (p0) => p0

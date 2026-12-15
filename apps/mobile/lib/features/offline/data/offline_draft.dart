@@ -438,6 +438,25 @@ Map<String, Object?> offlinePayload({
   ...extras,
 };
 
+/// RON-359: what a synced draft row says about its official number.
+extension OfflineDraftNumber on OfflineDraft {
+  /// The server's number, as sent (leading zeros kept), only once synced.
+  String? get officialNumber {
+    final serial = serverSerial;
+    return status == 'synced' && serial != null && serial.isNotEmpty
+        ? serial
+        : null;
+  }
+
+  /// The fixed-words line when a later sync returned a different number.
+  String? get numberChangedLine {
+    final previous = previousServerSerial;
+    final now = officialNumber;
+    if (now == null || previous == null || previous == now) return null;
+    return 'Number changed from $previous to $now';
+  }
+}
+
 /// The device capture instant of [draft], in UTC with its milliseconds.
 extension OfflineDraftCapture on OfflineDraft {
   DateTime get capturedAt =>
@@ -589,8 +608,23 @@ class OfflineDraftStore {
     String? lastError,
   }) async {
     final db = await _database(context);
+    // RON-359: a different number from the server than the one stored keeps
+    // the stored one as the previous number (phone-side detection only).
+    String? previous;
+    if (serverSerial != null) {
+      final stored = await (db.select(
+        db.offlineDrafts,
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
+      final before = stored?.serverSerial;
+      if (before != null && before.isNotEmpty && before != serverSerial) {
+        previous = before;
+      }
+    }
     await (db.update(db.offlineDrafts)..where((t) => t.id.equals(id))).write(
       OfflineDraftsCompanion(
+        previousServerSerial: previous == null
+            ? const Value.absent()
+            : Value(previous),
         status: Value(status),
         serverRecordId: serverRecordId == null
             ? const Value.absent()

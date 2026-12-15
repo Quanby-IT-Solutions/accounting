@@ -745,7 +745,10 @@ class OfflineDraftTile extends ConsumerWidget {
         : '';
     final error = draft.lastError;
     final summary =
-        '$draftNotIssued. ${draft.offReference}. $state$mapping. Captured '
+        '$draftNotIssued. ${draft.offReference}. $state$mapping. '
+        '${draft.officialNumber == null ? '' : '${draft.offReference} to ${draft.officialNumber}. '}'
+        '${draft.numberChangedLine == null ? '' : '${draft.numberChangedLine}. '}'
+        'Captured '
         '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
         '${branch == null ? '' : ' $branch.'}'
         '${error == null ? '' : ' $error'}';
@@ -785,6 +788,17 @@ class OfflineDraftTile extends ConsumerWidget {
             '${draft.serverSerial ?? '—'}',
             style: AppTypography.helper(theme),
           ),
+          if (draft.officialNumber case final number?) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(
+              '${draft.offReference} \u2192 $number',
+              style: AppTypography.helper(theme),
+            ),
+          ],
+          if (draft.numberChangedLine case final changed?) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(changed, style: theme.textTheme.bodyMedium),
+          ],
         ],
         if (error != null) ...[
           const SizedBox(height: AppSpacing.s4),
