@@ -24,6 +24,17 @@ export function isDesignatedGoogleOnboardingReviewer(user: ReviewerIdentity): bo
 	)
 }
 
+/**
+ * View-only access to every company's records. It needs its own explicit list:
+ * reviewing applications alone never grants it.
+ */
+export function canViewSystemData(userId: string | null | undefined): boolean {
+	return (
+		hasListedUser(process.env.SYSTEM_ADMIN_USER_IDS, userId) &&
+		hasListedUser(process.env.ONBOARDING_ADMIN_USER_IDS, userId)
+	)
+}
+
 /** Dedicated reviewers have no tenant or platform authority. */
 export function getOnboardingAdminAccess(
 	userId: string | null | undefined,

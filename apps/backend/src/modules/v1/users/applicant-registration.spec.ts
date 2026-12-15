@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto"
+
 import { getAuth } from "@repo/auth"
 import {
 	accounts,
@@ -56,7 +58,6 @@ const registration = {
 function fixture() {
 	const rows = new Map<unknown, Record<string, unknown>[]>()
 	const recorded = (table: unknown) => rows.get(table) ?? []
-	const sendApplicantVerificationCode = jest.fn().mockResolvedValue({ success: true })
 	const verify = jest.fn(
 		async ({ hash, password }: { hash: string; password: string }) =>
 			hash === "canonical-hash" && password === registration.password
@@ -94,20 +95,28 @@ function fixture() {
 	}
 	const service = Object.assign(Object.create(UsersService.prototype) as UsersService, {
 		db: { transaction: async (fn: (tx: typeof transaction) => unknown) => fn(transaction) },
-		emailService: { sendApplicantVerificationCode },
 		consumeResetBudget: jest.fn().mockResolvedValue({ allowed: true }),
 	})
-	return { service, recorded, verify, sendApplicantVerificationCode }
+	/** Signup issues no code; seed one as the verify endpoint stores it. */
+	const issueCode = (userId: string, code: string) =>
+		rows.set(verifications, [
+			{
+				value: createHmac("sha256", "isolated-applicant-hmac-secret")
+					.update(`applicant-email-verification:${userId}:${code}`)
+					.digest("hex"),
+				expiresAt: new Date(Date.now() + 60_000),
+			},
+		])
+	return { service, recorded, verify, issueCode }
 }
 
-it("creates a verification-gated applicant without company authority or workspace grants", async () => {
+it("creates an unverified applicant without company authority or workspace grants", async () => {
 	const f = fixture()
 	const result = await f.service.registerApplicant(registration, "test-ip")
 
 	expect(result).toEqual({
 		id: expect.any(String),
 		email: "owner@example.test",
-		verificationRequired: true,
 	})
 	expect(f.recorded(users)[0]).toMatchObject({
 		id: result.id,
@@ -126,16 +135,14 @@ it("creates a verification-gated applicant without company authority or workspac
 		payload: { status: "draft", version: 0, documents: [] },
 	})
 	expect(f.recorded(securityEvents)[0]).toMatchObject({ userId: result.id })
-	const code = f.sendApplicantVerificationCode.mock.calls[0]?.[1]
-	expect(code).toMatch(/^\d{6}$/)
-	expect(f.recorded(verifications)[0]?.value).toMatch(/^[0-9a-f]{64}$/)
-	expect(f.recorded(verifications)[0]?.value).not.toBe(code)
+	expect(f.recorded(verifications)).toEqual([])
 })
 
 it("requires the email code and the signup password and consumes the code after use", async () => {
 	const f = fixture()
-	const { email } = await f.service.registerApplicant(registration, "test-ip")
-	const code = f.sendApplicantVerificationCode.mock.calls[0]?.[1] as string
+	const { id, email } = await f.service.registerApplicant(registration, "test-ip")
+	const code = "123456"
+	f.issueCode(id, code)
 
 	await expect(f.service.verifyApplicantEmail({ email, password: "wrong", code })).rejects.toThrow(
 		"Invalid or expired verification code or password"
@@ -155,8 +162,9 @@ it("requires the email code and the signup password and consumes the code after 
 
 it("rejects an expired email code even with the right signup password", async () => {
 	const f = fixture()
-	const { email } = await f.service.registerApplicant(registration, "test-ip")
-	const code = f.sendApplicantVerificationCode.mock.calls[0]?.[1] as string
+	const { id, email } = await f.service.registerApplicant(registration, "test-ip")
+	const code = "123456"
+	f.issueCode(id, code)
 	f.recorded(verifications)[0]!.expiresAt = new Date(Date.now() - 1)
 
 	await expect(

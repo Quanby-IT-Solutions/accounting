@@ -32,11 +32,21 @@ export const applicantOnboardingContract = {
 		.output(ApplicantApplicationSchema),
 	listReview: oc
 		.route({ method: "GET", path: "/onboarding/review", tags })
-		.input(z.object({ cursor: ApplicantUserIdSchema.optional() }).optional())
+		.input(
+			z
+				.object({
+					cursor: ApplicantUserIdSchema.optional(),
+					/** With a page number, results are searchable, pending first and counted. */
+					page: z.coerce.number<number>().int().min(1).max(100_000).optional(),
+					search: z.string().trim().max(120).optional(),
+				})
+				.optional()
+		)
 		.output(
 			z.object({
 				items: z.array(ApplicantReviewSummarySchema),
 				nextCursor: ApplicantUserIdSchema.nullable(),
+				total: z.number().int().optional(),
 			})
 		),
 	getReview: oc

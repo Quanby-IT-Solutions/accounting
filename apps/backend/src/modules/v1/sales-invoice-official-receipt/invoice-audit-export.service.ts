@@ -75,7 +75,7 @@ type AuditEvent = {
 	entityName: string
 	entityId: string
 	actorId: string | null
-	occurredAt: Date
+	occurredAt: Date | string
 	previous: Record<string, unknown> | null
 	result: Record<string, unknown> | null
 }
@@ -264,7 +264,7 @@ export class InvoiceAuditExportService {
 						eventCount: rows.length,
 						events: rows.map(event => ({
 							...event,
-							occurredAt: event.occurredAt.toISOString(),
+							occurredAt: new Date(event.occurredAt).toISOString(),
 							previous: auditFields(event.previous),
 							result: auditFields(event.result),
 						})),

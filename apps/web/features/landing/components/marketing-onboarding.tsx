@@ -12,26 +12,28 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
 	APPLICANT_DOCUMENT_MAX_BYTES,
-	APPLICANT_DOCUMENT_MAX_COUNT,
-	APPLICANT_DOCUMENT_MAX_PER_KIND,
 	APPLICANT_REQUIRED_DOCUMENTS,
 	ApplicantApplicationSchema,
 	ApplicantDetailsSchema,
-	ApplicantDocumentKindSchema,
 	type ApplicantApplication,
+	type ApplicantCorrection,
 	type ApplicantDetails,
 	type ApplicantDocumentKind,
 } from "@repo/contracts"
 
 import { BrandArtwork } from "@/core/components/brand/qaccounting-brand"
-import { Button, buttonVariants } from "@/core/components/ui/button"
+import { InvoiceLogoLoader } from "@/core/components/loading/invoice-logo-loader"
+import { Button } from "@/core/components/ui/button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
+import grid from "@/core/styles/page-grid-background.module.css"
 import { orpc } from "@/services/orpc/client"
 import { ApplicantAccountMenu } from "@/features/applicant-onboarding/components/applicant-account-menu"
 import { AuthThemeControls } from "@/features/auth/components/auth-theme-controls"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 
-import { documentChecklist } from "./marketing-information-content"
+import { PrivacyConsent } from "./marketing-onboarding-consent"
+import { ApplicationDocuments, documentTitle } from "./marketing-onboarding-documents"
+import { ApplicationStatus } from "./marketing-onboarding-status"
 import styles from "./marketing-onboarding.module.css"
 import formStyles from "./marketing-support.module.css"
 
@@ -123,9 +125,6 @@ type FieldValues = Partial<Record<FieldName, string>>
 
 const reviewBusinessFields = businessFields.flat()
 
-const documentKinds = ApplicantDocumentKindSchema.options
-const documentTitles = new Map(documentChecklist.map(({ kind, title }) => [kind, title]))
-
 const statusLabels = {
 	draft: "Draft",
 	submitted: "Under review",
@@ -133,17 +132,45 @@ const statusLabels = {
 	approved: "Approved",
 } as const
 
+const categoriesLabel = "Which of these apply to your business?"
+
+function correctionLabel(item: ApplicantCorrection["item"]) {
+	if (item === "categories") return categoriesLabel
+	const field = [...reviewBusinessFields, notesField].find(({ id }) => id === item)
+	return field?.label ?? documentTitle(item as ApplicantDocumentKind)
+}
+
+function FieldCorrection({
+	corrections,
+	item,
+}: {
+	corrections?: ApplicantCorrection[]
+	item: ApplicantCorrection["item"]
+}) {
+	const correction = corrections?.find(entry => entry.item === item)
+	return correction ? (
+		<span className={styles.correction}>
+			<strong>Needs correction.</strong> {correction.remark}
+		</span>
+	) : null
+}
+
 function BusinessFields({
 	rows,
 	values,
+	corrections,
 	onChange,
 }: {
 	rows: BusinessField[][]
 	values: FieldValues
+	corrections?: ApplicantCorrection[]
 	onChange: (id: FieldName, value: string) => void
 }) {
 	return rows.map(row => (
-		<div key={row[0]?.id} className={row.length === 2 ? formStyles.fieldRow : undefined}>
+		<div
+			key={row[0]?.id}
+			className={row.length === 2 ? `${formStyles.fieldRow} items-start` : undefined}
+		>
 			{row.map(field => {
 				const input = {
 					"id": `onboarding-${field.id}`,
@@ -181,16 +208,13 @@ function BusinessFields({
 								maxLength={maxLength}
 							/>
 						)}
+						<FieldCorrection corrections={corrections} item={field.id} />
 						{field.help && <small id={input["aria-describedby"]}>{field.help}</small>}
 					</label>
 				)
 			})}
 		</div>
 	))
-}
-
-function documentUrl(userId: string, documentId: string) {
-	return `/api/v1/onboarding/applications/${encodeURIComponent(userId)}/documents/${encodeURIComponent(documentId)}`
 }
 
 async function uploadDocument(file: File, kind: ApplicantDocumentKind, version: number) {
@@ -206,81 +230,6 @@ async function uploadDocument(file: File, kind: ApplicantDocumentKind, version: 
 		})
 	}
 	return ApplicantApplicationSchema.parse(payload)
-}
-
-function ApplicationDocuments({
-	application,
-	onChoose,
-	onRemove,
-}: {
-	application: ApplicantApplication
-	onChoose?: (kind: ApplicantDocumentKind, file: File) => void
-	onRemove?: (documentId: string) => void
-}) {
-	const { documents, userId } = application
-	const kinds = onChoose
-		? documentKinds
-		: documentKinds.filter(kind => documents.some(doc => doc.kind === kind))
-
-	return (
-		<div className={styles.stage}>
-			{kinds.map(kind => {
-				const saved = documents.filter(doc => doc.kind === kind)
-				const required = APPLICANT_REQUIRED_DOCUMENTS.some(key => key === kind)
-				return (
-					<div key={kind}>
-						<label className={formStyles.field}>
-							<span>
-								{documentTitles.get(kind)}
-								{onChoose ? (
-									<span className={formStyles.optional}>
-										{" "}
-										({required ? "required" : "optional"})
-									</span>
-								) : null}
-							</span>
-							{onChoose ? (
-								<input
-									type="file"
-									accept=".pdf,.jpg,.jpeg,.png"
-									disabled={
-										saved.length >= APPLICANT_DOCUMENT_MAX_PER_KIND ||
-										documents.length >= APPLICANT_DOCUMENT_MAX_COUNT
-									}
-									onChange={event => {
-										const file = event.currentTarget.files?.[0]
-										event.currentTarget.value = ""
-										if (file) onChoose(kind, file)
-									}}
-								/>
-							) : null}
-						</label>
-						{saved.length ? (
-							<ul className={styles.documentList}>
-								{saved.map(({ id, name }) => (
-									<li key={id}>
-										<a href={documentUrl(userId, id)} className={styles.link}>
-											{name}
-										</a>
-										{onRemove ? (
-											<button
-												type="button"
-												onClick={() => onRemove(id)}
-												className={styles.link}
-												aria-label={`Remove ${name}`}
-											>
-												Remove
-											</button>
-										) : null}
-									</li>
-								))}
-							</ul>
-						) : null}
-					</div>
-				)
-			})}
-		</div>
-	)
 }
 
 function BusinessReview({ details, email }: { details: ApplicantDetails; email: string }) {
@@ -314,6 +263,11 @@ function BusinessReview({ details, email }: { details: ApplicantDetails; email: 
 	)
 }
 
+/** An upload can fail far below the message, so bring the message into view. */
+function revealError(node: HTMLElement | null) {
+	node?.scrollIntoView({ block: "nearest" })
+}
+
 function ApplicationForm({
 	application,
 	onUpdate,
@@ -325,6 +279,7 @@ function ApplicationForm({
 }) {
 	const [current, setCurrent] = useState(application)
 	const [step, setStep] = useState(0)
+	const [direction, setDirection] = useState<"forward" | "back">()
 	const [values, setValues] = useState<ApplicantDetails>({
 		contactName: application.name,
 		...application.details,
@@ -333,14 +288,22 @@ function ApplicationForm({
 	const [error, setError] = useState("")
 	const [conflict, setConflict] = useState(false)
 	const [busy, setBusy] = useState(false)
+	const [uploading, setUploading] = useState<{ kind: ApplicantDocumentKind; name: string }>()
+	const [consented, setConsented] = useState(false)
 	const inFlight = useRef(false)
 	const heading = useRef<HTMLHeadingElement>(null)
 
 	function changeStep(next: number) {
 		setError("")
+		setDirection(next > step ? "forward" : "back")
 		setStep(next)
 		heading.current?.focus({ preventScroll: true })
-		heading.current?.scrollIntoView({ block: "start", behavior: "instant" })
+		heading.current?.scrollIntoView({
+			block: "start",
+			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+				? "instant"
+				: "smooth",
+		})
 	}
 
 	async function run(request: () => Promise<ApplicantApplication>, message: string) {
@@ -384,7 +347,7 @@ function ApplicationForm({
 			"Draft saved."
 		)
 
-	function chooseFile(kind: ApplicantDocumentKind, file: File) {
+	async function chooseFile(kind: ApplicantDocumentKind, file: File) {
 		if (file.size === 0 || file.size > APPLICANT_DOCUMENT_MAX_BYTES) {
 			setError("Choose a non-empty PDF, JPG or PNG up to 5 MB.")
 			return
@@ -393,7 +356,10 @@ function ApplicationForm({
 			setError("Choose a PDF, JPG or PNG.")
 			return
 		}
-		void run(() => uploadDocument(file, kind, current.version), "Document uploaded.")
+		if (inFlight.current || conflict) return
+		setUploading({ kind, name: file.name })
+		await run(() => uploadDocument(file, kind, current.version), "Document uploaded.")
+		setUploading(undefined)
 	}
 
 	function removeFile(documentId: string) {
@@ -420,6 +386,7 @@ function ApplicationForm({
 			changeStep(2)
 			return
 		}
+		if (!consented) return
 		await run(
 			() => orpc.applicantOnboarding.submit.call({ version: current.version, consent: true }),
 			"Application submitted."
@@ -429,12 +396,22 @@ function ApplicationForm({
 	return (
 		<div id="start" className={formStyles.formCard}>
 			<p className={styles.applicationStatus}>Status: {statusLabels[current.status]}</p>
-			{current.reviewNote && (
+			{current.reviewNote || current.corrections?.length ? (
 				<div className={styles.reviewNote}>
 					<strong>Changes requested by our team</strong>
-					<p>{current.reviewNote}</p>
+					{current.corrections?.length ? (
+						<ul className={styles.corrections}>
+							{current.corrections.map(({ item, remark }) => (
+								<li key={item}>
+									<strong>{correctionLabel(item)}</strong>
+									{remark ? `: ${remark}` : null}
+								</li>
+							))}
+						</ul>
+					) : null}
+					{current.reviewNote ? <p>{current.reviewNote}</p> : null}
 				</div>
-			)}
+			) : null}
 			<ol className={styles.progress} aria-label="Progress">
 				{steps.map((label, index) => (
 					<li
@@ -455,7 +432,7 @@ function ApplicationForm({
 				</p>
 			) : null}
 			{error ? (
-				<p role="alert" className={styles.error}>
+				<p key={error} ref={revealError} role="alert" className={styles.error}>
 					{error}
 				</p>
 			) : null}
@@ -472,81 +449,80 @@ function ApplicationForm({
 				}}
 			>
 				<fieldset className={styles.stage} disabled={busy || conflict}>
-					{step === 0 && (
-						<>
-							<p className={styles.instructions}>
-								Use the details on your BIR Certificate of Registration (Form 2303).
-							</p>
-							<label className={formStyles.field}>
-								Account email
-								<input type="email" value={application.email} readOnly />
-							</label>
-							<BusinessFields
-								rows={businessFields}
-								values={values}
-								onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
-							/>
-							<fieldset className={formStyles.checkboxGroup}>
-								<legend>Which of these apply to your business?</legend>
-								{categories.map(category => (
-									<label className={formStyles.checkbox} key={category}>
-										<input
-											type="checkbox"
-											checked={values.categories?.includes(category) ?? false}
-											onChange={event => {
-												const { checked } = event.currentTarget
-												setValues(previous => ({
-													...previous,
-													categories: checked
-														? [...(previous.categories ?? []), category]
-														: (previous.categories ?? []).filter(item => item !== category),
-												}))
-											}}
-										/>
-										<span>{category}</span>
-									</label>
-								))}
-							</fieldset>
-							<BusinessFields
-								rows={[[notesField]]}
-								values={values}
-								onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
-							/>
-						</>
-					)}
-					{step === 1 && (
-						<>
-							<p className={styles.instructions}>
-								Upload PDF, JPG or PNG files up to 5 MB each. You can upload up to 3 per category
-								and 20 in total.
-							</p>
-							<ApplicationDocuments
-								application={current}
-								onChoose={chooseFile}
-								onRemove={removeFile}
-							/>
-						</>
-					)}
-					{step === 2 && (
-						<>
-							<p className={styles.instructions}>
-								Check your details and documents before sending them for review.
-							</p>
-							<BusinessReview details={current.details} email={application.email} />
-							<h3 className={styles.reviewHeading}>Documents</h3>
-							<ApplicationDocuments application={current} />
-							<label className={formStyles.checkbox}>
-								<input required type="checkbox" />
-								<span>
-									I’ve read the{" "}
-									<Link href="/privacy-policy" className={styles.link}>
-										privacy policy
-									</Link>{" "}
-									and consent to the use of my information for onboarding.
-								</span>
-							</label>
-						</>
-					)}
+					{/* The key restarts the entrance animation on each step. */}
+					<div key={step} className={styles.stepContent} data-direction={direction}>
+						{step === 0 && (
+							<>
+								<p className={styles.instructions}>
+									Use the details on your BIR Certificate of Registration (Form 2303).
+								</p>
+								<label className={formStyles.field}>
+									Account email
+									<input type="email" value={application.email} readOnly />
+								</label>
+								<BusinessFields
+									rows={businessFields}
+									values={values}
+									corrections={current.corrections}
+									onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
+								/>
+								<fieldset className={formStyles.checkboxGroup}>
+									<legend>{categoriesLabel}</legend>
+									<FieldCorrection corrections={current.corrections} item="categories" />
+									{categories.map(category => (
+										<label className={formStyles.checkbox} key={category}>
+											<input
+												type="checkbox"
+												checked={values.categories?.includes(category) ?? false}
+												onChange={event => {
+													const { checked } = event.currentTarget
+													setValues(previous => ({
+														...previous,
+														categories: checked
+															? [...(previous.categories ?? []), category]
+															: (previous.categories ?? []).filter(item => item !== category),
+													}))
+												}}
+											/>
+											<span>{category}</span>
+										</label>
+									))}
+								</fieldset>
+								<BusinessFields
+									rows={[[notesField]]}
+									values={values}
+									corrections={current.corrections}
+									onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
+								/>
+							</>
+						)}
+						{step === 1 && (
+							<>
+								<p className={styles.instructions}>
+									Upload PDF, JPG or PNG files up to 5 MB each. You can upload up to 3 per category
+									and 20 in total.
+								</p>
+								<ApplicationDocuments
+									application={current}
+									corrections={current.corrections}
+									uploading={uploading}
+									onChoose={(kind, file) => void chooseFile(kind, file)}
+									onRemove={removeFile}
+								/>
+							</>
+						)}
+						{step === 2 && (
+							<>
+								<p className={styles.instructions}>
+									Check your details and documents before sending them for review.
+								</p>
+								<BusinessReview details={current.details} email={application.email} />
+								<h3 className={styles.reviewHeading}>Documents</h3>
+								<ApplicationDocuments application={current} />
+								<PrivacyConsent agreed={consented} onAgreedChange={setConsented} />
+							</>
+						)}
+					</div>
 					<div className={formStyles.actions}>
 						{step > 0 && (
 							<Button
@@ -568,7 +544,7 @@ function ApplicationForm({
 								Save draft
 							</Button>
 						)}
-						<Button type="submit" className="h-11">
+						<Button type="submit" className="ml-auto h-11" disabled={step === 2 && !consented}>
 							{busy
 								? "Please wait…"
 								: ["Next: documents", "Next: review and submit", "Submit application"][step]}
@@ -593,7 +569,9 @@ export function MarketingOnboarding({
 	const query = useQuery({
 		...options,
 		queryKey,
-		refetchInterval: query => (query.state.data?.status === "submitted" ? 30_000 : false),
+		// Applicants have no company yet, so they cannot join the workspace socket.
+		refetchInterval: query => (query.state.data?.status === "submitted" ? 4_000 : false),
+		refetchOnWindowFocus: query => (query.state.data?.status === "submitted" ? "always" : false),
 	})
 	const [formRevision, setFormRevision] = useState(0)
 	const application = query.data
@@ -606,13 +584,17 @@ export function MarketingOnboarding({
 	return (
 		<div className={styles.dashboard}>
 			<SessionActivity />
+			{/* Fixed, so the light stays in view however long the form is. */}
+			<div className={styles.backdrop} aria-hidden="true">
+				<div className={grid.background} />
+			</div>
 			<a
 				href="#onboarding-content"
-				className="bg-background text-foreground focus:ring-ring sr-only rounded-md px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:ring-2"
+				className="bg-background text-foreground focus:ring-ring sr-only rounded-md px-3 py-2 focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:ring-2"
 			>
 				Skip to content
 			</a>
-			<header className="border-border bg-background border-b">
+			<header className="border-border border-b">
 				<div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
 					<BrandArtwork className="w-32 sm:w-40" priority />
 					<AuthThemeControls className={styles.themeControls} />
@@ -620,7 +602,7 @@ export function MarketingOnboarding({
 			</header>
 			<main
 				id="onboarding-content"
-				className="mx-auto max-w-4xl px-4 pt-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-12"
+				className="mx-auto max-w-4xl px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-8 sm:px-6 sm:pt-12"
 				tabIndex={-1}
 			>
 				<div className="mb-6 space-y-2">
@@ -628,10 +610,12 @@ export function MarketingOnboarding({
 						Your onboarding application
 					</h1>
 					<p className="text-muted-foreground">
-						Save your details, upload your documents, and track your application here.
+						{application?.status === "submitted" || application?.status === "approved"
+							? "Track your application here."
+							: "Save your details, upload your documents, and track your application here."}
 					</p>
 				</div>
-				{query.isPending ? <p role="status">Loading your application…</p> : null}
+				{query.isPending ? <InvoiceLogoLoader /> : null}
 				{query.isError ? (
 					<div role="alert" className={formStyles.formCard}>
 						<p>We couldn’t load your application.</p>
@@ -649,42 +633,10 @@ export function MarketingOnboarding({
 					</div>
 				) : null}
 				{application?.status === "approved" || application?.status === "submitted" ? (
-					<div className={formStyles.formCard}>
-						<h2 className={styles.stepHeading}>{statusLabels[application.status]}</h2>
-						{application.status === "approved" ? (
-							<p>Your application was approved. Your accounting workspace is ready.</p>
-						) : (
-							<p>
-								Our team is reviewing your application. Check this page for approval or a request
-								for changes.
-							</p>
-						)}
-						<div className={formStyles.actions}>
-							{application.status === "approved" ? (
-								<Link
-									href="/dashboard"
-									className={buttonVariants({ size: "lg", className: "h-11" })}
-								>
-									Open your workspace
-								</Link>
-							) : (
-								<Button
-									type="button"
-									variant="outline"
-									className="h-11"
-									onClick={() => void query.refetch()}
-									disabled={query.isFetching}
-								>
-									Refresh status
-								</Button>
-							)}
-						</div>
-						<details className={styles.submissionDetails}>
-							<summary>View submitted details and documents</summary>
-							<BusinessReview details={application.details} email={application.email} />
-							<ApplicationDocuments application={application} />
-						</details>
-					</div>
+					<ApplicationStatus application={application}>
+						<BusinessReview details={application.details} email={application.email} />
+						<ApplicationDocuments application={application} />
+					</ApplicationStatus>
 				) : null}
 				{application?.status === "draft" || application?.status === "changes_requested" ? (
 					<ApplicationForm

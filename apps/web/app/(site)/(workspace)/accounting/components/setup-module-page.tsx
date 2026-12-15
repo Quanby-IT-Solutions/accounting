@@ -2133,7 +2133,7 @@ export function SetupModulePage({
 				{!profileLayout && summaryMetrics.length > 0 ? (
 					<section
 						aria-label={`${shortTitle} overview`}
-						className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+						className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
 					>
 						{summaryMetrics.map(metric => (
 							<DirectorySummaryCard

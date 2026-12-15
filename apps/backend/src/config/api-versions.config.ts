@@ -24,6 +24,7 @@ const einvoiceFunctional = Object.fromEntries(
 
 const activeInvoiceContract = {
 	accountDeletion: v1Contract.accountDeletion,
+	accountingAudit: v1Contract.accountingAudit,
 	applicantOnboarding: v1Contract.applicantOnboarding,
 	einvoiceFunctional,
 	health: v1Contract.health,
@@ -36,6 +37,7 @@ const activeInvoiceContract = {
 	releaseLog: v1Contract.releaseLog,
 	salesInvoices,
 	securityEvents: v1Contract.securityEvents,
+	systemAdmin: v1Contract.systemAdmin,
 	users: v1Contract.users,
 }
 

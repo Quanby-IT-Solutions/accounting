@@ -320,7 +320,11 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			"/unlink-account",
 		],
 		account: {
-			accountLinking: { enabled: false },
+			// With Google configured, a verified Google email signs in to the existing account with that
+			// address. user.validateUserInfo makes an unverified local account safe to link first.
+			accountLinking: googleOrigin
+				? { enabled: true, requireLocalEmailVerified: false }
+				: { enabled: false },
 			...(googleOrigin ? { updateAccountOnSignIn: false } : {}),
 		},
 		rateLimit: {
@@ -426,6 +430,18 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 						},
 					},
 		user: {
+			...(googleOrigin
+				? {
+						validateUserInfo: async ({ user, source }) => {
+							if (source.action !== "link-account") return
+							// Loaded on demand: tests load this file with a fixed import list.
+							const { prepareGoogleAccountLink } = await import("./google-account-linking.js")
+							if (user.emailVerified !== true || !user.id) return { error: "account_not_linked" }
+							const refusal = await prepareGoogleAccountLink(db, String(user.id))
+							if (refusal) return { error: refusal }
+						},
+					}
+				: {}),
 			additionalFields: {
 				isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
 				companyId: { type: "string", required: false, input: false },
@@ -744,6 +760,8 @@ export type Session = Omit<BaseSession, "user" | "session"> & {
 			onboardingRequired: boolean
 			isOnboardingAdmin: boolean
 			canReviewOnboarding: boolean
+			/** Present only for dedicated reviewer accounts. */
+			canViewSystemData?: boolean
 			isPlatformAdmin: boolean
 			workspaceAccessUnavailable: boolean
 		}

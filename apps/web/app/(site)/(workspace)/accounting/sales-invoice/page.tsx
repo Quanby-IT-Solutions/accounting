@@ -4119,6 +4119,7 @@ export default function SalesInvoicePage() {
 								<Table
 									aria-labelledby="invoice-register-title"
 									sizing="natural"
+									stackOnSmallScreens
 									containerClassName="rounded-none border-0 shadow-none!"
 									className={`${showAdditionalColumns ? "min-w-[71rem]" : "min-w-[47rem]"} [&_th]:bg-muted/65 [--table-row-border:var(--border)]! [&_td]:px-3 [&_td]:py-2 [&_th]:px-3`}
 								>

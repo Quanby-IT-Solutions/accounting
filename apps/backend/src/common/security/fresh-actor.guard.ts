@@ -10,7 +10,7 @@ import { fromNodeHeaders } from "better-auth/node"
 import { and, eq, gt } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
-import { getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
+import { canViewSystemData, getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
 import { ApplicantUserIdSchema } from "@repo/contracts/applicant-onboarding"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
@@ -185,10 +185,14 @@ export class FreshActorGuard implements CanActivate {
 		const administration = getOnboardingAdminAccess(homeActor.id)
 		if (administration.isOnboardingAdmin) {
 			const isOwnProfile = request.method === "GET" && pathname === ownPath
+			const isSystemDataRead =
+				request.method === "GET" &&
+				(pathname ?? "").startsWith("/system-admin/") &&
+				canViewSystemData(homeActor.id)
 			if (
 				hasWorkspaceBinding ||
 				request.headers?.["x-workspace-branch-id"] !== undefined ||
-				(!isOnboardingReview && !isOwnProfile && !isPasswordChange)
+				(!isOnboardingReview && !isSystemDataRead && !isOwnProfile && !isPasswordChange)
 			) {
 				throw new ForbiddenException("Onboarding administrators can only review applications.")
 			}

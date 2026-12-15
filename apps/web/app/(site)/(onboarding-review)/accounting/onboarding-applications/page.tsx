@@ -32,7 +32,11 @@ export default async function OnboardingApplicationsPage() {
 	if (!canReviewOnboarding && !isOnboardingAdmin) redirect("/dashboard")
 
 	return (
-		<ApplicantReviewShell showPlatformTools={!isOnboardingAdmin && canReviewOnboarding}>
+		<ApplicantReviewShell
+			showPlatformTools={!isOnboardingAdmin && canReviewOnboarding}
+			account={{ name: user.name, email: user.email, image: user.image }}
+			canViewSystemData={user.canViewSystemData === true}
+		>
 			{canReviewOnboarding ? (
 				<ApplicantReview key={user.id} reviewerId={user.id} />
 			) : (

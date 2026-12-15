@@ -57,6 +57,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		redirectTo: "/accounting/sales-invoice",
 	},
 	"/accounting/credit-memo": register("Credit Memo", 0, 8, 1, 0, 2),
+	"/accounting/audit-trail": register("Audit Trail", 0, 8, 1, 0, 2),
 	"/accounting/taxpayer-export": workspace("export", "Taxpayer Data Export", { actions: 0 }),
 	"/accounting/manual-invoices": register("Manual Invoices During Downtime", 0, 8, 2, 0, 2),
 	"/accounting/offline-official-numbers": register("Offline Official Numbers", 0, 7, 0),

@@ -87,6 +87,7 @@ test("Invoice Setup is grouped with setup pages while remaining a searchable can
 		["Dashboard", "/dashboard"],
 		["Invoice", "/accounting/sales-invoice"],
 		["Credit Memo", "/accounting/credit-memo"],
+		["Audit Trail", "/accounting/audit-trail"], // audit-trail restore
 	])
 	assert.equal(
 		INVOICE_SETUP_NAVIGATION.some(item => item.href === setup),

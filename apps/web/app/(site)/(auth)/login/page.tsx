@@ -12,7 +12,7 @@ import { LoginForm } from "@/features/auth/login/components/login-form"
 export default async function LoginPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ registered?: string; redirect?: string; google?: string }>
+	searchParams: Promise<{ registered?: string; redirect?: string; google?: string; error?: string }>
 }) {
 	const params = await searchParams
 	const next = safeReturnPath(params.redirect) as Route
@@ -29,6 +29,7 @@ export default async function LoginPage({
 			<LoginForm
 				registered={registered}
 				googleFailed={params.google === "failed"}
+				googleError={params.error}
 				returnTo={next}
 			/>
 		</AuthPageShell>

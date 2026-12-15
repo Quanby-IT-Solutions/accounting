@@ -70,13 +70,8 @@ export const howItWorksSteps = [
 export const documentChecklist = [
 	{ kind: "bir-registration", title: "BIR Certificate of Registration (BIR Form 2303)" },
 	{ kind: "representative-id", title: "Valid government ID of the authorized representative" },
-	{ kind: "system-details", title: "Invoicing system details and branch list" },
-	{ kind: "cas-permit", title: "CAS/CBA Acknowledgement Certificate or Permit to Use (if any)" },
-	{ kind: "representative-authority", title: "Proof of authority of the representative" },
 	{ kind: "business-registration", title: "SEC, DTI or CDA registration" },
 	{ kind: "business-permit", title: "Mayor's or business permit (current year)" },
-	{ kind: "provider-certification", title: "Provider or developer certification" },
-	{ kind: "sample-invoice", title: "Sample invoice from your current system" },
 ] satisfies { kind: ApplicantDocumentKind; title: string }[]
 
 export const pricingPlans = [

@@ -3,6 +3,7 @@ export const USER_MANAGEMENT_ROUTE = "/accounting/user-management" as const
 export const INVOICE_ROUTE = "/accounting/sales-invoice" as const
 export const INVOICE_SETUP_ROUTE = "/accounting/invoice-setup" as const
 export const CREDIT_MEMO_ROUTE = "/accounting/credit-memo" as const
+export const AUDIT_TRAIL_ROUTE = "/accounting/audit-trail" as const
 export const RELEASE_LOG_ROUTE = "/accounting/release-log" as const
 export const INCIDENT_REPORTS_ROUTE = "/accounting/incident-reports" as const
 export const SUPPORT_TICKETS_ROUTE = "/accounting/support-tickets" as const
@@ -30,6 +31,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/receipt-template", label: "Invoice Template", category: "Sales" },
 	{ path: INVOICE_ROUTE, label: "Invoice", category: "Sales" },
 	{ path: CREDIT_MEMO_ROUTE, label: "Credit Memo", category: "Sales" },
+	{ path: AUDIT_TRAIL_ROUTE, label: "Audit Trail", category: "Reports" },
 	{
 		path: "/accounting/manual-invoices",
 		label: "Manual Invoices During Downtime",

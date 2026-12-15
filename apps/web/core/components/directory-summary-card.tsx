@@ -19,7 +19,7 @@ export function DirectorySummaryCard({
 		<dl
 			data-page-enter-item=""
 			data-page-enter-role="metric"
-			className="psms-summary-card border-border bg-card text-card-foreground to-muted/20 flex min-h-32 min-w-0 flex-col justify-between gap-4 rounded-2xl border bg-linear-to-br from-transparent p-5 shadow-xs"
+			className="psms-summary-card border-border bg-card text-card-foreground to-muted/20 flex min-w-0 flex-col justify-between gap-2 rounded-2xl border bg-linear-to-br from-transparent p-3 shadow-xs sm:min-h-32 sm:gap-4 sm:p-5"
 		>
 			<dt className="text-muted-foreground flex min-w-0 items-start justify-between gap-3 text-xs leading-relaxed font-medium">
 				<span>{label}</span>
@@ -31,7 +31,7 @@ export function DirectorySummaryCard({
 			</dt>
 			<dd
 				className={cn(
-					"text-foreground text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] tabular-nums",
+					"text-foreground text-xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] tabular-nums sm:text-2xl",
 					valueClassName
 				)}
 			>

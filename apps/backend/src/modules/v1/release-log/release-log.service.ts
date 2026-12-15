@@ -10,8 +10,8 @@ type ReleaseInput = V1Inputs["releaseLog"]["create"]
 type ListInput = V1Inputs["releaseLog"]["list"]
 type ReleaseEntry = V1Outputs["releaseLog"]["list"]["entries"][number]
 type ReleaseRow = Omit<ReleaseEntry, "createdAt" | "deployedAt"> & {
-	createdAt: Date
-	deployedAt: Date
+	createdAt: Date | string
+	deployedAt: Date | string
 }
 
 const PAGE_SIZE = 50
@@ -33,8 +33,8 @@ export class ReleaseLogService {
 		`)
 		const entries = rows.slice(0, PAGE_SIZE).map(row => ({
 			...row,
-			createdAt: row.createdAt.toISOString(),
-			deployedAt: row.deployedAt.toISOString(),
+			createdAt: new Date(row.createdAt).toISOString(),
+			deployedAt: new Date(row.deployedAt).toISOString(),
 		}))
 		return { entries, nextCursor: rows.length > PAGE_SIZE ? entries.at(-1)!.id : null }
 	}

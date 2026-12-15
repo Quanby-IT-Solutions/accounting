@@ -136,6 +136,26 @@ export class EmailService {
 		})
 	}
 
+	/** The caller builds the body (`application-approved-email.template.ts`). */
+	async sendApplicationApprovedEmail(to: string, html: string) {
+		return this.sendMail({
+			to,
+			subject: `${BRAND_NAME} - Your application is approved`,
+			html,
+			errorMessage: "Failed to send application approved email:",
+		})
+	}
+
+	/** The caller builds the body (`application-corrections-email.template.ts`). */
+	async sendApplicationCorrectionsEmail(to: string, html: string) {
+		return this.sendMail({
+			to,
+			subject: `${BRAND_NAME} - Your application needs corrections`,
+			html,
+			errorMessage: "Failed to send application corrections email:",
+		})
+	}
+
 	async sendBuyerDocument(params: {
 		to: string
 		subject: string

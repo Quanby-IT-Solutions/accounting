@@ -17,12 +17,12 @@ const auth = createAuth()
 const configuration = auth.options
 const applicant = { name: "Applicant", email: "new@example.test", emailVerified: true }
 
-test("configured Google sign-in uses the public versioned callback and disables account linking", () => {
+test("configured Google sign-in uses the public versioned callback and links verified Google emails to existing accounts", () => {
 	const google = configuration.socialProviders.google
 	assert.equal(google.redirectURI, "https://invoices.example.test/api/v1/auth/callback/google")
 	assert.equal(google.disableSignUp, false)
 	assert.equal(google.disableIdTokenSignIn, true)
-	assert.equal(configuration.account.accountLinking.enabled, false)
+	assert.equal(configuration.account.accountLinking.enabled, true) // Google account linking
 })
 
 test("only a verified Google callback may create a restricted user through Better Auth", async () => {

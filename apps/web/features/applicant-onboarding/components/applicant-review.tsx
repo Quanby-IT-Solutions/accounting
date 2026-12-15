@@ -1,114 +1,65 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type CSSProperties } from "react"
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import type {
 	ApplicantApplication,
+	ApplicantCorrection,
 	ApplicantDetails,
 	ApplicantDocumentKind,
-	ApplicantStatus,
 } from "@repo/contracts"
 
-import { Badge } from "@/core/components/ui/badge"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/core/components/ui/alert-dialog"
 import { Button } from "@/core/components/ui/button"
-import { Textarea } from "@/core/components/ui/textarea"
 import { getApiErrorMessage } from "@/core/lib/api-error"
+import { cn } from "@/core/lib/utils"
 import { orpc } from "@/services/orpc/client"
+import {
+	ApplicationDocuments,
+	documentTitle,
+} from "@/features/landing/components/marketing-onboarding-documents"
+import { StatusPill } from "@/features/system-admin/components/status-pill"
 
-const statusLabel: Record<ApplicantStatus, string> = {
-	draft: "Draft",
-	submitted: "Pending review",
-	changes_requested: "Corrections requested",
-	approved: "Approved",
-}
+import { detailLabels, detailText, statusLabel } from "../lib/application-labels"
+import { ApplicationQueue } from "./application-queue"
+import { CorrectionRequestDialog } from "./correction-request-dialog"
 
-const detailLabels: Record<keyof ApplicantDetails, string> = {
-	legalName: "Registered business name",
-	tradeName: "Trade name",
-	tin: "TIN",
-	branchCode: "Branch code",
-	rdo: "Revenue District Office",
-	address: "Registered address",
-	contactName: "Contact person",
-	position: "Position",
-	phone: "Phone",
-	taxpayerSize: "Taxpayer size",
-	branchCount: "Number of branches",
-	system: "Invoicing system",
-	systemVersion: "System name and version",
-	notes: "Applicant notes",
-	categories: "Business activities",
-}
+/** The shared document cards read this marketing colour. */
+const documentTheme = { "--marketing-border": "var(--border)" } as CSSProperties
 
-const documentLabels: Record<ApplicantDocumentKind, string> = {
-	"bir-registration": "BIR Certificate of Registration",
-	"representative-id": "Representative’s government ID",
-	"system-details": "Invoicing system details and branch list",
-	"cas-permit": "CAS/CBA acknowledgement or permit",
-	"representative-authority": "Proof of representative’s authority",
-	"business-registration": "SEC, DTI or CDA registration",
-	"business-permit": "Mayor’s or business permit",
-	"provider-certification": "Provider or developer certification",
-	"sample-invoice": "Sample invoice",
-}
-
-const dateFormat = new Intl.DateTimeFormat("en-PH", {
-	dateStyle: "medium",
-	timeStyle: "short",
-	timeZone: "Asia/Manila",
-})
-
-function ApplicationDetails({ application }: { application: ApplicantApplication }) {
+function ApplicationFacts({ details }: { details: ApplicantDetails }) {
 	return (
-		<>
-			<p className="text-muted-foreground text-sm break-all">{application.email}</p>
-			<dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-				{(Object.keys(detailLabels) as (keyof ApplicantDetails)[]).map(key => {
-					const value = application.details[key]
-					const display = Array.isArray(value) ? value.join(", ") : value
-					return display ? (
-						<div key={key} className="min-w-0 text-sm">
-							<dt className="text-muted-foreground">{detailLabels[key]}</dt>
-							<dd className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">{display}</dd>
-						</div>
-					) : null
-				})}
-			</dl>
-			<div className="space-y-2">
-				<h3 className="text-sm font-semibold">Private documents</h3>
-				{application.status === "changes_requested" ? (
-					<p className="text-muted-foreground text-sm">
-						Documents will be available when the applicant resubmits.
-					</p>
-				) : (
-					<ul className="divide-border divide-y rounded-md border">
-						{application.documents.map(document => (
-							<li
-								key={document.id}
-								className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3 text-sm"
-							>
-								<span className="min-w-0 [overflow-wrap:anywhere]">
-									<span className="block font-medium">{documentLabels[document.kind]}</span>
-									<span className="text-muted-foreground">{document.name}</span>
-								</span>
-								<a
-									className="text-primary underline underline-offset-4"
-									href={`/api/v1/onboarding/applications/${application.userId}/documents/${document.id}`}
-								>
-									Download <span className="sr-only">{document.name}</span>
-								</a>
-							</li>
-						))}
-					</ul>
-				)}
-			</div>
-		</>
+		<dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+			{(Object.keys(detailLabels) as (keyof ApplicantDetails)[]).map(key => {
+				const display = detailText(details[key])
+				return display ? (
+					<div key={key} className="min-w-0 text-sm">
+						<dt className="text-muted-foreground text-xs">{detailLabels[key]}</dt>
+						<dd className="mt-1 whitespace-pre-line font-medium [overflow-wrap:anywhere]">
+							{display}
+						</dd>
+					</div>
+				) : null
+			})}
+		</dl>
 	)
 }
 
 function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; userId: string }) {
-	const [note, setNote] = useState("")
+	const [asking, setAsking] = useState<"approve" | "request_changes">()
 	const [notice, setNotice] = useState("")
 	const [error, setError] = useState("")
 	const queryClient = useQueryClient()
@@ -126,7 +77,12 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 		retry: false,
 	})
 
-	async function decide(application: ApplicantApplication, action: "approve" | "request_changes") {
+	async function decide(
+		application: ApplicantApplication,
+		action: "approve" | "request_changes",
+		request: { corrections?: ApplicantCorrection[]; note?: string } = {}
+	) {
+		setAsking(undefined)
 		setNotice("")
 		setError("")
 		try {
@@ -134,15 +90,14 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 				userId,
 				version: application.version,
 				decision: action,
-				note: note.trim() || undefined,
+				...request,
 			})
 			queryClient.setQueryData(queryKey, result)
 			void queryClient.invalidateQueries({ queryKey: ["applicant-review-queue", reviewerId] })
-			setNote("")
 			setNotice(
 				action === "approve"
-					? "Application approved and workspace created."
-					: "Corrections requested."
+					? "Application approved and workspace created. The applicant will be emailed."
+					: "Corrections requested. The applicant will be emailed."
 			)
 		} catch (failure) {
 			setError(
@@ -156,15 +111,15 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 
 	if (review.isPending)
 		return (
-			<p role="status" className="p-4 text-sm">
+			<p role="status" className="bg-card text-muted-foreground rounded-2xl border p-6 text-sm">
 				Loading application…
 			</p>
 		)
 	if (review.isError || !review.data) {
 		return (
-			<div className="space-y-2 p-4 text-sm">
+			<div className="bg-card space-y-3 rounded-2xl border p-6 text-sm">
 				<p role="alert">Could not load this application.</p>
-				<Button variant="outline" size="sm" onClick={() => void review.refetch()}>
+				<Button variant="outline" onClick={() => void review.refetch()}>
 					Retry
 				</Button>
 			</div>
@@ -172,183 +127,189 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 	}
 
 	const application = review.data
+	const businessName = application.details.legalName || application.name
 	return (
-		<section className="space-y-5 rounded-lg border p-5" aria-labelledby="review-applicant-title">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2
-					id="review-applicant-title"
-					className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]"
-				>
-					{application.details.legalName || application.name}
-				</h2>
-				<Badge variant="secondary">{statusLabel[application.status]}</Badge>
-			</div>
-			<ApplicationDetails application={application} />
-			{application.reviewNote && (
-				<div className="text-sm">
-					<h3 className="font-medium">Previous review note</h3>
-					<p className="text-muted-foreground [overflow-wrap:anywhere] whitespace-pre-line">
-						{application.reviewNote}
-					</p>
+		<section
+			className="bg-card min-w-0 rounded-2xl border"
+			aria-labelledby="review-applicant-title"
+		>
+			<header className="flex flex-wrap items-start justify-between gap-3 border-b p-5 sm:p-6">
+				<div className="min-w-0">
+					<h2
+						id="review-applicant-title"
+						className="text-xl font-semibold [overflow-wrap:anywhere]"
+					>
+						{businessName}
+					</h2>
+					<p className="text-muted-foreground mt-1 break-all text-sm">{application.email}</p>
 				</div>
-			)}
-			{application.status === "submitted" && (
-				<div className="border-border space-y-3 border-t pt-4">
-					<label className="block space-y-1.5 text-sm">
-						<span className="font-medium">Note to the applicant</span>
-						<Textarea
-							value={note}
-							onChange={event => setNote(event.currentTarget.value)}
-							maxLength={1000}
-							placeholder="Describe the corrections needed"
-							disabled={decision.isPending}
-						/>
-					</label>
-					<div className="flex flex-wrap gap-2">
-						<Button
-							variant="outline"
-							disabled={decision.isPending || !note.trim()}
-							onClick={() => void decide(application, "request_changes")}
-						>
-							Request corrections
-						</Button>
-						<Button
-							disabled={decision.isPending}
-							onClick={() => void decide(application, "approve")}
-						>
-							Approve and create workspace
+				<StatusPill status={application.status} label={statusLabel[application.status]} />
+			</header>
+
+			<div className="space-y-8 p-5 sm:p-6">
+				{notice ? (
+					<p
+						role="status"
+						className="rounded-xl border border-emerald-600/25 bg-emerald-600/10 p-4 text-sm"
+					>
+						{notice}
+					</p>
+				) : null}
+				{application.reviewNote || application.corrections?.length ? (
+					<div className="bg-muted space-y-2 rounded-xl p-4 text-sm">
+						<h3 className="font-medium">What you told the applicant</h3>
+						{application.corrections?.length ? (
+							<ul className="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+								{application.corrections.map(({ item, remark }) => (
+									<li key={item}>
+										<span className="font-medium">
+											{item in detailLabels
+												? detailLabels[item as keyof ApplicantDetails]
+												: documentTitle(item as ApplicantDocumentKind)}
+										</span>
+										{remark ? `: ${remark}` : null}
+									</li>
+								))}
+							</ul>
+						) : null}
+						{application.reviewNote ? (
+							<p className="text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
+								{application.reviewNote}
+							</p>
+						) : null}
+					</div>
+				) : null}
+				<div className="space-y-4">
+					<h3 className="font-semibold">Business details</h3>
+					<ApplicationFacts details={application.details} />
+				</div>
+				<div
+					className="[&_ul]:justify-start! xl:[&>div]:grid-cols-2! space-y-4"
+					style={documentTheme}
+				>
+					<h3 className="font-semibold">Documents</h3>
+					{application.status === "changes_requested" ? (
+						<p className="text-muted-foreground text-sm">
+							Documents will be available when the applicant resubmits.
+						</p>
+					) : (
+						<ApplicationDocuments application={application} />
+					)}
+				</div>
+				{error ? (
+					<div className="border-destructive/25 bg-destructive/10 space-y-3 rounded-xl border p-4 text-sm">
+						<p role="alert" className="text-destructive">
+							{error}
+						</p>
+						<Button variant="outline" onClick={() => void review.refetch()}>
+							Refresh application
 						</Button>
 					</div>
-				</div>
-			)}
-			{decision.isPending && (
-				<p role="status" className="text-sm">
-					Recording decision…
-				</p>
-			)}
-			{notice && (
-				<p role="status" className="text-sm">
-					{notice}
-				</p>
-			)}
-			{error && (
-				<div className="space-y-2 text-sm">
-					<p role="alert" className="text-destructive">
-						{error}
-					</p>
-					<Button size="sm" variant="outline" onClick={() => void review.refetch()}>
-						Refresh application
+				) : null}
+			</div>
+
+			{application.status === "submitted" ? (
+				<footer className="bg-card z-10 flex flex-wrap items-center justify-end gap-3 rounded-b-2xl border-t p-4 sm:sticky sm:bottom-0 sm:px-6">
+					{decision.isPending ? (
+						<p role="status" className="text-muted-foreground mr-auto text-sm">
+							Recording decision…
+						</p>
+					) : null}
+					<Button
+						variant="outline"
+						className="h-11 px-5 max-sm:w-full"
+						disabled={decision.isPending}
+						onClick={() => setAsking("request_changes")}
+					>
+						Request corrections
 					</Button>
-				</div>
-			)}
+					<Button
+						className="h-11 px-5 max-sm:w-full"
+						disabled={decision.isPending}
+						onClick={() => setAsking("approve")}
+					>
+						Approve and create workspace
+					</Button>
+				</footer>
+			) : null}
+
+			<AlertDialog
+				open={asking === "approve"}
+				onOpenChange={open => setAsking(open ? "approve" : undefined)}
+			>
+				<AlertDialogContent className="data-[size=default]:sm:max-w-md">
+					<AlertDialogHeader>
+						<AlertDialogTitle className="text-base font-semibold">
+							Approve {businessName}?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							This creates the company workspace and emails {application.email}. You can’t undo it
+							here.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter className="-mx-4 -mb-4">
+						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogAction onClick={() => void decide(application, "approve")}>
+							Approve
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+
+			<CorrectionRequestDialog
+				// A new submission starts with nothing ticked.
+				key={application.version}
+				application={application}
+				open={asking === "request_changes"}
+				onOpenChange={open => setAsking(open ? "request_changes" : undefined)}
+				onSend={request => void decide(application, "request_changes", request)}
+			/>
 		</section>
 	)
 }
 
 export function ApplicantReview({ reviewerId }: { reviewerId: string }) {
 	const [selection, setSelection] = useState<string>()
-	const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
-	const cursor = cursors.at(-1)
-	const queue = useQuery({
-		...orpc.applicantOnboarding.listReview.queryOptions({ input: { cursor } }),
-		queryKey: ["applicant-review-queue", reviewerId, cursor],
-		gcTime: 0,
-		retry: false,
-	})
-	const nextCursor = queue.data?.nextCursor
+	const [collapsed, setCollapsed] = useState(false)
 
 	return (
-		<main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-			<header className="space-y-2">
-				<h1 className="text-2xl font-semibold">Onboarding applications</h1>
-				<p className="text-muted-foreground text-sm">
-					Review submitted documents, request corrections, or approve access to an accounting
-					workspace.
-				</p>
-			</header>
-			<div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-				<section
-					className="min-w-0 space-y-3 rounded-lg border p-4"
-					aria-labelledby="onboarding-queue-title"
+		<PsmsModulePage
+			title="Onboarding applications"
+			description="Check the details and documents, then approve the workspace or ask for corrections."
+		>
+			{collapsed ? (
+				<Button
+					variant="outline"
+					className="mb-4 h-10 px-4"
+					aria-expanded={false}
+					aria-controls="application-queue"
+					onClick={() => setCollapsed(false)}
 				>
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<h2 id="onboarding-queue-title" className="font-semibold">
-							Applications
-						</h2>
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={queue.isFetching}
-							onClick={() => void queue.refetch()}
-						>
-							Refresh
-						</Button>
-					</div>
-					{queue.isPending && (
-						<p role="status" className="text-sm">
-							Loading applications…
-						</p>
-					)}
-					{queue.isError && (
-						<p role="alert" className="text-destructive text-sm">
-							Could not load applications.
-						</p>
-					)}
-					{queue.data?.items.length === 0 && (
-						<p className="text-muted-foreground text-sm">No applications to review yet.</p>
-					)}
-					<ul className="space-y-2">
-						{queue.data?.items.map(entry => (
-							<li key={entry.userId}>
-								<button
-									type="button"
-									className="hover:bg-muted aria-pressed:bg-muted flex w-full min-w-0 flex-col items-start gap-1 rounded-md border p-3 text-left text-sm"
-									aria-pressed={selection === entry.userId}
-									onClick={() => setSelection(entry.userId)}
-								>
-									<span className="font-medium [overflow-wrap:anywhere]">
-										{entry.legalName || entry.name}
-									</span>
-									<span className="text-muted-foreground break-all">{entry.email}</span>
-									<span className="text-muted-foreground text-xs">{statusLabel[entry.status]}</span>
-									{entry.submittedAt && (
-										<time className="text-muted-foreground text-xs" dateTime={entry.submittedAt}>
-											{dateFormat.format(new Date(entry.submittedAt))}
-										</time>
-									)}
-								</button>
-							</li>
-						))}
-					</ul>
-					{(cursors.length > 1 || nextCursor) && (
-						<div className="flex flex-wrap gap-2">
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={cursors.length === 1}
-								onClick={() => setCursors(current => current.slice(0, -1))}
-							>
-								Previous
-							</Button>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={!nextCursor}
-								onClick={() => nextCursor && setCursors(current => [...current, nextCursor])}
-							>
-								Next
-							</Button>
-						</div>
-					)}
-				</section>
+					<HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" />
+					Show applications
+				</Button>
+			) : null}
+			<div
+				className={cn(
+					"grid items-start gap-4",
+					!collapsed && "xl:grid-cols-[minmax(0,27rem)_minmax(0,1fr)]"
+				)}
+			>
+				<ApplicationQueue
+					reviewerId={reviewerId}
+					selected={selection}
+					onSelect={setSelection}
+					collapsed={collapsed}
+					onCollapse={() => setCollapsed(true)}
+				/>
 				{selection ? (
 					<ApplicationReviewPanel key={selection} reviewerId={reviewerId} userId={selection} />
 				) : (
-					<p className="text-muted-foreground rounded-lg border p-5 text-sm">
-						Select an application to review its details and documents.
+					<p className="bg-card text-muted-foreground rounded-2xl border p-10 text-center text-sm">
+						Choose an application to see its details.
 					</p>
 				)}
 			</div>
-		</main>
+		</PsmsModulePage>
 	)
 }

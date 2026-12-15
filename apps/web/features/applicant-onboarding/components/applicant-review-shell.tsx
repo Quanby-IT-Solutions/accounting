@@ -1,53 +1,63 @@
 "use client"
 
-import type { ReactNode } from "react"
-import Link from "next/link"
+import type { CSSProperties, ReactNode } from "react"
+import { usePathname } from "next/navigation"
 
-import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { Badge } from "@/core/components/ui/badge"
-import { Button } from "@/core/components/ui/button"
-import { useSignOutMutation } from "@/features/auth/api/session.hooks"
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
 import { SessionActivity } from "@/features/auth/components/session-activity"
+import {
+	AdminSidebar,
+	SYSTEM_DATA_NAVIGATION,
+	type AdminAccount,
+} from "@/features/system-admin/components/admin-sidebar"
+import styles from "@/app/(site)/(workspace)/workspace-shell.module.css"
 
+const sidebarStyle = { "--sidebar-width": "clamp(17rem, 20vw, 18rem)" } as CSSProperties
+
+/** The administration area: the same frame as a company workspace, with no company selected. */
 export function ApplicantReviewShell({
 	children,
 	showPlatformTools,
+	account,
+	canViewSystemData = false,
 }: {
 	children: ReactNode
 	showPlatformTools: boolean
+	account: AdminAccount
+	canViewSystemData?: boolean
 }) {
-	const signOut = useSignOutMutation()
+	const pathname = usePathname()
+	const title =
+		pathname === "/system-admin"
+			? "Overview"
+			: (SYSTEM_DATA_NAVIGATION.find(item => item.url === pathname)?.title ?? "Applications")
 
 	return (
-		<div className="bg-background text-foreground min-h-dvh">
+		<SidebarProvider className={styles.workspace} style={sidebarStyle}>
 			<SessionActivity />
-			<header data-qacctg-workspace="" className="border-border border-b">
-				<div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
-					<div className="flex flex-wrap items-center gap-3" data-invoice-loader-target="">
-						<QAccountingBrand priority />
+			<a href="#workspace-content" className={styles.skipLink}>
+				Skip to content
+			</a>
+			<AdminSidebar
+				account={account}
+				canViewSystemData={canViewSystemData}
+				showPlatformTools={showPlatformTools}
+			/>
+			<SidebarInset className={styles.inset}>
+				<header data-qacctg-workspace="" className={styles.header}>
+					<div className={styles.headerInner}>
+						<div className={styles.context}>
+							<SidebarTrigger className={styles.sidebarTrigger} />
+							<span className="truncate text-xs font-semibold">{title}</span>
+						</div>
 						<Badge variant="secondary">Admin</Badge>
 					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						{showPlatformTools && (
-							<Link
-								href="/accounting/client-workspaces"
-								className="text-muted-foreground hover:text-foreground rounded-md px-2 py-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-offset-2"
-							>
-								Platform tools
-							</Link>
-						)}
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => signOut.mutate()}
-							disabled={signOut.isPending}
-						>
-							{signOut.isPending ? "Signing out…" : "Sign out"}
-						</Button>
-					</div>
+				</header>
+				<div id="workspace-content" tabIndex={-1} className={styles.content}>
+					{children}
 				</div>
-			</header>
-			{children}
-		</div>
+			</SidebarInset>
+		</SidebarProvider>
 	)
 }

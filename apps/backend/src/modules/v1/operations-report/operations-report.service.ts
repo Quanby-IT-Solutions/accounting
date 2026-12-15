@@ -53,7 +53,7 @@ type ReportRow = {
 	certificationValidationSeconds: number | null
 	workspaceOnboarded: number
 	probeCount: number
-	lastProbeAt: Date | null
+	lastProbeAt: Date | string | null
 	databaseProbeLatency: number | null
 	peakProbeConnections: number | null
 	peakConnectionUtilization: number | null
@@ -387,7 +387,7 @@ export class OperationsReportService {
 			from,
 			to,
 			generatedAt: new Date(now).toISOString(),
-			lastProbeAt: row.lastProbeAt?.toISOString() ?? null,
+			lastProbeAt: row.lastProbeAt ? new Date(row.lastProbeAt).toISOString() : null,
 			metrics,
 		}
 	}
@@ -407,7 +407,7 @@ export class OperationsReportService {
 		const readingsRow = readings[0]
 		if (!readingsRow)
 			throw new InternalServerErrorException("The database probe did not return a reading")
-		const { rows } = await this.db.execute<{ observedAt: Date }>(sql`
+		const { rows } = await this.db.execute<{ observedAt: Date | string }>(sql`
 			INSERT INTO public.operations_probe_samples
 				(company_id, request_id, database_query_ms, database_connections,
 					database_connection_limit, process_memory_bytes, process_uptime_seconds)
@@ -416,14 +416,14 @@ export class OperationsReportService {
 			ON CONFLICT (company_id, request_id) DO NOTHING
 			RETURNING observed_at AS "observedAt"
 		`)
-		if (rows[0]) return { observedAt: rows[0].observedAt.toISOString() }
-		const { rows: existing } = await this.db.execute<{ observedAt: Date }>(sql`
+		if (rows[0]) return { observedAt: new Date(rows[0].observedAt).toISOString() }
+		const { rows: existing } = await this.db.execute<{ observedAt: Date | string }>(sql`
 			SELECT observed_at AS "observedAt" FROM public.operations_probe_samples
 			WHERE company_id = ${companyId} AND request_id = ${requestId}::uuid
 		`)
 		if (!existing[0])
 			throw new InternalServerErrorException("The probe sample could not be retrieved")
-		return { observedAt: existing[0].observedAt.toISOString() }
+		return { observedAt: new Date(existing[0].observedAt).toISOString() }
 	}
 
 	async recordExercise(

@@ -6,9 +6,27 @@
 	--marketing-bg: var(--muted);
 	--marketing-link: var(--primary);
 	--support-form-surface: var(--card);
+	position: relative;
+	isolation: isolate;
 	min-height: 100dvh;
-	background: var(--background);
 	color: var(--foreground);
+}
+
+.backdrop {
+	position: fixed;
+	z-index: -1;
+	inset: 0;
+	pointer-events: none;
+}
+
+.backdrop > div {
+	height: 100%;
+}
+
+/* Same glass card as the sign-in page. */
+:global(.dark) .dashboard {
+	--marketing-border: rgb(255 255 255 / 16%);
+	--support-form-surface: linear-gradient(145deg, rgb(24 24 24 / 76%), rgb(10 10 10 / 89%));
 }
 
 /* The account popover is portaled to the document body. */
@@ -57,34 +75,6 @@
 	white-space: pre-wrap;
 }
 
-.documentList {
-	display: grid;
-	gap: 7px;
-	margin-top: 8px;
-	font-size: 14px;
-	overflow-wrap: anywhere;
-}
-
-.documentList li {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px 12px;
-}
-
-.submissionDetails {
-	margin-top: 18px;
-}
-
-.submissionDetails > :not(summary) {
-	margin-top: 12px;
-}
-
-.submissionDetails summary {
-	cursor: pointer;
-	color: var(--marketing-navy);
-	font-weight: 600;
-}
-
 .progress {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -101,12 +91,22 @@
 	height: 6px;
 	margin-bottom: 5px;
 	border-radius: 999px;
-	background: var(--marketing-border);
 	content: "";
 }
 
+/* The fill sweeps across when a step is reached and back when it is left. */
+.progress li::before {
+	background: linear-gradient(var(--marketing-link), var(--marketing-link)) no-repeat left / 0% 100%
+		var(--marketing-border);
+	transition: background-size 0.35s cubic-bezier(0.2, 0, 0, 1);
+}
+
 .progress li[data-complete="true"]::before {
-	background: var(--marketing-link);
+	background-size: 100% 100%;
+}
+
+.progress li {
+	transition: color 0.25s ease;
 }
 
 .progress li[aria-current] {
@@ -115,6 +115,10 @@
 }
 
 .stepHeading {
+	/* Focused only by script, so screen readers announce the new step. */
+	outline: none;
+	/* Keeps the progress bar in view above the new step. */
+	scroll-margin-top: 110px;
 	margin: 0 0 14px;
 	color: var(--marketing-navy);
 	font-size: 24px;
@@ -123,7 +127,8 @@
 }
 
 .form,
-.stage {
+.stage,
+.stepContent {
 	display: grid;
 	gap: 18px;
 }
@@ -137,6 +142,26 @@
 	margin: 0;
 	border: 0;
 	padding: 0;
+}
+
+.stepContent {
+	min-width: 0;
+}
+
+.stepContent[data-direction] {
+	--step-offset: 24px;
+	animation: step-enter 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.stepContent[data-direction="back"] {
+	--step-offset: -24px;
+}
+
+@keyframes step-enter {
+	from {
+		opacity: 0;
+		transform: translateX(var(--step-offset));
+	}
 }
 
 .stage[hidden] {
@@ -183,4 +208,34 @@
 	.progress {
 		font-size: 11px;
 	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.progress li,
+	.progress li::before {
+		transition: none;
+	}
+
+	.stepContent[data-direction] {
+		animation: none;
+	}
+}
+
+.correction {
+	margin: 0;
+	border-left: 3px solid #d97706;
+	border-radius: 4px;
+	background: color-mix(in srgb, #d97706 10%, transparent);
+	padding: 8px 12px;
+	font-size: 14px;
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.corrections {
+	display: grid;
+	gap: 6px;
+	margin: 8px 0 0;
+	padding-left: 18px;
+	list-style: disc;
 }

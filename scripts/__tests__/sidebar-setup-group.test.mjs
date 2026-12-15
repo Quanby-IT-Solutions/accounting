@@ -75,9 +75,10 @@ test("administrator sidebar groups the eight canonical setup pages under a route
 		"Dashboard",
 		"Invoice",
 		"Credit Memo",
+		"Audit Trail",
 		"Setup",
 	])
-	const setup = items[3]
+	const setup = items[4]
 	assert.equal(setup.url, undefined)
 	assert.equal(setup.icon, "Settings01Icon")
 	assert.deepEqual(json(setup.items.map(item => [item.title, item.url])), [

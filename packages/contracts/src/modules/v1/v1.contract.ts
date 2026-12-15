@@ -1,6 +1,7 @@
 import { oc, type EnhancedContractRouter } from "@orpc/contract"
 
 import { accountDeletionContract } from "./account-deletion/account-deletion.contract.js"
+import { accountingAuditContract } from "./accounting-audit/accounting-audit.contract.js"
 import { applicantOnboardingContract } from "./applicant-onboarding/applicant-onboarding.contract.js"
 import { birEisContract } from "./bir-eis/bir-eis.contract.js"
 import { einvoiceFunctionalContract } from "./einvoice-functional/einvoice-functional.contract.js"
@@ -15,11 +16,13 @@ import { operationsReportContract } from "./operations-report/operations-report.
 import { releaseLogContract } from "./release-log/release-log.contract.js"
 import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
+import { systemAdminContract } from "./system-admin/system-admin.contract.js"
 import { usersContract } from "./users/users.contract.js"
 
 // Name the feature types explicitly so declaration emit can reference their
 // modules instead of expanding every endpoint schema into one oversized type.
 type V1FeatureContracts = {
+	accountingAudit: typeof accountingAuditContract
 	applicantOnboarding: typeof applicantOnboardingContract
 	notifications: typeof notificationsContract
 	operationsReport: typeof operationsReportContract
@@ -36,6 +39,7 @@ type V1FeatureContracts = {
 	mobileApp: typeof mobileAppContract
 	accountDeletion: typeof accountDeletionContract
 	offlineAuditTrail: typeof offlineAuditTrailContract
+	systemAdmin: typeof systemAdminContract
 }
 
 export type V1Contract = EnhancedContractRouter<
@@ -45,6 +49,7 @@ export type V1Contract = EnhancedContractRouter<
 
 export const v1Contract: V1Contract = oc.prefix("/v1").router(
 	oc.router({
+		accountingAudit: accountingAuditContract,
 		applicantOnboarding: applicantOnboardingContract,
 		notifications: notificationsContract,
 		operationsReport: operationsReportContract,
@@ -61,5 +66,6 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		mobileApp: mobileAppContract,
 		accountDeletion: accountDeletionContract,
 		offlineAuditTrail: offlineAuditTrailContract,
+		systemAdmin: systemAdminContract,
 	})
 )

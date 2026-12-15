@@ -248,6 +248,7 @@ test("top-level navigation keeps the three invoicing pages while setup children 
 		["Dashboard", "/dashboard"],
 		["Invoice", invoice],
 		["Credit Memo", "/accounting/credit-memo"],
+		["Audit Trail", "/accounting/audit-trail"], // audit-trail restore
 	])
 	assert.equal(
 		setup.some(item => item.href === "/accounting/invoice-setup"),

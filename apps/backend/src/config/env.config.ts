@@ -117,6 +117,8 @@ export const env = createEnv({
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
 		// Applicant document storage time limit in ms (5000 to 300000); unset keeps 20 seconds.
 		APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS: z.string().optional(),
+		// Unset = nobody views records across companies. Also requires ONBOARDING_ADMIN_USER_IDS.
+		SYSTEM_ADMIN_USER_IDS: z.string().optional(),
 		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
 			.string()
 			.trim()
