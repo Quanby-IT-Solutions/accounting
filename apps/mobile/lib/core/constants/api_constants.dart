@@ -223,6 +223,10 @@ class ApiConstants {
   static String get offlineReconciliation =>
       '$versionedUrl/einvoice/offline-reconciliation';
 
+  /// The administrator-only offline and numbering audit trail
+  /// (`offlineAuditTrail.list`, RON-360). Read-only: no write route exists.
+  static String get offlineAuditTrail => '$versionedUrl/offline-audit-trail';
+
   /// An Offline Sync Adjustment Notice PDF: `.../{id}/pdf` (OFF-6).
   static String get offlineSyncNotices =>
       '$versionedUrl/einvoice/offline-sync-notices';

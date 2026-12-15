@@ -72,6 +72,10 @@ abstract final class Capability {
   /// (`POST /taxpayer-export`), from "All branches" only.
   static const setupTaxpayerExport = 'setup.taxpayer.export';
 
+  /// RON-360: the administrator-only offline and numbering audit trail
+  /// (`GET /offline-audit-trail`).
+  static const auditTrailView = 'audit.trail.view';
+
   static const all = {
     dashboardReportView,
     accountProfileManage,
@@ -103,6 +107,7 @@ abstract final class Capability {
     downtimePaperRecord,
     collectionPaymentRecord,
     setupTaxpayerExport,
+    auditTrailView,
   };
 }
 
@@ -272,6 +277,12 @@ Set<String> computeCapabilities(AccessFacts facts) {
     // workspace is checked by the screen, which offers the switch, and by
     // the server (403). The web's Taxpayer Data Export grant alone opens
     // nothing on the server (grant mismatch, standing decision).
+    // RON-360, the server's rule for `GET /offline-audit-trail`: a company
+    // administrator holding `/accounting/offline-reconciliation` (an
+    // administrator always does). Read-only, so a read-only workspace is
+    // fine. The server rechecks and audits a refusal.
+    Capability.auditTrailView:
+        f.administrator && f.grant(GrantRoutes.offlineReconciliation),
     Capability.setupTaxpayerExport:
         f.write(GrantRoutes.salesInvoice) && f.administrator,
   };
