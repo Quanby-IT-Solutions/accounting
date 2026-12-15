@@ -166,3 +166,148 @@ class AssistantCopy {
   /// The web's `maxLength` on the question.
   static const maxLength = 1000;
 }
+
+/// `marketing-home.tsx` (RON-337): the public home page.
+class HomeCopy {
+  HomeCopy._();
+
+  /// The hub's row; the web's page is its root.
+  static const label = 'Home';
+  static const eyebrow = 'BIR Electronic Invoicing';
+  static const accreditation =
+      'One of the first 10 BIR-accredited e-invoicing providers in the '
+      'Philippines';
+  static const intro = 'Get BIR e-invoicing ready before December 31, 2026.';
+  static const introStrong = 'Free onboarding.';
+  static const introRest =
+      'Create an account to save your business details, upload your '
+      'documents, and track your application.';
+  static const signIn = 'Sign in';
+  static const createAccount = 'Create an account';
+  static const howItWorks = 'How it works';
+  static const atAGlance = [
+    (
+      'Who must comply',
+      'Online sellers, Large Taxpayers (LTS or EOPT) and businesses using a '
+          'CAS, CBA or other invoicing software. POS users come in a later '
+          'rollout unless they are also in a covered group (RR No. 26-2025). '
+          'Micro taxpayers (below PHP 3 million in gross sales) are not '
+          'required, but may join voluntarily.',
+    ),
+    (
+      'The deadline',
+      'Covered taxpayers must issue electronic invoices on or before '
+          'December 31, 2026 (RR No. 26-2025, RMC No. 98-2026).',
+    ),
+    (
+      'Two BIR approvals',
+      'A Permit to Issue (PTI) Electronic Invoice before the first '
+          'e-invoice, then EIS Certification within 6 months of the PTI.',
+    ),
+  ];
+  static const sourceNote =
+      'invoices.ph is not the Bureau of Internal Revenue. Sources:';
+  static const sources = [
+    (
+      'RMC No. 98-2026',
+      'https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf',
+    ),
+    (
+      'RR No. 26-2025',
+      'https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2026-2025.pdf',
+    ),
+  ];
+  static const servicesTitle =
+      'What we do for you as your e-invoicing provider';
+  static const services = [
+    (
+      'Issuing e-invoices',
+      'Generate and send structured electronic invoices to your customers '
+          'through our e-invoicing solution.',
+    ),
+    (
+      'Transmitting sales data to the BIR EIS',
+      'Sales data is prepared in the format the BIR prescribes for '
+          'electronic sales reporting.',
+    ),
+    (
+      'EIS Certification support',
+      'We support you through the EIS Certification of your e-invoicing '
+          'setup, which is due within 6 months of your PTI Electronic '
+          'Invoice.',
+    ),
+  ];
+  static const steps = [
+    (
+      'Create an account',
+      'Create an account and open your e-invoicing application.',
+    ),
+    (
+      'Submit your details and documents',
+      'Save your business details and upload your BIR Certificate of '
+          'Registration (Form 2303), plus the representative’s valid '
+          'government ID.',
+    ),
+    (
+      'Track the review',
+      'Our team reviews your application. Sign in to see its status and make '
+          'any requested corrections.',
+    ),
+    (
+      'Open your workspace',
+      'When your application is approved, you can open your accounting '
+          'workspace and set up e-invoicing.',
+    ),
+  ];
+  static const faqTitle = 'Frequently asked questions';
+  static const questions = [
+    ('Is onboarding free?', 'Yes. Onboarding with invoices.ph is free.'),
+    (
+      'Who has to issue e-invoices by December 31, 2026?',
+      'Covered taxpayers, except Micro taxpayers: online sellers, Large '
+          'Taxpayers, and businesses using a CAS, CBA or other invoicing '
+          'software. POS users are not covered by this deadline unless they '
+          'also belong to a covered group; they come in a later rollout (RR '
+          'No. 26-2025).',
+    ),
+    (
+      'Which documents do I need?',
+      'The BIR Certificate of Registration (Form 2303) and a valid ID of the '
+          'authorized representative are required. Other documents on the '
+          'checklist are optional for now.',
+    ),
+    (
+      'What happens after I submit?',
+      'Sign in to track your review and see any requested corrections. When '
+          'your application is approved, your accounting workspace becomes '
+          'available.',
+    ),
+  ];
+  static const allFaqs = 'See all FAQs';
+  static const helpCenter = 'Visit the Help Center';
+  static const ctaTitle = 'Get BIR e-invoicing ready — Free onboarding';
+  static const ctaBody =
+      'Covered businesses must issue electronic invoices on or before '
+      'December 31, 2026. Create an account to start your application.';
+}
+
+/// `marketing-video.tsx` (RON-337): the onboarding tutorial.
+class TutorialCopy {
+  TutorialCopy._();
+
+  /// The web writes it in upper case.
+  static const eyebrow = 'Video tutorial · about 2½ minutes';
+  static const title = 'How to onboard with invoices.ph';
+  static const lead =
+      'Watch the steps from the first click to your support ticket. The video '
+      'has on-screen captions and a voiceover, so turn your sound on to hear '
+      'it.';
+  static const watch = 'Watch the video';
+  static const disclaimer =
+      'Demo walkthrough with fake data. invoices.ph is not the Bureau of '
+      'Internal Revenue.';
+
+  /// The web's file, opened in the phone's browser or video player.
+  static const videoPath =
+      'videos/invoicesph-onboarding-tutorial.mp4?v=20261209b';
+}

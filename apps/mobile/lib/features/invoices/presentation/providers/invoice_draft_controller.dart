@@ -144,6 +144,7 @@ class InvoiceDraftController extends ChangeNotifier {
     update,
     Future<PostedInvoice> Function(int id, String key)? post,
     Future<Customer> Function(BuyerPick buyer)? resolveBuyer,
+    this.previews = true,
   }) : _resolveBuyer = resolveBuyer,
        _send = send,
        _workspace = workspace,
@@ -154,6 +155,10 @@ class InvoiceDraftController extends ChangeNotifier {
        _post = post;
 
   final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
+
+  /// `false` for the offline draft form, which holds its entries here but
+  /// never asks the server.
+  final bool previews;
 
   /// RON-308: finds or saves the customer for a typed buyer.
   final Future<Customer> Function(BuyerPick buyer)? _resolveBuyer;
@@ -1002,6 +1007,31 @@ class InvoiceDraftController extends ChangeNotifier {
     }
   }
 
+  /// The offline form's lines, replaced as one change.
+  void setOfflineLines(List<LinePick> lines) {
+    _lines
+      ..clear()
+      ..addAll(lines);
+    _lineKeys
+      ..clear()
+      ..addAll([for (var i = 0; i < lines.length; i++) _nextLineKey++]);
+    _changed();
+  }
+
+  /// A benefit copied from an earlier draft is verified again.
+  void askReverification() {
+    if (!_benefit.selected) return;
+    _requireReverify();
+    notifyListeners();
+  }
+
+  /// The body a save of these entries sends, for the offline draft form.
+  Map<String, Object?> offlineBody(String companyId, int branchId) {
+    final body = _body(companyId, branchId);
+    _addBuyerLines(body);
+    return body;
+  }
+
   /// Asks again now, after a failed preview.
   void retry() {
     if (!canPreview) return;
@@ -1091,7 +1121,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _timer?.cancel();
     // Any answer to an earlier request is now out of date.
     _request++;
-    if (canPreview) {
+    if (previews && canPreview) {
       _phase = PreviewPhase.waiting;
       _timer = Timer(debounce, () => unawaited(_ask()));
     } else {

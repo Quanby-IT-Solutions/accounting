@@ -23,6 +23,7 @@ import 'package:mobile/features/setup/presentation/widgets/company_attention_lis
 import 'package:mobile/features/setup/presentation/widgets/company_logo_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/registered_taxes_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_step_scope.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -517,8 +518,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     };
   }
 
-  Future<void> _save() async {
-    if (_busy) return;
+  /// True once the server has taken the profile.
+  Future<bool> _save() async {
+    if (_busy) return false;
     final workspace = ref.read(currentWorkspaceProvider);
     final fields = _current;
     // Taxes and logo are always sent: the loaded record still holds what was
@@ -544,7 +546,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         _fieldBanner = true;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstError());
-      return;
+      return false;
     }
     setState(() {
       _busy = true;
@@ -557,7 +559,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       await ref
           .read(companyProfileRepositoryProvider)
           .save(widget.profile.draft(edits), key: key);
-      if (!_stillHere(workspace)) return;
+      if (!_stillHere(workspace)) return false;
       _key = null;
       setState(() {
         _saved = fields;
@@ -572,10 +574,13 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       });
       // What the server now says about readiness (WSP-3).
       ref.invalidate(setupReadinessProvider);
+      return true;
     } on DioException catch (error) {
       // An answer for another workspace is discarded; that form is gone
       // (RF-2).
-      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) {
+        return false;
+      }
       if (error.error is QueuedOffline) {
         _key = null;
         if (mounted) {
@@ -583,7 +588,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
             context,
           ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
         }
-        return;
+        return false;
       }
       final refused = companyProfileRefusalOf(error);
       final (field, message) = refused == null
@@ -627,6 +632,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       if (_banner != null && !_fieldBanner && _scroll.hasClients) {
         _scroll.jumpTo(0);
       }
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -791,6 +797,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         availability != ActionAvailability.readOnly;
     final databaseNotice = widget.profile.text('databaseUpdateNotice');
     final dirty = _dirty;
+    // RON-333: in the first-run wizard its "Save and Continue" saves.
+    final wizard = SetupStepScope.maybeOf(context);
+    wizard
+      ?..save = _save
+      ..canSave = canEdit && !_uploading
+      ..dirty = dirty;
     // RON-318: what the web lists as needing attention, for the values now on
     // the screen.
     final values = _current;
@@ -813,7 +825,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       formName: 'company profile',
       child: ActionFooterLayout(
         actions: [
-          if (canChange)
+          if (canChange && wizard == null)
             SetupFooter(
               status: status,
               dirty: dirty,

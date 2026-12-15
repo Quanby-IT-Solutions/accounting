@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/legal/legal_links.dart';
 import 'package:mobile/core/navigation/app_router.dart';
+import 'package:mobile/features/auth/data/google_id_token_source.dart';
+import 'package:mobile/features/auth/presentation/widgets/google_sign_in_button.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:mobile/features/registration/data/registration_repository.dart';
@@ -28,6 +30,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _confirm = TextEditingController();
   bool _hidePassword = true;
   RegistrationFailure? _failure;
+
+  /// Google's sheet is open or its token is being checked.
+  bool _googleBusy = false;
+  String? _googleError;
+
+  Future<void> _handleGoogle() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _failure = null;
+      _googleError = null;
+      _googleBusy = true;
+    });
+    final message = await continueWithGoogle(ref);
+    if (!mounted) return;
+    setState(() {
+      _googleBusy = false;
+      _googleError = message;
+    });
+  }
 
   @override
   void dispose() {
@@ -75,6 +96,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final saving = ref.watch(registrationProvider);
+    final busy = saving || _googleBusy;
+    final googleAvailable = ref.watch(googleIdTokenSourceProvider) != null;
+    final googleError = _googleError;
     final theme = Theme.of(context);
     final failure = _failure;
     final mismatch =
@@ -167,10 +191,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
           const SizedBox(height: AppSpacing.s24),
           AppButton(
-            onPressed: _complete && !saving ? _submit : null,
+            onPressed: _complete && !busy ? _submit : null,
             isLoading: saving,
             child: const Text('Create account'),
           ),
+          // The web's register page offers Google too.
+          if (googleAvailable) ...[
+            const SizedBox(height: AppSpacing.s16),
+            const OrDivider(),
+            const SizedBox(height: AppSpacing.s16),
+            GoogleSignInButton(
+              onPressed: busy ? null : _handleGoogle,
+              isLoading: _googleBusy,
+            ),
+            if (googleError != null) ...[
+              const SizedBox(height: AppSpacing.s16),
+              AuthError(googleError),
+            ],
+          ],
           const SizedBox(height: AppSpacing.s8),
           // STR-3: the notice beside the data the form collects.
           Wrap(

@@ -7,6 +7,7 @@ library;
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/public_info/presentation/assistant_screen.dart';
 import 'package:mobile/features/public_info/presentation/help_center_screens.dart';
+import 'package:mobile/features/public_info/presentation/home_page_screen.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/features/public_info/presentation/support_screens.dart';
@@ -17,6 +18,10 @@ GoRoute publicInfoRoute() => GoRoute(
   path: PublicInfoRoutes.hub,
   builder: (context, state) => const PublicInfoHubScreen(),
   routes: [
+    GoRoute(
+      path: _child(PublicInfoRoutes.home),
+      builder: (context, state) => const HomePageScreen(),
+    ),
     GoRoute(
       path: _child(PublicInfoRoutes.howItWorks),
       builder: (context, state) => const HowItWorksScreen(),

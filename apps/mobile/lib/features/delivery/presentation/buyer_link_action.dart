@@ -1,15 +1,18 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/shared/widgets/display/qr_code_view.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/app_links.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -258,7 +261,18 @@ Future<void> createAndShowBuyerLink(
   );
 }
 
-/// The link, its expiry, Copy and Share (OS share sheet).
+/// The in-app buyer view of [url] (DLV-4): `/buyer-invoice/<token>`, or null
+/// when the link holds no usable token. The location holds the bearer token:
+/// never log or keep it (P14).
+String? buyerViewLocation(String url) {
+  final token = Uri.tryParse(url)?.pathSegments.lastOrNull;
+  return token != null && buyerTokenPattern.hasMatch(token)
+      ? '$buyerInvoiceLinkPrefix$token'
+      : null;
+}
+
+/// The link, its expiry, Copy, Share (OS share sheet) and, as on the web,
+/// "Open buyer invoice".
 class BuyerLinkSheet extends ConsumerWidget {
   const BuyerLinkSheet({super.key, required this.link});
 
@@ -379,6 +393,23 @@ class BuyerLinkSheet extends ConsumerWidget {
               icon: const Icon(Icons.copy),
               label: const Text('Copy link'),
             ),
+            // RON-330: the web's "Open buyer invoice". The app's own buyer
+            // view shows what the buyer sees, so the token never reaches a
+            // browser's history.
+            if (buyerViewLocation(link.url) case final location?) ...[
+              const SizedBox(height: AppSpacing.s8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+                  foregroundColor: colors.onSurface,
+                  side: AppSurfaces.hairline(colors),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => GoRouter.of(context).push(location),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Open buyer invoice'),
+              ),
+            ],
           ],
         ),
       ),

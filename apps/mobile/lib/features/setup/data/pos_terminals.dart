@@ -32,6 +32,10 @@ const terminalEditableKeys = [
   'notes',
 ];
 
+/// The registry's path under the versioned API. Saves stay in this file's
+/// repository; others may only read it.
+const posTerminalsReadPath = '/workspace-data/pos-terminals';
+
 /// One terminal as `GET /workspace-data/pos-terminals` returns it (SET-6).
 class Terminal {
   const Terminal(this.record);
@@ -160,7 +164,7 @@ class TerminalRepository {
 
   final Dio _dio;
 
-  static const _terminals = '/workspace-data/pos-terminals';
+  static const _terminals = posTerminalsReadPath;
   static const _branches = '/workspace-data/branches';
 
   /// Reads only. Opening the registry never creates a terminal or a series,

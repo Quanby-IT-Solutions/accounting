@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/app_info/update_required.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
+import 'package:mobile/core/realtime/realtime_host.dart';
 import 'package:mobile/core/theme/theme_provider.dart';
 import 'package:mobile/features/offline/presentation/offline_sync_host.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_wizard_gate.dart';
 
 /// Root widget for the application.
 ///
@@ -32,7 +34,13 @@ class App extends ConsumerWidget {
       builder: (context, child) => UpdateRequiredGate(
         child: ResumeRevalidationScope(
           // Prepares and sends offline work without the user.
-          child: OfflineSyncHost(child: child ?? const SizedBox.shrink()),
+          child: OfflineSyncHost(
+            // Screens follow other people's changes (RON-336).
+            child: RealtimeHost(
+              // A new seller's administrator starts on the setup wizard.
+              child: SetupWizardGate(child: child ?? const SizedBox.shrink()),
+            ),
+          ),
         ),
       ),
     );

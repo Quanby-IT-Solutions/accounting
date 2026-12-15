@@ -23,6 +23,8 @@ import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_step_scope.dart';
+import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -83,7 +85,10 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
       ),
       const SizedBox(height: AppSpacing.s24),
     ];
-    final links = _SetupLinks(access: access);
+    // RON-333: the wizard has its own step navigation.
+    final links = SetupStepScope.maybeOf(context) == null
+        ? _SetupLinks(access: access)
+        : const SizedBox.shrink();
 
     Widget scroll(Widget state) => ListView(
       padding: AppLayout.scrollPadding(
@@ -460,8 +465,9 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     return ok == true;
   }
 
-  Future<void> _save() async {
-    if (_busy) return;
+  /// True once the server has taken the template.
+  Future<bool> _save() async {
+    if (_busy) return false;
     final workspace = ref.read(currentWorkspaceProvider);
     if (_brandName.text.trim().isEmpty) {
       setState(() {
@@ -469,7 +475,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         _banner = 'Not saved. Check the highlighted field.';
       });
       _showBanner();
-      return;
+      return false;
     }
     final ok = await _confirm(
       'Save template?',
@@ -477,7 +483,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
           'saved copies, and no invoice number is changed.',
       'Save',
     );
-    if (!ok || !_stillHere(workspace)) return;
+    if (!ok || !_stillHere(workspace)) return false;
     final draft = _current;
     setState(() {
       _busy = true;
@@ -489,7 +495,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       final saved = await ref
           .read(invoiceTemplateRepositoryProvider)
           .save(_loaded, draft, key: key);
-      if (!_stillHere(workspace)) return;
+      if (!_stillHere(workspace)) return false;
       setState(() {
         _loaded = saved;
         _saved = TemplateDraft.of(saved, _seller);
@@ -500,9 +506,12 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       // The template step may now be done (WSP-3).
       ref.invalidate(setupReadinessProvider);
       widget.onSaved();
+      return true;
     } on DioException catch (error) {
       // An answer for another workspace is discarded; that form is gone.
-      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) {
+        return false;
+      }
       if (error.error is QueuedOffline) {
         _key = null;
         if (mounted) {
@@ -510,7 +519,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
             context,
           ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
         }
-        return;
+        return false;
       }
       final refusal = templateRefusalOf(error);
       setState(() {
@@ -531,6 +540,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         }
       });
       _showBanner();
+      return false;
     } on MalformedInvoiceTemplate {
       if (_stillHere(workspace)) {
         setState(
@@ -539,6 +549,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               'check what was saved.',
         );
       }
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -685,9 +696,16 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly &&
         templateGrant;
+    // RON-333: in the first-run wizard its "Save and Open Invoices" saves. A
+    // template that was never saved counts as unsaved, as on the web.
+    final wizard = SetupStepScope.maybeOf(context);
+    wizard
+      ?..save = _save
+      ..canSave = canEdit && !_uploading
+      ..dirty = dirty || _loaded.id == null;
     return ActionFooterLayout(
       actions: [
-        if (canChange)
+        if (canChange && wizard == null)
           SetupFooter(
             status: status,
             dirty: dirty,
@@ -861,6 +879,13 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                 _ => 'REG TIN',
               }, max: 60),
               text(_address, 'Registered address', max: 300, lines: null),
+              // RON-334: the web's live preview, from the entries as typed.
+              TemplateLivePreview(
+                draft: _current,
+                format: widget.data.format,
+                vatRegistration: registration,
+                footer: _loaded.text('footerHtml'),
+              ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

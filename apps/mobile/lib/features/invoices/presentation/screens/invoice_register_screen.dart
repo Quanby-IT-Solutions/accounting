@@ -11,6 +11,7 @@ import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
+import 'package:mobile/features/delivery/presentation/delivery_history_sheet.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
@@ -62,6 +63,21 @@ const _issuedElectronicActions = [
   ),
 ];
 
+/// RON-331: the web's per-row QR (view only). Not one of the [RowAction]s
+/// above: it only shows a share that already exists.
+const _viewBuyerQr = RowAction(
+  'Buyer QR code',
+  Capability.invoiceRegisterView,
+  'QR',
+  Icons.qr_code_2,
+);
+
+/// The server's rule for sharing with a buyer, as `canShareWithBuyer`.
+bool _shareable(RegisterRow row) =>
+    row.source == InvoiceSource.electronic &&
+    const {'posted', 'paid', 'partially_paid'}.contains(row.status) &&
+    row.paymentStatus != 'unconfirmed';
+
 /// The actions [row] shows for [access]: none for a draft, historical or
 /// paper row, or a void or cancelled one; for an issued electronic invoice,
 /// those whose key is not missing outright.
@@ -100,6 +116,11 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   final _scroll = ScrollController(keepScrollOffset: false);
   Timer? _debounce;
   final _filterFocus = FocusNode();
+
+  /// RON-331: the web's "Show additional columns", for the phone row: the
+  /// document type, transaction number and balance. On, as the row has
+  /// always shown them.
+  bool _details = true;
 
   /// The filters whose first page already auto-loaded the next one.
   RegisterFilters? _filledFor;
@@ -339,6 +360,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         onPickPeriod: _pickPeriod,
         onChanged: _setFilters,
         onClear: _clearFilters,
+        details: _details,
+        onDetails: (value) => setState(() => _details = value),
       ),
     ];
     final header = <Widget>[
@@ -492,6 +515,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
                     row: shown[index],
                     access: access,
                     stale: !live,
+                    details: _details,
                     first: index == 0,
                     last: index == shown.length - 1,
                   );
@@ -643,6 +667,8 @@ class _FilterRows extends StatelessWidget {
     required this.onPickPeriod,
     required this.onChanged,
     required this.onClear,
+    required this.details,
+    required this.onDetails,
   });
 
   final RegisterFilters filters;
@@ -651,6 +677,8 @@ class _FilterRows extends StatelessWidget {
   final VoidCallback onPickPeriod;
   final ValueChanged<RegisterFilters> onChanged;
   final VoidCallback onClear;
+  final bool details;
+  final ValueChanged<bool> onDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -699,6 +727,12 @@ class _FilterRows extends StatelessWidget {
                   onPressed: onClear,
                   child: const Text('Clear filters'),
                 ),
+              FilterChip(
+                label: const Text('Additional details'),
+                selected: details,
+                onSelected: onDetails,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+              ),
             ],
           ),
           if (countText != null)
@@ -733,7 +767,11 @@ class _RowTile extends ConsumerWidget {
     required this.stale,
     required this.first,
     required this.last,
+    required this.details,
   });
+
+  /// RON-331: whether the type, transaction number and balance show.
+  final bool details;
 
   final RegisterRow row;
   final Access access;
@@ -776,14 +814,18 @@ class _RowTile extends ConsumerWidget {
       row.source.label,
       row.statusLabel,
       'Total ${formatMoney(row.total)}',
-      'Balance ${formatMoney(row.balance)}',
+      if (details) 'Balance ${formatMoney(row.balance)}',
     ].join(', ');
+    // RON-331: live badges are buttons under the row, opening that
+    // channel's history; saved rows only name them.
+    final badgeButtons = !stale && row.deliveryBadges.isNotEmpty;
     // RON-315: read after the sentence.
     final more = [
-      if (row.documentLabel.isNotEmpty) row.documentLabel,
+      if (details && row.documentLabel.isNotEmpty) row.documentLabel,
       if (row.itemDescription.isNotEmpty) 'Items ${row.itemDescription}',
-      if (row.transactionNo.isNotEmpty) 'Transaction ${row.transactionNo}',
-      ...row.deliveryBadges,
+      if (details && row.transactionNo.isNotEmpty)
+        'Transaction ${row.transactionNo}',
+      if (!badgeButtons) ...row.deliveryBadges,
     ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
 
@@ -829,8 +871,8 @@ class _RowTile extends ConsumerWidget {
             style: helper,
           );
     final kind = [
-      if (row.documentLabel.isNotEmpty) row.documentLabel,
-      if (row.transactionNo.isNotEmpty) row.transactionNo,
+      if (details && row.documentLabel.isNotEmpty) row.documentLabel,
+      if (details && row.transactionNo.isNotEmpty) row.transactionNo,
     ].join(' \u00b7 ');
     final kindLine = kind.isEmpty
         ? null
@@ -841,18 +883,22 @@ class _RowTile extends ConsumerWidget {
             style: helper,
           );
     final delivery = [
-      for (final badge in row.deliveryBadges)
-        StatusPill(badge, tone: StatusTone.tag),
+      if (!badgeButtons)
+        for (final badge in row.deliveryBadges)
+          StatusPill(badge, tone: StatusTone.tag),
     ];
     final status = StatusPill(row.statusLabel);
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
-    final balance = Text(
-      'Balance ${formatMoney(row.balance)}',
-      style: helper.copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-    final hasMenu = actions.isNotEmpty;
+    final balance = !details
+        ? const SizedBox.shrink()
+        : Text(
+            'Balance ${formatMoney(row.balance)}',
+            style: helper.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          );
+    final viewQr = !stale && _shareable(row);
+    final hasMenu = actions.isNotEmpty || viewQr;
     // The menu sits at the row's right edge, centred: the two middle
     // lines leave it room, the total and the balance keep the edge.
     final menuInset = EdgeInsetsDirectional.only(end: hasMenu ? _menuSlot : 0);
@@ -967,7 +1013,10 @@ class _RowTile extends ConsumerWidget {
               tapTargetSize: MaterialTapTargetSize.padded,
             ),
             itemBuilder: (context) => [
-              for (final (action, availability) in actions)
+              for (final (action, availability) in [
+                ...actions,
+                if (viewQr) (_viewBuyerQr, ActionAvailability.enabled),
+              ])
                 PopupMenuItem(
                   enabled: availability == ActionAvailability.enabled,
                   value: action,
@@ -979,13 +1028,20 @@ class _RowTile extends ConsumerWidget {
                           switch (action.ticket) {
                             'DLV-1' => 'Creates a link that expires in 7 days.',
                             'CRD-2' => 'For a returned or repriced line.',
+                            'QR' => 'Shows the active code, if there is one.',
                             _ => 'Opens the invoice to send it by email.',
                           },
                     ),
                   ),
                 ),
             ],
-            onSelected: (action) => action.ticket == 'CRD-2'
+            onSelected: (action) => action.ticket == 'QR'
+                ? showBuyerQrSheet(
+                    context,
+                    invoiceId: row.id,
+                    invoiceNumber: row.number,
+                  )
+                : action.ticket == 'CRD-2'
                 // CRD-2: the request form for this invoice.
                 ? context.push('/credit-memos/invoices/${row.id}/request')
                 : action.ticket == 'DLV-1'
@@ -1056,6 +1112,34 @@ class _RowTile extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (badgeButtons)
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      stacked
+                          ? AppSpacing.s16
+                          : AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+                      0,
+                      AppSpacing.s16 + menuInset.end,
+                      AppSpacing.s4,
+                    ),
+                    child: Wrap(
+                      spacing: AppSpacing.s8,
+                      children: [
+                        for (final badge in row.deliveryBadges)
+                          _DeliveryBadge(
+                            badge: badge,
+                            number: row.number,
+                            onTap: () => showDeliveryHistorySheet(
+                              context,
+                              invoiceId: row.id,
+                              invoiceNumber: row.number,
+                              mode: DeliveryHistoryMode.ofBadge(badge),
+                              shareable: _shareable(row),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
               ],
             ),
             if (menu != null)
@@ -1072,4 +1156,40 @@ class _RowTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// One delivery badge as a 48 dp button (RON-331).
+class _DeliveryBadge extends StatelessWidget {
+  const _DeliveryBadge({
+    required this.badge,
+    required this.number,
+    required this.onTap,
+  });
+
+  final String badge;
+  final String number;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    label:
+        '$badge. ${DeliveryHistoryMode.ofBadge(badge).label} history of '
+        'invoice $number',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: AppRadii.mediumRadius,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: StatusPill(badge, tone: StatusTone.tag),
+        ),
+      ),
+    ),
+  );
 }

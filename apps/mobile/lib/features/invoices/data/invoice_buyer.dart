@@ -119,14 +119,25 @@ class BuyerResolver {
   /// [scope] is the company: an unfinished customer of one is never carried
   /// into another. Throws [AmbiguousBuyer], [CustomerRefused], a [DioException] (refusal
   /// or lost answer) or [MalformedCustomers].
-  Future<Customer> resolve(BuyerPick buyer, {String scope = ''}) async {
+  ///
+  /// [ids] fixes the number and key a new customer gets (an offline draft
+  /// keeps them with its payload, so a later sync finds the same record).
+  Future<Customer> resolve(
+    BuyerPick buyer, {
+    String scope = '',
+    ({String customerNo, String key})? ids,
+  }) async {
     final identity = [
       scope,
       buyer.name,
       buyer.tin,
       buyer.address,
     ].map((value) => value.trim()).join('\n');
-    var pending = _pending?.identity == identity ? _pending : null;
+    var pending = ids != null
+        ? (identity: identity, customerNo: ids.customerNo, key: ids.key)
+        : _pending?.identity == identity
+        ? _pending
+        : null;
     final customers = await _load();
     if (pending != null) {
       for (final customer in customers) {

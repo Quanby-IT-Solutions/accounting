@@ -174,6 +174,7 @@ class BuyerAccessEvent {
     required this.channel,
     required this.occurredAt,
     this.format,
+    this.firstOpenedAt,
   });
 
   final int id;
@@ -184,6 +185,9 @@ class BuyerAccessEvent {
 
   /// `html` (the invoice page) or `pdf`, when recorded.
   final String? format;
+
+  /// The first opening the server recorded for this channel.
+  final DateTime? firstOpenedAt;
 
   /// The web's wording for the channel.
   String get label => switch (channel) {
@@ -213,6 +217,8 @@ class BuyerShareEvent {
     required this.occurredAt,
     this.expiresAt,
     this.canReveal = false,
+    this.firstOpenedAt,
+    this.tracksOpening = false,
   });
 
   final int id;
@@ -220,6 +226,13 @@ class BuyerShareEvent {
   final DateTime occurredAt;
   final DateTime? expiresAt;
   final bool canReveal;
+
+  /// When this share was first opened; null when not opened or not known.
+  final DateTime? firstOpenedAt;
+
+  /// Whether the server tracks openings of this share: it then sends
+  /// `firstOpenedAt`, as null until the buyer opens it.
+  final bool tracksOpening;
 
   /// Whether this share may be shown again at [now] (the web's
   /// `findActiveBuyerShare` test, before asking the server).
@@ -269,6 +282,8 @@ BuyerHistory parseBuyerHistory(Object? body) {
     if (id is! int || id <= 0 || channel is! String || at == null) {
       throw const MalformedDelivery();
     }
+    final first = json['firstOpenedAt'];
+    final firstAt = first is String ? DateTime.tryParse(first) : null;
     if (status == 'accessed') {
       final format = json['format'];
       accesses.add(
@@ -277,6 +292,7 @@ BuyerHistory parseBuyerHistory(Object? body) {
           channel: channel,
           occurredAt: at,
           format: format is String ? format : null,
+          firstOpenedAt: firstAt,
         ),
       );
     } else {
@@ -288,6 +304,8 @@ BuyerHistory parseBuyerHistory(Object? body) {
           occurredAt: at,
           expiresAt: expires is String ? DateTime.tryParse(expires) : null,
           canReveal: json['canReveal'] == true,
+          firstOpenedAt: firstAt,
+          tracksOpening: json.containsKey('firstOpenedAt'),
         ),
       );
     }

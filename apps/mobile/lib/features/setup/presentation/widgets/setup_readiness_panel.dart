@@ -11,6 +11,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
 /// Setup readiness on Invoices (WSP-3, F1 step 5, F2). Nothing when the
@@ -228,6 +229,16 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
                 ),
               ),
             ),
+        ],
+        if (manage && !readiness.onboardingFinished) ...[
+          const SizedBox(height: AppSpacing.s12),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            ),
+            onPressed: _busy ? null : () => context.push(setupWizardRoute),
+            child: const Text('Set up step by step'),
+          ),
         ],
         if (manage && readiness.canFinishOnboarding) ...[
           const SizedBox(height: AppSpacing.s12),

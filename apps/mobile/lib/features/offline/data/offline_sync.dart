@@ -4,12 +4,16 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
+import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -30,7 +34,11 @@ enum OfflineSyncFailure {
     'No confirmed answer from the server. The same draft is sent again on '
     'the next sync, and the server records it once.',
   ),
-  paused('Checking your session and workspace. Sync again when it finishes.');
+  paused('Checking your session and workspace. Sync again when it finishes.'),
+  buyerDenied(
+    'Your account can’t save new customers here, so the draft was not sent. '
+    'Edit it as a new draft and pick a saved customer.',
+  );
 
   const OfflineSyncFailure(this.message);
   final String message;
@@ -53,14 +61,15 @@ Object? _errorBody(Object? body) {
 }
 
 /// The body of `POST /offline/sync` for [draft]: its original UUID,
-/// capture instant, OFF reference and stored payload, unchanged (AC1).
+/// capture instant, OFF reference and stored payload, unchanged (AC1) apart
+/// from the phone-only keys, which are left out.
 Map<String, Object?> offlineSyncBody(OfflineDraft draft) => {
   'companyId': draft.companyId,
   'mutationId': draft.operationUuid,
   'kind': 'sales-draft',
   'createdAt': draft.createdAt,
   'offlineReference': draft.offReference,
-  'payload': jsonDecode(draft.payloadJson),
+  'payload': offlineServerPayload(jsonDecode(draft.payloadJson)),
 };
 
 /// The server's acknowledgement: the draft's server record and reference.
@@ -138,6 +147,40 @@ class OfflineSync extends _$OfflineSync {
     return const OfflineSyncState();
   }
 
+  /// The buyer typed into [draft] that still needs its customer record, or
+  /// `null`.
+  Map? _typedBuyer(OfflineDraft draft) {
+    final payload = jsonDecode(draft.payloadJson);
+    if (payload is! Map || payload['customerId'] != null) return null;
+    final buyer = payload[offlineBuyerKey];
+    return buyer is Map ? buyer : null;
+  }
+
+  /// [draft]'s payload with the customer its typed buyer is: found, or saved,
+  /// as the online save does before it sends an invoice.
+  Future<String> _withCustomer(OfflineDraft draft, Map typed) async {
+    final customers = ref.read(customersRepositoryProvider);
+    final customer =
+        await BuyerResolver(
+          load: customers.load,
+          save: (body, key) => customers.save(body, create: true, key: key),
+        ).resolve(
+          BuyerPick(
+            name: '${typed['name']}',
+            tin: '${typed['tin'] ?? ''}',
+            address: '${typed['address'] ?? ''}',
+          ),
+          scope: draft.companyId,
+          ids: (customerNo: '${typed['customerNo']}', key: '${typed['key']}'),
+        );
+    final id = int.tryParse(customer.id);
+    if (id == null) throw const MalformedCustomers();
+    return canonicalJson({
+      ...jsonDecode(draft.payloadJson) as Map,
+      'customerId': id,
+    });
+  }
+
   Future<void> run() async {
     if (state.running) return;
     final workspace = ref.read(currentWorkspaceProvider);
@@ -160,11 +203,20 @@ class OfflineSync extends _$OfflineSync {
     state = const OfflineSyncState(running: true);
     var sent = 0, synced = 0, failed = 0, unconfirmed = 0;
     try {
-      for (final draft in await store.toSync(context)) {
+      for (var draft in await store.toSync(context)) {
         if (!ref.mounted) return;
         await store.settle(context, draft.id, 'syncing');
         sent++;
+        var savingBuyer = false;
         try {
+          if (_typedBuyer(draft) case final typed?) {
+            savingBuyer = true;
+            final payload = await _withCustomer(draft, typed);
+            if (!ref.mounted) return;
+            await store.attachCustomer(context, draft.id, payload);
+            draft = draft.copyWith(payloadJson: payload);
+            savingBuyer = false;
+          }
           final ack = await repository.sync(draft);
           await store.settle(
             context,
@@ -177,8 +229,11 @@ class OfflineSync extends _$OfflineSync {
         } on DioException catch (error) {
           // No connection at all: nothing reached the server. The draft
           // waits as it was, and there is no point sending the rest now.
-          if (error.type == DioExceptionType.connectionError &&
-              error.response == null) {
+          // A customer save kept in the offline queue never reached the
+          // server either.
+          if (error.error is QueuedOffline ||
+              (error.type == DioExceptionType.connectionError &&
+                  error.response == null)) {
             await store.settle(
               context,
               draft.id,
@@ -208,6 +263,8 @@ class OfflineSync extends _$OfflineSync {
           }
           final outcome = error.error is WritesPaused
               ? (status: 'unconfirmed', failure: OfflineSyncFailure.paused)
+              : status == 403 && savingBuyer
+              ? (status: 'failed', failure: OfflineSyncFailure.buyerDenied)
               : status == 403
               ? (status: 'failed', failure: OfflineSyncFailure.denied)
               : status != null &&
@@ -230,6 +287,30 @@ class OfflineSync extends _$OfflineSync {
           } else {
             unconfirmed++;
           }
+        } on AmbiguousBuyer {
+          await store.settle(
+            context,
+            draft.id,
+            'failed',
+            lastError: ambiguousBuyerText,
+          );
+          failed++;
+        } on CustomerRefused catch (refused) {
+          await store.settle(
+            context,
+            draft.id,
+            'failed',
+            lastError: refused.message,
+          );
+          failed++;
+        } on MalformedCustomers {
+          await store.settle(
+            context,
+            draft.id,
+            'unconfirmed',
+            lastError: OfflineSyncFailure.unconfirmed.message,
+          );
+          unconfirmed++;
         } on MalformedOfflineAck {
           await store.settle(
             context,

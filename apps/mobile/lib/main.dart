@@ -16,6 +16,7 @@ import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/observability/sentry_scrub.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/services/realtime/realtime_socket.dart';
 import 'package:mobile/services/storage/install_guard.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
@@ -126,6 +127,8 @@ Future<void> _bootstrap() async {
         offlineStorageProvider.overrideWithValue(storage),
         queuedWriteStoreProvider.overrideWithValue(queuedWrites),
         dioProvider.overrideWithValue(apiClient.dio),
+        // Live updates (RON-336); off wherever this is not set.
+        realtimeConnectProvider.overrideWithValue(connectWebSocket),
         // Sign-out purges the very jar the client writes to.
         cookieJarProvider.overrideWithValue(apiClient.cookieJar),
         workspaceInterceptorProvider.overrideWithValue(

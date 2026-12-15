@@ -190,6 +190,20 @@ class WorkspaceCacheStore {
     return jsonDecode(row.payloadJson);
   }
 
+  /// Deletes [resource] of exactly [context].
+  Future<void> remove(CacheContext context, String resource) async {
+    final db = await _database(context.env, context.userId);
+    await (db.delete(db.cacheEntries)..where(
+          (t) =>
+              t.env.equals(context.env) &
+              t.userId.equals(context.userId) &
+              t.companyId.equals(context.companyId) &
+              t.branchId.equals(context.branch) &
+              t.resource.equals(resource),
+        ))
+        .go();
+  }
+
   /// Deletes [context]'s rows and PDF files.
   Future<void> purgeContext(CacheContext context) async {
     final file = await _dbFile(context.env, context.userId);

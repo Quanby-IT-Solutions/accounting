@@ -599,6 +599,8 @@ void main() {
         '/more/service-notices', // SUP-2
         '/more/offline-queue',
         '/more/offline-queue/prepare',
+        '/more/offline-queue/records', // RON-335
+        '/setup', // RON-333
         '/more/downtime-records',
         '/more/downtime-records/paper-$_paper',
         '/more/downtime-records/paper-$_paper/copy',
@@ -610,6 +612,8 @@ void main() {
         '/more/account/delete',
         // REL-7
         '/more/about',
+        '/search', // RON-332
+        '/info/home', // RON-337
       ]) {
         await visit(tester, location);
       }

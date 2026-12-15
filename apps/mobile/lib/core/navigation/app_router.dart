@@ -7,6 +7,7 @@ import 'package:mobile/features/offline/presentation/manual_invoice_history_scre
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
+import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
@@ -16,12 +17,16 @@ import 'package:mobile/features/admin/presentation/client_staff_screen.dart';
 import 'package:mobile/features/admin/presentation/client_workspaces_screen.dart';
 import 'package:mobile/features/account/presentation/screens/account_screen.dart';
 import 'package:mobile/features/security/presentation/screens/security_screen.dart';
+import 'package:mobile/features/search/data/global_search.dart';
+import 'package:mobile/features/search/presentation/global_search_screen.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/pos_terminals_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/tax_settings_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/user_management_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/taxpayer_export_screen.dart';
@@ -65,6 +70,7 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_register_s
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
+import 'package:mobile/services/api/connection_monitor.dart';
 
 part 'app_router.g.dart';
 
@@ -176,6 +182,39 @@ String? safeReturnTo(String? location) {
   return steps.contains(path) ? null : location;
 }
 
+/// The account-level screens that don't wait for a company's setup, as the
+/// web's client directory, platform reports, reviews, support tickets and
+/// service notices.
+const setupAccountPaths = [
+  supportPath,
+  serviceNoticesPath,
+  clientWorkspacesPath,
+  releaseLogPath,
+  incidentReportsPath,
+  operationsReportPath,
+  onboardingApplicationsPath,
+];
+
+/// Whether an administrator who has not finished onboarding may open
+/// [location]: the wizard, the web's `isSetupRoute` screens (its branch setup
+/// is part of the company profile), [setupAccountPaths], and account deletion,
+/// which the stores require to be reachable in the app.
+bool allowedWhileSetupUnfinished(String location) {
+  final path = Uri.tryParse(location)?.path ?? location;
+  return const [
+    setupWizardRoute,
+    '/more/company-profile',
+    '/more/branch-numbering',
+    '/more/tax-settings',
+    '/more/invoice-setup',
+    '/more/products-services',
+    '/more/customers',
+    '/more/user-management',
+    ...setupAccountPaths,
+    deleteAccountRoute,
+  ].any((allowed) => path == allowed || path.startsWith('$allowed/'));
+}
+
 String _withReturnTo(String route, String? returnTo) => returnTo == null
     ? route
     : Uri(
@@ -222,6 +261,11 @@ String _withReturnTo(String route, String? returnTo) => returnTo == null
 /// [platformOnly] is whether it is a platform administrator with no company:
 /// every route goes to [AppRoutes.platform] and its sub-screens. Otherwise
 /// those routes send the user on in the same way.
+///
+/// [setupRequired] is whether the server has answered that this administrator
+/// has not finished the company's onboarding (RON-333): every workspace screen
+/// but [allowedWhileSetupUnfinished] goes to the wizard. It is `false` while
+/// that is loading, failed or unknown offline, so nobody is held then (P11).
 String? appRedirect({
   required String location,
   required bool sessionChecked,
@@ -232,6 +276,7 @@ String? appRedirect({
   bool applicantOnboarding = false,
   bool onboardingReviewer = false,
   bool platformOnly = false,
+  bool setupRequired = false,
   String? returnTo,
 }) {
   if (location == AppRoutes.forgotPassword ||
@@ -250,7 +295,10 @@ String? appRedirect({
   final target = safeReturnTo(returnTo);
   // go_router does not redirect a redirect's result again, so a scan
   // destination (DLV-4) lands straight on its invoice's detail.
-  final landing = target == null ? AppRoutes.home : _scanDetail(target);
+  var landing = target == null ? AppRoutes.home : _scanDetail(target);
+  if (setupRequired && !allowedWhileSetupUnfinished(landing)) {
+    landing = setupWizardRoute;
+  }
   // ACC-9: an applicant or a reviewer has no workspace to land in.
   final onboardingHome = passwordChangeRequired
       ? null
@@ -342,9 +390,12 @@ String? appRedirect({
   // 7. DLV-4: a scan destination becomes its invoice's detail only here,
   //    after every sign-in and workspace rule above; the detail then asks
   //    the server (AC4).
-  if (isScanLinkPath(location)) return _scanDetail(location);
-
-  return null;
+  final destination = _scanDetail(location);
+  // 8. RON-333: an unfinished administrator stays in setup.
+  if (setupRequired && !allowedWhileSetupUnfinished(destination)) {
+    return setupWizardRoute;
+  }
+  return destination == location ? null : destination;
 }
 
 /// The invoice detail for a scan destination; any other location unchanged.
@@ -378,6 +429,17 @@ GoRouter appRouter(Ref ref) {
   ref.listen(workspaceControllerProvider, (_, _) => refreshNotifier.value++);
   ref.listen(secondFactorChallengeProvider, (_, _) => refreshNotifier.value++);
   ref.listen(passwordChangeRequiredProvider, (_, _) => refreshNotifier.value++);
+  ref.listen(setupRequiredProvider, (_, _) => refreshNotifier.value++);
+  // Offline holds nobody in setup, whatever was last answered.
+  void connectionChanged() => refreshNotifier.value++;
+  connectionMonitor.addListener(connectionChanged);
+
+  bool setupRequired() {
+    final held = ref.read(setupRequiredProvider);
+    if (held == null || connectionMonitor.value == false) return false;
+    final workspace = ref.read(currentWorkspaceProvider);
+    return workspace != null && setupKey(workspace) == held;
+  }
 
   final shellForms = ShellFormObserver();
   final router = GoRouter(
@@ -410,6 +472,7 @@ GoRouter appRouter(Ref ref) {
           applicantOnboarding: needsApplicantOnboarding(authState.value?.user),
           onboardingReviewer: isOnboardingReviewerOnly(authState.value?.user),
           platformOnly: ref.read(noCompanyProvider) != null,
+          setupRequired: setupRequired(),
           returnTo: registeredReturnTo(
             uri.queryParameters[AppRoutes.returnToParameter],
           ),
@@ -521,6 +584,11 @@ GoRouter appRouter(Ref ref) {
           child: const WorkspaceScreen(),
         ),
       ),
+      // Search (RON-332), full-screen. The results follow the page grants.
+      GoRoute(
+        path: searchRoute,
+        builder: (context, state) => const GlobalSearchScreen(),
+      ),
       // Delete my account, full-screen (ACC-5). The screen gates itself.
       GoRoute(
         path: deleteAccountRoute,
@@ -561,6 +629,11 @@ GoRouter appRouter(Ref ref) {
         path: '/credit-memos/template',
         builder: (context, state) => const CreditMemoTemplateScreen(),
       ),
+      // RON-333: the first-run setup wizard, outside the tabs.
+      GoRoute(
+        path: setupWizardRoute,
+        builder: (context, state) => const SetupWizardScreen(),
+      ),
       ShellRoute(
         observers: [shellForms],
         pageBuilder: (context, state, child) => NoTransitionPage(
@@ -600,6 +673,13 @@ GoRouter appRouter(Ref ref) {
                           path: 'prepare',
                           builder: (context, state) =>
                               const OfflinePreparationScreen(),
+                        ),
+                      // Saved records to browse offline (RON-335).
+                      if (destination.path == '/more/offline-queue')
+                        GoRoute(
+                          path: 'records',
+                          builder: (context, state) =>
+                              const SavedRecordsScreen(),
                         ),
                       // Offline draft capture (OFF-2), under Offline Queue.
                       if (destination.path == '/more/offline-queue')
@@ -712,6 +792,7 @@ GoRouter appRouter(Ref ref) {
   );
 
   ref.onDispose(() {
+    connectionMonitor.removeListener(connectionChanged);
     refreshNotifier.dispose();
     router.dispose();
   });

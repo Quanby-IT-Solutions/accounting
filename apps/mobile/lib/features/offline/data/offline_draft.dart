@@ -7,8 +7,10 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -100,26 +102,68 @@ String canonicalJson(Object? value) {
 }
 
 /// A customer the offline editor may pick: cached while online (walk-in
-/// first, then active customers).
+/// first, then active customers), with what the online form shows of a
+/// picked buyer. Kept only in the encrypted cache.
 class OfflineCustomer {
   const OfflineCustomer({
     required this.id,
     required this.name,
     required this.walkIn,
+    this.customerNo = '',
+    this.type = '',
+    this.tin = '',
+    this.address = '',
+    this.email = '',
   });
 
   final int id;
   final String name;
   final bool walkIn;
+  final String customerNo;
+  final String type;
+  final String tin;
+  final String address;
+  final String email;
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'walkIn': walkIn};
+  /// The record the online editor's buyer rules read.
+  Customer get record => Customer({
+    'id': '$id',
+    'name': name,
+    'customerNo': customerNo,
+    'type': walkIn ? 'Walk-in' : type,
+    'isProtected': walkIn ? 'Yes' : 'No',
+    'tin': tin,
+    'address': address,
+    'email': email,
+  });
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'walkIn': walkIn,
+    'customerNo': customerNo,
+    'type': type,
+    'tin': tin,
+    'address': address,
+    'email': email,
+  };
 
   static OfflineCustomer? fromJson(Object? json) {
     if (json is! Map) return null;
     final id = json['id'];
     final name = json['name'];
     if (id is! int || id <= 0 || name is! String) return null;
-    return OfflineCustomer(id: id, name: name, walkIn: json['walkIn'] == true);
+    String text(String key) => json[key] is String ? json[key] as String : '';
+    return OfflineCustomer(
+      id: id,
+      name: name,
+      walkIn: json['walkIn'] == true,
+      customerNo: text('customerNo'),
+      type: text('type'),
+      tin: text('tin'),
+      address: text('address'),
+      email: text('email'),
+    );
   }
 }
 
@@ -134,6 +178,8 @@ class OfflineItem {
     this.unit = '',
     this.unitPrice = '',
     this.taxConfigId,
+    this.statutoryClassification,
+    this.isFood = false,
   });
 
   final int id;
@@ -145,7 +191,24 @@ class OfflineItem {
   final String unitPrice;
   final int? taxConfigId;
 
+  /// The reviewed statutory classification, as the server sent it.
+  final Object? statutoryClassification;
+
+  /// A food or restaurant-meal item (the shared-bill discount).
+  final bool isFood;
+
   String get label => sku.isEmpty ? name : '$sku \u00b7 $name';
+
+  /// The record the online editor's benefit rules read.
+  CatalogItem get catalogItem => CatalogItem({
+    'id': '$id',
+    'name': name,
+    'sku': sku,
+    'unit': unit,
+    'unitPrice': unitPrice,
+    'isFood': isFood ? 'Yes' : 'No',
+    'statutoryDiscountClassification': ?statutoryClassification,
+  });
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -154,6 +217,8 @@ class OfflineItem {
     'unit': unit,
     'unitPrice': unitPrice,
     'taxConfigId': taxConfigId,
+    'statutoryDiscountClassification': statutoryClassification,
+    'isFood': isFood,
   };
 
   static OfflineItem? fromJson(Object? json) {
@@ -170,6 +235,8 @@ class OfflineItem {
       unit: text('unit'),
       unitPrice: text('unitPrice'),
       taxConfigId: tax is int ? tax : null,
+      statutoryClassification: json['statutoryDiscountClassification'],
+      isFood: json['isFood'] == true,
     );
   }
 }
@@ -185,6 +252,9 @@ class OfflineLine {
     this.itemId,
     this.unit = '',
     this.taxConfigId,
+    this.discountAmount = '',
+    this.vatInclusive = true,
+    this.excludedFromBenefit = false,
   });
 
   final String description;
@@ -194,13 +264,20 @@ class OfflineLine {
   final String unit;
   final int? taxConfigId;
 
+  /// The ordinary line discount as typed; empty for none.
+  final String discountAmount;
+  final bool vatInclusive;
+  final bool excludedFromBenefit;
+
   bool get valid {
     final qty = scaledDecimal(quantity, quantityPlaces);
     final price = scaledDecimal(unitPrice, moneyPlaces);
     return description.trim().isNotEmpty &&
         qty != null &&
         qty > BigInt.zero &&
-        price != null;
+        price != null &&
+        (discountAmount.trim().isEmpty ||
+            invoiceMoneyCents(discountAmount) != null);
   }
 }
 
@@ -224,6 +301,14 @@ enum OfflineDraftProblem {
     'Add at least one line with a description, a quantity above zero and a '
     'unit price (up to 2 decimal places).',
   ),
+  buyerName('Enter the new buyer\u2019s name.'),
+  amounts(
+    'Enter the withholding tax as an amount with up to 2 decimal places.',
+  ),
+  beneficiary(
+    'Enter the beneficiary\u2019s ID number, name and address, or choose '
+    'no statutory benefit.',
+  ),
   tooLarge(
     'This draft is larger than 128 KiB, the most the server accepts. Remove '
     'lines or shorten the text.',
@@ -240,25 +325,61 @@ enum OfflineDraftProblem {
 /// The longest notes the web's offline form takes.
 const offlineNotesMaxLength = 8000;
 
+/// Payload keys kept on the phone only and never sent: the server parses the
+/// payload strictly.
+const offlineBuyerKey = 'offlineBuyer';
+const offlineNotesKey = 'offlineNotes';
+
+/// A buyer typed offline: saved with the draft, and saved as (or matched
+/// with) a customer when it syncs, as the online save does first. The
+/// customer number and idempotency key are fixed at capture, so a resend
+/// never makes a second record.
+Map<String, Object?> offlineBuyer({
+  required String name,
+  required String tin,
+  required String address,
+  required DateTime capturedAt,
+  required String key,
+}) => {
+  'name': name.trim(),
+  'tin': tin.trim(),
+  'address': address.trim(),
+  'customerNo': 'MAN-${capturedAt.millisecondsSinceEpoch}',
+  'key': key,
+};
+
+/// [payload] as `POST /offline/sync` takes it: without the phone-only keys.
+Object? offlineServerPayload(Object? payload) => payload is! Map
+    ? payload
+    : {
+        for (final entry in payload.entries)
+          if (entry.key != offlineBuyerKey && entry.key != offlineNotesKey)
+            '${entry.key}': entry.value,
+      };
+
 /// The `offline/sync` payload of one draft (`CreateSalesInvoiceSchema`):
-/// the prepared company and branch, the picked customer, the capture's
-/// Philippine date as the preview date (the server sets the issuance day,
-/// P06), the sale type, the lines and, when entered, the document type, due
-/// date and notes (RON-313, the web's offline form).
+/// the prepared company and branch, the picked customer (none yet for a
+/// typed buyer), the capture's Philippine date as the preview date (the
+/// server sets the issuance day, P06), the sale type, the lines and, when
+/// entered, the document type, due date and notes. [extras] is the rest of
+/// the online save's body for what was entered (buyer email, terms, CWT,
+/// statutory and group discount, reference invoice), built by the online
+/// editor's own builder.
 Map<String, Object?> offlinePayload({
   required String companyId,
   required int branchId,
-  required int customerId,
+  required int? customerId,
   required DateTime capturedAt,
   required List<OfflineLine> lines,
   SaleType saleType = SaleType.cash,
   InvoiceDocumentType documentType = InvoiceDocumentType.salesInvoice,
   String dueDate = '',
   String notes = '',
+  Map<String, Object?> extras = const {},
 }) => {
   'companyId': companyId,
   'branchId': branchId,
-  'customerId': customerId,
+  'customerId': ?customerId,
   'transactionDate': BusinessDate.todayInManila(capturedAt).toIso(),
   'salesType': saleType.wire,
   if (documentType != InvoiceDocumentType.salesInvoice)
@@ -272,8 +393,12 @@ Map<String, Object?> offlinePayload({
           'productServiceId': line.itemId,
           'unit': line.unit,
           'discountAmount': '0',
-          if (line.taxConfigId != null) 'taxConfigId': line.taxConfigId,
-        },
+        } else if (line.unit.isNotEmpty)
+          'unit': line.unit,
+        if (line.discountAmount.trim().isNotEmpty)
+          'discountAmount': line.discountAmount.trim(),
+        if (line.taxConfigId != null) 'taxConfigId': line.taxConfigId,
+        if (line.excludedFromBenefit) 'excludeFromStatutoryBenefit': true,
         'description': line.description.trim(),
         'quantity': unscaled(
           scaledDecimal(line.quantity, quantityPlaces)!,
@@ -284,9 +409,10 @@ Map<String, Object?> offlinePayload({
           scaledDecimal(line.unitPrice, moneyPlaces)!,
           moneyPlaces,
         ),
-        'vatInclusive': true,
+        'vatInclusive': line.vatInclusive,
       },
   ],
+  ...extras,
 };
 
 /// The device capture instant of [draft], in UTC with its milliseconds.
@@ -388,6 +514,22 @@ class OfflineDraftStore {
         .get();
   }
 
+  /// Adds the customer a typed buyer became to [id]'s payload, before its
+  /// first send. Only a payload with a typed buyer and no customer changes.
+  Future<void> attachCustomer(
+    CacheContext context,
+    int id,
+    String payloadJson,
+  ) async {
+    final db = await _database(context);
+    await (db.update(db.offlineDrafts)..where((t) => t.id.equals(id))).write(
+      OfflineDraftsCompanion(
+        payloadJson: Value(payloadJson),
+        payloadHash: Value(OperationRecordStore.hashOf(payloadJson)),
+      ),
+    );
+  }
+
   /// Sets [id]'s outcome. The UUID, reference and payload never change.
   Future<void> settle(
     CacheContext context,
@@ -456,7 +598,16 @@ List<OfflineCustomer> offlineCustomersOf(List<Customer> all) => [
     // As the web's offline form: never a blocked customer.
     if (int.tryParse(customer.id) case final id?
         when id > 0 && customer.arStatus.toLowerCase() != 'blocked')
-      OfflineCustomer(id: id, name: customer.name, walkIn: isWalkIn(customer)),
+      OfflineCustomer(
+        id: id,
+        name: customer.name,
+        walkIn: isWalkIn(customer),
+        customerNo: customer.customerNo,
+        type: customer.type,
+        tin: customer.text('tin'),
+        address: customer.text('address'),
+        email: customer.text('email'),
+      ),
 ];
 
 /// The cached customers of the current workspace, or an empty list.
@@ -494,6 +645,9 @@ List<OfflineItem> offlineItemsOf(Catalog catalog, List<TaxOption> taxes) => [
           unit: item.unit,
           unitPrice: item.unitPrice,
           taxConfigId: int.tryParse(defaultTaxFor(item, taxes) ?? ''),
+          statutoryClassification:
+              item.record['statutoryDiscountClassification'],
+          isFood: isFoodItem(item),
         ),
 ];
 
@@ -512,6 +666,62 @@ Future<List<OfflineItem>> offlineItems(Ref ref) async {
     return const [];
   }
 }
+
+/// The cache resource holding the tax treatments an offline line may pick.
+const offlineTaxesResource = 'offline.taxes';
+
+/// The treatments saved while online, and the seller's VAT registration.
+class OfflineTaxes {
+  const OfflineTaxes({this.sellerType = '', this.options = const []});
+
+  final String sellerType;
+  final List<TaxOption> options;
+
+  Map<String, Object?> toJson() => {
+    'sellerType': sellerType,
+    'taxOptions': [
+      for (final tax in options)
+        {
+          'id': tax.id,
+          'code': tax.code,
+          'name': tax.name,
+          'taxType': tax.taxType,
+          'rate': tax.rate,
+          'isDefault': tax.isDefault,
+        },
+    ],
+  };
+
+  static OfflineTaxes fromJson(Object? json) {
+    if (json is! Map || json['taxOptions'] is! List) {
+      return const OfflineTaxes();
+    }
+    return OfflineTaxes(
+      sellerType: json['sellerType'] is String
+          ? json['sellerType'] as String
+          : '',
+      options: parseTaxOptions(json),
+    );
+  }
+}
+
+/// The saved treatments of the current workspace. Hand-written, so no
+/// generated file changes.
+final offlineTaxesProvider = FutureProvider.autoDispose<OfflineTaxes>((
+  ref,
+) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  if (workspace == null) return const OfflineTaxes();
+  try {
+    return OfflineTaxes.fromJson(
+      await ref
+          .read(workspaceCacheStoreProvider)
+          .read(CacheContext.of(workspace), offlineTaxesResource),
+    );
+  } catch (_) {
+    return const OfflineTaxes();
+  }
+});
 
 /// The cache resource holding the branches an "All branches" capture offers.
 const offlineBranchesResource = 'offline.branches';

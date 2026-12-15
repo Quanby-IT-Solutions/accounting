@@ -15,6 +15,7 @@ class PublicInfoRoutes {
   PublicInfoRoutes._();
 
   static const hub = '/info';
+  static const home = '/info/home';
   static const howItWorks = '/info/how-it-works';
   static const pricing = '/info/pricing';
   static const requirements = '/info/requirements';

@@ -60,6 +60,10 @@ const _replaces = {'setup.saveCompany', 'setup.saveTemplate', 'invoice.update'};
 /// Set on a resend, so it is never queued a second time.
 const queuedReplayExtra = 'queuedReplay';
 
+/// Set on a read that must come from the server, never from a kept answer
+/// (saved copies, RON-335).
+const noKeptAnswerExtra = 'noKeptAnswer';
+
 bool _hasPassword(Object? body) {
   if (body is Map) {
     return body.entries.any(
@@ -267,7 +271,9 @@ class OfflineReadInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final kept = _of(err.requestOptions);
-    if (kept != null && noServerAnswer(err)) {
+    if (kept != null &&
+        err.requestOptions.extra[noKeptAnswerExtra] != true &&
+        noServerAnswer(err)) {
       Object? data;
       try {
         data = await cache.read(kept.$1, kept.$2);

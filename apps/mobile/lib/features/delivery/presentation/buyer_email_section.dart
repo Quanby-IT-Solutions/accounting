@@ -534,23 +534,7 @@ class BuyerEmailSection extends ConsumerWidget {
                       style: AppTypography.helper(theme),
                     ),
                   )
-                : GroupedListCard(
-                    dividerIndent:
-                        AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
-                    children: [
-                      for (final attempt in attempts)
-                        _hasContent(attempt)
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _AttemptTile(attempt: attempt),
-                                  _EmailContent(event: attempt.latest),
-                                ],
-                              )
-                            : _AttemptTile(attempt: attempt),
-                    ],
-                  );
+                : EmailAttemptList(attempts: attempts);
             if (history.accesses.isEmpty) return emails;
             // DLV-5: when the buyer opened the invoice, by link, QR or the
             // emailed link, as the web's delivery history lists it.
@@ -568,6 +552,32 @@ class BuyerEmailSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// The email attempts as one hairline group, newest first, each with what
+/// was sent when recorded. Also the register's Email history (RON-331).
+class EmailAttemptList extends StatelessWidget {
+  const EmailAttemptList({super.key, required this.attempts});
+
+  final List<DeliveryAttempt> attempts;
+
+  @override
+  Widget build(BuildContext context) => GroupedListCard(
+    dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+    children: [
+      for (final attempt in attempts)
+        _hasContent(attempt)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _AttemptTile(attempt: attempt),
+                  _EmailContent(event: attempt.latest),
+                ],
+              )
+            : _AttemptTile(attempt: attempt),
+    ],
+  );
 }
 
 /// RON-315: the web shows the content of an accepted SMTP email, and the

@@ -20,7 +20,17 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
+import 'package:mobile/features/invoices/data/invoice_benefit.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
+import 'package:mobile/features/invoices/data/invoice_withholding.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
 import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
@@ -29,12 +39,14 @@ import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
+import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/data/workspace_repository.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -184,6 +196,23 @@ Future<void> _refreshOfflineItems(
     expiresAt: expiresAt,
   );
   ref.invalidate(offlineItemsProvider);
+  // The treatments a line may pick, with the seller's VAT registration,
+  // which limits them (INV-9).
+  final seller = await ref
+      .read(invoiceEditorRepositoryProvider)
+      .sellerTemplate(context.companyId);
+  await ref
+      .read(workspaceCacheStoreProvider)
+      .write(
+        context,
+        offlineTaxesResource,
+        OfflineTaxes(
+          sellerType: seller.sellerVatRegistrationType,
+          options: taxes,
+        ).toJson(),
+        expiresAt: expiresAt,
+      );
+  ref.invalidate(offlineTaxesProvider);
 }
 
 /// RON-316: the web's "Download unsynced drafts": a JSON file of what waits on
@@ -590,6 +619,18 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
               label: const Text('Download unsynced drafts'),
             ),
           ),
+        // RON-335: the web's saved workspace.
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.controlSmall),
+            ),
+            onPressed: () => context.push(savedRecordsPath),
+            icon: const Icon(Icons.folder_open_outlined),
+            label: const Text('Saved records'),
+          ),
+        ),
         // What the list is, under it (UIUX-P5 rule 1).
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -656,12 +697,16 @@ class OfflineDraftTile extends ConsumerWidget {
         ? (payload['lineItems'] as List).length
         : 0;
     final customerId = payload is Map ? payload['customerId'] : null;
-    final customer = ref
-        .watch(offlineCustomersProvider)
-        .value
-        ?.where((c) => c.id == customerId)
-        .firstOrNull
-        ?.name;
+    // A buyer typed offline is named from the draft itself.
+    final typed = payload is Map ? payload[offlineBuyerKey] : null;
+    final customer = typed is Map
+        ? '${typed['name']}'
+        : ref
+              .watch(offlineCustomersProvider)
+              .value
+              ?.where((c) => c.id == customerId)
+              .firstOrNull
+              ?.name;
     final captured = formatManilaInstant(draft.capturedAt);
     // All branches lists every branch's drafts, each naming its own.
     final workspace = ref.watch(currentWorkspaceProvider);
@@ -921,33 +966,84 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
   ConsumerState<OfflineDraftScreen> createState() => _OfflineDraftScreenState();
 }
 
+/// The dropdown value of a buyer typed here rather than picked.
+const _newBuyer = -1;
+
+/// The words of the dropdown's typed buyer.
+const newBuyerText = 'New buyer (type the name)';
+
+/// What this form cannot work out, said once under it.
+const offlineTotalsText =
+    'VAT, statutory discounts and totals are calculated when synced. Payments '
+    'and collections are recorded online only.';
+
 class _LineFields {
   final description = TextEditingController();
   final quantity = TextEditingController(text: '1');
   final unitPrice = TextEditingController();
+  final discount = TextEditingController();
+
+  /// A catalog line's printed description; blank keeps the item's name.
+  final printed = TextEditingController();
 
   /// The picked catalog item, or `null` for a typed line.
   OfflineItem? item;
+  String unit = '';
+  int? taxConfigId;
+  bool vatInclusive = true;
+  bool excluded = false;
+
+  String get label {
+    final picked = item;
+    if (picked == null) return description.text;
+    return printed.text.trim().isEmpty ? picked.name : printed.text;
+  }
 
   OfflineLine get line => OfflineLine(
-    description: item?.name ?? description.text,
+    description: label,
     quantity: quantity.text,
     unitPrice: unitPrice.text,
     itemId: item?.id,
-    unit: item?.unit ?? '',
-    taxConfigId: item?.taxConfigId,
+    unit: unit,
+    taxConfigId: taxConfigId,
+    discountAmount: discount.text,
+    vatInclusive: vatInclusive,
+    excludedFromBenefit: excluded,
   );
+
+  /// This line as the online editor holds it, with [saved] as its catalog
+  /// record (which says whether it is food and what benefit it may get).
+  LinePick pickOf(OfflineItem? saved) {
+    final picked = saved ?? item;
+    return LinePick(
+      picked?.catalogItem ??
+          LinePick.freeText(description: description.text).item,
+      quantity: quantity.text,
+      unitPrice: unitPrice.text,
+      taxConfigId: taxConfigId?.toString(),
+      discountAmount: discount.text,
+      vatInclusive: vatInclusive,
+      carry: {if (excluded) 'excludeFromStatutoryBenefit': true},
+      description: label,
+      unit: unit,
+    );
+  }
 
   /// Picks [picked] with its saved price, or goes back to a typed line.
   void pick(OfflineItem? picked) {
     item = picked;
     unitPrice.text = picked?.unitPrice ?? '';
+    unit = picked?.unit ?? '';
+    taxConfigId = picked?.taxConfigId;
+    printed.clear();
   }
 
   void dispose() {
     description.dispose();
     quantity.dispose();
     unitPrice.dispose();
+    discount.dispose();
+    printed.dispose();
   }
 }
 
@@ -963,52 +1059,221 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   /// if the connection returns while typing.
   bool _startedOffline = false;
   final _notes = TextEditingController();
-  SaleType _saleType = SaleType.cash;
-  InvoiceDocumentType _documentType = InvoiceDocumentType.salesInvoice;
-  String _dueDate = '';
+  final _terms = TextEditingController();
+  final _withholding = TextEditingController();
+
+  /// Holds what the online editor's sections and body builder read: the
+  /// buyer, benefit, group discount, reference and the rest. It never asks
+  /// the server.
+  late final InvoiceDraftController _draft = InvoiceDraftController(
+    send: (_) async => throw StateError('Offline drafts are not previewed.'),
+    workspace: ref.read(currentWorkspaceProvider),
+    previews: false,
+  );
+
+  SaleType get _saleType => _draft.saleType;
+  InvoiceDocumentType get _documentType => _draft.documentType;
+  String get _dueDate => _draft.dueDate;
 
   @override
   void initState() {
     super.initState();
-    final payload = widget.prefill == null ? null : jsonDecode(widget.prefill!);
-    if (payload is Map) {
+    final decoded = widget.prefill == null ? null : jsonDecode(widget.prefill!);
+    final payload = decoded is Map ? decoded : null;
+    if (payload != null) {
       final customer = payload['customerId'];
-      if (customer is int) _customerId = _initialCustomer = customer;
+      if (customer is int) _customerId = customer;
+      if (payload[offlineBuyerKey] case final Map typed) {
+        _customerId = _newBuyer;
+        _draft.setBuyer(
+          BuyerPick(
+            name: '${typed['name'] ?? ''}',
+            tin: '${typed['tin'] ?? ''}',
+            address: '${typed['address'] ?? ''}',
+          ),
+        );
+      }
+      _initialCustomer = _customerId;
       final branch = payload['branchId'];
       if (branch is int) _branchId = _initialBranch = branch;
-      _documentType = InvoiceDocumentType.fromWire(payload['documentType']);
-      if (payload['salesType'] == SaleType.charge.wire) {
-        _saleType = SaleType.charge;
-      }
-      _dueDate = '${payload['dueDate'] ?? ''}';
-      _notes.text = '${payload['notes'] ?? ''}';
-      for (final line in payload['lineItems'] as List? ?? const []) {
-        if (line is! Map) continue;
-        final fields = _LineFields();
-        fields.description.text = '${line['description'] ?? ''}';
-        fields.quantity.text = '${line['quantity'] ?? ''}';
-        fields.unitPrice.text = '${line['unitPrice'] ?? ''}';
-        // What the failed draft held, even if the item is no longer saved.
-        if (line['productServiceId'] case final int id) {
-          fields.item = OfflineItem(
-            id: id,
-            name: fields.description.text,
-            unit: '${line['unit'] ?? ''}',
-            unitPrice: fields.unitPrice.text,
-            taxConfigId: line['taxConfigId'] is int
-                ? line['taxConfigId'] as int
-                : null,
-          );
-        }
-        _lines.add(fields);
-      }
+      _prefillLines(payload);
+      _prefillDetails(payload);
     }
     if (_lines.isEmpty) _lines.add(_LineFields());
+    // The saved buyer and items arrive after the form opens.
+    ref.listenManual(
+      offlineCustomersProvider,
+      (_, _) => _syncBuyer(),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      offlineItemsProvider,
+      (_, _) => _syncLines(),
+      fireImmediately: true,
+    );
+    // The benefit and group discount are set once the lines are in.
+    if (payload != null) _prefillBenefits(payload);
+    _draft.addListener(_onDraft);
     _initialDetails =
         _documentType != InvoiceDocumentType.salesInvoice ||
         _saleType != SaleType.cash ||
         _dueDate.isNotEmpty;
     _initial = _entered;
+  }
+
+  void _onDraft() {
+    if (mounted) setState(() {});
+  }
+
+  void _prefillLines(Map payload) {
+    final group = payload['groupBeneficiaries'] != null;
+    for (final line in payload['lineItems'] as List? ?? const []) {
+      if (line is! Map) continue;
+      final fields = _LineFields();
+      String text(String key) => '${line[key] ?? ''}';
+      fields.description.text = text('description');
+      fields.quantity.text = text('quantity');
+      fields.unitPrice.text = text('unitPrice');
+      final discount = text('discountAmount');
+      // A catalog line with no discount was stored as "0".
+      if (discount != '0') fields.discount.text = discount;
+      fields.unit = text('unit');
+      final tax = line['taxConfigId'];
+      if (tax is int) fields.taxConfigId = tax;
+      fields.vatInclusive = line['vatInclusive'] != false;
+      fields.excluded = line['excludeFromStatutoryBenefit'] == true;
+      // What the failed draft held, even if the item is no longer saved.
+      if (line['productServiceId'] case final int id) {
+        fields.item = OfflineItem(
+          id: id,
+          name: fields.description.text,
+          unit: fields.unit,
+          unitPrice: fields.unitPrice.text,
+          taxConfigId: fields.taxConfigId,
+          // A group discount is only kept on food lines.
+          isFood: group,
+        );
+        fields.printed.text = fields.description.text;
+      }
+      _lines.add(fields);
+    }
+  }
+
+  /// The entries outside the buyer and lines, as the draft stored them.
+  void _prefillDetails(Map payload) {
+    String text(String key) => '${payload[key] ?? ''}';
+    _draft.setDocumentType(
+      InvoiceDocumentType.fromWire(payload['documentType']),
+    );
+    if (payload['salesType'] == SaleType.charge.wire) {
+      _draft.setSaleType(SaleType.charge);
+    }
+    _draft.setDueDate(text('dueDate'));
+    _terms.text = text('terms');
+    _draft.setTerms(_terms.text);
+    _notes.text = '${payload[offlineNotesKey] ?? payload['notes'] ?? ''}';
+    _draft.setNotes(_notes.text);
+    _withholding.text = text('withholdingTax');
+    _draft.setWithholdingTax(_withholding.text);
+    _draft.setBuyerEmail(text('buyerEmail'));
+    _draft.setSendToBuyerOnPost(payload['sendToBuyerOnPost'] == true);
+    _draft.setReferenceInvoiceNo(text('referenceInvoiceNo'));
+    _draft.setOwnBilling(payload['ownBilling'] == true);
+  }
+
+  /// The statutory benefit and shared-bill discount of the stored draft.
+  /// The verification ticks are not copied: they are given again for the
+  /// new capture.
+  void _prefillBenefits(Map payload) {
+    final type = payload['beneficiaryIdType'];
+    if (type is String) {
+      _draft.setBeneficiaryType(type);
+      _draft.setBeneficiaryIdNo('${payload['beneficiaryIdNo'] ?? ''}');
+      _draft.setBeneficiaryName('${payload['discountBeneficiaryName'] ?? ''}');
+      _draft.setBeneficiaryAddress(
+        '${payload['discountBeneficiaryAddress'] ?? ''}',
+      );
+      final verification = payload['statutoryBenefitVerification'];
+      if (verification is Map) {
+        for (final key in const [
+          BenefitKey.evidenceReference,
+          BenefitKey.bnpcRemainingWeekly,
+          BenefitKey.lpgLastPurchase,
+          BenefitKey.keroseneRemaining,
+          BenefitKey.soloIncome,
+          BenefitKey.soloChildBirth,
+        ]) {
+          Object? value = verification;
+          for (final part in key.split('.')) {
+            value = value is Map ? value[part] : null;
+          }
+          if (value is String) _draft.setBenefitText(key, value);
+        }
+        _draft.askReverification();
+      }
+    }
+    final rows = payload['groupBeneficiaries'];
+    if (rows is List) {
+      String text(Object? value) => value == null ? '' : '$value';
+      _draft.setGroupHeadCount(text(payload['groupHeadCount']));
+      _draft.setGroupMode(
+        GroupDiscountMode.fromWire(payload['groupDiscountMode']),
+      );
+      for (final row in rows) {
+        if (row is! Map) continue;
+        _draft.addGroupBeneficiary();
+        _draft.setGroupBeneficiary(
+          _draft.groupDiscount.rows.length - 1,
+          GroupBeneficiaryRow(
+            classification: text(row['classification']),
+            name: text(row['name']),
+            idNo: text(row['idNo']),
+            signature: text(row['signature']),
+            exclusiveShare: text(row['exclusiveShare']),
+          ),
+        );
+      }
+    }
+  }
+
+  /// Gives the controller the lines as typed, each with its saved item.
+  void _syncLines() {
+    final saved = ref.read(offlineItemsProvider).value ?? const <OfflineItem>[];
+    _draft.setOfflineLines([
+      for (final fields in _lines)
+        fields.pickOf(
+          saved.where((item) => item.id == fields.item?.id).firstOrNull,
+        ),
+    ]);
+  }
+
+  /// Gives the controller the buyer the dropdown shows: the picked customer
+  /// (the first one until another is picked). A typed buyer is set by its
+  /// own fields.
+  void _syncBuyer() {
+    if (_customerId == _newBuyer) return;
+    final customers = ref.read(offlineCustomersProvider).value ?? const [];
+    if (customers.isEmpty && _customerId == null) return;
+    final id = _customerId ?? customers.first.id;
+    final customer = customers.where((c) => c.id == id).firstOrNull;
+    final current = _draft.buyer.customer;
+    if (current?.id == '$id' && current?.name == (customer?.name ?? '')) return;
+    _draft.setBuyer(
+      BuyerPick(
+        name: customer?.name ?? '',
+        // Not saved any more: the ID stays, with nothing to say about it.
+        customer: customer?.record ?? Customer({'id': '$id'}),
+      ),
+    );
+  }
+
+  void _chooseCustomer(int? id) {
+    setState(() => _customerId = id);
+    if (id == _newBuyer) {
+      _draft.setBuyer(BuyerPick.empty);
+    } else {
+      _syncBuyer();
+    }
   }
 
   /// What was on the form when it opened, to know whether leaving loses
@@ -1018,14 +1283,40 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   int? _initialCustomer;
   final _scroll = ScrollController();
 
-  String get _entered => jsonEncode([
-    for (final l in _lines)
-      [l.item?.id, l.description.text, l.quantity.text, l.unitPrice.text],
-    _documentType.wire,
-    _saleType.wire,
-    _dueDate,
-    _notes.text,
-  ]);
+  String get _entered {
+    final benefit = _draft.benefit;
+    return jsonEncode([
+      for (final l in _lines)
+        [
+          l.item?.id,
+          l.description.text,
+          l.printed.text,
+          l.quantity.text,
+          l.unitPrice.text,
+          l.discount.text,
+          l.unit,
+          l.taxConfigId,
+          l.vatInclusive,
+          l.excluded,
+        ],
+      _documentType.wire,
+      _saleType.wire,
+      _dueDate,
+      _draft.terms,
+      _notes.text,
+      _draft.withholdingTax,
+      if (_customerId == _newBuyer)
+        [_draft.buyer.name, _draft.buyer.tin, _draft.buyer.address],
+      _draft.buyerEmail,
+      _draft.sendToBuyerOnPost,
+      _draft.referenceInvoiceNo,
+      _draft.ownBilling,
+      [benefit.type, benefit.idNo, benefit.name, benefit.address],
+      benefit.texts,
+      benefit.flags,
+      _draft.groupDiscount.key,
+    ]);
+  }
 
   Future<void> _pickType() async {
     final picked = await showDocumentTypeSheet(
@@ -1033,7 +1324,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       allowed: InvoiceDocumentType.values,
       current: _documentType,
     );
-    if (picked != null && mounted) setState(() => _documentType = picked);
+    if (picked != null && mounted) _draft.setDocumentType(picked);
   }
 
   Future<void> _pickDueDate() async {
@@ -1050,7 +1341,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       helpText: 'Due date',
     );
     if (picked != null && mounted) {
-      setState(() => _dueDate = previewRequestDate(picked));
+      _draft.setDueDate(previewRequestDate(picked));
     }
   }
 
@@ -1060,10 +1351,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           _customerId != _initialCustomer ||
           _branchId != _initialBranch);
 
-  void _refuse(OfflineDraftProblem problem) {
+  void _refuse(OfflineDraftProblem problem, [String? message]) {
     setState(() {
       _saving = false;
-      _problem = problem;
+      _problem = message ?? problem.message;
     });
     // The banner is at the top of the form.
     if (_scroll.hasClients) {
@@ -1075,7 +1366,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     }
   }
 
-  OfflineDraftProblem? _problem;
+  String? _problem;
   bool _saving = false;
   OfflineDraft? _saved;
 
@@ -1085,6 +1376,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       line.dispose();
     }
     _notes.dispose();
+    _terms.dispose();
+    _withholding.dispose();
+    _draft
+      ..removeListener(_onDraft)
+      ..dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -1122,14 +1418,40 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _refuse(OfflineDraftProblem.branch);
       return;
     }
-    if (customers.isEmpty) {
+    final typed = _customerId == _newBuyer;
+    if (!typed && customers.isEmpty) {
       _refuse(OfflineDraftProblem.noCustomers);
       return;
     }
-    final customer = _customerId ?? customers.first.id;
+    if (typed && _draft.buyer.name.trim().isEmpty) {
+      _refuse(OfflineDraftProblem.buyerName);
+      return;
+    }
+    final customer = typed ? null : _customerId ?? customers.first.id;
+    _syncBuyer();
+    _syncLines();
     final lines = [for (final l in _lines) l.line];
     if (lines.any((l) => !l.valid)) {
       _refuse(OfflineDraftProblem.lines);
+      return;
+    }
+    final withholding = _draft.withholdingTax.trim();
+    if (withholding.isNotEmpty && invoiceMoneyCents(withholding) == null) {
+      _refuse(OfflineDraftProblem.amounts);
+      return;
+    }
+    final benefit = _draft.benefit;
+    if (benefit.selected &&
+        [
+          benefit.idNo,
+          benefit.name,
+          benefit.address,
+        ].any((value) => value.trim().isEmpty)) {
+      _refuse(OfflineDraftProblem.beneficiary);
+      return;
+    }
+    if (_draft.groupSaveBlock case final block?) {
+      _refuse(OfflineDraftProblem.beneficiary, block);
       return;
     }
     setState(() {
@@ -1154,16 +1476,46 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       final capturedAt = DateTime.now().toUtc();
       final createdAt = canonicalInstant(capturedAt);
       final uuid = newOperationUuid();
+      // The rest of the body as the online save builds it.
+      final extras = _draft.offlineBody(workspace.companyId, branchId);
+      final notes = '${extras['notes'] ?? ''}';
+      for (final key in const [
+        'companyId',
+        'branchId',
+        'customerId',
+        'transactionDate',
+        'documentType',
+        'salesType',
+        'dueDate',
+        'notes',
+        'lineItems',
+      ]) {
+        extras.remove(key);
+      }
+      final saleType = _draft.effectiveSaleType;
       final payload = offlinePayload(
         companyId: workspace.companyId,
         branchId: branchId,
         customerId: customer,
         capturedAt: capturedAt,
         lines: lines,
-        saleType: _saleType,
+        saleType: saleType,
         documentType: _documentType,
-        dueDate: _dueDate,
-        notes: _notes.text,
+        dueDate: saleType == SaleType.charge ? _dueDate : '',
+        notes: notes,
+        extras: {
+          ...extras,
+          if (typed)
+            offlineBuyerKey: offlineBuyer(
+              name: _draft.buyer.name,
+              tin: _draft.buyer.tin,
+              address: _draft.buyer.address,
+              capturedAt: capturedAt,
+              key: newIdempotencyKey(),
+            ),
+          // The notes as typed, without the lines added for the buyer.
+          if (notes != _notes.text.trim()) offlineNotesKey: _notes.text,
+        },
       );
       final json = canonicalJson(payload);
       if (utf8.encode(json).length > maxPayloadBytes) {
@@ -1205,6 +1557,9 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final lease = ref.watch(offlineLeaseProvider);
     final customers = ref.watch(offlineCustomersProvider).value ?? const [];
     final items = ref.watch(offlineItemsProvider).value ?? const [];
+    final taxes = ref.watch(offlineTaxesProvider).value ?? const OfflineTaxes();
+    final allowedTaxes = allowedTaxOptions(taxes.options, taxes.sellerType);
+    final nonVat = taxes.sellerType == 'non_vat';
     final saved = _saved;
     if (saved != null) {
       return ListView(
@@ -1291,8 +1646,38 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       );
     }
     final selected = _customerId ?? customers.firstOrNull?.id;
+    final typedBuyer = selected == _newBuyer;
+    final buyer = _draft.buyer;
     final problem = _problem;
-    void edited(String _) => setState(() {});
+    void edited(String _) => setState(_syncLines);
+    Widget section(
+      String title,
+      String? subtitle,
+      List<Widget> children, {
+      bool open = false,
+    }) => Padding(
+      // Keyed: a section that appears must not take another's open state.
+      key: ValueKey('offline-section-$title'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          initiallyExpanded: open,
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          childrenPadding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            AppSpacing.s8,
+            AppSpacing.s16,
+            AppSpacing.s16,
+          ),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
     const amount = TextInputType.numberWithOptions(decimal: true);
     // One line: its number, what was sold, then quantity and price side by
     // side, as a flat row of the Lines group.
@@ -1336,6 +1721,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                 fields.pick(
                   items.where((item) => '${item.id}' == value).firstOrNull,
                 );
+                _syncLines();
               }),
             ),
             const SizedBox(height: AppSpacing.s12),
@@ -1375,12 +1761,133 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
               ),
             ],
           ),
+          ExpansionTile(
+            key: ObjectKey(fields),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: AppSpacing.s8),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            title: Text('Unit, discount and tax, line ${index + 1}'),
+            children: [
+              if (fields.item != null) ...[
+                TextField(
+                  controller: fields.printed,
+                  onChanged: edited,
+                  decoration: InputDecoration(
+                    labelText: 'Printed description, line ${index + 1}',
+                    hintText: fields.item?.name,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s12),
+              ],
+              DropdownButtonFormField<String>(
+                key: ValueKey('offline-unit-$index-${fields.unit}'),
+                isExpanded: true,
+                initialValue: fields.unit,
+                decoration: InputDecoration(
+                  labelText: 'Unit, line ${index + 1}',
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('No unit')),
+                  for (final unit in {
+                    ...invoiceUnitOptions,
+                    if (fields.unit.isNotEmpty) fields.unit,
+                  })
+                    DropdownMenuItem(value: unit, child: Text(unit)),
+                ],
+                onChanged: (unit) => setState(() {
+                  fields.unit = unit ?? '';
+                  _syncLines();
+                }),
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              TextField(
+                controller: fields.discount,
+                onChanged: edited,
+                keyboardType: amount,
+                decoration: InputDecoration(
+                  labelText: 'Discount, line ${index + 1}',
+                  helperText:
+                      'An ordinary discount on this line, not a statutory '
+                      'benefit.',
+                  helperMaxLines: 4,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              if (allowedTaxes.isEmpty && fields.taxConfigId == null)
+                Text(
+                  'Tax treatments are saved on this phone while online. Until '
+                  'then the item\u2019s tax setting is used.',
+                  style: AppTypography.helper(theme),
+                )
+              else
+                DropdownButtonFormField<int?>(
+                  key: ValueKey('offline-tax-$index-${fields.taxConfigId}'),
+                  isExpanded: true,
+                  initialValue: fields.taxConfigId,
+                  decoration: InputDecoration(
+                    labelText: 'Tax treatment, line ${index + 1}',
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text(itemTaxSettingLabel),
+                    ),
+                    for (final tax in allowedTaxes)
+                      if (int.tryParse(tax.id) case final id?)
+                        DropdownMenuItem<int?>(
+                          value: id,
+                          child: Text(
+                            taxOptionLabel(tax, nonVatSeller: nonVat),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    // A stored treatment that is no longer saved stays.
+                    if (fields.taxConfigId case final stored?
+                        when !allowedTaxes.any((t) => t.id == '$stored'))
+                      DropdownMenuItem<int?>(
+                        value: stored,
+                        child: const Text('Saved tax treatment'),
+                      ),
+                  ],
+                  onChanged: (id) => setState(() {
+                    fields.taxConfigId = id;
+                    _syncLines();
+                  }),
+                ),
+              if (!nonVat)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Price includes VAT'),
+                  value: fields.vatInclusive,
+                  onChanged: (value) => setState(() {
+                    fields.vatInclusive = value;
+                    _syncLines();
+                  }),
+                ),
+              if (_draft.benefit.selected)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: fields.excluded,
+                  onChanged: (value) => setState(() {
+                    fields.excluded = value == true;
+                    _syncLines();
+                  }),
+                  title: const Text(
+                    'Exclude whole line from statutory benefits (companion or '
+                    'other use)',
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
     final sections = <Widget>[
       if (problem != null) ...[
-        FormErrorBanner(message: problem.message),
+        FormErrorBanner(message: problem),
         const SizedBox(height: AppSpacing.s16),
       ],
       ShellHeading(
@@ -1423,10 +1930,22 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         const SizedBox(height: AppSpacing.s16),
       ],
       const OfflineSectionTitle('Customer'),
-      if (customers.isEmpty)
-        OfflineNote(OfflineDraftProblem.noCustomers.message)
-      else
+      if (customers.isEmpty && !typedBuyer) ...[
+        OfflineNote(OfflineDraftProblem.noCustomers.message),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.controlSmall),
+            ),
+            onPressed: () => _chooseCustomer(_newBuyer),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: const Text(newBuyerText),
+          ),
+        ),
+      ] else
         DropdownButtonFormField<int>(
+          key: ValueKey('offline-customer-${customers.length}'),
           isExpanded: true,
           initialValue: selected,
           decoration: const InputDecoration(labelText: 'Customer'),
@@ -1436,10 +1955,91 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                 value: c.id,
                 child: Text(c.walkIn ? '${c.name} (walk-in)' : c.name),
               ),
+            if (selected != null &&
+                selected != _newBuyer &&
+                !customers.any((c) => c.id == selected))
+              DropdownMenuItem(
+                value: selected,
+                child: Text('Saved customer #$selected'),
+              ),
+            const DropdownMenuItem(
+              value: _newBuyer,
+              child: Text(newBuyerText, overflow: TextOverflow.ellipsis),
+            ),
           ],
-          onChanged: (id) => setState(() => _customerId = id),
+          onChanged: _chooseCustomer,
         ),
-      const SizedBox(height: AppSpacing.s16),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (typedBuyer) ...[
+            const SizedBox(height: AppSpacing.s12),
+            SyncedTextField(
+              key: const ValueKey('offline-buyer-name'),
+              value: buyer.name,
+              onChanged: (v) => _draft.setBuyer(_draft.buyer.typed(v)),
+              decoration: const InputDecoration(labelText: 'Buyer name'),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+            SyncedTextField(
+              key: const ValueKey('offline-buyer-tin'),
+              value: buyer.tin,
+              onChanged: (v) => _draft.setBuyer(_draft.buyer.withTin(v)),
+              decoration: const InputDecoration(
+                labelText: 'TIN (optional)',
+                hintText: '000-000-000-000',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+            SyncedTextField(
+              key: const ValueKey('offline-buyer-address'),
+              value: buyer.address,
+              onChanged: (v) => _draft.setBuyer(_draft.buyer.withAddress(v)),
+              decoration: const InputDecoration(
+                labelText: 'Business address (optional)',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            Text(
+              'A new name is saved as a customer when the draft syncs.',
+              style: AppTypography.helper(theme),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      section(
+        'Buyer email',
+        null,
+        [
+          SyncedTextField(
+            key: const ValueKey('offline-buyer-email'),
+            value: _draft.buyerEmail,
+            onChanged: _draft.setBuyerEmail,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              labelText: 'Buyer email (optional)',
+              hintText: buyer.customer?.text('email').trim().isNotEmpty ?? false
+                  ? buyer.customer!.text('email')
+                  : null,
+              helperText:
+                  'Used for e-invoice delivery. A saved customer email is used '
+                  'when this is blank.',
+              helperMaxLines: 4,
+            ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _draft.sendToBuyerOnPost,
+            onChanged: (v) => _draft.setSendToBuyerOnPost(v == true),
+            title: const Text(
+              'Email the buyer when this invoice is first issued online',
+            ),
+          ),
+        ],
+        open: _draft.buyerEmail.isNotEmpty || _draft.sendToBuyerOnPost,
+      ),
       const OfflineSectionTitle('Lines'),
       GroupedListCard(
         children: [
@@ -1455,7 +2055,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                 style: TextButton.styleFrom(
                   minimumSize: const Size(48, AppSizes.controlSmall),
                 ),
-                onPressed: () => setState(() => _lines.add(_LineFields())),
+                onPressed: () => setState(() {
+                  _lines.add(_LineFields());
+                  _syncLines();
+                }),
                 icon: const Icon(Icons.add),
                 label: const Text('Add line'),
               ),
@@ -1467,6 +2070,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       // Under the lines, so the form still opens on who buys what; closed
       // while it holds the usual cash sales invoice.
       Card(
+        key: const ValueKey('offline-invoice-details'),
         margin: EdgeInsets.zero,
         child: ExpansionTile(
           shape: const Border(),
@@ -1502,11 +2106,15 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                       label: Text(type.label),
                       selected: _saleType == type,
                       materialTapTargetSize: MaterialTapTargetSize.padded,
-                      onSelected: (_) => setState(() => _saleType = type),
+                      onSelected: (_) => _draft.setSaleType(type),
                     ),
                 ],
               ),
             ),
+            if (_saleType == SaleType.charge && !_draft.canCharge) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Text(chargeFallsBackText, style: AppTypography.helper(theme)),
+            ],
             const SizedBox(height: AppSpacing.s12),
             FactRow(
               'Invoice date preview (Philippines)',
@@ -1514,40 +2122,81 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             ),
             const SizedBox(height: AppSpacing.s4),
             Text(offlineDateHelpText, style: AppTypography.helper(theme)),
-            const SizedBox(height: AppSpacing.s8),
-            Wrap(
-              spacing: AppSpacing.s8,
-              runSpacing: AppSpacing.s8,
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, AppSizes.controlSmall),
-                  ),
-                  onPressed: _pickDueDate,
-                  icon: const Icon(Icons.event_outlined),
-                  label: Text(
-                    _dueDate.isEmpty
-                        ? 'Set due date (optional)'
-                        : 'Due date $_dueDate',
-                  ),
-                ),
-                if (_dueDate.isNotEmpty)
-                  TextButton(
-                    style: TextButton.styleFrom(
+            if (_draft.showsChargeFields) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Wrap(
+                spacing: AppSpacing.s8,
+                runSpacing: AppSpacing.s8,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
                       minimumSize: const Size(48, AppSizes.controlSmall),
                     ),
-                    onPressed: () => setState(() => _dueDate = ''),
-                    child: const Text('Clear due date'),
+                    onPressed: _pickDueDate,
+                    icon: const Icon(Icons.event_outlined),
+                    label: Text(
+                      _dueDate.isEmpty
+                          ? 'Set due date (optional)'
+                          : 'Due date $_dueDate',
+                    ),
                   ),
-              ],
-            ),
+                  if (_dueDate.isNotEmpty)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, AppSizes.controlSmall),
+                      ),
+                      onPressed: () => _draft.setDueDate(''),
+                      child: const Text('Clear due date'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              TextField(
+                controller: _terms,
+                onChanged: _draft.setTerms,
+                maxLength: invoiceTermsMaxLength,
+                decoration: const InputDecoration(
+                  labelText: 'Terms (optional)',
+                  hintText: 'For example, Net 30',
+                ),
+              ),
+            ],
           ],
         ),
       ),
       const SizedBox(height: AppSpacing.s16),
+      section('Withholding tax', null, [
+        TextField(
+          key: const ValueKey('offline-withholding'),
+          controller: _withholding,
+          onChanged: _draft.setWithholdingTax,
+          keyboardType: amount,
+          decoration: const InputDecoration(
+            labelText: 'Creditable withholding tax (CWT, optional)',
+            helperText: withholdingHelpText,
+            helperMaxLines: 4,
+          ),
+        ),
+      ], open: _draft.withholdingTax.isNotEmpty),
+      section(
+        'Statutory benefit',
+        _draft.benefit.selected ? 'Beneficiary entered' : null,
+        [InvoiceBenefitSection(controller: _draft)],
+        open: _draft.benefit.selected,
+      ),
+      if (_draft.showsGroupDiscount)
+        section('Group bill discount', null, [
+          InvoiceGroupDiscountSection(controller: _draft),
+        ], open: !_draft.groupDiscount.isEmpty),
+      section(
+        'Reference and billing',
+        null,
+        [InvoiceReferenceSection(controller: _draft)],
+        open: _draft.referenceInvoiceNo.isNotEmpty || _draft.ownBilling,
+      ),
       TextField(
         controller: _notes,
-        onChanged: edited,
+        onChanged: _draft.setNotes,
         minLines: 2,
         maxLines: 6,
         inputFormatters: [
@@ -1555,6 +2204,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ],
         decoration: const InputDecoration(labelText: 'Notes (optional)'),
       ),
+      const SizedBox(height: AppSpacing.s8),
+      Text(offlineTotalsText, style: AppTypography.helper(theme)),
     ];
     return UnsavedChangesGuard(
       dirty: _dirty,

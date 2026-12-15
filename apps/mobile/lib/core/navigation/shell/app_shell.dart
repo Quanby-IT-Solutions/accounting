@@ -17,6 +17,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
@@ -399,21 +400,34 @@ class TabRootTitleSlot extends ConsumerWidget {
     final menu = location == '/invoices'
         ? _invoiceMenu(ref)
         : const <PopupMenuEntry<String>>[];
+    final more = menu.isEmpty
+        ? null
+        : PopupMenuButton<String>(
+            useRootNavigator: true,
+            tooltip: 'More actions',
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (path) => context.push(path),
+            itemBuilder: (context) => menu,
+          );
+    // RON-332: the web's header search, on every tab.
+    final search = ref.watch(accessProvider).value == null
+        ? null
+        : IconButton(
+            tooltip: 'Search',
+            icon: const Icon(LucideIcons.search),
+            onPressed: () => context.push(searchRoute),
+          );
     return AppScreenTitle(
       lead: t.lead,
       emphasis: t.emphasis,
       dateline: location == '/dashboard'
           ? manilaDateline(ref.watch(dashboardClockProvider)())
           : null,
-      trailing: menu.isEmpty
-          ? null
-          : PopupMenuButton<String>(
-              useRootNavigator: true,
-              tooltip: 'More actions',
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (path) => context.push(path),
-              itemBuilder: (context) => menu,
-            ),
+      trailing: search == null
+          ? more
+          : more == null
+          ? search
+          : Row(mainAxisSize: MainAxisSize.min, children: [search, more]),
     );
   }
 
@@ -1083,6 +1097,7 @@ String? routeTitle(String location) {
     ['more', 'account', 'security'] => 'Security',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
+    ['more', 'offline-queue', 'records'] => 'Saved records',
     ['more', 'downtime-report', 'record'] => 'Record paper invoice',
     ['more', 'downtime-records', final record] =>
       record.startsWith('paper-') ? 'Paper record' : 'Manual invoice',

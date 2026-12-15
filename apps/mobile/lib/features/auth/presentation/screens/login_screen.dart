@@ -115,24 +115,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
       _googleBusy = true;
     });
-    String? message;
-    try {
-      final asked = await ref
-          .read(authStateProvider.notifier)
-          .signInWithGoogle();
-      // Signed in: the router has already moved on.
-      if (!mounted) return;
-      final error = ref.read(authStateProvider).error;
-      if (asked && error != null) {
-        message = error is GoogleSignInFailure
-            ? googleSignInFailureMessage(error)
-            : authErrorMessage(error);
-      }
-    } on GoogleAccountFailure catch (failure) {
-      message = googleAccountFailureMessage(failure);
-    } catch (_) {
-      message = authErrorMessage(null);
-    }
+    final message = await continueWithGoogle(ref);
     if (!mounted) return;
     setState(() {
       _googleBusy = false;
@@ -303,7 +286,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
           if (googleAvailable) ...[
             const SizedBox(height: AppSpacing.s16),
-            const _OrDivider(),
+            const OrDivider(),
             const SizedBox(height: AppSpacing.s16),
             GoogleSignInButton(
               onPressed: isLoading ? null : _handleGoogleSignIn,
@@ -353,26 +336,3 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 }
 
 /// "or" between the password sign-in and Google (ACC-8).
-class _OrDivider extends StatelessWidget {
-  const _OrDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        const Expanded(child: Divider()),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
-          child: Text(
-            'or',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        const Expanded(child: Divider()),
-      ],
-    );
-  }
-}

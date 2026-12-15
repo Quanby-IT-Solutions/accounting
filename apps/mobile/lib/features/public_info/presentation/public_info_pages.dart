@@ -43,6 +43,7 @@ class PublicInfoHubScreen extends StatelessWidget {
         GroupedListCard(
           dividerIndent: 68,
           children: [
+            row(LucideIcons.house, HomeCopy.label, PublicInfoRoutes.home),
             row(
               LucideIcons.route,
               NavCopy.howItWorks,
@@ -111,8 +112,8 @@ Widget _requiredPill(int index) => StatusPill(
 );
 
 /// The document titles, each with Required or Optional.
-class _Checklist extends StatelessWidget {
-  const _Checklist();
+class DocumentChecklist extends StatelessWidget {
+  const DocumentChecklist({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +184,7 @@ class HowItWorksScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.s12),
-        const _Checklist(),
+        const DocumentChecklist(),
         const SizedBox(height: AppSpacing.s12),
         PublicPageAction(
           label: InformationCopy.createAccount,
@@ -263,7 +264,7 @@ class RequirementsScreen extends StatelessWidget {
         title: RequirementsCopy.title,
         lead: RequirementsCopy.intro,
       ),
-      _Checklist(),
+      DocumentChecklist(),
     ],
   );
 }

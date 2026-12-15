@@ -131,6 +131,49 @@ class InvoiceRegister extends _$InvoiceRegister {
     }
   }
 
+  /// RON-336: reads the pages already loaded again, keeping the list (and so
+  /// the reader's place) on screen until the answer arrives. A failure
+  /// changes nothing; pull to refresh still says why.
+  Future<void> refreshInPlace() async {
+    final current = state.value;
+    if (current == null || state.isLoading || state.hasError) {
+      ref.invalidateSelf();
+      return;
+    }
+    if (current.loadingMore) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final filters = ref.read(invoiceRegisterFiltersProvider);
+    if (workspace == null) return;
+    final rows = <RegisterRow>[];
+    var offset = 0;
+    var more = true;
+    try {
+      while (more && (offset == 0 || offset < current.nextOffset)) {
+        final raw = await ref
+            .read(invoiceRegisterRepositoryProvider)
+            .pageJson(filters, limit: registerPageSize, offset: offset);
+        if (!ref.mounted ||
+            ref.read(currentWorkspaceProvider)?.generation !=
+                workspace.generation ||
+            ref.read(invoiceRegisterFiltersProvider) != filters) {
+          return;
+        }
+        final page = parseRegisterPage(raw);
+        if (offset == 0) await _saveFirstPage(workspace, filters, raw);
+        rows.addAll(filters.narrow(page));
+        offset += page.length;
+        more = page.length == registerPageSize;
+      }
+    } catch (_) {
+      return;
+    }
+    // A page loaded meanwhile wins: its offset is further along.
+    if (!ref.mounted || !identical(state.value, current)) return;
+    state = AsyncData(
+      RegisterState(rows: rows, hasMore: more, nextOffset: offset),
+    );
+  }
+
   /// Loads the next page when the list nears its end.
   Future<void> loadMore() async {
     final current = state.value;
