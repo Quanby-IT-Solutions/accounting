@@ -10,6 +10,7 @@ import 'package:mobile/shared/widgets/app_button.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/profile_check_view.dart';
 
 /// Fixed text for a failed workspace load. Never a server message (P14).
 String workspaceErrorMessage(Object? error) => switch (error) {
@@ -59,9 +60,8 @@ class WorkspaceScreen extends ConsumerWidget {
           key: ValueKey(step.directory.companyId),
           step: step,
         ),
-        _ => const Center(
-          child: CircularProgressIndicator(semanticsLabel: 'Loading workspace'),
-        ),
+        // The web's "Checking your profile" view while the workspace loads.
+        _ => const Center(child: ProfileCheckView()),
       };
     }
 
