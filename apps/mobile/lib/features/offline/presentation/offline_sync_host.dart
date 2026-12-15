@@ -10,8 +10,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
-import 'package:mobile/features/offline/data/offline_issue.dart';
-import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -255,21 +253,11 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
     try {
       await ref.read(offlineSyncProvider.notifier).run();
       if (mounted) {
-        ref
-          ..invalidate(offlineDraftsProvider)
-          // RON-344: the invoices issued on this phone synced meanwhile.
-          ..invalidate(offlineIssuedInvoicesProvider);
+        ref.invalidate(offlineDraftsProvider);
       }
     } finally {
       sync.close();
     }
-    // RON-343: after the sync, so numbers its invoices used free the server's
-    // block for a new one. Silent: nothing is shown, whatever the answer.
-    if (!mounted) return;
-    await ref
-        .read(offlineNumberServiceProvider)
-        .refillWorkspace(workspace, access);
-    if (mounted) ref.invalidate(offlineNumberStockProvider);
   }
 
   /// Reads an auto-disposed provider, keeping it alive until it answers.
