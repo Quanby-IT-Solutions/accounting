@@ -152,6 +152,11 @@ export const env = createEnv({
 		// RON-340: unset = offline number reservation stays gated (the same 409 as today);
 		// "true" lets a phone reserve 20 official numbers for its concrete branch.
 		OFFLINE_NUMBER_RESERVATION_ENABLED: z.string().optional(),
+
+		// RON-355: hours a synced offline draft's phone creation time may differ from the
+		// server's receive time before it is ignored (the draft then counts as created when
+		// received). Unset = 24 (owner decision 2026-12-15); a blank or invalid value counts as unset.
+		OFFLINE_CREATED_AT_MAX_SKEW_HOURS: z.string().optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

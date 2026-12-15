@@ -167,6 +167,11 @@ import {
 	lineRefusals,
 	previewInvoiceError,
 } from "./invoice-totals-preview"
+import {
+	recordOfflineNumberChange,
+	resolveOfflineNumberClaim,
+	type PendingNumberChange,
+} from "./offline-number-claim"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type BuyerAccessMode = NonNullable<SalesInvoiceOutput["buyerAccessModes"]>[number]
@@ -1244,6 +1249,14 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException("Invalid offline invoice creation time or reference.")
 			}
 		}
+		// RON-355: a creation-time claim only with the same verified offline provenance.
+		if (
+			options.offlineNumberClaim &&
+			(!offlineMetadata ||
+				options.offlineNumberClaim.claimedCreatedAt !==
+					new Date(offlineMetadata.offlineCreatedAt).toISOString())
+		)
+			throw new BadRequestException("Invalid offline draft context.")
 		const beneficiaryIdentity = normalizedBeneficiaryIdentity(input)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
@@ -1412,6 +1425,33 @@ export class SalesInvoiceOfficialReceiptService {
 				if (ready.branchSeries && !historical) {
 					await tx.execute(sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`)
 				}
+				// RON-355: with the counter locked, the earliest-created invoice keeps the number.
+				let numberChange: PendingNumberChange | null = null
+				if (
+					options.offlineNumberClaim &&
+					offlineMetadata &&
+					ready.branchSeries &&
+					!historical &&
+					!manualInvoice &&
+					!options.offlineIssue &&
+					!input.reservedOfficialNumber &&
+					invoiceNo &&
+					seriesNumber !== null
+				) {
+					const resolved = await resolveOfflineNumberClaim(tx, {
+						companyId: input.companyId,
+						branchId: issuingBranchId,
+						userId: actorId,
+						seriesCode,
+						documentType,
+						allocated: { invoiceNo, seriesNumber },
+						claim: options.offlineNumberClaim,
+						now: counterUpdatedAt,
+					})
+					invoiceNo = resolved.invoiceNo
+					seriesNumber = resolved.seriesNumber
+					numberChange = resolved.pending
+				}
 
 				// Number allocation can wait across midnight. Only the clock read after
 				// those locks controls electronic dates and date-dependent calculations.
@@ -1563,6 +1603,17 @@ export class SalesInvoiceOfficialReceiptService {
 						draftLineCount: totals.lines.length,
 					})
 				)
+				// RON-356: one row per number change, in this transaction.
+				if (numberChange) {
+					await recordOfflineNumberChange(tx, numberChange, invoice.id)
+					if (numberChange.offlineWon)
+						await this.documentArchive.captureInvoice(
+							tx,
+							numberChange.otherInvoiceId,
+							"draft_updated",
+							actorId
+						)
+				}
 
 				if (options.offlineIssue)
 					await options.offlineIssue.recorded(tx, {
