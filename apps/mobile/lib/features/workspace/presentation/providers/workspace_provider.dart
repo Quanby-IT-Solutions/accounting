@@ -261,6 +261,8 @@ class WorkspaceController extends _$WorkspaceController {
         userId,
         expectedCompanyId: directory.currentCompanyId,
         canSwitchCompany: false,
+        // Only an account with a company of its own (never a platform one).
+        setupWhenNoBranch: platform == null,
       );
     } on WorkspaceUnavailable {
       if (platform == null) rethrow;
@@ -284,6 +286,7 @@ class WorkspaceController extends _$WorkspaceController {
     String userId, {
     required String? expectedCompanyId,
     required bool canSwitchCompany,
+    bool setupWhenNoBranch = false,
   }) async {
     final directory = await _repository.loadBranches();
     if (expectedCompanyId != null && directory.companyId != expectedCompanyId) {
@@ -291,6 +294,19 @@ class WorkspaceController extends _$WorkspaceController {
     }
     final companyName =
         _companies?.byId(directory.companyId)?.displayName ?? 'Your company';
+    // A new company owner (an approved applicant) has no branch yet. As on
+    // the web, they open the company to set it up and create the first
+    // branch; with no branch there is nothing to issue (P04).
+    if (setupWhenNoBranch && directory.isAdmin && directory.branches.isEmpty) {
+      return _ready(
+        userId,
+        directory,
+        companyName,
+        _allBranches,
+        canSwitchCompany: canSwitchCompany,
+        setupOnly: true,
+      );
+    }
     final automatic =
         automaticBranch(directory) ??
         (_rejected ? null : _preferredBranch(userId, directory));
@@ -334,6 +350,7 @@ class WorkspaceController extends _$WorkspaceController {
     String companyName,
     int? branchId, {
     required bool canSwitchCompany,
+    bool setupOnly = false,
   }) {
     if (branchId == _allBranches) branchId = null;
     final branch = branchId == null ? null : directory.byId(branchId);
@@ -344,7 +361,9 @@ class WorkspaceController extends _$WorkspaceController {
       branchId: branch?.id,
       branchName: branch?.label ?? 'All branches',
       canSwitchCompany: canSwitchCompany,
-      canSwitchBranch: directory.isAdmin && directory.branches.length > 1,
+      // In setup the owner switches to the first branch once it exists.
+      canSwitchBranch:
+          setupOnly || (directory.isAdmin && directory.branches.length > 1),
       generation: _context.generation,
     );
     _rejected = false;
