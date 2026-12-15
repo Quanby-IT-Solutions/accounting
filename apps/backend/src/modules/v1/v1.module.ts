@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common"
 
+import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { AccountDeletionModule } from "./account-deletion/account-deletion.module"
 import { ApplicantOnboardingModule } from "./applicant-onboarding/applicant-onboarding.module"
 import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
@@ -43,6 +44,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		TaxpayerExportModule,
 		UsersModule,
 		AccountDeletionModule,
+		AccountingAuditModule,
 	],
 })
 export class V1Module {}

@@ -19,6 +19,12 @@ export const INVOICE_PAGE_DIRECTORY = [
 		section: "invoice",
 	},
 	{
+		title: "Audit Trail",
+		href: "/accounting/audit-trail",
+		description: "Review recorded activity, with protected values masked.",
+		section: "invoice",
+	},
+	{
 		title: "Invoice Setup",
 		href: "/accounting/invoice-setup",
 		description: "Customize and preview your invoice template.",
@@ -99,7 +105,12 @@ export const INVOICE_PAGE_DIRECTORY = [
 ] as const
 
 export const INVOICE_NAVIGATION = INVOICE_PAGE_DIRECTORY.filter(item =>
-	["/dashboard", "/accounting/sales-invoice", "/accounting/credit-memo"].includes(item.href)
+	[
+		"/dashboard",
+		"/accounting/sales-invoice",
+		"/accounting/credit-memo",
+		"/accounting/audit-trail",
+	].includes(item.href)
 )
 
 const SETUP_LINKS = [

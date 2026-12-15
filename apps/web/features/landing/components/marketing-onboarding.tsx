@@ -124,7 +124,9 @@ type FieldValues = Partial<Record<FieldName, string>>
 const reviewBusinessFields = businessFields.flat()
 
 const documentKinds = ApplicantDocumentKindSchema.options
-const documentTitles = new Map(documentChecklist.map(({ kind, title }) => [kind, title]))
+const documentTitles = new Map<ApplicantDocumentKind, string>(
+	documentChecklist.map(({ kind, title }) => [kind, title])
+)
 
 const statusLabels = {
 	draft: "Draft",
@@ -208,6 +210,90 @@ async function uploadDocument(file: File, kind: ApplicantDocumentKind, version: 
 	return ApplicantApplicationSchema.parse(payload)
 }
 
+function documentLabelFallback(kind: ApplicantDocumentKind) {
+	return kind.replace(/-/gu, " ").replace(/^./u, letter => letter.toUpperCase())
+}
+
+function DocumentDropzone({
+	title,
+	hasFile,
+	disabled,
+	onFile,
+}: {
+	title: string
+	hasFile: boolean
+	disabled: boolean
+	onFile: (file: File) => void
+}) {
+	const [dragging, setDragging] = useState(false)
+	const input = useRef<HTMLInputElement>(null)
+	const take = (file: File | undefined) => {
+		if (file && !disabled) onFile(file)
+	}
+
+	return (
+		<div
+			className={`${styles.dropzone} ${dragging ? styles.dropzoneActive : ""} ${
+				disabled ? styles.dropzoneDisabled : ""
+			}`}
+			onDragOver={event => {
+				event.preventDefault()
+				if (!disabled) setDragging(true)
+			}}
+			onDragLeave={() => setDragging(false)}
+			onDrop={event => {
+				event.preventDefault()
+				setDragging(false)
+				take(event.dataTransfer.files[0])
+			}}
+		>
+			<svg className={styles.dropIcon} viewBox="0 0 24 24" aria-hidden="true">
+				<path
+					d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="1.8"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+				/>
+			</svg>
+			<p className={styles.dropText}>
+				<strong>Drag and drop a file here</strong>, or{" "}
+				<button
+					type="button"
+					className={styles.dropBrowse}
+					disabled={disabled}
+					onClick={() => input.current?.click()}
+					aria-label={`Browse files for ${title}`}
+				>
+					browse
+				</button>
+			</p>
+			<p className={styles.dropHint}>
+				{disabled
+					? "Upload limit reached"
+					: hasFile
+						? "Add another file · PDF, JPG or PNG, up to 5 MB"
+						: "PDF, JPG or PNG, up to 5 MB"}
+			</p>
+			<input
+				ref={input}
+				type="file"
+				className={styles.dropInput}
+				accept=".pdf,.jpg,.jpeg,.png"
+				disabled={disabled}
+				tabIndex={-1}
+				aria-hidden="true"
+				onChange={event => {
+					const file = event.currentTarget.files?.[0]
+					event.currentTarget.value = ""
+					take(file)
+				}}
+			/>
+		</div>
+	)
+}
+
 function ApplicationDocuments({
 	application,
 	onChoose,
@@ -218,9 +304,11 @@ function ApplicationDocuments({
 	onRemove?: (documentId: string) => void
 }) {
 	const { documents, userId } = application
-	const kinds = onChoose
-		? documentKinds
-		: documentKinds.filter(kind => documents.some(doc => doc.kind === kind))
+	const kinds = documentKinds.filter(
+		kind =>
+			documents.some(doc => doc.kind === kind) ||
+			(onChoose !== undefined && documentTitles.has(kind))
+	)
 
 	return (
 		<div className={styles.stage}>
@@ -228,33 +316,26 @@ function ApplicationDocuments({
 				const saved = documents.filter(doc => doc.kind === kind)
 				const required = APPLICANT_REQUIRED_DOCUMENTS.some(key => key === kind)
 				return (
-					<div key={kind}>
-						<label className={formStyles.field}>
-							<span>
-								{documentTitles.get(kind)}
-								{onChoose ? (
-									<span className={formStyles.optional}>
-										{" "}
-										({required ? "required" : "optional"})
-									</span>
-								) : null}
-							</span>
+					<div key={kind} className={styles.dropField}>
+						<div className={styles.dropLabel}>
+							<span>{documentTitles.get(kind) ?? documentLabelFallback(kind)}</span>
 							{onChoose ? (
-								<input
-									type="file"
-									accept=".pdf,.jpg,.jpeg,.png"
-									disabled={
-										saved.length >= APPLICANT_DOCUMENT_MAX_PER_KIND ||
-										documents.length >= APPLICANT_DOCUMENT_MAX_COUNT
-									}
-									onChange={event => {
-										const file = event.currentTarget.files?.[0]
-										event.currentTarget.value = ""
-										if (file) onChoose(kind, file)
-									}}
-								/>
+								<span className={required ? styles.badgeRequired : styles.badgeOptional}>
+									{required ? "Required" : "Optional"}
+								</span>
 							) : null}
-						</label>
+						</div>
+						{onChoose ? (
+							<DocumentDropzone
+								title={documentTitles.get(kind) ?? documentLabelFallback(kind)}
+								hasFile={saved.length > 0}
+								disabled={
+									saved.length >= APPLICANT_DOCUMENT_MAX_PER_KIND ||
+									documents.length >= APPLICANT_DOCUMENT_MAX_COUNT
+								}
+								onFile={file => onChoose(kind, file)}
+							/>
+						) : null}
 						{saved.length ? (
 							<ul className={styles.documentList}>
 								{saved.map(({ id, name }) => (
