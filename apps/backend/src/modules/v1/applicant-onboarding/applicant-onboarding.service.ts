@@ -5,11 +5,12 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
+	Optional,
 	ServiceUnavailableException,
 	UnauthorizedException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, asc, eq, gt, sql } from "drizzle-orm"
+import { and, asc, count, eq, gt, ilike, or, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { CORE_APP_ROUTE_PATHS } from "@repo/contracts"
@@ -44,6 +45,9 @@ import { assertOnboardingAdministrator } from "@/common/security/onboarding-admi
 
 import { S3Service } from "../../s3/s3.service"
 import { detectUploadType, validateUpload } from "../../upload/upload-policy"
+import { EmailService } from "../users/email.service"
+import { buildApplicationApprovedEmailTemplate } from "../users/email/templates/application-approved-email.template"
+import { buildApplicationCorrectionsEmailTemplate } from "../users/email/templates/application-corrections-email.template"
 import {
 	assertApplicantVersion,
 	assertCanSubmitApplication,
@@ -96,6 +100,7 @@ const allowedTypes = {
 } as const
 
 const reviewLimit = 25
+const reviewPageSize = 10
 
 function applicationKey(userId: string) {
 	return and(
@@ -105,7 +110,7 @@ function applicationKey(userId: string) {
 }
 
 function presentApplication(row: ApplicationRow): ApplicantApplication {
-	const { status, version, details, documents, reviewNote, submittedAt } = row.payload
+	const { status, version, details, documents, reviewNote, corrections, submittedAt } = row.payload
 	return {
 		userId: row.userId,
 		email: row.email,
@@ -117,6 +122,7 @@ function presentApplication(row: ApplicationRow): ApplicantApplication {
 		details,
 		documents,
 		reviewNote,
+		...(corrections?.length ? { corrections } : {}),
 		submittedAt,
 	}
 }
@@ -162,7 +168,10 @@ export class ApplicantOnboardingService {
 	private readonly db = createDBClient()
 	private readonly logger = new Logger(ApplicantOnboardingService.name)
 
-	constructor(private readonly storage: S3Service) {}
+	constructor(
+		private readonly storage: S3Service,
+		@Optional() private readonly email?: EmailService
+	) {}
 
 	private async find(db: Query, userId: string, lock = false): Promise<ApplicationRow | null> {
 		const query = db
@@ -271,6 +280,7 @@ export class ApplicantOnboardingService {
 			return {
 				status: "submitted",
 				reviewNote: null,
+				corrections: undefined,
 				details,
 				submittedAt: now,
 				consentedAt: now,
@@ -382,24 +392,45 @@ export class ApplicantOnboardingService {
 		return { bytes, filename: `${document.kind}.${allowedTypes[document.mimeType]}` }
 	}
 
-	async listReview(actorId: string, cursor?: string) {
+	async listReview(
+		actorId: string,
+		{ cursor, page, search }: { cursor?: string; page?: number; search?: string } = {}
+	) {
 		await assertOnboardingAdministrator(actorId)
 		if (cursor && !ApplicantUserIdSchema.safeParse(cursor).success)
 			throw new BadRequestException("Invalid review cursor.")
+		const { collectionKey, payload } = gamPageCollections
+		const limit = page ? reviewPageSize : reviewLimit
+		const pattern = search ? `%${search.replace(/[\\%_]/g, "\\$&")}%` : undefined
+		const where = and(
+			eq(gamPageCollections.moduleKey, APPLICANT_ONBOARDING_COLLECTION),
+			sql`${payload}->>'status' in ('submitted', 'changes_requested', 'approved')`,
+			cursor ? gt(collectionKey, cursor) : undefined,
+			pattern
+				? or(
+						ilike(users.name, pattern),
+						ilike(users.email, pattern),
+						sql`${payload}->'details'->>'legalName' ilike ${pattern}`,
+						sql`${payload}->'details'->>'tin' ilike ${pattern}`
+					)
+				: undefined
+		)
+		const order = page
+			? [
+					sql`(${payload}->>'status' = 'submitted') desc`,
+					sql`${payload}->>'submittedAt' desc`,
+					asc(collectionKey),
+				]
+			: [asc(collectionKey)]
 		const rows = await this.db
 			.select(selection)
 			.from(gamPageCollections)
-			.innerJoin(users, eq(users.id, gamPageCollections.collectionKey))
-			.where(
-				and(
-					eq(gamPageCollections.moduleKey, APPLICANT_ONBOARDING_COLLECTION),
-					sql`${gamPageCollections.payload}->>'status' in ('submitted', 'changes_requested', 'approved')`,
-					cursor ? gt(gamPageCollections.collectionKey, cursor) : undefined
-				)
-			)
-			.orderBy(asc(gamPageCollections.collectionKey))
-			.limit(reviewLimit + 1)
-		const items: ApplicantReviewSummary[] = rows.slice(0, reviewLimit).map(record => {
+			.innerJoin(users, eq(users.id, collectionKey))
+			.where(where)
+			.orderBy(...order)
+			.limit(limit + 1)
+			.offset(page ? (page - 1) * limit : 0)
+		const items: ApplicantReviewSummary[] = rows.slice(0, limit).map(record => {
 			const row = parsedRow(record)
 			return {
 				userId: row.userId,
@@ -411,10 +442,14 @@ export class ApplicantOnboardingService {
 				updatedAt: row.updatedAt.toISOString(),
 			}
 		})
-		return {
-			items,
-			nextCursor: rows.length > reviewLimit ? (items.at(-1)?.userId ?? null) : null,
-		}
+		const nextCursor = !page && rows.length > limit ? (items.at(-1)?.userId ?? null) : null
+		if (!page) return { items, nextCursor }
+		const [counted] = await this.db
+			.select({ total: count() })
+			.from(gamPageCollections)
+			.innerJoin(users, eq(users.id, collectionKey))
+			.where(where)
+		return { items, nextCursor, total: counted?.total ?? 0 }
 	}
 
 	async getReview(actorId: string, userId: string) {
@@ -429,15 +464,16 @@ export class ApplicantOnboardingService {
 		if (actorId === input.userId)
 			throw new ForbiddenException("A different reviewer must decide your application.")
 		try {
-			return await this.db.transaction(async tx => {
+			const decided = await this.db.transaction(async tx => {
 				const row = await this.requireApplication(tx, input.userId, true)
 				assertSubmitted(row)
 				assertApplicantVersion(row.payload.version, input.version)
 				if (row.payload.status !== "submitted")
 					throw new ConflictException("Only submitted applications can be reviewed.")
-				if (input.decision === "request_changes" && !input.note)
+				if (input.decision === "request_changes" && !input.note && !input.corrections?.length)
 					throw new BadRequestException("Enter the corrections the applicant needs to make.")
 				const approved = input.decision === "approve"
+				const corrections = approved ? undefined : input.corrections
 				const companyId = approved ? await this.provisionCompany(tx, row, actorId) : null
 				const reviewedAt = new Date()
 				const result = await this.commit(
@@ -446,6 +482,7 @@ export class ApplicantOnboardingService {
 					{
 						status: approved ? "approved" : "changes_requested",
 						reviewNote: input.note ?? null,
+						corrections,
 						reviewedById: reviewer.id,
 						reviewedAt: reviewedAt.toISOString(),
 					}
@@ -462,16 +499,49 @@ export class ApplicantOnboardingService {
 						? "Approved an onboarding application"
 						: "Requested onboarding corrections",
 					oldValues: { status: row.payload.status },
-					newValues: { status: result.status },
+					newValues: {
+						status: result.status,
+						...(corrections?.length ? { corrections: corrections.map(({ item }) => item) } : {}),
+					},
 					createdAt: reviewedAt,
 				})
 				return reviewApplication(result)
 			})
+			void this.notifyApplicant(decided)
+			return decided
 		} catch (error) {
 			const databaseError = error as { code?: string; cause?: { code?: string } }
 			if (databaseError.code === "23505" || databaseError.cause?.code === "23505")
 				throw new ConflictException("A company with this TIN already exists.")
 			throw error
+		}
+	}
+
+	/** Runs after the decision is committed, so a mail failure never undoes or delays it. */
+	private async notifyApplicant(application: ApplicantApplication) {
+		const recipient = {
+			name: application.name,
+			businessName: application.details.legalName || "your business",
+			frontendUrl: process.env.FRONTEND_URL || "http://localhost:3001",
+		}
+		try {
+			const sent =
+				application.status === "approved"
+					? await this.email?.sendApplicationApprovedEmail(
+							application.email,
+							buildApplicationApprovedEmailTemplate(recipient)
+						)
+					: await this.email?.sendApplicationCorrectionsEmail(
+							application.email,
+							buildApplicationCorrectionsEmailTemplate({
+								...recipient,
+								corrections: application.corrections ?? [],
+								note: application.reviewNote,
+							})
+						)
+			if (!sent?.success) this.logger.warn("An application decision email was not delivered.")
+		} catch {
+			this.logger.warn("An application decision email could not be sent.")
 		}
 	}
 

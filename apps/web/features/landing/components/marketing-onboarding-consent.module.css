@@ -1,0 +1,65 @@
+.consent {
+	display: grid;
+	gap: 6px;
+}
+
+.link {
+	color: var(--primary);
+	cursor: pointer;
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.link:focus-visible,
+.policy:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.hint {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 13px;
+}
+
+.consent > .hint {
+	padding-left: 24px;
+}
+
+/* The dialog is portaled to the body, outside the page that sets these colors. */
+.policy {
+	--marketing-navy: var(--foreground);
+	--marketing-muted: var(--muted-foreground);
+	--marketing-link: var(--primary);
+	height: min(60dvh, 620px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	padding: 18px 20px;
+	overflow-wrap: anywhere;
+}
+
+.policy a {
+	color: var(--primary);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.end {
+	height: 1px;
+}
+
+.footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.footer > button {
+	margin-left: auto;
+}

@@ -1,7 +1,7 @@
 import { Module } from "@nestjs/common"
 
-import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { AccountDeletionModule } from "./account-deletion/account-deletion.module"
+import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { ApplicantOnboardingModule } from "./applicant-onboarding/applicant-onboarding.module"
 import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
@@ -18,6 +18,7 @@ import { SecurityEventsModule } from "./security-events/security-events.module"
 import { ServiceNoticesModule } from "./service-notices/service-notices.module"
 import { SetupModule } from "./setup/setup.module"
 import { SupportModule } from "./support/support.module"
+import { SystemAdminModule } from "./system-admin/system-admin.module"
 import { TaxpayerExportModule } from "./taxpayer-export/taxpayer-export.module"
 import { UsersModule } from "./users/users.module"
 import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
@@ -45,6 +46,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		UsersModule,
 		AccountDeletionModule,
 		AccountingAuditModule,
+		SystemAdminModule,
 	],
 })
 export class V1Module {}

@@ -115,6 +115,8 @@ export const env = createEnv({
 		MOBILE_MIN_VERSION_IOS: z.string().optional(),
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+		// Unset = nobody views records across companies. Also requires ONBOARDING_ADMIN_USER_IDS.
+		SYSTEM_ADMIN_USER_IDS: z.string().optional(),
 		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
 			.string()
 			.trim()

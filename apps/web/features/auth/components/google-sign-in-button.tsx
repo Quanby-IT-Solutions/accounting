@@ -10,15 +10,29 @@ import { authClient } from "@/services/better-auth/auth-client"
 
 const AuthProvidersSchema = z.object({ google: z.boolean() })
 const googleSignInError = "Google sign-in couldn’t finish. Try again or use your email."
+// Fixed text per server code; a value from the URL is never shown.
+const googleRefusals = new Map([
+	[
+		"account_locked",
+		"Your account is locked after too many wrong passwords. Ask your administrator to unlock it.",
+	],
+	["account_suspended", "Your account is suspended. Ask your administrator for access."],
+	[
+		"two_factor_required",
+		"Your account uses two-factor sign-in. Sign in with your email and password.",
+	],
+])
 
 export function GoogleSignInButton({
 	returnTo,
 	disabled = false,
 	callbackFailed = false,
+	callbackError,
 }: {
 	returnTo?: string
 	disabled?: boolean
 	callbackFailed?: boolean
+	callbackError?: string
 }) {
 	const providers = useQuery({
 		queryKey: ["auth", "providers"],
@@ -85,7 +99,7 @@ export function GoogleSignInButton({
 					role="alert"
 					className="rounded-xl border border-[var(--auth-error-border)] bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
 				>
-					{googleSignInError}
+					{(!google.isError && googleRefusals.get(callbackError ?? "")) || googleSignInError}
 				</p>
 			) : null}
 		</div>

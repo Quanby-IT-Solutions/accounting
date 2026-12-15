@@ -15,6 +15,7 @@ import { operationsReportContract } from "./operations-report/operations-report.
 import { releaseLogContract } from "./release-log/release-log.contract.js"
 import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
+import { systemAdminContract } from "./system-admin/system-admin.contract.js"
 import { usersContract } from "./users/users.contract.js"
 
 // Name the feature types explicitly so declaration emit can reference their
@@ -36,6 +37,7 @@ type V1FeatureContracts = {
 	releaseLog: typeof releaseLogContract
 	mobileApp: typeof mobileAppContract
 	accountDeletion: typeof accountDeletionContract
+	systemAdmin: typeof systemAdminContract
 }
 
 export type V1Contract = EnhancedContractRouter<
@@ -61,5 +63,6 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		releaseLog: releaseLogContract,
 		mobileApp: mobileAppContract,
 		accountDeletion: accountDeletionContract,
+		systemAdmin: systemAdminContract,
 	})
 )

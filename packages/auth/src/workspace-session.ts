@@ -7,6 +7,7 @@ import type { DBClient } from "@repo/db/client"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
 import {
+	canViewSystemData,
 	getOnboardingAdminAccess,
 	isDesignatedGoogleOnboardingReviewer,
 } from "./onboarding-admin.js"
@@ -49,6 +50,7 @@ export async function projectWorkspaceSession<T extends SessionPayload>(
 		user: {
 			...visibleUser,
 			...administration,
+			canViewSystemData: canViewSystemData(payload.user.id),
 			onboardingRequired,
 			companyId: null,
 			homeCompanyId: null,

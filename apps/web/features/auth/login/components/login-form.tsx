@@ -25,11 +25,13 @@ export function LoginForm({
 	className,
 	registered = false,
 	googleFailed = false,
+	googleError,
 	returnTo,
 	...props
 }: React.ComponentProps<"div"> & {
 	registered?: boolean
 	googleFailed?: boolean
+	googleError?: string
 	returnTo?: string
 }) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
@@ -189,6 +191,7 @@ export function LoginForm({
 					<GoogleSignInButton
 						returnTo={returnTo}
 						callbackFailed={googleFailed}
+						callbackError={googleError}
 						disabled={isPending || isCheckingProfile}
 					/>
 				</FieldGroup>
@@ -226,9 +229,9 @@ function CheckingProfileOverlay() {
 		>
 			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
 				<div className="relative grid size-24 place-items-center">
-					<div className="absolute inset-0 rounded-full border-2 border-[var(--auth-primary)]/20" />
-					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[var(--auth-primary-hover)] border-r-[var(--auth-success)] motion-reduce:animate-none" />
-					<div className="absolute inset-5 animate-pulse rounded-full bg-[var(--auth-primary)]/15 motion-reduce:animate-none" />
+					<div className="border-[var(--auth-primary)]/20 absolute inset-0 rounded-full border-2" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-r-[var(--auth-success)] border-t-[var(--auth-primary-hover)] motion-reduce:animate-none" />
+					<div className="bg-[var(--auth-primary)]/15 absolute inset-5 animate-pulse rounded-full motion-reduce:animate-none" />
 					<div className="size-9 rounded-full bg-[var(--auth-primary)] shadow-[var(--auth-spinner-shadow)]" />
 				</div>
 				<div className="mt-5 space-y-2">

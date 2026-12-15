@@ -6,9 +6,27 @@
 	--marketing-bg: var(--muted);
 	--marketing-link: var(--primary);
 	--support-form-surface: var(--card);
+	position: relative;
+	isolation: isolate;
 	min-height: 100dvh;
-	background: var(--background);
 	color: var(--foreground);
+}
+
+.backdrop {
+	position: fixed;
+	z-index: -1;
+	inset: 0;
+	pointer-events: none;
+}
+
+.backdrop > div {
+	height: 100%;
+}
+
+/* Same glass card as the sign-in page. */
+:global(.dark) .dashboard {
+	--marketing-border: rgb(255 255 255 / 16%);
+	--support-form-surface: linear-gradient(145deg, rgb(24 24 24 / 76%), rgb(10 10 10 / 89%));
 }
 
 /* The account popover is portaled to the document body. */
@@ -57,34 +75,6 @@
 	white-space: pre-wrap;
 }
 
-.documentList {
-	display: grid;
-	gap: 7px;
-	margin-top: 8px;
-	font-size: 14px;
-	overflow-wrap: anywhere;
-}
-
-.documentList li {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px 12px;
-}
-
-.submissionDetails {
-	margin-top: 18px;
-}
-
-.submissionDetails > :not(summary) {
-	margin-top: 12px;
-}
-
-.submissionDetails summary {
-	cursor: pointer;
-	color: var(--marketing-navy);
-	font-weight: 600;
-}
-
 .progress {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -101,12 +91,22 @@
 	height: 6px;
 	margin-bottom: 5px;
 	border-radius: 999px;
-	background: var(--marketing-border);
 	content: "";
 }
 
+/* The fill sweeps across when a step is reached and back when it is left. */
+.progress li::before {
+	background: linear-gradient(var(--marketing-link), var(--marketing-link)) no-repeat left / 0% 100%
+		var(--marketing-border);
+	transition: background-size 0.35s cubic-bezier(0.2, 0, 0, 1);
+}
+
 .progress li[data-complete="true"]::before {
-	background: var(--marketing-link);
+	background-size: 100% 100%;
+}
+
+.progress li {
+	transition: color 0.25s ease;
 }
 
 .progress li[aria-current] {
@@ -115,6 +115,10 @@
 }
 
 .stepHeading {
+	/* Focused only by script, so screen readers announce the new step. */
+	outline: none;
+	/* Keeps the progress bar in view above the new step. */
+	scroll-margin-top: 110px;
 	margin: 0 0 14px;
 	color: var(--marketing-navy);
 	font-size: 24px;
@@ -123,7 +127,8 @@
 }
 
 .form,
-.stage {
+.stage,
+.stepContent {
 	display: grid;
 	gap: 18px;
 }
@@ -137,6 +142,26 @@
 	margin: 0;
 	border: 0;
 	padding: 0;
+}
+
+.stepContent {
+	min-width: 0;
+}
+
+.stepContent[data-direction] {
+	--step-offset: 24px;
+	animation: step-enter 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.stepContent[data-direction="back"] {
+	--step-offset: -24px;
+}
+
+@keyframes step-enter {
+	from {
+		opacity: 0;
+		transform: translateX(var(--step-offset));
+	}
 }
 
 .stage[hidden] {
@@ -185,103 +210,32 @@
 	}
 }
 
-.dropField {
-	display: grid;
-	gap: 8px;
-}
-
-.dropLabel {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px 10px;
-	font-weight: 600;
-}
-
-.badgeRequired,
-.badgeOptional {
-	border-radius: 999px;
-	padding: 2px 9px;
-	font-size: 12px;
-	font-weight: 600;
-	line-height: 1.5;
-}
-
-.badgeRequired {
-	background: color-mix(in srgb, var(--primary) 16%, transparent);
-	color: var(--primary);
-}
-
-.badgeOptional {
-	background: var(--muted);
-	color: var(--muted-foreground);
-}
-
-.dropzone {
-	position: relative;
-	display: grid;
-	justify-items: center;
-	gap: 4px;
-	border: 1.5px dashed var(--border);
-	border-radius: 14px;
-	padding: 22px 16px;
-	background: color-mix(in srgb, var(--muted) 40%, transparent);
-	text-align: center;
-	transition:
-		border-color 0.15s ease,
-		background-color 0.15s ease;
-}
-
-.dropzone:hover,
-.dropzoneActive {
-	border-color: var(--primary);
-	background: color-mix(in srgb, var(--primary) 8%, transparent);
-}
-
-.dropzoneDisabled {
-	opacity: 0.55;
-}
-
-.dropIcon {
-	width: 30px;
-	height: 30px;
-	color: var(--primary);
-}
-
-.dropText,
-.dropHint {
-	margin: 0;
-	font-size: 14px;
-}
-
-.dropHint {
-	color: var(--muted-foreground);
-	font-size: 13px;
-}
-
-.dropBrowse {
-	color: var(--primary);
-	font-weight: 600;
-	text-decoration: underline;
-	text-underline-offset: 0.2em;
-}
-
-.dropBrowse:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: 3px;
-	border-radius: 4px;
-}
-
-.dropInput {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	opacity: 0;
-	pointer-events: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-	.dropzone {
+	.progress li,
+	.progress li::before {
 		transition: none;
 	}
+
+	.stepContent[data-direction] {
+		animation: none;
+	}
+}
+
+.correction {
+	margin: 0;
+	border-left: 3px solid #d97706;
+	border-radius: 4px;
+	background: color-mix(in srgb, #d97706 10%, transparent);
+	padding: 8px 12px;
+	font-size: 14px;
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.corrections {
+	display: grid;
+	gap: 6px;
+	margin: 8px 0 0;
+	padding-left: 18px;
+	list-style: disc;
 }

@@ -147,6 +147,8 @@ An **Admin** signs in to `/accounting/onboarding-applications` to review submitt
 
 To designate an existing Google applicant as a review-only staff identity, verify that it has a linked Google account and no password credential. Add its immutable ID to `ONBOARDING_ADMIN_USER_IDS` and set `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` to the ID and verified email in `user-id:email` format. The designation requires a matching verified email and an account without a company assignment. The user signs in with Google, and the application retains its status and data. Removing the designation restores the applicant flow while the application is pending. A reviewer cannot decide their own application.
 
+A reviewer whose ID is also in `SYSTEM_ADMIN_USER_IDS` can view companies, invoices, customers, users and the audit trail of every company under `/system-admin`. The access is view only: `FreshActorGuard` admits only `GET /system-admin/*`, `SystemAdminService` checks the lists again on every read, and each read writes a server log line with the user ID. Reviewing applications alone never grants it.
+
 Approval creates a standalone draft company, assigns the applicant as its **Business Owner**, grants workspace pages and records the approval in one transaction. The owner completes company setup and can create, post and send invoices. Existing TINs cannot be claimed through onboarding. The application's approval concerns workspace access. The company still completes invoice setup and any applicable BIR requirements.
 
 ### Google sign-in
@@ -168,6 +170,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
 | `GOOGLE_OAUTH_ENABLED` | backend | unset keeps the Google signup and web buttons disabled | Applicant onboarding |
 | `ONBOARDING_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset uses existing platform reviewers | Applicant onboarding |
+| `SYSTEM_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset: nobody has access across companies | System administration |
 | `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` | backend, one existing user ID and verified Google email in `user-id:email` format | unset preserves the existing applicant restrictions | Applicant onboarding |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |

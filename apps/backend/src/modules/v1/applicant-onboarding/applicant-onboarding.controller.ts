@@ -75,7 +75,7 @@ export class ApplicantOnboardingController {
 	@Implement(v1.applicantOnboarding.listReview)
 	listReview(@Session() session: UserSession) {
 		return implement(v1.applicantOnboarding.listReview).handler(({ input }) =>
-			withHttpErrors(() => this.service.listReview(sessionUserId(session), input?.cursor))
+			withHttpErrors(() => this.service.listReview(sessionUserId(session), input))
 		)
 	}
 

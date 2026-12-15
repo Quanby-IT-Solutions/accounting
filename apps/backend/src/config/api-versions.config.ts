@@ -35,6 +35,7 @@ const activeInvoiceContract = {
 	releaseLog: v1Contract.releaseLog,
 	salesInvoices,
 	securityEvents: v1Contract.securityEvents,
+	systemAdmin: v1Contract.systemAdmin,
 	users: v1Contract.users,
 }
 

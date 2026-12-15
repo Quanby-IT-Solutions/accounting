@@ -275,30 +275,43 @@ export function AboutPage() {
 	)
 }
 
+function LegalSections({ sections }: { sections: readonly LegalSection[] }) {
+	return sections.map(section => (
+		<section key={section.title}>
+			<h2>{section.title}</h2>
+			{section.paragraphs?.map(paragraph => (
+				<p key={paragraph}>
+					<InlineCopy value={paragraph} />
+				</p>
+			))}
+			{section.items?.length ? (
+				<ul>
+					{section.items.map(item => (
+						<li key={item}>
+							<InlineCopy value={item} />
+						</li>
+					))}
+				</ul>
+			) : null}
+		</section>
+	))
+}
+
 function LegalPage({ copy, sections }: { copy: PageCopy; sections: readonly LegalSection[] }) {
 	return (
 		<article className={`marketing-container marketing-page ${styles.legal}`}>
 			<PageHeading copy={copy} />
-			{sections.map(section => (
-				<section key={section.title}>
-					<h2>{section.title}</h2>
-					{section.paragraphs?.map(paragraph => (
-						<p key={paragraph}>
-							<InlineCopy value={paragraph} />
-						</p>
-					))}
-					{section.items?.length ? (
-						<ul>
-							{section.items.map(item => (
-								<li key={item}>
-									<InlineCopy value={item} />
-								</li>
-							))}
-						</ul>
-					) : null}
-				</section>
-			))}
+			<LegalSections sections={sections} />
 		</article>
+	)
+}
+
+/** The policy without the page heading, for the onboarding consent dialog. */
+export function PrivacyPolicyText() {
+	return (
+		<div className={styles.legal}>
+			<LegalSections sections={privacySections} />
+		</div>
 	)
 }
 

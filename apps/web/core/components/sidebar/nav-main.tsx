@@ -25,6 +25,8 @@ import styles from "./workspace-sidebar.module.css"
 export interface NavMainItem {
 	title: string
 	url?: string
+	/** Highlight only on this page, not on the pages under it. */
+	exact?: boolean
 	icon: IconSvgElement
 	badge?: string
 	needsSetup?: boolean
@@ -95,7 +97,10 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 							pathname === "/accounting" &&
 							Boolean(item.categorySlug && activeCategory === item.categorySlug)
 						const isCurrent = Boolean(item.url && pathname === item.url)
-						const isActive = matchesRoute(item.url) || Boolean(activeChild) || categoryActive
+						const isActive =
+							(item.exact ? isCurrent : matchesRoute(item.url)) ||
+							Boolean(activeChild) ||
+							categoryActive
 						const hasChildren = Boolean(item.items?.length)
 						const groupKey = item.categorySlug ?? item.title
 						const groupOverride = groupOpenState[groupKey]
