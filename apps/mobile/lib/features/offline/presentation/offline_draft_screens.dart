@@ -39,6 +39,7 @@ import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_estimate.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_estimate.dart';
+import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
@@ -508,6 +509,11 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                 'already on this phone stay listed.',
           );
 
+    // RON-343: how many reserved official numbers are left; nothing while
+    // the server's feature is off (no number was ever reserved here).
+    final stock = ref.watch(offlineNumberStockProvider).value;
+    final numbersLine = stock == null ? null : offlineNumberLine(stock);
+
     Widget? prepareButton;
     if (prepare != null) {
       final label = Text(prepare.$1.label);
@@ -540,7 +546,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
           icon: icon,
           title: title,
           tone: tone,
-          lines: [?line],
+          lines: [?line, ?numbersLine],
           live: true,
           action: prepareButton,
           footer: Column(

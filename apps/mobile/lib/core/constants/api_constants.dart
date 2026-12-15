@@ -203,6 +203,14 @@ class ApiConstants {
   /// .offlineBlocks`, GET only; OFF-6 never reserves).
   static String get offlineBlocks => '$versionedUrl/einvoice/offline-blocks';
 
+  /// This phone's blocks of official invoice numbers (RON-343):
+  /// `einvoiceFunctional.offlineNumberReservations` (GET `?deviceId=`) and
+  /// `einvoiceFunctional.reserveOfflineNumbers` (POST). Not the gated
+  /// `/einvoice/offline-blocks` (REL-1); the server answers 409 while its
+  /// `OFFLINE_NUMBER_RESERVATION_ENABLED` flag is off.
+  static String get offlineNumberReservations =>
+      '$versionedUrl/einvoice/offline-number-reservations';
+
   /// Offline references mapped to server serials, and the adjustment notices
   /// (`einvoiceFunctional.offlineReconciliation`, OFF-6).
   static String get offlineReconciliation =>

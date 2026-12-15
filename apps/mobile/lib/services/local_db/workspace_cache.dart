@@ -113,6 +113,16 @@ class WorkspaceCacheStore {
     return dir;
   }
 
+  /// Where the phone keeps its device ID and the ledger of official numbers
+  /// it took (RON-343): beside the per-user databases, in the same
+  /// not-backed-up cache directory, so a restore to another phone starts with
+  /// neither. A sign-out or a purge never touches it.
+  Future<Directory> offlineNumbersDirectory() async {
+    final dir = Directory('${(await _root()).path}/offline-numbers');
+    await dir.create(recursive: true);
+    return dir;
+  }
+
   Future<LocalDatabase> _database(String env, String userId) {
     final id = _userId(env, userId);
     return _open[id] ??= () async {
@@ -298,6 +308,11 @@ class WorkspaceCacheStore {
                       db.offlineDraftEvents,
                     )..where((t) => t.operationUuid.isIn(removedOps))).get())
                     .length);
+      // RON-343: an official number taken offline and not yet shown used by
+      // the server is the user's too: it belongs to an invoice the server
+      // doesn't have. Numbers still available stay with it as well; the
+      // server lists them again if the database goes.
+      kept += await _takenNumbersWithoutDraft(db, env, userId);
     } catch (_) {
       kept = 0;
     }
@@ -313,8 +328,39 @@ class WorkspaceCacheStore {
     }
   }
 
+  /// Official numbers taken on this phone (RON-343, status `taken`) that no
+  /// unsynced offline draft of [userId] accounts for. They count as unsynced
+  /// work, so no sign-out or "Clear this device" drops them silently.
+  Future<int> _takenNumbersWithoutDraft(
+    LocalDatabase db,
+    String env,
+    String userId,
+  ) async {
+    final taken =
+        await (db.select(db.offlineNumbers)..where(
+              (t) =>
+                  t.env.equals(env) &
+                  t.userId.equals(userId) &
+                  t.status.equals('taken'),
+            ))
+            .get();
+    if (taken.isEmpty) return 0;
+    final drafts =
+        await (db.select(db.offlineDrafts)..where(
+              (t) =>
+                  t.env.equals(env) &
+                  t.userId.equals(userId) &
+                  t.status.isNotIn(_unsyncedExcluded),
+            ))
+            .map((d) => d.operationUuid)
+            .get();
+    return taken.where((n) => !drafts.contains(n.operationUuid)).length;
+  }
+
   /// Unsynced offline drafts of [userId] in [env] on this device, every
-  /// context (OFF-4). No database means none; nothing is created to count.
+  /// context (OFF-4), plus official numbers taken for an invoice that is not
+  /// one of them (RON-343). No database means none; nothing is created to
+  /// count.
   Future<int> unsyncedDrafts(String env, String userId) async {
     if (!await (await _dbFile(env, userId)).exists()) return 0;
     final db = await _database(env, userId);
@@ -326,7 +372,8 @@ class WorkspaceCacheStore {
             db.offlineDrafts.userId.equals(userId) &
             db.offlineDrafts.status.isNotIn(_unsyncedExcluded),
       );
-    return (await query.getSingle()).read(count) ?? 0;
+    return ((await query.getSingle()).read(count) ?? 0) +
+        await _takenNumbersWithoutDraft(db, env, userId);
   }
 
   /// The database file of [userId] in [env] (tests and diagnostics).

@@ -3289,6 +3289,880 @@ class OfflineDraftEventsCompanion extends UpdateCompanion<OfflineDraftEvent> {
   }
 }
 
+class $OfflineNumbersTable extends OfflineNumbers
+    with TableInfo<$OfflineNumbersTable, OfflineNumber> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OfflineNumbersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _envMeta = const VerificationMeta('env');
+  @override
+  late final GeneratedColumn<String> env = GeneratedColumn<String>(
+    'env',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _companyIdMeta = const VerificationMeta(
+    'companyId',
+  );
+  @override
+  late final GeneratedColumn<String> companyId = GeneratedColumn<String>(
+    'company_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _documentTypeMeta = const VerificationMeta(
+    'documentType',
+  );
+  @override
+  late final GeneratedColumn<String> documentType = GeneratedColumn<String>(
+    'document_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _blockIdMeta = const VerificationMeta(
+    'blockId',
+  );
+  @override
+  late final GeneratedColumn<int> blockId = GeneratedColumn<int>(
+    'block_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchCodeMeta = const VerificationMeta(
+    'branchCode',
+  );
+  @override
+  late final GeneratedColumn<String> branchCode = GeneratedColumn<String>(
+    'branch_code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _seriesCodeMeta = const VerificationMeta(
+    'seriesCode',
+  );
+  @override
+  late final GeneratedColumn<String> seriesCode = GeneratedColumn<String>(
+    'series_code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _seriesNumberMeta = const VerificationMeta(
+    'seriesNumber',
+  );
+  @override
+  late final GeneratedColumn<int> seriesNumber = GeneratedColumn<int>(
+    'series_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _invoiceNoMeta = const VerificationMeta(
+    'invoiceNo',
+  );
+  @override
+  late final GeneratedColumn<String> invoiceNo = GeneratedColumn<String>(
+    'invoice_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _operationUuidMeta = const VerificationMeta(
+    'operationUuid',
+  );
+  @override
+  late final GeneratedColumn<String> operationUuid = GeneratedColumn<String>(
+    'operation_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _takenAtMeta = const VerificationMeta(
+    'takenAt',
+  );
+  @override
+  late final GeneratedColumn<int> takenAt = GeneratedColumn<int>(
+    'taken_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    deviceId,
+    documentType,
+    blockId,
+    branchCode,
+    seriesCode,
+    seriesNumber,
+    invoiceNo,
+    status,
+    operationUuid,
+    takenAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offline_number';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfflineNumber> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('env')) {
+      context.handle(
+        _envMeta,
+        env.isAcceptableOrUnknown(data['env']!, _envMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_envMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('company_id')) {
+      context.handle(
+        _companyIdMeta,
+        companyId.isAcceptableOrUnknown(data['company_id']!, _companyIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_companyIdMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('document_type')) {
+      context.handle(
+        _documentTypeMeta,
+        documentType.isAcceptableOrUnknown(
+          data['document_type']!,
+          _documentTypeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_documentTypeMeta);
+    }
+    if (data.containsKey('block_id')) {
+      context.handle(
+        _blockIdMeta,
+        blockId.isAcceptableOrUnknown(data['block_id']!, _blockIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_blockIdMeta);
+    }
+    if (data.containsKey('branch_code')) {
+      context.handle(
+        _branchCodeMeta,
+        branchCode.isAcceptableOrUnknown(data['branch_code']!, _branchCodeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchCodeMeta);
+    }
+    if (data.containsKey('series_code')) {
+      context.handle(
+        _seriesCodeMeta,
+        seriesCode.isAcceptableOrUnknown(data['series_code']!, _seriesCodeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_seriesCodeMeta);
+    }
+    if (data.containsKey('series_number')) {
+      context.handle(
+        _seriesNumberMeta,
+        seriesNumber.isAcceptableOrUnknown(
+          data['series_number']!,
+          _seriesNumberMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_seriesNumberMeta);
+    }
+    if (data.containsKey('invoice_no')) {
+      context.handle(
+        _invoiceNoMeta,
+        invoiceNo.isAcceptableOrUnknown(data['invoice_no']!, _invoiceNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_invoiceNoMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('operation_uuid')) {
+      context.handle(
+        _operationUuidMeta,
+        operationUuid.isAcceptableOrUnknown(
+          data['operation_uuid']!,
+          _operationUuidMeta,
+        ),
+      );
+    }
+    if (data.containsKey('taken_at')) {
+      context.handle(
+        _takenAtMeta,
+        takenAt.isAcceptableOrUnknown(data['taken_at']!, _takenAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {env, userId, companyId, blockId, seriesNumber},
+  ];
+  @override
+  OfflineNumber map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfflineNumber(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      env: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}env'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      companyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}company_id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      documentType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}document_type'],
+      )!,
+      blockId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}block_id'],
+      )!,
+      branchCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_code'],
+      )!,
+      seriesCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}series_code'],
+      )!,
+      seriesNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}series_number'],
+      )!,
+      invoiceNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}invoice_no'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      operationUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation_uuid'],
+      ),
+      takenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}taken_at'],
+      ),
+    );
+  }
+
+  @override
+  $OfflineNumbersTable createAlias(String alias) {
+    return $OfflineNumbersTable(attachedDatabase, alias);
+  }
+}
+
+class OfflineNumber extends DataClass implements Insertable<OfflineNumber> {
+  final int id;
+  final String env;
+  final String userId;
+  final String companyId;
+
+  /// The concrete branch the block was reserved for (never `all`).
+  final String branchId;
+
+  /// This install's device ID, which the server bound the block to.
+  final String deviceId;
+  final String documentType;
+
+  /// The server's block ID.
+  final int blockId;
+  final String branchCode;
+  final String seriesCode;
+  final int seriesNumber;
+
+  /// The number exactly as it prints (prefix and leading zeros kept, P05).
+  final String invoiceNo;
+
+  /// `available`, `taken` or `used`.
+  final String status;
+
+  /// The offline operation that took the number; null until then.
+  final String? operationUuid;
+
+  /// The device's UTC instant in epoch milliseconds; null until taken.
+  final int? takenAt;
+  const OfflineNumber({
+    required this.id,
+    required this.env,
+    required this.userId,
+    required this.companyId,
+    required this.branchId,
+    required this.deviceId,
+    required this.documentType,
+    required this.blockId,
+    required this.branchCode,
+    required this.seriesCode,
+    required this.seriesNumber,
+    required this.invoiceNo,
+    required this.status,
+    this.operationUuid,
+    this.takenAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['env'] = Variable<String>(env);
+    map['user_id'] = Variable<String>(userId);
+    map['company_id'] = Variable<String>(companyId);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['document_type'] = Variable<String>(documentType);
+    map['block_id'] = Variable<int>(blockId);
+    map['branch_code'] = Variable<String>(branchCode);
+    map['series_code'] = Variable<String>(seriesCode);
+    map['series_number'] = Variable<int>(seriesNumber);
+    map['invoice_no'] = Variable<String>(invoiceNo);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || operationUuid != null) {
+      map['operation_uuid'] = Variable<String>(operationUuid);
+    }
+    if (!nullToAbsent || takenAt != null) {
+      map['taken_at'] = Variable<int>(takenAt);
+    }
+    return map;
+  }
+
+  OfflineNumbersCompanion toCompanion(bool nullToAbsent) {
+    return OfflineNumbersCompanion(
+      id: Value(id),
+      env: Value(env),
+      userId: Value(userId),
+      companyId: Value(companyId),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      documentType: Value(documentType),
+      blockId: Value(blockId),
+      branchCode: Value(branchCode),
+      seriesCode: Value(seriesCode),
+      seriesNumber: Value(seriesNumber),
+      invoiceNo: Value(invoiceNo),
+      status: Value(status),
+      operationUuid: operationUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(operationUuid),
+      takenAt: takenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(takenAt),
+    );
+  }
+
+  factory OfflineNumber.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfflineNumber(
+      id: serializer.fromJson<int>(json['id']),
+      env: serializer.fromJson<String>(json['env']),
+      userId: serializer.fromJson<String>(json['userId']),
+      companyId: serializer.fromJson<String>(json['companyId']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      documentType: serializer.fromJson<String>(json['documentType']),
+      blockId: serializer.fromJson<int>(json['blockId']),
+      branchCode: serializer.fromJson<String>(json['branchCode']),
+      seriesCode: serializer.fromJson<String>(json['seriesCode']),
+      seriesNumber: serializer.fromJson<int>(json['seriesNumber']),
+      invoiceNo: serializer.fromJson<String>(json['invoiceNo']),
+      status: serializer.fromJson<String>(json['status']),
+      operationUuid: serializer.fromJson<String?>(json['operationUuid']),
+      takenAt: serializer.fromJson<int?>(json['takenAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'env': serializer.toJson<String>(env),
+      'userId': serializer.toJson<String>(userId),
+      'companyId': serializer.toJson<String>(companyId),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'documentType': serializer.toJson<String>(documentType),
+      'blockId': serializer.toJson<int>(blockId),
+      'branchCode': serializer.toJson<String>(branchCode),
+      'seriesCode': serializer.toJson<String>(seriesCode),
+      'seriesNumber': serializer.toJson<int>(seriesNumber),
+      'invoiceNo': serializer.toJson<String>(invoiceNo),
+      'status': serializer.toJson<String>(status),
+      'operationUuid': serializer.toJson<String?>(operationUuid),
+      'takenAt': serializer.toJson<int?>(takenAt),
+    };
+  }
+
+  OfflineNumber copyWith({
+    int? id,
+    String? env,
+    String? userId,
+    String? companyId,
+    String? branchId,
+    String? deviceId,
+    String? documentType,
+    int? blockId,
+    String? branchCode,
+    String? seriesCode,
+    int? seriesNumber,
+    String? invoiceNo,
+    String? status,
+    Value<String?> operationUuid = const Value.absent(),
+    Value<int?> takenAt = const Value.absent(),
+  }) => OfflineNumber(
+    id: id ?? this.id,
+    env: env ?? this.env,
+    userId: userId ?? this.userId,
+    companyId: companyId ?? this.companyId,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    documentType: documentType ?? this.documentType,
+    blockId: blockId ?? this.blockId,
+    branchCode: branchCode ?? this.branchCode,
+    seriesCode: seriesCode ?? this.seriesCode,
+    seriesNumber: seriesNumber ?? this.seriesNumber,
+    invoiceNo: invoiceNo ?? this.invoiceNo,
+    status: status ?? this.status,
+    operationUuid: operationUuid.present
+        ? operationUuid.value
+        : this.operationUuid,
+    takenAt: takenAt.present ? takenAt.value : this.takenAt,
+  );
+  OfflineNumber copyWithCompanion(OfflineNumbersCompanion data) {
+    return OfflineNumber(
+      id: data.id.present ? data.id.value : this.id,
+      env: data.env.present ? data.env.value : this.env,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      companyId: data.companyId.present ? data.companyId.value : this.companyId,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      documentType: data.documentType.present
+          ? data.documentType.value
+          : this.documentType,
+      blockId: data.blockId.present ? data.blockId.value : this.blockId,
+      branchCode: data.branchCode.present
+          ? data.branchCode.value
+          : this.branchCode,
+      seriesCode: data.seriesCode.present
+          ? data.seriesCode.value
+          : this.seriesCode,
+      seriesNumber: data.seriesNumber.present
+          ? data.seriesNumber.value
+          : this.seriesNumber,
+      invoiceNo: data.invoiceNo.present ? data.invoiceNo.value : this.invoiceNo,
+      status: data.status.present ? data.status.value : this.status,
+      operationUuid: data.operationUuid.present
+          ? data.operationUuid.value
+          : this.operationUuid,
+      takenAt: data.takenAt.present ? data.takenAt.value : this.takenAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineNumber(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('documentType: $documentType, ')
+          ..write('blockId: $blockId, ')
+          ..write('branchCode: $branchCode, ')
+          ..write('seriesCode: $seriesCode, ')
+          ..write('seriesNumber: $seriesNumber, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('status: $status, ')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('takenAt: $takenAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    env,
+    userId,
+    companyId,
+    branchId,
+    deviceId,
+    documentType,
+    blockId,
+    branchCode,
+    seriesCode,
+    seriesNumber,
+    invoiceNo,
+    status,
+    operationUuid,
+    takenAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfflineNumber &&
+          other.id == this.id &&
+          other.env == this.env &&
+          other.userId == this.userId &&
+          other.companyId == this.companyId &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.documentType == this.documentType &&
+          other.blockId == this.blockId &&
+          other.branchCode == this.branchCode &&
+          other.seriesCode == this.seriesCode &&
+          other.seriesNumber == this.seriesNumber &&
+          other.invoiceNo == this.invoiceNo &&
+          other.status == this.status &&
+          other.operationUuid == this.operationUuid &&
+          other.takenAt == this.takenAt);
+}
+
+class OfflineNumbersCompanion extends UpdateCompanion<OfflineNumber> {
+  final Value<int> id;
+  final Value<String> env;
+  final Value<String> userId;
+  final Value<String> companyId;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<String> documentType;
+  final Value<int> blockId;
+  final Value<String> branchCode;
+  final Value<String> seriesCode;
+  final Value<int> seriesNumber;
+  final Value<String> invoiceNo;
+  final Value<String> status;
+  final Value<String?> operationUuid;
+  final Value<int?> takenAt;
+  const OfflineNumbersCompanion({
+    this.id = const Value.absent(),
+    this.env = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.companyId = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.documentType = const Value.absent(),
+    this.blockId = const Value.absent(),
+    this.branchCode = const Value.absent(),
+    this.seriesCode = const Value.absent(),
+    this.seriesNumber = const Value.absent(),
+    this.invoiceNo = const Value.absent(),
+    this.status = const Value.absent(),
+    this.operationUuid = const Value.absent(),
+    this.takenAt = const Value.absent(),
+  });
+  OfflineNumbersCompanion.insert({
+    this.id = const Value.absent(),
+    required String env,
+    required String userId,
+    required String companyId,
+    required String branchId,
+    required String deviceId,
+    required String documentType,
+    required int blockId,
+    required String branchCode,
+    required String seriesCode,
+    required int seriesNumber,
+    required String invoiceNo,
+    required String status,
+    this.operationUuid = const Value.absent(),
+    this.takenAt = const Value.absent(),
+  }) : env = Value(env),
+       userId = Value(userId),
+       companyId = Value(companyId),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       documentType = Value(documentType),
+       blockId = Value(blockId),
+       branchCode = Value(branchCode),
+       seriesCode = Value(seriesCode),
+       seriesNumber = Value(seriesNumber),
+       invoiceNo = Value(invoiceNo),
+       status = Value(status);
+  static Insertable<OfflineNumber> custom({
+    Expression<int>? id,
+    Expression<String>? env,
+    Expression<String>? userId,
+    Expression<String>? companyId,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<String>? documentType,
+    Expression<int>? blockId,
+    Expression<String>? branchCode,
+    Expression<String>? seriesCode,
+    Expression<int>? seriesNumber,
+    Expression<String>? invoiceNo,
+    Expression<String>? status,
+    Expression<String>? operationUuid,
+    Expression<int>? takenAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (env != null) 'env': env,
+      if (userId != null) 'user_id': userId,
+      if (companyId != null) 'company_id': companyId,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (documentType != null) 'document_type': documentType,
+      if (blockId != null) 'block_id': blockId,
+      if (branchCode != null) 'branch_code': branchCode,
+      if (seriesCode != null) 'series_code': seriesCode,
+      if (seriesNumber != null) 'series_number': seriesNumber,
+      if (invoiceNo != null) 'invoice_no': invoiceNo,
+      if (status != null) 'status': status,
+      if (operationUuid != null) 'operation_uuid': operationUuid,
+      if (takenAt != null) 'taken_at': takenAt,
+    });
+  }
+
+  OfflineNumbersCompanion copyWith({
+    Value<int>? id,
+    Value<String>? env,
+    Value<String>? userId,
+    Value<String>? companyId,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<String>? documentType,
+    Value<int>? blockId,
+    Value<String>? branchCode,
+    Value<String>? seriesCode,
+    Value<int>? seriesNumber,
+    Value<String>? invoiceNo,
+    Value<String>? status,
+    Value<String?>? operationUuid,
+    Value<int?>? takenAt,
+  }) {
+    return OfflineNumbersCompanion(
+      id: id ?? this.id,
+      env: env ?? this.env,
+      userId: userId ?? this.userId,
+      companyId: companyId ?? this.companyId,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      documentType: documentType ?? this.documentType,
+      blockId: blockId ?? this.blockId,
+      branchCode: branchCode ?? this.branchCode,
+      seriesCode: seriesCode ?? this.seriesCode,
+      seriesNumber: seriesNumber ?? this.seriesNumber,
+      invoiceNo: invoiceNo ?? this.invoiceNo,
+      status: status ?? this.status,
+      operationUuid: operationUuid ?? this.operationUuid,
+      takenAt: takenAt ?? this.takenAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (env.present) {
+      map['env'] = Variable<String>(env.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (companyId.present) {
+      map['company_id'] = Variable<String>(companyId.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (documentType.present) {
+      map['document_type'] = Variable<String>(documentType.value);
+    }
+    if (blockId.present) {
+      map['block_id'] = Variable<int>(blockId.value);
+    }
+    if (branchCode.present) {
+      map['branch_code'] = Variable<String>(branchCode.value);
+    }
+    if (seriesCode.present) {
+      map['series_code'] = Variable<String>(seriesCode.value);
+    }
+    if (seriesNumber.present) {
+      map['series_number'] = Variable<int>(seriesNumber.value);
+    }
+    if (invoiceNo.present) {
+      map['invoice_no'] = Variable<String>(invoiceNo.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (operationUuid.present) {
+      map['operation_uuid'] = Variable<String>(operationUuid.value);
+    }
+    if (takenAt.present) {
+      map['taken_at'] = Variable<int>(takenAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineNumbersCompanion(')
+          ..write('id: $id, ')
+          ..write('env: $env, ')
+          ..write('userId: $userId, ')
+          ..write('companyId: $companyId, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('documentType: $documentType, ')
+          ..write('blockId: $blockId, ')
+          ..write('branchCode: $branchCode, ')
+          ..write('seriesCode: $seriesCode, ')
+          ..write('seriesNumber: $seriesNumber, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('status: $status, ')
+          ..write('operationUuid: $operationUuid, ')
+          ..write('takenAt: $takenAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$LocalDatabase extends GeneratedDatabase {
   _$LocalDatabase(QueryExecutor e) : super(e);
   $LocalDatabaseManager get managers => $LocalDatabaseManager(this);
@@ -3301,6 +4175,7 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
   late final $OfflineDraftsTable offlineDrafts = $OfflineDraftsTable(this);
   late final $OfflineDraftEventsTable offlineDraftEvents =
       $OfflineDraftEventsTable(this);
+  late final $OfflineNumbersTable offlineNumbers = $OfflineNumbersTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3311,6 +4186,7 @@ abstract class _$LocalDatabase extends GeneratedDatabase {
     preparedSnapshots,
     offlineDrafts,
     offlineDraftEvents,
+    offlineNumbers,
   ];
 }
 
@@ -4904,6 +5780,406 @@ typedef $$OfflineDraftEventsTableProcessedTableManager =
       OfflineDraftEvent,
       PrefetchHooks Function()
     >;
+typedef $$OfflineNumbersTableCreateCompanionBuilder =
+    OfflineNumbersCompanion Function({
+      Value<int> id,
+      required String env,
+      required String userId,
+      required String companyId,
+      required String branchId,
+      required String deviceId,
+      required String documentType,
+      required int blockId,
+      required String branchCode,
+      required String seriesCode,
+      required int seriesNumber,
+      required String invoiceNo,
+      required String status,
+      Value<String?> operationUuid,
+      Value<int?> takenAt,
+    });
+typedef $$OfflineNumbersTableUpdateCompanionBuilder =
+    OfflineNumbersCompanion Function({
+      Value<int> id,
+      Value<String> env,
+      Value<String> userId,
+      Value<String> companyId,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<String> documentType,
+      Value<int> blockId,
+      Value<String> branchCode,
+      Value<String> seriesCode,
+      Value<int> seriesNumber,
+      Value<String> invoiceNo,
+      Value<String> status,
+      Value<String?> operationUuid,
+      Value<int?> takenAt,
+    });
+
+class $$OfflineNumbersTableFilterComposer
+    extends Composer<_$LocalDatabase, $OfflineNumbersTable> {
+  $$OfflineNumbersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get documentType => $composableBuilder(
+    column: $table.documentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get blockId => $composableBuilder(
+    column: $table.blockId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchCode => $composableBuilder(
+    column: $table.branchCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get seriesCode => $composableBuilder(
+    column: $table.seriesCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get seriesNumber => $composableBuilder(
+    column: $table.seriesNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get takenAt => $composableBuilder(
+    column: $table.takenAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OfflineNumbersTableOrderingComposer
+    extends Composer<_$LocalDatabase, $OfflineNumbersTable> {
+  $$OfflineNumbersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get env => $composableBuilder(
+    column: $table.env,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get companyId => $composableBuilder(
+    column: $table.companyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get documentType => $composableBuilder(
+    column: $table.documentType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get blockId => $composableBuilder(
+    column: $table.blockId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchCode => $composableBuilder(
+    column: $table.branchCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get seriesCode => $composableBuilder(
+    column: $table.seriesCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get seriesNumber => $composableBuilder(
+    column: $table.seriesNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get takenAt => $composableBuilder(
+    column: $table.takenAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OfflineNumbersTableAnnotationComposer
+    extends Composer<_$LocalDatabase, $OfflineNumbersTable> {
+  $$OfflineNumbersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get env =>
+      $composableBuilder(column: $table.env, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get companyId =>
+      $composableBuilder(column: $table.companyId, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get documentType => $composableBuilder(
+    column: $table.documentType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get blockId =>
+      $composableBuilder(column: $table.blockId, builder: (column) => column);
+
+  GeneratedColumn<String> get branchCode => $composableBuilder(
+    column: $table.branchCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get seriesCode => $composableBuilder(
+    column: $table.seriesCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get seriesNumber => $composableBuilder(
+    column: $table.seriesNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get invoiceNo =>
+      $composableBuilder(column: $table.invoiceNo, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get operationUuid => $composableBuilder(
+    column: $table.operationUuid,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get takenAt =>
+      $composableBuilder(column: $table.takenAt, builder: (column) => column);
+}
+
+class $$OfflineNumbersTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $OfflineNumbersTable,
+          OfflineNumber,
+          $$OfflineNumbersTableFilterComposer,
+          $$OfflineNumbersTableOrderingComposer,
+          $$OfflineNumbersTableAnnotationComposer,
+          $$OfflineNumbersTableCreateCompanionBuilder,
+          $$OfflineNumbersTableUpdateCompanionBuilder,
+          (
+            OfflineNumber,
+            BaseReferences<
+              _$LocalDatabase,
+              $OfflineNumbersTable,
+              OfflineNumber
+            >,
+          ),
+          OfflineNumber,
+          PrefetchHooks Function()
+        > {
+  $$OfflineNumbersTableTableManager(
+    _$LocalDatabase db,
+    $OfflineNumbersTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OfflineNumbersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OfflineNumbersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OfflineNumbersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> env = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> companyId = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<String> documentType = const Value.absent(),
+                Value<int> blockId = const Value.absent(),
+                Value<String> branchCode = const Value.absent(),
+                Value<String> seriesCode = const Value.absent(),
+                Value<int> seriesNumber = const Value.absent(),
+                Value<String> invoiceNo = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> operationUuid = const Value.absent(),
+                Value<int?> takenAt = const Value.absent(),
+              }) => OfflineNumbersCompanion(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                deviceId: deviceId,
+                documentType: documentType,
+                blockId: blockId,
+                branchCode: branchCode,
+                seriesCode: seriesCode,
+                seriesNumber: seriesNumber,
+                invoiceNo: invoiceNo,
+                status: status,
+                operationUuid: operationUuid,
+                takenAt: takenAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String env,
+                required String userId,
+                required String companyId,
+                required String branchId,
+                required String deviceId,
+                required String documentType,
+                required int blockId,
+                required String branchCode,
+                required String seriesCode,
+                required int seriesNumber,
+                required String invoiceNo,
+                required String status,
+                Value<String?> operationUuid = const Value.absent(),
+                Value<int?> takenAt = const Value.absent(),
+              }) => OfflineNumbersCompanion.insert(
+                id: id,
+                env: env,
+                userId: userId,
+                companyId: companyId,
+                branchId: branchId,
+                deviceId: deviceId,
+                documentType: documentType,
+                blockId: blockId,
+                branchCode: branchCode,
+                seriesCode: seriesCode,
+                seriesNumber: seriesNumber,
+                invoiceNo: invoiceNo,
+                status: status,
+                operationUuid: operationUuid,
+                takenAt: takenAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OfflineNumbersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $OfflineNumbersTable,
+      OfflineNumber,
+      $$OfflineNumbersTableFilterComposer,
+      $$OfflineNumbersTableOrderingComposer,
+      $$OfflineNumbersTableAnnotationComposer,
+      $$OfflineNumbersTableCreateCompanionBuilder,
+      $$OfflineNumbersTableUpdateCompanionBuilder,
+      (
+        OfflineNumber,
+        BaseReferences<_$LocalDatabase, $OfflineNumbersTable, OfflineNumber>,
+      ),
+      OfflineNumber,
+      PrefetchHooks Function()
+    >;
 
 class $LocalDatabaseManager {
   final _$LocalDatabase _db;
@@ -4918,4 +6194,6 @@ class $LocalDatabaseManager {
       $$OfflineDraftsTableTableManager(_db, _db.offlineDrafts);
   $$OfflineDraftEventsTableTableManager get offlineDraftEvents =>
       $$OfflineDraftEventsTableTableManager(_db, _db.offlineDraftEvents);
+  $$OfflineNumbersTableTableManager get offlineNumbers =>
+      $$OfflineNumbersTableTableManager(_db, _db.offlineNumbers);
 }

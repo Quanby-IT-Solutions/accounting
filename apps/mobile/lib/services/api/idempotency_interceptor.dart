@@ -134,6 +134,16 @@ enum WriteOperation {
   /// (`offline-draft-audit.e2e-spec.ts`).
   offlineAuditEvents('offline.auditEvents', replaySafe: true),
 
+  /// RON-343: asks the server for one block of official invoice numbers for
+  /// this phone (`POST /einvoice/offline-number-reservations`,
+  /// `{requestId, deviceId, documentType}`). The `requestId` is also the key.
+  /// Replay-safe: the server binds a block to its `requestId` (the same
+  /// request gives the same block, `replayed: true`; another device or branch
+  /// under it is a 409), proven in `offline-number-reservation.pglite.run.ts`.
+  /// A lost answer is resent once; a second loss changes nothing, because the
+  /// next refill reads `GET` first and finds the block.
+  offlineNumberReserve('offline.reserveNumbers', replaySafe: true),
+
   /// OFF-8: records one paper original in the downtime register
   /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
   /// and body return the same record and one row exists, and a changed body

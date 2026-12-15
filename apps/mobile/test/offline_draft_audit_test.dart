@@ -232,7 +232,8 @@ void main() {
       expect(await db.select(db.offlineDrafts).get(), hasLength(1));
       expect(await db.select(db.offlineDraftEvents).get(), isEmpty);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 5);
+      // RON-343: migration 6 (offline_number), a pin update mobile-rules.md approves.
+      expect(version.read<int>('user_version'), 6);
     });
   });
 

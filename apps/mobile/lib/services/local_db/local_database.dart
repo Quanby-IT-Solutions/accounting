@@ -158,6 +158,55 @@ class OfflineDraftEvents extends Table {
   IntColumn get deliveredAt => integer().named('delivered_at').nullable()();
 }
 
+/// An official invoice number the server reserved for this phone (RON-343,
+/// owner of `offline_number`): one row per number of a reserved block. A
+/// number is `available` until it is taken for one offline invoice (`taken`,
+/// with that operation's UUID), and `used` once the server shows it used (or
+/// the phone's own ledger says it was taken). Numbers are taken strictly in
+/// order and never go back to `available`. Columns exactly as DOMAIN-MODEL.md
+/// lists them; never relabelled to another context (P03).
+@DataClassName('OfflineNumber')
+class OfflineNumbers extends Table {
+  @override
+  String get tableName => 'offline_number';
+
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get env => text()();
+  TextColumn get userId => text().named('user_id')();
+  TextColumn get companyId => text().named('company_id')();
+
+  /// The concrete branch the block was reserved for (never `all`).
+  TextColumn get branchId => text().named('branch_id')();
+
+  /// This install's device ID, which the server bound the block to.
+  TextColumn get deviceId => text().named('device_id')();
+  TextColumn get documentType => text().named('document_type')();
+
+  /// The server's block ID.
+  IntColumn get blockId => integer().named('block_id')();
+  TextColumn get branchCode => text().named('branch_code')();
+  TextColumn get seriesCode => text().named('series_code')();
+  IntColumn get seriesNumber => integer().named('series_number')();
+
+  /// The number exactly as it prints (prefix and leading zeros kept, P05).
+  TextColumn get invoiceNo => text().named('invoice_no')();
+
+  /// `available`, `taken` or `used`.
+  TextColumn get status => text()();
+
+  /// The offline operation that took the number; null until then.
+  TextColumn get operationUuid =>
+      text().named('operation_uuid').nullable().unique()();
+
+  /// The device's UTC instant in epoch milliseconds; null until taken.
+  IntColumn get takenAt => integer().named('taken_at').nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {env, userId, companyId, blockId, seriesNumber},
+  ];
+}
+
 /// The encrypted local database of one user in one environment
 /// (`LocalDatabase(env,user)` in DOMAIN-MODEL.md).
 ///
@@ -165,7 +214,8 @@ class OfflineDraftEvents extends Table {
 /// (DOMAIN-MODEL "Cross-epic ownership risks"): migration 1 is WSP-2's
 /// `cache_entry`; migration 2 is INV-6's `operation_record`; migration 3 is
 /// OFF-1's `prepared_snapshot`; migration 4 is OFF-2's `offline_draft`;
-/// migration 5 is RON-339's `offline_draft_event`.
+/// migration 5 is RON-339's `offline_draft_event`; migration 6 is RON-343's
+/// `offline_number`.
 @DriftDatabase(
   tables: [
     CacheEntries,
@@ -173,19 +223,20 @@ class OfflineDraftEvents extends Table {
     PreparedSnapshots,
     OfflineDrafts,
     OfflineDraftEvents,
+    OfflineNumbers,
   ],
 )
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // A new database gets every table: cache_entry (1), operation_record
-    // (2), prepared_snapshot (3), offline_draft (4) and
-    // offline_draft_event (5).
+    // (2), prepared_snapshot (3), offline_draft (4), offline_draft_event (5)
+    // and offline_number (6).
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       // Migration 2 (INV-6): operation_record. cache_entry is untouched.
@@ -197,6 +248,8 @@ class LocalDatabase extends _$LocalDatabase {
       // Migration 5 (RON-339): offline_draft_event. The others are
       // untouched.
       if (from < 5) await m.createTable(offlineDraftEvents);
+      // Migration 6 (RON-343): offline_number. The others are untouched.
+      if (from < 6) await m.createTable(offlineNumbers);
     },
   );
 }
