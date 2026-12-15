@@ -119,6 +119,94 @@ export const OfflineNumberReservationSchema = z.object({
 	replayed: z.boolean(),
 })
 
+/**
+ * RON-342: a phone syncs an invoice it already issued and printed offline with
+ * one of its reserved numbers. Off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true
+ * (the unchanged 409 gate otherwise). The branch is the session workspace's
+ * concrete branch; the number must be unused in a block this user reserved for
+ * this device and branch. `operationId` makes the request idempotent (send it as
+ * the Idempotency-Key too): the same operation is recorded once.
+ */
+const PrintedMoneySchema = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/)
+
+/** The figures the phone printed (field names of its OfflineTotals port). */
+export const OfflinePrintedTotalsSchema = z.object({
+	grossAmount: PrintedMoneySchema,
+	discountAmount: PrintedMoneySchema,
+	vatableAmount: PrintedMoneySchema,
+	vatExemptAmount: PrintedMoneySchema,
+	zeroRatedAmount: PrintedMoneySchema,
+	outputVatAmount: PrintedMoneySchema,
+	netAmount: PrintedMoneySchema,
+	statutoryDiscountAmount: PrintedMoneySchema,
+	withholdingTax: PrintedMoneySchema,
+	amountDue: PrintedMoneySchema,
+	lines: z
+		.array(
+			z.object({
+				lineNo: z.number().int().positive(),
+				grossAmount: PrintedMoneySchema,
+				discountAmount: PrintedMoneySchema,
+				vatAmount: PrintedMoneySchema,
+				netAmount: PrintedMoneySchema,
+			})
+		)
+		.max(500),
+})
+
+export const SyncOfflineIssuedInvoiceSchema = z.object({
+	operationId: z.uuid(),
+	deviceId: OfflineDeviceIdSchema,
+	/** The reservation (block) id from reserveOfflineNumbers. */
+	reservationId: z.number().int().positive(),
+	seriesNumber: z.number().int().positive(),
+	/** The official number exactly as printed (prefix and leading zeros kept). */
+	invoiceNo: z.string().trim().min(1).max(40),
+	/** The Asia/Manila date printed on the invoice; it becomes the invoice date. */
+	issuedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	/** The device clock when it issued (UTC). Provenance only, never trusted. */
+	deviceIssuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/),
+	printedTotals: OfflinePrintedTotalsSchema,
+	/** The invoice body as for salesInvoices.create; company, cashier and number are the server's. */
+	payload: z.record(z.string(), z.unknown()),
+})
+
+export const OFFLINE_ISSUE_REVIEW_REASONS = [
+	"totals_mismatch",
+	"device_date_mismatch",
+	"posting_failed",
+] as const
+
+export const OfflineIssuedInvoiceResultSchema = z.object({
+	operationId: z.string(),
+	invoiceId: z.number().int().positive(),
+	invoiceNo: z.string(),
+	reservationId: z.number().int().positive(),
+	seriesNumber: z.number().int().positive(),
+	issuedDate: z.string(),
+	/** The invoice's status now (posted, paid, or draft when posting failed). */
+	status: z.string(),
+	/** True once the invoice is posted (issued) on the server. */
+	issued: z.boolean(),
+	totalsMatch: z.boolean(),
+	mismatches: z.array(
+		z.object({
+			field: z.string(),
+			lineNo: z.number().int().positive().nullable(),
+			printed: z.string().nullable(),
+			server: z.string().nullable(),
+		})
+	),
+	/** The server's figures, in the shape of printedTotals. */
+	serverTotals: OfflinePrintedTotalsSchema,
+	reviewRequired: z.boolean(),
+	reviewReasons: z.array(z.enum(OFFLINE_ISSUE_REVIEW_REASONS)),
+	postingError: z.string().nullable(),
+	receivedAt: z.string(),
+	/** True when this answer repeats an earlier sync of the same operation. */
+	replayed: z.boolean(),
+})
+
 export const SaveBranchSeriesSchema = z.object({
 	branchCode: z.string().regex(/^(\d{3}|\d{5})$/),
 	documentType: z.enum([

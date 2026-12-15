@@ -18,6 +18,7 @@ import {
 	ManualInvoiceRowSchema,
 	NoticePdfSchema,
 	OfflineBlockSchema,
+	OfflineIssuedInvoiceResultSchema,
 	OfflineNumberReservationQuerySchema,
 	OfflineNumberReservationSchema,
 	OfflineReconciliationSchema,
@@ -31,6 +32,7 @@ import {
 	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
+	SyncOfflineIssuedInvoiceSchema,
 	SyncOfflineSerialResultSchema,
 	SyncOfflineSerialSchema,
 } from "./einvoice-functional.schema.js"
@@ -96,6 +98,17 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(OfflineNumberReservationQuerySchema)
 		.output(z.array(OfflineNumberReservationSchema)),
+
+	// RON-342: off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true (409 gate, as today).
+	syncOfflineIssuedInvoice: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/offline-issued-invoices",
+			summary: "Record an invoice this device issued offline with a reserved number",
+			tags: [TAG],
+		})
+		.input(SyncOfflineIssuedInvoiceSchema)
+		.output(OfflineIssuedInvoiceResultSchema),
 
 	saveBranchSeries: oc
 		.route({

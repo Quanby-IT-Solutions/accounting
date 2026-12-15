@@ -20,6 +20,31 @@ export function assertOfflineNumberReservationAllowed() {
 	if (!offlineNumberReservationEnabled()) assertOfflineFinalIssuanceAllowed()
 }
 
+/**
+ * RON-342: the transaction number of an invoice a phone issued offline with a
+ * reserved number. Only the server sets it (`OFFLINE-ISSUE-<operation UUID>`).
+ */
+export const OFFLINE_ISSUE_TRANSACTION_PREFIX = "OFFLINE-ISSUE-"
+
+/**
+ * RON-342: with the flag on, an invoice recorded by the offline-issue sync may
+ * be posted with its reserved number and keeps its printed date. Every other
+ * reserved-number invoice stays behind the unchanged offline gate.
+ */
+export function isOfflineIssuedInvoice(invoice: {
+	transactionNo?: string | null
+	offlineBlockId?: string | number | null
+}) {
+	return (
+		offlineNumberReservationEnabled() &&
+		invoice.offlineBlockId !== null &&
+		invoice.offlineBlockId !== undefined &&
+		String(invoice.offlineBlockId).trim() !== "" &&
+		typeof invoice.transactionNo === "string" &&
+		invoice.transactionNo.startsWith(OFFLINE_ISSUE_TRANSACTION_PREFIX)
+	)
+}
+
 type Executor = { execute: (query: ReturnType<typeof sql>) => Promise<unknown> }
 
 function rowsOf<T>(result: unknown): T[] {
