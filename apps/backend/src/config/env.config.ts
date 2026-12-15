@@ -115,6 +115,8 @@ export const env = createEnv({
 		MOBILE_MIN_VERSION_IOS: z.string().optional(),
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+		// Applicant document storage time limit in ms (5000 to 300000); unset keeps 20 seconds.
+		APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS: z.string().optional(),
 		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
 			.string()
 			.trim()

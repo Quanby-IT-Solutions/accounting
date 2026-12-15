@@ -176,6 +176,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `GOOGLE_OAUTH_ENABLED` | backend | unset keeps the Google signup and web buttons disabled | Applicant onboarding |
 | `ONBOARDING_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset uses existing platform reviewers | Applicant onboarding |
 | `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` | backend, one existing user ID and verified Google email in `user-id:email` format | unset preserves the existing applicant restrictions | Applicant onboarding |
+| `APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS` | backend, milliseconds 5000 to 300000 | unset keeps the 20-second limit (today) | Applicant onboarding documents |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
 | `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
