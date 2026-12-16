@@ -202,7 +202,7 @@ void main() {
       ('/dashboard', 'Invoice dashboard'),
       ('/invoices', 'Invoices'),
       ('/credit-memos', 'Credit Memos'),
-      ('/more', 'More'),
+      ('/more', 'Setup'), // RON-416
     ]) {
       testWidgets('$title ($path)', (tester) async {
         await pumpApp(tester, path);
@@ -226,7 +226,7 @@ void main() {
 
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pumpAndSettle();
-        expectAppBar('More', back: false);
+        expectAppBar('Setup', back: false); // RON-416
         expect(find.text('More list'), findsOneWidget);
       });
 
@@ -238,7 +238,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(inAppBar(find.byType(BackButton)));
         await tester.pumpAndSettle();
-        expectAppBar('More', back: false);
+        expectAppBar('Setup', back: false); // RON-416
         expect(find.text('More list'), findsOneWidget);
       });
     }
@@ -253,7 +253,7 @@ void main() {
         expectAppBar(tile, back: true);
         await tester.tap(inAppBar(find.byType(BackButton)));
         await tester.pumpAndSettle();
-        expectAppBar('More', back: false);
+        expectAppBar('Setup', back: false); // RON-416
       }
     });
   });
@@ -307,7 +307,7 @@ void main() {
       expectAppBar('Terminals', back: true);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await tester.pumpAndSettle();
-      expectAppBar('More', back: false);
+      expectAppBar('Setup', back: false); // RON-416
     });
   });
 }

@@ -10,7 +10,7 @@ same pages with the same words. Nothing here calls the server.
 | Where | What |
 | --- | --- |
 | Sign in | "Help and information" above "Privacy Policy · Terms of Use" |
-| More → About | "Help and information", first row, above Open-source licences |
+| Setup → About | "Help and information", first row, above Open-source licences |
 
 ## Routes
 
@@ -92,6 +92,6 @@ opens the live support form.
 
 `test/public_info_test.dart` (content sync, copied words, assistant rules,
 search, links through a fake opener, signed-out reachability from sign-in,
-More → About, every page at 360x640 and 200 % text in light and dark) and
+Setup → About, every page at 360x640 and 200 % text in light and dark) and
 `test/app_redirect_test.dart` ("public pages"). The pages are in the signed-out
 pass of `integration_test/accessibility_sweep_test.dart`.

@@ -2,8 +2,8 @@
 
 The web's Support page (`apps/web/features/support/components/support-tickets.tsx`)
 and Service Notices page (`service-notices.tsx`), over the same server routes
-(`apps/backend/src/modules/v1/support/`). Both are under More → Support and
-notices, in any company workspace: the web opens them to every company user
+(`apps/backend/src/modules/v1/support/`). Support is in the Setup tab, below the
+setup items, and opens Service Notices (RON-416), in any company workspace: the web opens them to every company user
 (`isRouteAllowedByUser`), so there is no capability key. What an account may do
 comes from the server's answer.
 

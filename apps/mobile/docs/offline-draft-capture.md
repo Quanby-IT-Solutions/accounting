@@ -7,7 +7,7 @@ number. Sync is OFF-3; the draft is reviewed and posted online (F3).
 
 ## Where
 
-- **More → Offline Queue** (`OfflineQueueScreen`) shows this workspace's
+- **Setup → Offline Queue** (`OfflineQueueScreen`) shows this workspace's
   offline drafts, newest first. Each reads **"Draft – not issued"**, with its
   OFF reference, its capture time (device time, shown in Philippine time) and
   its line count.

@@ -15,7 +15,7 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The screen's route (More → Setup → Taxpayer Data Export).
+/// The screen's route (Setup → Taxpayer Data Export).
 const taxpayerExportPath = '/more/taxpayer-export';
 
 final taxpayerExporterProvider = Provider.autoDispose<TaxpayerExporter>(

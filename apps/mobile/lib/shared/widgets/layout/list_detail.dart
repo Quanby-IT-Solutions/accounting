@@ -70,7 +70,7 @@ class _OpenRecord extends InheritedNotifier<ValueNotifier<String?>> {
 /// The page of a list. On an expanded window it takes the left pane, and
 /// [emptyTitle] with [emptyMessage] fill the right one until a record is
 /// open. A tab root fades through from another tab; with [tabRoot] false it
-/// opens like any other sub-screen (a list under More).
+/// opens like any other sub-screen (a list under Setup).
 class ListPanePage extends Page<void> {
   const ListPanePage({
     required this.child,

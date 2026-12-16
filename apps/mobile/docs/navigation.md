@@ -9,11 +9,14 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | Dashboard    | Financial overview, filters, sales movement, CSV export              | `/dashboard`                |
 | Invoices     | Register, create/edit draft, detail, saved PDFs                      | `/accounting/sales-invoice` |
 | Credit Memos | Source invoice, request, approval, posting, memo PDF, linked refunds | `/accounting/credit-memo` (opened by either invoice grant, as on the server; CRD-1) |
-| More         | Everything below                                                     | —                           |
+| Audit Trail  | Who did what and when, with the reference, before and after values, Print, Save as PDF and CSV | `/accounting/audit-trail` (RON-364; `accounting.audit.view`) |
+| Setup        | Everything below; always shown                                       | —                           |
 
-## More
+The five tabs are the web's menu (RON-416). A tab the user may not open is not shown. The Audit Trail tab keeps its earlier path, `/more/accounting-audit`, and Setup keeps `/more`, so old links, search results and notifications still open. In the bottom bar a two-word label takes two lines and a label too wide for its tab is set smaller (`FloatingPillBottomNav`), so the five stay whole at 360x640 and 200 % text.
 
-**Setup**: the same eight destinations, in the web's order (`apps/web/core/components/sidebar/invoice-navigation.ts`):
+## Setup
+
+The web's eight setup items, in its order (`apps/web/core/components/sidebar/invoice-navigation.ts`):
 
 | #   | Destination           | Web route                       |
 | --- | --------------------- | ------------------------------- |
@@ -21,26 +24,30 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | 2   | Invoice Setup         | `/accounting/invoice-setup`     |
 | 3   | Tax Settings          | `/accounting/tax-configuration` |
 | 4   | Branch & Numbering    | `/settings/branches`            |
-| 5   | Terminals             | `/accounting/pos-terminals`     |
-| 6   | Customers             | `/accounting/customers`         |
-| 7   | Products and Services | `/accounting/products-services` |
-| 8   | User Management       | `/accounting/user-management`   |
-| 9   | Taxpayer Data Export  | `/accounting/taxpayer-export` (SET-17; shown with `setup.taxpayer.export`, [taxpayer-export.md](taxpayer-export.md)) |
-| 10  | Accounting Audit Trail | `/accounting/audit-trail` (RON-364; shown with `accounting.audit.view`) |
+| 5   | Customers             | `/accounting/customers`         |
+| 6   | Products and Services | `/accounting/products-services` |
+| 7   | User Management       | `/accounting/user-management`   |
+| 8   | Taxpayer Data Export  | `/accounting/taxpayer-export` (SET-17; shown with `setup.taxpayer.export`, [taxpayer-export.md](taxpayer-export.md)) |
 
-**Offline and downtime** (under More, or as contextual links from an invoice):
+Platform and firm administrators also see, after these, Client Workspaces, Onboarding Applications, Operations Report, Incident Reports and Release Log.
+
+**Not on the menu** (`DestinationGroup.unlisted`): Terminals (`/accounting/pos-terminals`) is opened from Search, and Service Notices from Support or Search.
+
+**Offline and downtime** (below the eight items until RON-417 moves them to Invoices):
 
 | Destination      | Web route                                                     |
 | ---------------- | ------------------------------------------------------------- |
 | Offline Queue    | the device's draft queue (no web page; `offline-protocol.md`) |
 | Downtime Records | `/accounting/manual-invoices`                                 |
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
-| Offline Audit Trail | the offline and numbering events only (RON-360, no web page); the general trail is Accounting Audit Trail under Setup |
+| Offline Audit Trail | the offline and numbering events only (RON-360, no web page); the general trail is the Audit Trail tab |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
 
-**Support and notices** (SUP-1, SUP-2, [support.md](support.md)): Support (`/accounting/support-tickets`) and Service Notices (`/accounting/service-notices`), in any company workspace, as on the web.
+Below those, in this order:
 
-**Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
+**Account**: the card names who is signed in; profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
+
+**Support** (SUP-1, SUP-2, [support.md](support.md)): Support (`/accounting/support-tickets`), which opens Service Notices (`/accounting/service-notices`), in any company workspace, as on the web.
 
 **Take a tour** (RON-370, [page-tour.md](page-tour.md)): a text button under Sign out, shown to every signed-in user. It opens the page tour again and needs no grant.
 
@@ -64,14 +71,14 @@ Company and branch selection stay reachable from the context banner under the ap
 | Capability keys, computed from server facts exactly as the DOMAIN-MODEL table says                                                                                                             | `lib/core/access/capabilities.dart`         |
 | Reading the facts: `GET /workspace-data/route-access` (`allowedRoutes`) and the session (`isReadOnlyWorkspace`, `isFirmAdmin`, `isAdmin`, `workspaceRole`, `isClientWorkspace`), per workspace | `lib/core/access/access_provider.dart`      |
 | Destinations, their visibility rule and their placeholder action                                                                                                                               | `lib/core/navigation/destinations.dart`     |
-| Shell (bottom navigation, More, denied deep links, leaving a revoked destination)                                                                                                              | `lib/core/navigation/shell/app_shell.dart`  |
+| Shell (bottom navigation, Setup, denied deep links, leaving a revoked destination)                                                                                                              | `lib/core/navigation/shell/app_shell.dart`  |
 | Shared P11 states: loading, refreshing, empty, denied, failed, offline, unconfirmed                                                                                                            | `lib/shared/widgets/states/view_state.dart` |
 
-- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). Offline Queue needs `invoice.draft.write`, so it is hidden in "All branches" and in read-only workspaces.
+- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`, `accounting.audit.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). Offline Queue needs `invoice.draft.write`, so it is hidden in "All branches" and in read-only workspaces.
 - **Mobile paths** are `/dashboard`, `/invoices`, `/credit-memos`, `/more` and `/more/<destination>`. Only these exact paths are accepted as a sign-in return-to.
 - **Deep links** to a destination the user may not see show the denied state, never the screen. The exception is Account, which opens read-only without `account.profile.manage` ([account-profile.md](account-profile.md), ACC-6).
 - **Read-only workspaces**: an action whose key is missing only because of `isReadOnlyWorkspace` is shown disabled with the reason "This workspace is read-only. Changes, uploads and retries are turned off." Any other missing key hides it.
-- **Refresh**: grants are re-read for every new workspace, on app resume (after more than 60 s away, as part of the full session and workspace check in [resume-revalidation.md](resume-revalidation.md)), on a tab tap, and on pull-to-refresh in More. While a refresh runs, the earlier screen stays with a progress bar (refreshing). If the new grants take away the destination on screen, the shell goes to the first allowed tab and says "You no longer have access to …". A server change to a user's grants also ends their sessions (`users.update`), so in practice the next request signs them out and the next session carries the new grants; the shell handles both.
+- **Refresh**: grants are re-read for every new workspace, on app resume (after more than 60 s away, as part of the full session and workspace check in [resume-revalidation.md](resume-revalidation.md)), on a tab tap, and on pull-to-refresh in Setup. While a refresh runs, the earlier screen stays with a progress bar (refreshing). If the new grants take away the destination on screen, the shell goes to the first allowed tab and says "You no longer have access to …". A server change to a user's grants also ends their sessions (`users.update`), so in practice the next request signs them out and the next session carries the new grants; the shell handles both.
 - **Failures** map to P11 states by status and type only: 403 is denied, timeouts and lost connections are offline (never a sign-out, P01), anything else is failed, with Retry.
 - `setup.branch.manage` checks write on `/accounting/company-profile`, the grant the server checks when branches are saved (DOMAIN-MODEL table).
 

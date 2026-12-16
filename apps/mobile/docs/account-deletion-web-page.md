@@ -25,7 +25,7 @@ invoices.ph is published by **[developer name, D-9]**.
 #### In the app
 
 1. Open invoices.ph and sign in.
-2. Go to **More → Account → Delete my account**.
+2. Go to **Setup → Account → Delete my account**.
 3. Type your email and your current password, then confirm.
 
 Your login is closed at once and you are signed out on every device.

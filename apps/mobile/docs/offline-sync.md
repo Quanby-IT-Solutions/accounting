@@ -7,7 +7,7 @@ only; there is no OS background sync.
 
 ## When it runs (AC1, AC3)
 
-- **On opening** More → Offline Queue, and with **"Sync now (N)"** there.
+- **On opening** Setup → Offline Queue, and with **"Sync now (N)"** there.
 - **Who and what:** only the signed-in user's drafts of the current company
   and branch (`OfflineDraftStore.toSync`, status `captured`, `pending` or
   `unconfirmed`). Other users', companies' or branches' drafts on the device

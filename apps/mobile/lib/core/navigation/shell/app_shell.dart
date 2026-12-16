@@ -38,8 +38,9 @@ import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/page_tour/presentation/page_tour_host.dart';
 
-/// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
-/// each tab shown only when its `*.view` key is granted.
+/// The signed-in shell (FND-4, RON-416): Dashboard, Invoices, Credit Memos
+/// and Audit Trail, each shown only when its `*.view` key is granted, and
+/// Setup, which always shows: Account and Sign out are in it.
 ///
 /// Grants are re-read on resume ([ResumeRevalidation], WSP-4) and when a tab
 /// is tapped. If a refresh takes away the destination on screen, the shell
@@ -154,7 +155,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final items = [
       for (final tab in tabs)
         (path: tab.path, label: tab.label, icon: tab.icon),
-      (path: '/more', label: 'More', icon: LucideIcons.ellipsis),
+      (path: '/more', label: 'Setup', icon: LucideIcons.settings),
     ];
     final selected = items.indexWhere(
       (item) => location == item.path || location.startsWith('${item.path}/'),
@@ -438,7 +439,7 @@ class _ShellHeader extends StatelessWidget implements PreferredSizeWidget {
           named[location] ??
           routeTitle(location) ??
           destinationFor(location)?.label ??
-          'More',
+          'Setup',
       // A sub-screen shows ←, which works like system Back (U1).
       showBack: showsShellBack(location),
       refreshing: refreshing,
@@ -925,30 +926,13 @@ class DestinationActions extends ConsumerWidget {
   }
 }
 
-/// More (UIUX-P5; the settings hubs of SAP Fiori, Revolut and Monzo): who
-/// is signed in, then Setup, offline and downtime, and Account, each entry
-/// shown only when allowed; the licences; and Sign out on its own. A short
-/// row of shortcuts sits above the groups, and an expanded window puts the
-/// groups in two columns (RON-380). Pull to re-read grants.
+/// The Setup tab (RON-416; More before it, so the path stays `/more`): the
+/// web's eight setup items, the offline pages until RON-417 moves them, then
+/// Account, Support, About and Sign out on its own. Each entry is shown only
+/// when allowed. An expanded window puts the groups in two columns (RON-380).
+/// Pull to re-read grants.
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
-
-  static const _sections = {
-    DestinationGroup.setup: 'Setup',
-    DestinationGroup.offline: 'Offline and downtime',
-    DestinationGroup.account: 'Account',
-  };
-
-  /// SUP-1, SUP-2: after the destinations and before About.
-  static const _helpSection = 'Support and notices';
-
-  /// RON-380: the destinations opened most, with the short label of their
-  /// shortcut. They keep their row in their group.
-  static const _shortcuts = {
-    'products-services': 'Products',
-    'offline-queue': 'Offline',
-    'support': 'Support',
-  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -971,14 +955,8 @@ class MoreScreen extends ConsumerWidget {
     final waiting = waitingDraftCount(
       ref.watch(offlineDraftsProvider).value ?? const [],
     );
-    final shortcuts = [
-      for (final entry in _shortcuts.entries)
-        for (final destination in shellDestinations)
-          if (destination.id == entry.key && destination.visible(access))
-            (destination, entry.value),
-    ];
 
-    Widget? group(DestinationGroup key, String label) {
+    Widget? group(DestinationGroup key, String? label) {
       final destinations = [
         for (final d in shellDestinations)
           if (d.group == key &&
@@ -1006,13 +984,31 @@ class MoreScreen extends ConsumerWidget {
       );
     }
 
-    final setup = group(DestinationGroup.setup, _sections.values.first);
+    final twoColumns = AppWidthClass.of(context) == AppWidthClass.expanded;
+    // The page's title already says Setup; a label only lines the first
+    // column up with the one beside it.
+    final setup = group(DestinationGroup.setup, twoColumns ? 'Setup' : null);
     final rest = <Widget>[
-      for (final section in _sections.entries.skip(1))
-        ?group(section.key, section.value),
-      // SUP-1, SUP-2: help sits with the other destinations, above About;
-      // Sign out stays the last row.
-      ?group(DestinationGroup.support, _helpSection),
+      // RON-417 moves these to Invoices and removes this group.
+      ?group(DestinationGroup.offline, 'Offline and downtime'),
+      if (user != null) ...[
+        const AppGroupLabel('Account'),
+        _IdentityCard(
+          name: user.name,
+          email: user.email,
+          workspace: workspace == null
+              ? null
+              : '${workspace.companyName} · '
+                    '${workspace.branchBannerLabel}',
+          onTap: account == null ? null : () => context.go(account.path),
+        ),
+        const SizedBox(height: AppSpacing.s16),
+      ] else
+        ?group(DestinationGroup.account, 'Account'),
+      // SUP-1: help sits above About; Sign out stays the last row. One row
+      // needs no label of the same name. It opens the service notices too
+      // (RON-416).
+      ?group(DestinationGroup.support, null),
       // REL-7: what is installed and the registered software.
       // BRAND-3: the fonts' licence (and every package's), for every
       // signed-in user. Over the shell: the page has its own app bar.
@@ -1063,8 +1059,6 @@ class MoreScreen extends ConsumerWidget {
         ),
       ),
     ];
-    final twoColumns =
-        setup != null && AppWidthClass.of(context) == AppWidthClass.expanded;
     // Its own (transparent) Material: the page transition paints a
     // ColoredBox between the shell's Material and these rows, which would
     // hide their ink.
@@ -1087,33 +1081,7 @@ class MoreScreen extends ConsumerWidget {
             // Saves waiting on this phone: here for every user, with or
             // without the Offline Queue's grant.
             const QueuedWritesSection(),
-            if (user != null) ...[
-              _IdentityCard(
-                name: user.name,
-                email: user.email,
-                workspace: workspace == null
-                    ? null
-                    : '${workspace.companyName} · '
-                          '${workspace.branchBannerLabel}',
-                onTap: account == null ? null : () => context.go(account.path),
-              ),
-              const SizedBox(height: AppSpacing.s12),
-            ],
-            // One is no row. At large text the labels would not fit, and the
-            // same destinations are listed right below.
-            if (shortcuts.length > 1 &&
-                MediaQuery.textScalerOf(context).scale(1) <= 1.3) ...[
-              _ShortcutRow([
-                for (final (destination, label) in shortcuts)
-                  _Shortcut(
-                    destination: destination,
-                    label: label,
-                    onTap: () => context.go(destination.path),
-                  ),
-              ]),
-              const SizedBox(height: AppSpacing.s8),
-            ],
-            if (twoColumns)
+            if (twoColumns && setup != null)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1138,11 +1106,11 @@ class MoreScreen extends ConsumerWidget {
   }
 }
 
-/// One labelled group of More's rows.
+/// One group of the Setup tab's rows.
 class _MoreGroup extends StatelessWidget {
   const _MoreGroup({required this.label, required this.rows});
 
-  final String label;
+  final String? label;
   final List<Widget> rows;
 
   @override
@@ -1152,88 +1120,14 @@ class _MoreGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        AppGroupLabel(label),
+        if (label case final label?) AppGroupLabel(label),
         GroupedListCard(dividerIndent: 68, children: rows),
       ],
     ),
   );
 }
 
-/// The shortcuts, sharing the width evenly.
-class _ShortcutRow extends StatelessWidget {
-  const _ShortcutRow(this.shortcuts);
-
-  final List<Widget> shortcuts;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      for (final (index, shortcut) in shortcuts.indexed) ...[
-        if (index > 0) const SizedBox(width: AppSpacing.s8),
-        Expanded(child: shortcut),
-      ],
-    ],
-  );
-}
-
-/// A destination's icon over a short label, in a small card. Screen readers
-/// hear the destination's full name.
-class _Shortcut extends StatelessWidget {
-  const _Shortcut({
-    required this.destination,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Destination destination;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Semantics(
-      container: true,
-      button: true,
-      label: destination.label,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: AppSurfaces.cardFill(colors),
-        shape: AppSurfaces.cardShape(colors),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.s12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  destination.icon,
-                  size: 22,
-                  color: BrandColors.avatar(colors).$2,
-                ),
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Who is signed in, at the top of More: initials, name, email and the
+/// Who is signed in, in the Account group: initials, name, email and the
 /// workspace they are in. With the Account destination allowed it opens
 /// Account.
 class _IdentityCard extends StatelessWidget {
@@ -1402,9 +1296,10 @@ String? routeTitle(String location) {
   };
 }
 
-/// Whether the shell app bar shows ← on [location] (U1, U1b): a More
-/// sub-screen, or a screen under Invoices or Credit Memos. Tab roots don't.
+/// Whether the shell app bar shows ← on [location] (U1, U1b): a screen under
+/// any tab. Tab roots don't, with the Audit Trail's among them (RON-416).
 bool showsShellBack(String location) =>
-    location.startsWith('/more/') ||
-    location.startsWith('/invoices/') ||
-    location.startsWith('/credit-memos/');
+    !isTabRoot(location) &&
+    (location.startsWith('/more/') ||
+        location.startsWith('/invoices/') ||
+        location.startsWith('/credit-memos/'));

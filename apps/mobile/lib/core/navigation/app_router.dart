@@ -670,9 +670,9 @@ GoRouter appRouter(Ref ref) {
             path: AppRoutes.home,
             builder: (context, state) => const ShellHome(),
           ),
-          // More and its sub-screens (U1): each sub-screen is a child of
-          // /more, so going to one builds the stack More > sub-screen and
-          // Android Back pops to More instead of leaving the app.
+          // Setup and its sub-screens (U1): each sub-screen is a child of
+          // /more, so going to one builds the stack Setup > sub-screen and
+          // Android Back pops to Setup instead of leaving the app.
           GoRoute(
             path: '/more',
             // UIUX-P4 (P6): a tab replaces a tab with a fade through.
@@ -685,7 +685,9 @@ GoRouter appRouter(Ref ref) {
                 builder: (context, state) => const AboutScreen(),
               ),
               for (final destination in shellDestinations)
-                if (destination.path.startsWith('/more/'))
+                // RON-416: the Audit Trail is a tab; it keeps its /more path.
+                if (destination.path.startsWith('/more/') &&
+                    destination.group != DestinationGroup.tab)
                   GoRoute(
                     path: destination.path.substring('/more/'.length),
                     builder: _listPaneWords.containsKey(destination.path)
@@ -803,15 +805,6 @@ GoRouter appRouter(Ref ref) {
                                 : OfflineNoticeScreen(noticeId: id);
                           },
                         ),
-                      // One accounting audit entry (RON-364).
-                      if (destination.path == accountingAuditPath)
-                        GoRoute(
-                          path: ':entry',
-                          builder: (context, state) =>
-                              AccountingAuditEntryScreen(
-                                entryId: state.pathParameters['entry']!,
-                              ),
-                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -824,7 +817,8 @@ GoRouter appRouter(Ref ref) {
             ],
           ),
           for (final destination in shellDestinations)
-            if (!destination.path.startsWith('/more/'))
+            if (!destination.path.startsWith('/more/') ||
+                destination.group == DestinationGroup.tab)
               GoRoute(
                 path: destination.path,
                 pageBuilder: (context, state) =>
@@ -843,6 +837,14 @@ GoRouter appRouter(Ref ref) {
                     ...creditMemoRegisterRoutes,
                     ...creditMemoChildRoutes,
                   ],
+                  // One audit entry (RON-364).
+                  if (destination.path == accountingAuditPath)
+                    GoRoute(
+                      path: ':entry',
+                      builder: (context, state) => AccountingAuditEntryScreen(
+                        entryId: state.pathParameters['entry']!,
+                      ),
+                    ),
                 ],
               ),
         ],

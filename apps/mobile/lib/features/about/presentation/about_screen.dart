@@ -12,7 +12,7 @@ import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
-/// About this app (REL-7), under More. Open to every signed-in user: it
+/// About this app (REL-7), under Setup. Open to every signed-in user: it
 /// needs no page grant.
 const aboutRoute = '/more/about';
 

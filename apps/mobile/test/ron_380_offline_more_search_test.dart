@@ -540,26 +540,21 @@ void main() {
 
   group('More', () {
     testWidgets('the account card names the workspace', (tester) async {
-      await _pump(tester, '/more');
+      // RON-416: below the items, in the Account group.
+      await _pump(tester, '/more', size: const Size(390, 1600));
       expect(find.text('North Trading Demo · Head Office'), findsOneWidget);
       expect(find.text('Sam Staff'), findsOneWidget);
     });
 
-    testWidgets('shortcuts open their destination', (tester) async {
-      final h = await _pump(tester, '/more');
-      for (final label in ['Products', 'Offline', 'Support']) {
-        expect(find.text(label), findsWidgets, reason: label);
+    // RON-416: the ticket removes the Products, Offline and Support shortcuts.
+    testWidgets('no shortcuts: each destination is one row', (tester) async {
+      final h = await _pump(tester, '/more', size: const Size(390, 1600));
+      for (final label in ['Products', 'Offline']) {
+        expect(find.text(label), findsNothing, reason: label);
       }
-      await tester.tap(find.text('Products'));
+      await tester.tap(find.text('Products and Services'));
       await _settle(tester);
       expect(h.router.state.uri.path, '/more/products-services');
-    });
-
-    testWidgets('a destination that is not granted has no shortcut', (
-      tester,
-    ) async {
-      await _pump(tester, '/more', access: _access({'/dashboard'}));
-      expect(find.text('Products'), findsNothing);
     });
 
     testWidgets('the Offline Queue row says how many drafts wait', (
@@ -589,13 +584,15 @@ void main() {
         tester,
       ) async {
         await _pump(tester, '/more', size: size);
-        final setup = tester.getTopLeft(find.text('Setup'));
+        // RON-416: the first item; on one column the title says Setup.
+        final setup = tester.getTopLeft(
+          find.widgetWithText(EntityRowTile, 'Products and Services'),
+        );
         final offline = tester.getTopLeft(find.text('Offline and downtime'));
         if (columns == 2) {
-          expect(offline.dy, setup.dy);
+          expect(offline.dy, lessThan(setup.dy)); // RON-416: its label
           expect(offline.dx, greaterThan(setup.dx));
         } else {
-          expect(offline.dx, setup.dx);
           expect(offline.dy, greaterThan(setup.dy));
         }
       });

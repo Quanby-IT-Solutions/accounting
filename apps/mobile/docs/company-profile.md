@@ -1,6 +1,6 @@
 # Company Profile (SET-1, SET-2)
 
-More › Company Profile (`/more/company-profile`) edits the company's identity
+Setup › Company Profile (`/more/company-profile`) edits the company's identity
 and registration (M16 part 1, SET-1), and permits, tax relief, registered taxes
 and the logo (M16 part 2, SET-2).
 
@@ -43,7 +43,7 @@ As step 1 of the wizard the same form has the web's four sections
   sent. Outside setup the server still decides.
 - The save sends the whole profile, the hidden fields too.
 
-More › Company Profile keeps its own sections.
+Setup › Company Profile keeps its own sections.
 
 ## Permits, tax relief, registered taxes and logo (SET-2)
 

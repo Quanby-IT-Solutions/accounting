@@ -101,7 +101,7 @@ class _PageTourHostState extends ConsumerState<PageTourHost> {
       };
     }
     if (_decided == visit) return null;
-    // Only the session already in memory, as on More.
+    // Only the session already in memory, as in Setup.
     final user = ref.exists(authStateProvider)
         ? ref.watch(currentUserProvider)
         : null;

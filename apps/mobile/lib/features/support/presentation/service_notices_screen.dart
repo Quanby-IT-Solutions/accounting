@@ -20,7 +20,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Service Notices screen's route (More → Service Notices).
+/// The Service Notices screen's route (opened from Support).
 const serviceNoticesPath = '/more/service-notices';
 
 /// One page of notices for the current workspace: the latest (`null`) or

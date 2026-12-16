@@ -334,7 +334,8 @@ void main() {
         expect(find.byType(FloatingPillBottomNav), findsNothing);
         final rail = find.byType(AppNavigationRail);
         expect(tester.getSize(rail).width, AppLayout.navRailWidth);
-        for (final tab in ['Dashboard', 'Invoices', 'Credit Memos', 'More']) {
+        // RON-416
+        for (final tab in ['Dashboard', 'Invoices', 'Credit Memos', 'Setup']) {
           expect(
             find.descendant(of: rail, matching: find.text(tab)),
             findsOneWidget,

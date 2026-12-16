@@ -1,6 +1,6 @@
 # Offline numbers and reconciliation (OFF-6)
 
-More → Reconciliation (`/more/reconciliation`) is a read-only view of how
+Setup → Reconciliation (`/more/reconciliation`) is a read-only view of how
 offline work reconciled (M26, G04): the historical reserved number blocks,
 the offline references mapped to the server's serials, and the Offline Sync
 Adjustment Notices. It never reserves, finalizes or renumbers a number.
