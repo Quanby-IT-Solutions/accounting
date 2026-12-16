@@ -315,6 +315,23 @@ How a screen adopts it:
 `label` adds the step's name. It is the one place with an upper-case line
 (mockup 02); screen readers hear "Step 1 of 2".
 
+## Offline Queue, More and Search (RON-380)
+
+- **Offline Queue:** the status card (on the positive wash while ready, with
+  "Details" to the preparation), `OfflineCountCards` (Waiting, Failed,
+  Synced), "Sync now" as the 56 dp bar, then the drafts. "New offline draft"
+  floats over the page's end; above 130 % text it sits in the page instead.
+  `QuickAction.shape` draws both.
+- **More:** the groups come from `destinations.dart`. The shortcut row
+  (`MoreScreen._shortcuts`) is a short label per destination ID, shown only
+  when the destination is visible; a shortcut never replaces its row, and
+  above 130 % text the row is left out. An expanded window puts Setup in one
+  column and the other groups in the next.
+- **Search:** the field is the header, with the back button beside it. Results
+  are grouped by kind, each row with its type as a `StatusTone.tag` pill. The
+  Invoices group opens the register searched for the same words: the search
+  itself reads no invoices.
+
 ## Logo
 
 Use `BrandLogo` (`lib/shared/widgets/brand_logo.dart`). Never write the
