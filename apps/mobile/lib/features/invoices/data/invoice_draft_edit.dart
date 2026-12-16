@@ -220,7 +220,11 @@ class EditableLine {
     this.taxConfigId,
     this.vatInclusive = true,
     this.carry = const {},
+    this.netAmount = '',
   });
+
+  /// RON-419: the saved amount, shown while a recorded benefit is kept.
+  final String netAmount;
 
   /// The catalog item, or `null` for a free-text line (INV-16).
   final int? productServiceId;
@@ -454,6 +458,7 @@ EditableDraft parseEditableDraft(Object? json) {
                 ? '${line['taxConfigId']}'
                 : null,
             vatInclusive: line['vatInclusive'] != false,
+            netAmount: amount(line, 'netAmount'),
             carry: {
               if (line['excludeFromStatutoryBenefit'] == true)
                 'excludeFromStatutoryBenefit': true,

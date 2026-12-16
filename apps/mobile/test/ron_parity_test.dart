@@ -13,12 +13,13 @@ import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
+
+import 'support/invoice_form_host.dart';
 
 Customer _customer(
   String id,
@@ -451,7 +452,7 @@ void main() {
   testWidgets('the editor shows the typed buyer, email and line entries', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.physicalSize = invoiceFormSize;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final draft = InvoiceDraftController(
@@ -460,37 +461,15 @@ void main() {
       debounce: const Duration(milliseconds: 5),
     );
     addTearDown(draft.dispose);
-    final name = TextEditingController();
-    addTearDown(name.dispose);
     draft.addItem(_rice());
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ListenableBuilder(
-            listenable: draft,
-            builder: (context, _) => ListView(
-              children: [
-                InvoiceBuyerSection(
-                  controller: draft,
-                  nameController: name,
-                  onPickCustomer: () {},
-                ),
-                InvoiceLinesSection(controller: draft, onAddItem: () {}),
-                InvoiceReferenceSection(controller: draft),
-              ],
-            ),
-          ),
-        ),
-      ),
+      invoiceFormHost(draft), // RON-419
     );
     // RON-405: TIN and address are offered before a name, as on the web.
-    expect(find.byKey(const ValueKey('buyer-typed-tin')), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Buyer name'), 'New');
+    expect(find.byKey(const ValueKey('buyer-tin')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('buyer-name')), 'New');
     await tester.pump(const Duration(milliseconds: 20));
-    await tester.enterText(
-      find.byKey(const ValueKey('buyer-typed-tin')),
-      '111',
-    );
+    await tester.enterText(find.byKey(const ValueKey('buyer-tin')), '111');
     await tester.enterText(
       find.byKey(const ValueKey('buyer-email')),
       'n@new.ph',
@@ -508,22 +487,20 @@ void main() {
     expect(draft.referenceInvoiceNo, 'SI-9');
     expect(draft.ownBilling, isTrue);
 
-    // Exclusion is offered only once a benefit is chosen.
+    // RON-419: exclusion is offered once the benefit is applied.
     expect(find.byKey(const ValueKey('line-0-exclude-benefit')), findsNothing);
     draft.setBeneficiaryType('pwd');
+    draft.setApplyBenefits(true);
     await tester.pump(const Duration(milliseconds: 20));
     await tester.tap(find.byKey(const ValueKey('line-0-exclude-benefit')));
     await tester.pump(const Duration(milliseconds: 20));
     expect(draft.lines.single.excludedFromBenefit, isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('line-0-edit')));
-    await tester.pumpAndSettle();
+    // RON-419: the printed description is the line's own field.
     await tester.enterText(
-      find.byKey(const ValueKey('line-description')),
+      find.byKey(const ValueKey('line-0-description')),
       'Jasmine rice',
     );
-    await tester.tap(find.byKey(const ValueKey('line-text-save')));
-    await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 20));
     expect(draft.lines.single.label, 'Jasmine rice');
     expect(draft.lines.single.unit, 'piece');

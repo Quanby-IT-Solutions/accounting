@@ -1,15 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:mobile/features/invoices/data/invoice_buyer.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -29,11 +26,11 @@ import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
@@ -60,16 +57,12 @@ import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/quick_action.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
-import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'offline_draft_screens.g.dart';
-
-/// The label of a line that is not a catalog item.
-const typedLineText = 'Typed line (not a catalog item)';
 
 /// Under the date preview, as the web words it.
 const offlineDateHelpText =
@@ -1117,9 +1110,8 @@ Future<void> removeOfflineDraft(
   );
 }
 
-/// Captures one draft offline (OFF-2, M24, F6) with the web's offline form
-/// (RON-313): the cached customer, the document and sale type, due date,
-/// catalog or typed lines and notes, saved to the encrypted `offline_draft`
+/// Captures one draft offline (OFF-2, M24, F6) with the online form's own
+/// sections ([InvoiceForm], RON-419), saved to the encrypted `offline_draft`
 /// table with its operation UUID and OFF reference before anything is
 /// confirmed. No network is used.
 class OfflineDraftScreen extends ConsumerStatefulWidget {
@@ -1144,105 +1136,22 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
   ConsumerState<OfflineDraftScreen> createState() => _OfflineDraftScreenState();
 }
 
-/// The dropdown value of a buyer typed here rather than picked.
-const _newBuyer = -1;
-
-/// RON-405: the dropdown value of a sale with no buyer.
-const _noBuyer = 0;
-
-/// The words of that choice.
-const noBuyerText = 'No buyer details';
-
-/// The words of the dropdown's typed buyer.
-const newBuyerText = 'New buyer (type the name)';
+/// What the form makes (the web's words for its offline draft).
+const offlineFormHelpText =
+    'Save a draft with a local reference. Reconnect to synchronize it, then '
+    'review and post it online for sales reporting.';
+const offlineNumberHelpText =
+    'No invoice number is given offline. The next invoice number is given '
+    'when the draft is posted online.';
+const saveOnDeviceLabel = 'Save on this device';
 
 /// What stays online, said once under the form.
-const offlineTotalsText =
-    'Payments and collections are recorded online only, and documents are '
-    'scanned online only.';
+const offlineTotalsText = 'Payments and collections are recorded online only.';
 
 /// Adds a typed line to the catalog when the draft syncs.
 const addToCatalogText = 'Add to Products and Services when synced';
 
-class _LineFields {
-  final description = TextEditingController();
-  final quantity = TextEditingController(text: '1');
-  final unitPrice = TextEditingController();
-  final discount = TextEditingController();
-
-  /// A catalog line's printed description; blank keeps the item's name.
-  final printed = TextEditingController();
-
-  /// The picked catalog item, or `null` for a typed line.
-  OfflineItem? item;
-  String unit = '';
-  int? taxConfigId;
-  bool vatInclusive = true;
-  bool excluded = false;
-
-  /// A typed line that becomes a catalog item of [newType] at sync.
-  bool addToCatalog = false;
-  String newType = newItemTypes.first;
-
-  String get label {
-    final picked = item;
-    if (picked == null) return description.text;
-    return printed.text.trim().isEmpty ? picked.name : printed.text;
-  }
-
-  OfflineLine get line => OfflineLine(
-    description: label,
-    quantity: quantity.text,
-    unitPrice: unitPrice.text,
-    itemId: item?.id,
-    unit: unit,
-    taxConfigId: taxConfigId,
-    discountAmount: discount.text,
-    vatInclusive: vatInclusive,
-    excludedFromBenefit: excluded,
-  );
-
-  /// This line as the online editor holds it, with [saved] as its catalog
-  /// record (which says whether it is food and what benefit it may get).
-  LinePick pickOf(OfflineItem? saved) {
-    final picked = saved ?? item;
-    return LinePick(
-      picked?.catalogItem ??
-          LinePick.freeText(description: description.text).item,
-      quantity: quantity.text,
-      unitPrice: unitPrice.text,
-      taxConfigId: taxConfigId?.toString(),
-      discountAmount: discount.text,
-      vatInclusive: vatInclusive,
-      carry: {if (excluded) 'excludeFromStatutoryBenefit': true},
-      description: label,
-      unit: unit,
-    );
-  }
-
-  /// Picks [picked] with its saved price, or goes back to a typed line.
-  void pick(OfflineItem? picked) {
-    item = picked;
-    addToCatalog = false;
-    unitPrice.text = picked?.unitPrice ?? '';
-    unit = picked?.unit ?? '';
-    taxConfigId = picked?.taxConfigId;
-    printed.clear();
-  }
-
-  void dispose() {
-    description.dispose();
-    quantity.dispose();
-    unitPrice.dispose();
-    discount.dispose();
-    printed.dispose();
-  }
-}
-
 class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
-  final _lines = <_LineFields>[];
-  int? _customerId;
-
   /// The branch chosen in "All branches"; never assumed.
   int? _branchId;
   int? _initialBranch;
@@ -1250,25 +1159,18 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   /// Opened with no connection: in "All branches" the form then stays usable
   /// if the connection returns while typing.
   bool _startedOffline = false;
-  final _notes = TextEditingController();
-  final _terms = TextEditingController();
-  final _withholding = TextEditingController();
 
-  /// The CWT split by tax class, one field per class.
-  final _allocation = <String, TextEditingController>{};
+  /// The typed lines that become catalog items at sync: their type, by
+  /// [InvoiceDraftController.lineKey].
+  final _newItemTypes = <int, String>{};
 
-  /// Holds what the online editor's sections and body builder read: the
-  /// buyer, benefit, group discount, reference and the rest. It never asks
-  /// the server.
+  /// Every entry, as the online form holds it. It never asks the server.
   late final InvoiceDraftController _draft = InvoiceDraftController(
+    form: true,
     send: (_) async => throw StateError('Offline drafts are not previewed.'),
     workspace: ref.read(currentWorkspaceProvider),
     previews: false,
   );
-
-  SaleType get _saleType => _draft.saleType;
-  InvoiceDocumentType get _documentType => _draft.documentType;
-  String get _dueDate => _draft.dueDate;
 
   @override
   void initState() {
@@ -1276,10 +1178,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final decoded = widget.prefill == null ? null : jsonDecode(widget.prefill!);
     final payload = decoded is Map ? decoded : null;
     if (payload != null) {
-      final customer = payload['customerId'];
-      if (customer is int) _customerId = customer;
       if (payload[offlineBuyerKey] case final Map typed) {
-        _customerId = _newBuyer;
         _draft.setBuyer(
           BuyerPick(
             name: '${typed['name'] ?? ''}',
@@ -1287,32 +1186,34 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             address: '${typed['address'] ?? ''}',
           ),
         );
+      } else if (payload['customerId'] case final int id) {
+        _draft.setBuyer(_notSaved(id));
       }
-      _initialCustomer = _customerId;
       final branch = payload['branchId'];
       if (branch is int) _branchId = _initialBranch = branch;
       _prefillLines(payload);
       _prefillDetails(payload);
     }
-    if (_lines.isEmpty) _lines.add(_LineFields());
-    // The saved buyer and items arrive after the form opens.
-    ref.listenManual(
-      offlineCustomersProvider,
-      (_, _) => _syncBuyer(),
-      fireImmediately: true,
-    );
-    ref.listenManual(
-      offlineItemsProvider,
-      (_, _) => _syncLines(),
-      fireImmediately: true,
-    );
+    // The saved buyer, items and tax treatments arrive after the form opens.
+    ref
+      ..listenManual(
+        offlineCustomersProvider,
+        (_, next) => _read(() => _readCustomers(next.value)),
+        fireImmediately: true,
+      )
+      ..listenManual(
+        offlineItemsProvider,
+        (_, next) => _read(() => _readItems(next.value)),
+        fireImmediately: true,
+      )
+      ..listenManual(
+        offlineTaxesProvider,
+        (_, next) => _read(() => _readTaxes(next.value)),
+        fireImmediately: true,
+      );
     // The benefit and group discount are set once the lines are in.
     if (payload != null) _prefillBenefits(payload);
     _draft.addListener(_onDraft);
-    _initialDetails =
-        _documentType != InvoiceDocumentType.salesInvoice ||
-        _saleType != SaleType.cash ||
-        _dueDate.isNotEmpty;
     _initial = _entered;
   }
 
@@ -1320,72 +1221,119 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     if (mounted) setState(() {});
   }
 
+  /// What was read from the phone is not an entry: an untouched form stays
+  /// untouched.
+  void _read(VoidCallback apply) {
+    final clean = _initial != null && !_dirty;
+    apply();
+    if (clean) _initial = _entered;
+  }
+
+  /// A stored customer who is not saved on this phone (any more): the ID
+  /// stays, with nothing else to say about it.
+  static BuyerPick _notSaved(int id) => BuyerPick(
+    customer: Customer({
+      'id': '$id',
+      'customerNo': 'Saved customer #$id',
+      'type': 'not on this phone',
+    }),
+  );
+
+  void _readCustomers(List<OfflineCustomer>? customers) {
+    final id = _draft.buyer.customerId;
+    if (id == null) return;
+    for (final customer in customers ?? const <OfflineCustomer>[]) {
+      if ('${customer.id}' == id) {
+        _draft.setBuyer(_draft.buyer.pick(customer.record));
+      }
+    }
+  }
+
+  void _readItems(List<OfflineItem>? items) {
+    final saved = {
+      for (final item in items ?? const <OfflineItem>[]) '${item.id}': item,
+    };
+    _draft.refreshItems((id) => saved[id]?.catalogItem);
+  }
+
+  void _readTaxes(OfflineTaxes? taxes) {
+    if (taxes == null) return;
+    final (:allowed, :nonVatDefault) = sellerTaxes(
+      taxes.options,
+      taxes.sellerType,
+    );
+    _draft.setAllowedTaxes(allowed, nonVatDefault: nonVatDefault);
+  }
+
   void _prefillLines(Map payload) {
     final group = payload['groupBeneficiaries'] != null;
+    final picks = <LinePick>[];
     for (final line in payload['lineItems'] as List? ?? const []) {
       if (line is! Map) continue;
-      final fields = _LineFields();
       String text(String key) => '${line[key] ?? ''}';
-      fields.description.text = text('description');
-      fields.quantity.text = text('quantity');
-      fields.unitPrice.text = text('unitPrice');
-      final discount = text('discountAmount');
-      // A catalog line with no discount was stored as "0".
-      if (discount != '0') fields.discount.text = discount;
-      fields.unit = text('unit');
+      final id = line['productServiceId'];
       final tax = line['taxConfigId'];
-      if (tax is int) fields.taxConfigId = tax;
-      fields.vatInclusive = line['vatInclusive'] != false;
-      fields.excluded = line['excludeFromStatutoryBenefit'] == true;
-      // What the failed draft held, even if the item is no longer saved.
-      if (line['productServiceId'] case final int id) {
-        fields.item = OfflineItem(
-          id: id,
-          name: fields.description.text,
-          unit: fields.unit,
-          unitPrice: fields.unitPrice.text,
-          taxConfigId: fields.taxConfigId,
-          // A group discount is only kept on food lines.
-          isFood: group,
-        );
-        fields.printed.text = fields.description.text;
-      }
-      _lines.add(fields);
+      final discount = text('discountAmount');
+      picks.add(
+        LinePick(
+          // What the failed draft held, even if the item is no longer saved.
+          id is int
+              ? OfflineItem(
+                  id: id,
+                  name: text('description'),
+                  unit: text('unit'),
+                  unitPrice: text('unitPrice'),
+                  // A group discount is only kept on food lines.
+                  isFood: group,
+                ).catalogItem
+              : LinePick.freeText(description: text('description')).item,
+          quantity: text('quantity'),
+          unitPrice: text('unitPrice'),
+          taxConfigId: tax is int ? '$tax' : null,
+          // A catalog line with no discount was stored as "0".
+          discountAmount: discount == '0' ? '' : discount,
+          vatInclusive: line['vatInclusive'] != false,
+          carry: {
+            if (line['excludeFromStatutoryBenefit'] == true)
+              'excludeFromStatutoryBenefit': true,
+          },
+          description: text('description'),
+          unit: text('unit'),
+        ),
+      );
     }
+    _draft.setOfflineLines(picks);
     for (final entry in offlineNewItems(payload)) {
       final index = entry['line'] as int;
-      if (index >= _lines.length) continue;
-      _lines[index]
-        ..addToCatalog = true
-        ..newType = '${entry['type']}';
+      if (index < 0 || index >= picks.length) continue;
+      _newItemTypes[_draft.lineKey(index)] = '${entry['type']}';
     }
   }
 
   /// The entries outside the buyer and lines, as the draft stored them.
   void _prefillDetails(Map payload) {
     String text(String key) => '${payload[key] ?? ''}';
-    _draft.setDocumentType(
-      InvoiceDocumentType.fromWire(payload['documentType']),
-    );
-    if (payload['salesType'] == SaleType.charge.wire) {
-      _draft.setSaleType(SaleType.charge);
-    }
-    _draft.setDueDate(text('dueDate'));
-    _terms.text = text('terms');
-    _draft.setTerms(_terms.text);
-    _notes.text = '${payload[offlineNotesKey] ?? payload['notes'] ?? ''}';
-    _draft.setNotes(_notes.text);
-    _withholding.text = text('withholdingTax');
-    _draft.setWithholdingTax(_withholding.text);
+    _draft
+      ..setDocumentType(InvoiceDocumentType.fromWire(payload['documentType']))
+      ..setSaleType(
+        payload['salesType'] == SaleType.charge.wire
+            ? SaleType.charge
+            : SaleType.cash,
+      )
+      ..setDueDate(text('dueDate'))
+      // The form has no terms field; stored ones are kept.
+      ..setTerms(text('terms'))
+      ..setNotes('${payload[offlineNotesKey] ?? payload['notes'] ?? ''}')
+      ..setWithholdingTax(text('withholdingTax'))
+      ..setBuyerEmail(text('buyerEmail'))
+      ..setSendToBuyerOnPost(payload['sendToBuyerOnPost'] == true)
+      ..setReferenceInvoiceNo(text('referenceInvoiceNo'))
+      ..setOwnBilling(payload['ownBilling'] == true);
     if (payload['withholdingTaxAllocation'] case final Map split) {
       for (final MapEntry(:key, :value) in split.entries) {
         _draft.setAllocation('$key', '$value');
       }
     }
-    _draft.setBuyerEmail(text('buyerEmail'));
-    _draft.setSendToBuyerOnPost(payload['sendToBuyerOnPost'] == true);
-    _draft.setReferenceInvoiceNo(text('referenceInvoiceNo'));
-    _draft.setOwnBilling(payload['ownBilling'] == true);
   }
 
   /// The statutory benefit and shared-bill discount of the stored draft.
@@ -1417,6 +1365,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           if (value is String) _draft.setBenefitText(key, value);
         }
         _draft.askReverification();
+      } else {
+        _draft.setApplyBenefits(false);
       }
     }
     final rows = payload['groupBeneficiaries'];
@@ -1443,93 +1393,71 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     }
   }
 
-  /// Gives the controller the lines as typed, each with its saved item.
-  void _syncLines() {
-    final saved = ref.read(offlineItemsProvider).value ?? const <OfflineItem>[];
-    _draft.setOfflineLines([
-      for (final fields in _lines)
-        fields.pickOf(
-          saved.where((item) => item.id == fields.item?.id).firstOrNull,
-        ),
-    ]);
-  }
-
-  /// Gives the controller the buyer the dropdown shows: the picked customer
-  /// (none until one is picked, RON-405). A typed buyer is set by its own
-  /// fields.
-  void _syncBuyer() {
-    if (_customerId == _newBuyer) return;
-    final id = _customerId;
-    if (id == null) {
-      if (_draft.buyer.customer != null) _draft.setBuyer(BuyerPick.empty);
-      return;
-    }
-    final customers = ref.read(offlineCustomersProvider).value ?? const [];
-    final customer = customers.where((c) => c.id == id).firstOrNull;
-    final current = _draft.buyer.customer;
-    if (current?.id == '$id' && current?.name == (customer?.name ?? '')) return;
-    _draft.setBuyer(
-      BuyerPick(
-        name: customer?.name ?? '',
-        // Not saved any more: the ID stays, with nothing to say about it.
-        customer: customer?.record ?? Customer({'id': '$id'}),
-      ),
-    );
-  }
-
-  void _chooseCustomer(int? picked) {
-    final id = picked == _noBuyer ? null : picked;
-    setState(() => _customerId = id);
-    if (id == _newBuyer || id == null) {
-      _draft.setBuyer(BuyerPick.empty);
-    } else {
-      _syncBuyer();
-    }
-  }
-
   /// What was on the form when it opened, to know whether leaving loses
   /// input (U2).
-  late final String _initial;
-  late final bool _initialDetails;
-  int? _initialCustomer;
+  String? _initial;
   final _scroll = ScrollController();
 
   String get _entered {
     final benefit = _draft.benefit;
+    final buyer = _draft.buyer;
     return jsonEncode([
-      for (final l in _lines)
+      for (final line in _lines)
         [
-          l.item?.id,
-          l.description.text,
-          l.printed.text,
-          l.quantity.text,
-          l.unitPrice.text,
-          l.discount.text,
-          l.unit,
-          l.taxConfigId,
-          l.vatInclusive,
-          l.excluded,
-          if (l.addToCatalog) l.newType,
+          line.itemId,
+          line.description,
+          line.quantity,
+          line.unitPrice,
+          line.discountAmount,
+          line.unit,
+          line.taxConfigId,
+          line.vatInclusive,
+          line.excludedFromBenefit,
         ],
-      _documentType.wire,
-      _saleType.wire,
-      _dueDate,
+      _newItems,
+      _draft.documentType.wire,
+      _draft.saleType.wire,
+      _draft.dueDate,
       _draft.terms,
-      _notes.text,
+      _draft.notes,
       _draft.withholdingTax,
       _enteredSplit,
-      if (_customerId == _newBuyer)
-        [_draft.buyer.name, _draft.buyer.tin, _draft.buyer.address],
+      buyer.customerId ?? [buyer.name, buyer.tin, buyer.address],
       _draft.buyerEmail,
       _draft.sendToBuyerOnPost,
       _draft.referenceInvoiceNo,
       _draft.ownBilling,
+      _draft.applyBenefits,
       [benefit.type, benefit.idNo, benefit.name, benefit.address],
       benefit.texts,
       benefit.flags,
       _draft.groupDiscount.key,
     ]);
   }
+
+  bool get _dirty =>
+      _saved == null && (_entered != _initial || _branchId != _initialBranch);
+
+  /// The lines as the offline payload stores them.
+  List<OfflineLine> get _lines => [
+    for (final line in _draft.lines)
+      OfflineLine(
+        description: line.label,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        itemId: line.isFreeText ? null : int.tryParse(line.itemId),
+        unit: line.unit.trim().isEmpty ? 'unit' : line.unit,
+        taxConfigId: int.tryParse(line.taxConfigId ?? ''),
+        discountAmount: line.discountAmount,
+        vatInclusive: line.vatInclusive,
+        excludedFromBenefit: line.excludedFromBenefit,
+      ),
+  ];
+
+  int? get _customerId => int.tryParse(_draft.buyer.customerId ?? '');
+
+  bool get _typedBuyer =>
+      _draft.buyer.customer == null && _draft.buyer.name.trim().isNotEmpty;
 
   /// The CWT split as typed, classes with an entry only.
   Map<String, String> get _enteredSplit => {
@@ -1544,7 +1472,6 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   Map<String, Object?> _payload({
     required String companyId,
     required int branchId,
-    required int? customerId,
     required DateTime capturedAt,
     required List<OfflineLine> lines,
   }) {
@@ -1568,17 +1495,17 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     return offlinePayload(
       companyId: companyId,
       branchId: branchId,
-      customerId: customerId,
+      customerId: _customerId,
       capturedAt: capturedAt,
       lines: lines,
       saleType: saleType,
-      documentType: _documentType,
-      dueDate: saleType == SaleType.charge ? _dueDate : '',
+      documentType: _draft.documentType,
+      dueDate: saleType == SaleType.charge ? _draft.dueDate : '',
       notes: notes,
       extras: {
         ...extras,
         // The notes as typed, without the lines added for the buyer.
-        if (notes != _notes.text.trim()) offlineNotesKey: _notes.text,
+        if (notes != _draft.notes.trim()) offlineNotesKey: _draft.notes,
       },
     );
   }
@@ -1621,52 +1548,106 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   /// The new catalog items as the payload holds them, without the keys that
   /// make each save happen once (given at capture).
   List<Map<String, Object?>> get _newItems => [
-    for (final (index, line) in _lines.indexed)
-      if (line.item == null && line.addToCatalog)
-        {'line': index, 'type': line.newType},
+    for (final (index, line) in _draft.lines.indexed)
+      if (_newItemTypes[_draft.lineKey(index)] case final type?
+          when line.isFreeText)
+        {'line': index, 'type': type},
   ];
 
   /// [saved] with the items the lines hold that are no longer saved.
   List<OfflineItem> _withPicked(List<OfflineItem> saved) => [
     ...saved,
-    for (final line in _lines)
-      if (line.item case final picked?
-          when !saved.any((item) => item.id == picked.id))
-        picked,
+    for (final line in _draft.lines)
+      if (int.tryParse(line.itemId) case final id?
+          when !saved.any((item) => item.id == id))
+        OfflineItem(
+          id: id,
+          name: line.item.name,
+          unit: line.item.unit,
+          unitPrice: line.item.unitPrice,
+          taxConfigId: int.tryParse(line.taxConfigId ?? ''),
+          isFood: isFoodItem(line.item),
+          type: line.item.type,
+        ),
   ];
 
+  /// The issuing scope isn't saved offline, so every type is offered; the
+  /// server checks it at sync.
   Future<void> _pickType() async {
     final picked = await showDocumentTypeSheet(
       context,
       allowed: InvoiceDocumentType.values,
-      current: _documentType,
+      current: _draft.documentType,
     );
-    if (picked != null && mounted) _draft.setDocumentType(picked);
+    if (picked == null || !mounted) return;
+    _draft.setDocumentType(
+      picked,
+      keepLine: (line) =>
+          line.item.type.isEmpty || itemMatchesDocumentType(line.item, picked),
+    );
   }
 
   Future<void> _pickDueDate() async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final current = DateTime.tryParse(_dueDate);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: current != null && !current.isBefore(today)
-          ? current
-          : today,
-      firstDate: today,
-      lastDate: DateTime(today.year + 5, 12, 31),
-      helpText: 'Due date',
-    );
-    if (picked != null && mounted) {
-      _draft.setDueDate(previewRequestDate(picked));
-    }
+    final picked = await pickInvoiceDueDate(context, _draft.dueDate);
+    if (picked != null && mounted) _draft.setDueDate(picked);
   }
 
-  bool get _dirty =>
-      _saved == null &&
-      (_entered != _initial ||
-          _customerId != _initialCustomer ||
-          _branchId != _initialBranch);
+  Future<void> _pickCustomer() async {
+    final saved = ref.read(offlineCustomersProvider).value ?? const [];
+    final picked = await pickCustomer(
+      context,
+      ref,
+      // Only active customers are kept on the phone.
+      saved: [
+        for (final customer in saved)
+          Customer({...customer.record.record, 'status': 'Active'}),
+      ],
+    );
+    if (picked != null && mounted) _draft.setBuyer(_draft.buyer.pick(picked));
+  }
+
+  Future<void> _pickItem(int index) async {
+    final key = _draft.lineKey(index);
+    final type = _draft.documentType;
+    final saved = ref.read(offlineItemsProvider).value ?? const <OfflineItem>[];
+    final offered = [
+      for (final item in saved)
+        // An item saved before its type was kept is still offered.
+        if (item.type.isEmpty ||
+            itemMatchesDocumentType(item.catalogItem, type))
+          item,
+    ];
+    final choice = await pickLineItem(
+      context,
+      ref,
+      exclude: {
+        for (final (i, line) in _draft.lines.indexed)
+          if (i != index && !line.isFreeText) line.itemId,
+      },
+      saved: Catalog(
+        [
+          for (final item in offered)
+            CatalogItem({...item.catalogItem.record, 'status': 'Active'}),
+        ],
+        [for (final item in offered) item.type],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final at = [
+      for (var i = 0; i < _draft.lines.length; i++)
+        if (_draft.lineKey(i) == key) i,
+    ].firstOrNull;
+    if (at == null) return;
+    final item = saved
+        .where((item) => '${item.id}' == choice.item?.id)
+        .firstOrNull;
+    if (item != null) _newItemTypes.remove(key);
+    _draft.linkItem(
+      at,
+      item?.catalogItem,
+      taxConfigId: item?.taxConfigId?.toString(),
+    );
+  }
 
   void _refuse(OfflineDraftProblem problem, [String? message]) {
     setState(() {
@@ -1689,20 +1670,25 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
 
   @override
   void dispose() {
-    for (final line in _lines) {
-      line.dispose();
-    }
-    _notes.dispose();
-    _terms.dispose();
-    _withholding.dispose();
-    for (final field in _allocation.values) {
-      field.dispose();
-    }
     _draft
       ..removeListener(_onDraft)
       ..dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Cancel: as Back, which asks while there are entries to lose.
+  Future<void> _cancel() async {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      await navigator.maybePop();
+      return;
+    }
+    if (_dirty &&
+        !await confirmDiscardChanges(context, formName: 'offline draft')) {
+      return;
+    }
+    if (mounted) context.go('/more/offline-queue');
   }
 
   Future<void> _save() async {
@@ -1738,18 +1724,13 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _refuse(OfflineDraftProblem.branch);
       return;
     }
-    _syncBuyer();
-    // RON-405: the same buyer rule as the online form.
-    if (_draft.buyerRefusalText case final refusal?) {
-      _refuse(OfflineDraftProblem.buyerName, refusal);
+    // RON-405, RON-419: the same rules as the online form.
+    if (_draft.saveBlock case final block?) {
+      _refuse(OfflineDraftProblem.lines, block);
       return;
     }
-    // A new buyer left blank is a sale with no buyer.
-    final typed =
-        _customerId == _newBuyer && _draft.buyer.name.trim().isNotEmpty;
-    final customer = _customerId == _newBuyer ? null : _customerId;
-    _syncLines();
-    final lines = [for (final l in _lines) l.line];
+    final typed = _typedBuyer;
+    final lines = _lines;
     if (lines.any((l) => !l.valid)) {
       _refuse(OfflineDraftProblem.lines);
       return;
@@ -1766,7 +1747,6 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ..._payload(
           companyId: workspace.companyId,
           branchId: branchId,
-          customerId: customer,
           capturedAt: DateTime.now().toUtc(),
           lines: lines,
         ),
@@ -1781,17 +1761,14 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     }
     final split = _splitToSave(result, taxes.sellerType);
     final benefit = _draft.benefit;
-    if (benefit.selected &&
+    if (_draft.applyBenefits &&
+        benefit.selected &&
         [
           benefit.idNo,
           benefit.name,
           benefit.address,
         ].any((value) => value.trim().isEmpty)) {
       _refuse(OfflineDraftProblem.beneficiary);
-      return;
-    }
-    if (_draft.groupSaveBlock case final block?) {
-      _refuse(OfflineDraftProblem.beneficiary, block);
       return;
     }
     setState(() {
@@ -1831,7 +1808,6 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ..._payload(
           companyId: workspace.companyId,
           branchId: branchId,
-          customerId: customer,
           capturedAt: capturedAt,
           lines: lines,
         ),
@@ -1886,11 +1862,9 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ? ref.watch(offlineBranchesProvider).value ?? const <OfflineBranch>[]
         : const <OfflineBranch>[];
     final lease = ref.watch(offlineLeaseProvider);
-    final customers = ref.watch(offlineCustomersProvider).value ?? const [];
     final items = ref.watch(offlineItemsProvider).value ?? const [];
-    final taxes = ref.watch(offlineTaxesProvider).value ?? const OfflineTaxes();
-    final allowedTaxes = allowedTaxOptions(taxes.options, taxes.sellerType);
-    final nonVat = taxes.sellerType == 'non_vat';
+    final savedTaxes = ref.watch(offlineTaxesProvider);
+    final taxes = savedTaxes.value ?? const OfflineTaxes();
     final saved = _saved;
     if (saved != null) {
       return ListView(
@@ -1976,25 +1950,27 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ),
       );
     }
-    final selected = _customerId;
-    final typedBuyer = selected == _newBuyer;
-    final buyer = _draft.buyer;
     final problem = _problem;
-    void edited(String _) => setState(_syncLines);
+    final buyer = _draft.buyer;
     final canAddItems = canCreateItemInline(ref.watch(accessProvider).value);
     // RON-341: the estimate of what is entered, as the sync will price it.
-    final typedLines = [for (final l in _lines) l.line];
+    final lines = _lines;
     final known = _withPicked(items);
+    final waiting =
+        _draft.totalsWaitFor ??
+        (lines.every(_priceable)
+            ? null
+            : 'Enter a valid quantity, price and tax treatment for every '
+                  'line.');
     Map<String, Object?>? entry;
     OfflineTotalsResult? estimate;
-    if (workspace != null && typedLines.every(_priceable)) {
+    if (workspace != null && waiting == null) {
       entry = {
         ..._payload(
           companyId: workspace.companyId,
           branchId: workspace.branchId ?? _branchId ?? 0,
-          customerId: typedBuyer ? null : selected,
           capturedAt: DateTime.now().toUtc(),
-          lines: typedLines,
+          lines: lines,
         ),
         offlineItemsKey: _newItems,
       };
@@ -2002,7 +1978,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     }
     final split = _split(estimate, taxes.sellerType);
     final toSave = _splitToSave(estimate, taxes.sellerType);
-    // Priced again with the split, so the card and slip show it.
+    // Priced again with the split, so the totals and slip show it.
     if (entry != null && toSave != null && split.error == null) {
       entry['withholdingTaxAllocation'] = toSave;
       estimate = estimateOfflineTotals(entry, taxes, known);
@@ -2012,661 +1988,107 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         : offlineSlipOf(
             {
               ...entry,
-              if (typedBuyer && buyer.name.trim().isNotEmpty)
-                offlineBuyerKey: {'name': buyer.name},
+              if (_typedBuyer) offlineBuyerKey: {'name': buyer.name},
             },
             offReference: 'Not saved yet',
             capturedAt: DateTime.now(),
             sellerName: workspace!.companyName,
-            customerName: customers
-                .where((c) => c.id == selected)
-                .firstOrNull
-                ?.name,
+            customerName: buyer.customer == null || buyer.name.isEmpty
+                ? null
+                : buyer.name,
             taxes: taxes,
             items: known,
           );
-    Widget section(
-      String title,
-      String? subtitle,
-      List<Widget> children, {
-      bool open = false,
-    }) => Padding(
-      // Keyed: a section that appears must not take another's open state.
-      key: ValueKey('offline-section-$title'),
-      padding: const EdgeInsets.only(bottom: AppSpacing.s16),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: ExpansionTile(
-          shape: const Border(),
-          collapsedShape: const Border(),
-          initiallyExpanded: open,
-          title: Text(title),
-          subtitle: subtitle == null ? null : Text(subtitle),
-          childrenPadding: const EdgeInsets.fromLTRB(
-            AppSpacing.s16,
-            AppSpacing.s8,
-            AppSpacing.s16,
-            AppSpacing.s16,
-          ),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
+    final form = InvoiceForm(
+      controller: _draft,
+      companyName: workspace?.companyName ?? '',
+      taxes: InvoiceFormTaxes(
+        sellerType: taxes.sellerType,
+        options: taxes.options,
+        loading: savedTaxes.isLoading && !savedTaxes.hasValue,
+        emptyText: offlineNoTaxesText,
       ),
-    );
-    const amount = TextInputType.numberWithOptions(decimal: true);
-    // One line: its number, what was sold, then quantity and price side by
-    // side, as a flat row of the Lines group.
-    Widget lineRow(int index, _LineFields fields) => Padding(
-      padding: const EdgeInsets.all(AppSpacing.s16),
-      child: Column(
+      totals: InvoiceFormTotals(
+        estimate: true,
+        note: estimateConfirmedText,
+        preview: estimate is OfflineTotals ? estimate.preview : null,
+        waiting: waiting,
+        errors: [
+          if (estimate case OfflineTotalsRefused(:final message))
+            '$noEstimateText $message',
+        ],
+        allocation: split,
+      ),
+      onPickCustomer: _pickCustomer,
+      onPickItem: _pickItem,
+      onChangeDocumentType: _pickType,
+      onPickDueDate: _pickDueDate,
+      invoiceNumberHelp: offlineNumberHelpText,
+      invoiceDateHelp: offlineDateHelpText,
+      newBuyerNote: 'A new name is saved as a customer when the draft syncs.',
+      sendNote: 'Nothing is sent from this phone while it is offline.',
+      branch: !allBranches
+          ? null
+          : branches.isEmpty
+          ? const OfflineNote(offlineGoOnlineOnce)
+          : DropdownButtonFormField<int>(
+              key: const ValueKey('invoice-branch'),
+              isExpanded: true,
+              initialValue: branches.any((b) => b.id == _branchId)
+                  ? _branchId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Issuing branch (required)',
+              ),
+              items: [
+                for (final b in branches)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(b.name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (id) => setState(() => _branchId = id),
+            ),
+      lineExtra: (index) {
+        final key = _draft.lineKey(index);
+        final type = _newItemTypes[key];
+        if (!canAddItems && type == null) return null;
+        return _NewItemFields(
+          index: index,
+          type: type,
+          onChanged: (type) => setState(() {
+            if (type == null) {
+              _newItemTypes.remove(key);
+              return;
+            }
+            _newItemTypes[key] = type;
+            // As the online new item: it starts with a treatment.
+            if (_draft.lines[index].taxConfigId == null) {
+              _draft.setLineTax(
+                index,
+                defaultTaxOption(taxes.options, taxes.sellerType)?.id,
+              );
+            }
+          }),
+        );
+      },
+      preview: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Line ${index + 1}',
-              style: AppTypography.groupLabel(theme),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          if (items.isNotEmpty || fields.item != null) ...[
-            DropdownButtonFormField<String>(
-              key: ValueKey('offline-item-$index-${_lines.length}'),
-              isExpanded: true,
-              initialValue: '${fields.item?.id ?? ''}',
-              decoration: InputDecoration(labelText: 'Item, line ${index + 1}'),
-              items: [
-                const DropdownMenuItem(value: '', child: Text(typedLineText)),
-                for (final item in items)
-                  DropdownMenuItem(
-                    value: '${item.id}',
-                    child: Text(item.label, overflow: TextOverflow.ellipsis),
-                  ),
-                // A picked item that is no longer saved stays picked.
-                if (fields.item case final picked?
-                    when !items.any((item) => item.id == picked.id))
-                  DropdownMenuItem(
-                    value: '${picked.id}',
-                    child: Text(picked.label, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (value) => setState(() {
-                if (value == '${fields.item?.id ?? ''}') return;
-                fields.pick(
-                  items.where((item) => '${item.id}' == value).firstOrNull,
-                );
-                _syncLines();
-              }),
-            ),
-            const SizedBox(height: AppSpacing.s12),
-          ],
-          if (fields.item == null) ...[
-            TextField(
-              controller: fields.description,
-              onChanged: edited,
-              decoration: InputDecoration(
-                labelText: 'Description, line ${index + 1}',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            if (canAddItems || fields.addToCatalog) ...[
-              CheckboxListTile(
-                key: ValueKey('offline-new-item-$index'),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: fields.addToCatalog,
-                title: const Text(addToCatalogText),
-                onChanged: (value) => setState(() {
-                  fields.addToCatalog = value == true;
-                  // As the online new item: it starts with a treatment.
-                  if (fields.addToCatalog) {
-                    fields.taxConfigId ??= int.tryParse(
-                      defaultTaxOption(taxes.options, taxes.sellerType)?.id ??
-                          '',
-                    );
-                  }
-                  _syncLines();
-                }),
-              ),
-              if (fields.addToCatalog)
-                Semantics(
-                  container: true,
-                  label: 'Item type, line ${index + 1}',
-                  child: Wrap(
-                    spacing: AppSpacing.s8,
-                    runSpacing: AppSpacing.s8,
-                    children: [
-                      for (final type in newItemTypes)
-                        ChoiceChip(
-                          label: Text(type),
-                          selected: fields.newType == type,
-                          materialTapTargetSize: MaterialTapTargetSize.padded,
-                          onSelected: (_) => setState(() {
-                            fields.newType = type;
-                            _syncLines();
-                          }),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: AppSpacing.s12),
-            ],
-          ],
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: fields.quantity,
-                  onChanged: edited,
-                  keyboardType: amount,
-                  decoration: InputDecoration(
-                    labelText: 'Quantity, line ${index + 1}',
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s8),
-              Expanded(
-                child: TextField(
-                  controller: fields.unitPrice,
-                  onChanged: edited,
-                  keyboardType: amount,
-                  decoration: InputDecoration(
-                    labelText: 'Unit price, line ${index + 1}',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          ExpansionTile(
-            key: ObjectKey(fields),
-            shape: const Border(),
-            collapsedShape: const Border(),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(top: AppSpacing.s8),
-            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-            title: Text('Unit, discount and tax, line ${index + 1}'),
-            children: [
-              if (fields.item != null) ...[
-                TextField(
-                  controller: fields.printed,
-                  onChanged: edited,
-                  decoration: InputDecoration(
-                    labelText: 'Printed description, line ${index + 1}',
-                    hintText: fields.item?.name,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s12),
-              ],
-              DropdownButtonFormField<String>(
-                key: ValueKey('offline-unit-$index-${fields.unit}'),
-                isExpanded: true,
-                initialValue: fields.unit,
-                decoration: InputDecoration(
-                  labelText: 'Unit, line ${index + 1}',
-                ),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('No unit')),
-                  for (final unit in {
-                    ...invoiceUnitOptions,
-                    if (fields.unit.isNotEmpty) fields.unit,
-                  })
-                    DropdownMenuItem(value: unit, child: Text(unit)),
-                ],
-                onChanged: (unit) => setState(() {
-                  fields.unit = unit ?? '';
-                  _syncLines();
-                }),
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              TextField(
-                controller: fields.discount,
-                onChanged: edited,
-                keyboardType: amount,
-                decoration: InputDecoration(
-                  labelText: 'Discount, line ${index + 1}',
-                  helperText:
-                      'An ordinary discount on this line, not a statutory '
-                      'benefit.',
-                  helperMaxLines: 4,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              if (allowedTaxes.isEmpty && fields.taxConfigId == null)
-                Text(
-                  'Tax treatments are saved on this phone while online. Until '
-                  'then the item\u2019s tax setting is used.',
-                  style: AppTypography.helper(theme),
-                )
-              else
-                DropdownButtonFormField<int?>(
-                  key: ValueKey('offline-tax-$index-${fields.taxConfigId}'),
-                  isExpanded: true,
-                  initialValue: fields.taxConfigId,
-                  decoration: InputDecoration(
-                    labelText: 'Tax treatment, line ${index + 1}',
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text(itemTaxSettingLabel),
-                    ),
-                    for (final tax in allowedTaxes)
-                      if (int.tryParse(tax.id) case final id?)
-                        DropdownMenuItem<int?>(
-                          value: id,
-                          child: Text(
-                            taxOptionLabel(tax, nonVatSeller: nonVat),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    // A stored treatment that is no longer saved stays.
-                    if (fields.taxConfigId case final stored?
-                        when !allowedTaxes.any((t) => t.id == '$stored'))
-                      DropdownMenuItem<int?>(
-                        value: stored,
-                        child: const Text('Saved tax treatment'),
-                      ),
-                  ],
-                  onChanged: (id) => setState(() {
-                    fields.taxConfigId = id;
-                    _syncLines();
-                  }),
-                ),
-              if (!nonVat)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Price includes VAT'),
-                  value: fields.vatInclusive,
-                  onChanged: (value) => setState(() {
-                    fields.vatInclusive = value;
-                    _syncLines();
-                  }),
-                ),
-              if (_draft.benefit.selected)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: fields.excluded,
-                  onChanged: (value) => setState(() {
-                    fields.excluded = value == true;
-                    _syncLines();
-                  }),
-                  title: const Text(
-                    'Exclude whole line from statutory benefits (companion or '
-                    'other use)',
-                  ),
-                ),
-            ],
-          ),
+          OfflineDraftLayout(key: const ValueKey('offline-layout'), slip: slip),
+          const SizedBox(height: AppSpacing.s8),
+          Text(offlineTotalsText, style: AppTypography.helper(theme)),
         ],
       ),
     );
-    final sections = <Widget>[
-      if (problem != null) ...[
-        FormErrorBanner(message: problem),
-        const SizedBox(height: AppSpacing.s16),
-      ],
-      ShellHeading(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.s12),
-          child: Semantics(
-            header: true,
-            child: Text('New offline draft', style: theme.textTheme.titleLarge),
-          ),
-        ),
-      ),
-      // Always in view at the top: what this form makes (P12).
-      const OfflineNote(
-        'Saved on this phone without a connection; prices and taxes are '
-        'checked when it is reviewed online.',
-        title: 'Offline draft – not issued',
-        icon: Icons.cloud_off_outlined,
-      ),
-      const SizedBox(height: AppSpacing.s16),
-      if (allBranches) ...[
-        const OfflineSectionTitle('Branch'),
-        if (branches.isEmpty)
-          const OfflineNote(offlineGoOnlineOnce)
-        else
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: branches.any((b) => b.id == _branchId)
-                ? _branchId
-                : null,
-            decoration: const InputDecoration(labelText: 'Branch (required)'),
-            items: [
-              for (final b in branches)
-                DropdownMenuItem(
-                  value: b.id,
-                  child: Text(b.name, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: (id) => setState(() => _branchId = id),
-          ),
-        const SizedBox(height: AppSpacing.s16),
-      ],
-      const OfflineSectionTitle('Customer'),
-      DropdownButtonFormField<int>(
-        key: ValueKey('offline-customer-${customers.length}'),
-        isExpanded: true,
-        initialValue: selected ?? _noBuyer,
-        decoration: InputDecoration(
-          labelText: _saleType == SaleType.cash
-              ? 'Customer (optional)'
-              : 'Customer',
-          helperText: _saleType == SaleType.cash
-              ? buyerOptionalHelpText
-              : buyerRequiredHelpText,
-          helperMaxLines: 6,
-        ),
-        items: [
-          const DropdownMenuItem(value: _noBuyer, child: Text(noBuyerText)),
-          for (final c in customers)
-            // A copy saved before RON-405 may still hold the walk-in record.
-            if (!c.walkIn || c.id == selected)
-              DropdownMenuItem(
-                value: c.id,
-                child: Text(c.name, overflow: TextOverflow.ellipsis),
-              ),
-          if (selected != null &&
-              selected != _newBuyer &&
-              !customers.any((c) => c.id == selected))
-            DropdownMenuItem(
-              value: selected,
-              child: Text('Saved customer #$selected'),
-            ),
-          const DropdownMenuItem(
-            value: _newBuyer,
-            child: Text(newBuyerText, overflow: TextOverflow.ellipsis),
-          ),
-        ],
-        onChanged: _chooseCustomer,
-      ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          EditorReasons([?_draft.buyerRefusalText]),
-          if (typedBuyer) ...[
-            const SizedBox(height: AppSpacing.s12),
-            SyncedTextField(
-              key: const ValueKey('offline-buyer-name'),
-              value: buyer.name,
-              onChanged: (v) => _draft.setBuyer(_draft.buyer.typed(v)),
-              decoration: const InputDecoration(labelText: 'Buyer name'),
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            SyncedTextField(
-              key: const ValueKey('offline-buyer-tin'),
-              value: buyer.tin,
-              onChanged: (v) => _draft.setBuyer(_draft.buyer.withTin(v)),
-              decoration: const InputDecoration(
-                labelText: 'TIN (optional)',
-                hintText: '000-000-000-000',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            SyncedTextField(
-              key: const ValueKey('offline-buyer-address'),
-              value: buyer.address,
-              onChanged: (v) => _draft.setBuyer(_draft.buyer.withAddress(v)),
-              decoration: const InputDecoration(
-                labelText: 'Business address (optional)',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s8),
-            Text(
-              'A new name is saved as a customer when the draft syncs.',
-              style: AppTypography.helper(theme),
-            ),
-          ],
-        ],
-      ),
-      const SizedBox(height: AppSpacing.s8),
-      section(
-        'Buyer email',
-        null,
-        [
-          SyncedTextField(
-            key: const ValueKey('offline-buyer-email'),
-            value: _draft.buyerEmail,
-            onChanged: _draft.setBuyerEmail,
-            keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(
-              labelText: 'Buyer email (optional)',
-              hintText: buyer.customer?.text('email').trim().isNotEmpty ?? false
-                  ? buyer.customer!.text('email')
-                  : null,
-              helperText:
-                  'Used for e-invoice delivery. A saved customer email is used '
-                  'when this is blank.',
-              helperMaxLines: 4,
-            ),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _draft.sendToBuyerOnPost,
-            onChanged: (v) => _draft.setSendToBuyerOnPost(v == true),
-            title: const Text(
-              'Email the buyer when this invoice is first issued online',
-            ),
-          ),
-        ],
-        open: _draft.buyerEmail.isNotEmpty || _draft.sendToBuyerOnPost,
-      ),
-      const OfflineSectionTitle('Lines'),
-      GroupedListCard(
-        children: [
-          for (final (index, fields) in _lines.indexed) lineRow(index, fields),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s8,
-              vertical: AppSpacing.s4,
-            ),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, AppSizes.controlSmall),
-                ),
-                onPressed: () => setState(() {
-                  _lines.add(_LineFields());
-                  _syncLines();
-                }),
-                icon: const Icon(Icons.add),
-                label: const Text('Add line'),
-              ),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.s16),
-      // Under the lines, so the form still opens on who buys what; closed
-      // while it holds the usual cash sales invoice.
-      Card(
-        key: const ValueKey('offline-invoice-details'),
-        margin: EdgeInsets.zero,
-        child: ExpansionTile(
-          shape: const Border(),
-          collapsedShape: const Border(),
-          initiallyExpanded: _initialDetails,
-          title: const Text('Invoice details'),
-          subtitle: Text(
-            [
-              _documentType.label,
-              _saleType.label,
-              if (_dueDate.isNotEmpty) 'due $_dueDate',
-            ].join(' \u00b7 '),
-          ),
-          childrenPadding: const EdgeInsets.fromLTRB(
-            AppSpacing.s16,
-            0,
-            AppSpacing.s16,
-            AppSpacing.s16,
-          ),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InvoiceDocumentTypeTile(type: _documentType, onChange: _pickType),
-            const SizedBox(height: AppSpacing.s12),
-            Semantics(
-              container: true,
-              label: 'Sale type',
-              child: Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: AppSpacing.s8,
-                children: [
-                  for (final type in SaleType.values)
-                    ChoiceChip(
-                      label: Text(type.label),
-                      selected: _saleType == type,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                      onSelected: (_) => _draft.setSaleType(type),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            FactRow(
-              'Invoice date preview (Philippines)',
-              BusinessDate.todayInManila().toIso(),
-            ),
-            const SizedBox(height: AppSpacing.s4),
-            Text(offlineDateHelpText, style: AppTypography.helper(theme)),
-            if (_draft.showsChargeFields) ...[
-              const SizedBox(height: AppSpacing.s8),
-              Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: AppSpacing.s8,
-                children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, AppSizes.controlSmall),
-                    ),
-                    onPressed: _pickDueDate,
-                    icon: const Icon(Icons.event_outlined),
-                    label: Text(
-                      _dueDate.isEmpty
-                          ? 'Set due date (optional)'
-                          : 'Due date $_dueDate',
-                    ),
-                  ),
-                  if (_dueDate.isNotEmpty)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(48, AppSizes.controlSmall),
-                      ),
-                      onPressed: () => _draft.setDueDate(''),
-                      child: const Text('Clear due date'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              TextField(
-                controller: _terms,
-                onChanged: _draft.setTerms,
-                maxLength: invoiceTermsMaxLength,
-                decoration: const InputDecoration(
-                  labelText: 'Terms (optional)',
-                  hintText: 'For example, Net 30',
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: AppSpacing.s16),
-      section('Withholding tax', null, [
-        TextField(
-          key: const ValueKey('offline-withholding'),
-          controller: _withholding,
-          onChanged: _draft.setWithholdingTax,
-          keyboardType: amount,
-          decoration: const InputDecoration(
-            labelText: 'Creditable withholding tax (CWT, optional)',
-            helperText: withholdingHelpText,
-            helperMaxLines: 4,
-          ),
-        ),
-        if (split.applies) ...[
-          const SizedBox(height: AppSpacing.s12),
-          Text(
-            withholdingAllocationTitle,
-            style: AppTypography.rowTitle(theme),
-          ),
-          const SizedBox(height: AppSpacing.s4),
-          Text(
-            withholdingAllocationHelpText,
-            style: AppTypography.helper(theme),
-          ),
-          for (final (type, label) in split.classes) ...[
-            const SizedBox(height: AppSpacing.s12),
-            TextField(
-              key: ValueKey('offline-withholding-$type'),
-              controller: _allocation.putIfAbsent(
-                type,
-                () => TextEditingController(text: _draft.allocationFor(type)),
-              ),
-              onChanged: (value) => _draft.setAllocation(type, value),
-              keyboardType: amount,
-              decoration: InputDecoration(labelText: 'CWT on $label'),
-            ),
-          ],
-          if (split.error case final error?) ...[
-            const SizedBox(height: AppSpacing.s8),
-            FormErrorBanner(message: error),
-          ],
-        ],
-      ], open: _draft.withholdingTax.isNotEmpty),
-      section(
-        'Statutory benefit',
-        _draft.benefit.selected ? 'Beneficiary entered' : null,
-        [InvoiceBenefitSection(controller: _draft)],
-        open: _draft.benefit.selected,
-      ),
-      if (_draft.showsGroupDiscount)
-        section('Group bill discount', null, [
-          InvoiceGroupDiscountSection(controller: _draft),
-        ], open: !_draft.groupDiscount.isEmpty),
-      section(
-        'Reference and billing',
-        null,
-        [InvoiceReferenceSection(controller: _draft)],
-        open: _draft.referenceInvoiceNo.isNotEmpty || _draft.ownBilling,
-      ),
-      TextField(
-        controller: _notes,
-        onChanged: _draft.setNotes,
-        minLines: 2,
-        maxLines: 6,
-        inputFormatters: [
-          LengthLimitingTextInputFormatter(offlineNotesMaxLength),
-        ],
-        decoration: const InputDecoration(labelText: 'Notes (optional)'),
-      ),
-      // Once every line can be priced; an empty form stays short.
-      if (estimate != null) ...[
-        const SizedBox(height: AppSpacing.s16),
-        OfflineEstimateCard(
-          key: const ValueKey('offline-estimate'),
-          result: estimate,
-          untaxed: taxes.options.isEmpty
-              ? const []
-              : untaxedLines(entry!, known),
-          nonVatSeller: nonVat,
-        ),
-      ],
-      const SizedBox(height: AppSpacing.s8),
-      OfflineDraftLayout(key: const ValueKey('offline-layout'), slip: slip),
-      const SizedBox(height: AppSpacing.s8),
-      Text(offlineTotalsText, style: AppTypography.helper(theme)),
-    ];
     return UnsavedChangesGuard(
       dirty: _dirty,
       formName: 'offline draft',
       child: ActionFooterLayout(
         actions: [
           FilledButton.icon(
+            key: const ValueKey('offline-save'),
             style: FilledButton.styleFrom(
               minimumSize: const Size(48, AppSizes.control),
             ),
@@ -2677,19 +2099,107 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.save_outlined),
-            label: Text(_saving ? 'Saving…' : 'Save offline draft'),
+            label: Text(_saving ? 'Saving…' : saveOnDeviceLabel),
+          ),
+          HiddenWithKeyboard(
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s4),
+              child: TextButton(
+                key: const ValueKey('invoice-cancel'),
+                onPressed: _saving ? null : _cancel,
+                child: const Text('Cancel'),
+              ),
+            ),
           ),
         ],
-        builder: (context, inline) => ListView(
+        builder: (context, inline) => SingleChildScrollView(
           controller: _scroll,
           padding: AppLayout.scrollPadding(
             context,
             const EdgeInsets.fromLTRB(16, 16, 16, 24),
           ),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [...sections, ...inline],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (problem != null) ...[
+                FormErrorBanner(message: problem),
+                const SizedBox(height: AppSpacing.s16),
+              ],
+              ShellHeading(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'New offline draft',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+              ),
+              // Always in view at the top: what this form makes (P12).
+              const OfflineNote(
+                offlineFormHelpText,
+                title: 'Offline draft – not issued',
+                icon: Icons.cloud_off_outlined,
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              IgnorePointer(ignoring: _saving, child: form),
+              ...inline,
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Under a typed line: whether it becomes a catalog item when the draft
+/// syncs, and of which type (`null` for not).
+class _NewItemFields extends StatelessWidget {
+  const _NewItemFields({
+    required this.index,
+    required this.type,
+    required this.onChanged,
+  });
+
+  final int index;
+  final String? type;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      CheckboxListTile(
+        key: ValueKey('offline-new-item-$index'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: type != null,
+        title: const Text(addToCatalogText),
+        onChanged: (value) =>
+            onChanged(value == true ? newItemTypes.first : null),
+      ),
+      if (type != null)
+        Semantics(
+          container: true,
+          label: 'Item type, line ${index + 1}',
+          child: Wrap(
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s8,
+            children: [
+              for (final option in newItemTypes)
+                ChoiceChip(
+                  label: Text(option),
+                  selected: type == option,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: (_) => onChanged(option),
+                ),
+            ],
+          ),
+        ),
+    ],
+  );
 }

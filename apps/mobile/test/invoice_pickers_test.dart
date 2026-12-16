@@ -301,7 +301,7 @@ void main() {
       AccessFacts? facts,
       Widget home = const InvoiceDraftScreen(),
     }) async {
-      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.physicalSize = const Size(800, 4200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final f = facts ?? _facts();
@@ -337,15 +337,30 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('buyer-selection')))
         .data!;
 
-    TextField buyerField(WidgetTester tester) =>
-        tester.widget<TextField>(find.widgetWithText(TextField, 'Buyer name'));
+    // RON-419: the buyer and lines are the one-page form's own fields.
+    TextField buyerField(WidgetTester tester) => tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey('buyer-name')),
+        matching: find.byType(TextField),
+      ),
+    );
+
+    /// What the first line is linked to.
+    Finder firstLine(String text) => find.descendant(
+      of: find.byKey(const ValueKey('line-0-catalog')),
+      matching: find.text(text),
+    );
 
     testWidgets('AC1: active customers from GET /workspace-data/customers, '
         'without the walk-in (RON-405)', (tester) async {
       await pump(tester);
-      expect(server.requests, isEmpty);
+      // RON-419: only the company's items and taxes are read on opening.
+      expect(
+        server.paths.where((p) => p.endsWith('/workspace-data/customers')),
+        isEmpty,
+      );
       expect(selection(tester), noCustomerSelected);
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pumpAndSettle();
       expect(
         server.paths.where((p) => p.endsWith('/workspace-data/customers')),
@@ -382,20 +397,20 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Acme Corp'));
       await tester.pumpAndSettle();
       expect(selection(tester), 'CUST-0001 · Company');
       expect(buyerField(tester).controller!.text, 'Acme Corp');
       await tester.enterText(
-        find.widgetWithText(TextField, 'Buyer name'),
+        find.byKey(const ValueKey('buyer-name')),
         'Acme Corporation',
       );
       await tester.pump();
       expect(selection(tester), noCustomerSelected);
       // Re-picking brings the record back.
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Beta Trading'));
       await tester.pumpAndSettle();
@@ -407,17 +422,20 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.text('Add item'));
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
       expect(
         server.paths.where(
           (p) => p.endsWith('/workspace-data/products-services'),
         ),
-        hasLength(1),
+        // RON-419: the form reads the items and the tax treatments when it
+        // opens; the picker asks for nothing more.
+        hasLength(2),
       );
       expect(find.text('Rice 5kg'), findsOneWidget);
       expect(find.text('SKU RICE-5 · 120.00 per piece'), findsOneWidget);
-      expect(find.text('SKU SVC-1 · 1500.50 per piece'), findsOneWidget);
+      // RON-419: a Sales Invoice picks products, as on the web (INV-17).
+      expect(find.text('SKU SVC-1 · 1500.50 per piece'), findsNothing);
       expect(find.text('Old soap'), findsNothing);
       expect(find.text('Draft soap'), findsNothing);
       expect(find.text('Processing fee'), findsNothing);
@@ -429,12 +447,13 @@ void main() {
       expect(find.text('Consulting hour'), findsNothing);
       await tester.tap(find.text('Rice 5kg'));
       await tester.pumpAndSettle();
-      expect(find.text('Rice 5kg'), findsOneWidget);
-      expect(find.text('SKU RICE-5 · 120.00 per piece'), findsOneWidget);
-      expect(find.text('No items yet.'), findsNothing);
-      await tester.tap(find.byTooltip('Remove Rice 5kg'));
+      expect(firstLine('Rice 5kg'), findsOneWidget);
+      // RON-419: a line is unlinked from the same picker, as on the web.
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
-      expect(find.text('No items yet.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('item-description-only')));
+      await tester.pumpAndSettle();
+      expect(firstLine(descriptionOnlyText), findsOneWidget);
       // RON-405: a line alone is priced; nothing is saved.
       expect(
         server.writes.where((r) => !r.uri.path.contains('preview')),
@@ -446,7 +465,7 @@ void main() {
         'results (P03)', (tester) async {
       await pump(tester);
       server.holdCustomers = Completer<void>();
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Pick a customer'), findsOneWidget);
@@ -468,11 +487,11 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Acme Corp'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add item'));
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rice 5kg'));
       await tester.pumpAndSettle();
@@ -481,7 +500,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(selection(tester), noCustomerSelected);
       expect(buyerField(tester).controller!.text, isEmpty);
-      expect(find.text('No items yet.'), findsOneWidget);
+      expect(firstLine(descriptionOnlyText), findsOneWidget);
       container.read(_workspaceState.notifier).set(_workspace());
       await tester.pumpAndSettle();
     });
@@ -490,13 +509,13 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.text('Add item'));
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
       expect(find.text('Pick an item'), findsOneWidget);
       container.read(_workspaceState.notifier).set(_workspace(company: 'c2'));
       await tester.pumpAndSettle();
       expect(find.text('Pick an item'), findsNothing);
-      expect(find.text('No items yet.'), findsOneWidget);
+      expect(firstLine(descriptionOnlyText), findsOneWidget);
       container.read(_workspaceState.notifier).set(_workspace());
       await tester.pumpAndSettle();
     });
@@ -506,8 +525,8 @@ void main() {
       await pump(tester, facts: _facts(invoiceGrant: false));
       expect(find.text('You don\u2019t have access'), findsOneWidget);
       expect(find.text(draftDeniedMessage), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
-      expect(find.text('Add item'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
+      expect(find.byKey(const ValueKey('line-0-catalog')), findsNothing);
       expect(server.requests, isEmpty);
     });
 

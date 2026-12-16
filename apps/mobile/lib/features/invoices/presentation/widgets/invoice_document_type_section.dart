@@ -35,7 +35,7 @@ class InvoiceDocumentTypeTile extends StatelessWidget {
     required this.type,
     required this.onChange,
     this.lockedReason,
-    this.label = 'Invoice type',
+    this.label = 'Invoice Type',
   });
 
   final InvoiceDocumentType type;

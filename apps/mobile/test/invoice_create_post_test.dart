@@ -365,40 +365,31 @@ void main() {
     });
   });
 
-  group('the Create & Post section', () {
-    Future<void> pump(WidgetTester tester, {required bool canPost}) =>
-        tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ListenableBuilder(
-                listenable: draft,
-                builder: (context, _) => InvoiceSubmitSection(
-                  controller: draft,
-                  canPost: canPost,
-                  onOpenRegister: () {},
-                ),
-              ),
-            ),
+  // RON-419: a new invoice is saved as a draft, so posting rights don't
+  // matter here.
+  group('the Save as Draft section', () {
+    Future<void> pump(WidgetTester tester) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: draft,
+            builder: (context, _) =>
+                InvoiceSubmitSection(controller: draft, onOpenRegister: () {}),
           ),
-        );
-
-    FilledButton button(WidgetTester tester) => tester.widget<FilledButton>(
-      find.byKey(const ValueKey('invoice-create-post')),
+        ),
+      ),
     );
 
-    testWidgets('without invoice.post.write the button is off with the '
-        'reason', (tester) async {
-      await pump(tester, canPost: false);
-      expect(button(tester).onPressed, isNull);
-      expect(find.text(postNotGrantedReason), findsOneWidget);
-    });
+    FilledButton button(WidgetTester tester) => tester.widget<FilledButton>(
+      find.byKey(const ValueKey('invoice-save-as-draft')),
+    );
 
     testWidgets('before the preview the button is off with a hint', (
       tester,
     ) async {
-      await pump(tester, canPost: true);
+      await pump(tester);
       expect(button(tester).onPressed, isNull);
-      expect(find.text(postNeedsPreviewText), findsOneWidget);
+      expect(find.text(noLinesText), findsOneWidget);
     });
 
     testWidgets('an unknown outcome shows the record ID and Try again', (
@@ -409,7 +400,7 @@ void main() {
         await previewed();
         await draft.createAndPost();
       });
-      await pump(tester, canPost: true);
+      await pump(tester);
       expect(find.text(outcomeUnknownTitle), findsOneWidget);
       expect(find.text('Record ID: ${draft.operationId}'), findsOneWidget);
       expect(find.text(tryAgainLabel), findsOneWidget);

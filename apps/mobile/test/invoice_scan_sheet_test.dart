@@ -14,11 +14,12 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/features/invoices/data/ocr_upload.dart';
-import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
+
+import 'support/scan_host.dart';
 
 Uint8List _jpeg(int size) {
   final bytes = Uint8List(size);
@@ -196,22 +197,15 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: InvoiceDraftScreen())),
+        // RON-419: opened by a host; the create form no longer has a scan.
+        child: const MaterialApp(home: Scaffold(body: ScanHost())),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  TextField buyerField(WidgetTester tester) =>
-      tester.widget<TextField>(find.widgetWithText(TextField, 'Buyer name'));
-
-  Future<void> typeBuyer(WidgetTester tester) async {
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Buyer name'),
-      'Acme Corp',
-    );
-    await tester.pumpAndSettle();
-  }
+  OcrResult? result(WidgetTester tester) =>
+      tester.state<ScanHostState>(find.byType(ScanHost)).result;
 
   Future<void> openSheet(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('invoice-scan')));
@@ -232,9 +226,8 @@ void main() {
     expect(button.onPressed, isNotNull);
   }
 
-  testWidgets('opening the editor and the sheet sends nothing', (tester) async {
+  testWidgets('opening the sheet sends nothing', (tester) async {
     await pump(tester);
-    expect(find.text(scanDocumentLabel), findsOneWidget);
     await openSheet(tester);
     expect(find.text(takePhotoLabel), findsOneWidget);
     expect(find.text(choosePhotoLabel), findsOneWidget);
@@ -244,9 +237,8 @@ void main() {
   });
 
   testWidgets('AC1, AC2: a photo is uploaded with progress, and the result '
-      'comes back without changing the draft', (tester) async {
+      'comes back', (tester) async {
     await pump(tester);
-    await typeBuyer(tester);
     picker.photo = () async =>
         PickedOcrSource(name: 'scan.jpg', bytes: _jpeg(3072 * 3));
     server.holdProcess = Completer<void>();
@@ -270,15 +262,8 @@ void main() {
       'POST /api/v1/ocr/uploads/up-1/parts/2',
       'POST /api/v1/ocr/uploads/up-1/process',
     ]);
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('invoice-scan-summary')))
-          .data,
-      'Scan read: 2 fields, 90% confidence. Your invoice was not changed.',
-    );
-    // The draft is untouched: same buyer, no line, nothing else sent.
-    expect(buyerField(tester).controller!.text, 'Acme Corp');
-    expect(find.text('Rice 5kg'), findsNothing);
+    expect(result(tester)!.fields, hasLength(2));
+    expect(result(tester)!.overallConfidence, 89.6);
   });
 
   testWidgets('AC1: a HEIC photo is sent as JPEG', (tester) async {
@@ -293,7 +278,7 @@ void main() {
     expect(create['contentType'], 'image/jpeg');
     expect(create['filename'], 'IMG_1.jpg');
     expect(create['size'], 400);
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsOneWidget);
+    expect(result(tester), isNotNull);
   });
 
   testWidgets('AC1: over 5 MB and unsupported files are refused before '
@@ -334,7 +319,6 @@ void main() {
   testWidgets('AC4: camera denied or an unreadable photo keeps file upload '
       'available, with a specific error', (tester) async {
     await pump(tester);
-    await typeBuyer(tester);
     await openSheet(tester);
     picker.photo = () async =>
         throw captureProblemOf(PlatformException(code: 'camera_access_denied'));
@@ -362,14 +346,12 @@ void main() {
     expect(server.requests, isEmpty);
     await tester.tapAt(const Offset(400, 20));
     await tester.pumpAndSettle();
-    expect(buyerField(tester).controller!.text, 'Acme Corp');
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsNothing);
+    expect(result(tester), isNull);
   });
 
   testWidgets('AC4: an upload failure says why, releases the upload and '
       'keeps file upload available', (tester) async {
     await pump(tester);
-    await typeBuyer(tester);
     server.answer = (o) => o.uri.path.endsWith('/process')
         ? (502, {'message': 'worker down'})
         : null;
@@ -385,7 +367,6 @@ void main() {
     );
     expect(server.calls.where((c) => c.startsWith('DELETE')), hasLength(1));
     expectFileUploadAvailable(tester);
-    expect(buyerField(tester).controller!.text, 'Acme Corp');
   });
 
   testWidgets('AC4: a busy server (429) has its own text', (tester) async {
@@ -400,11 +381,8 @@ void main() {
     expect(server.calls, ['POST /api/v1/ocr/uploads']);
   });
 
-  testWidgets('AC3: Cancel sends DELETE and leaves the draft untouched', (
-    tester,
-  ) async {
+  testWidgets('AC3: Cancel sends DELETE and answers nothing', (tester) async {
     await pump(tester);
-    await typeBuyer(tester);
     server.holdProcess = Completer<void>();
     picker.photo = () async =>
         PickedOcrSource(name: 'scan.jpg', bytes: _jpeg(5000));
@@ -424,12 +402,11 @@ void main() {
     expect(deletes, hasLength(1));
     expect(deletes.single.uri.path, '/api/v1/ocr/uploads/up-1');
     expectFileUploadAvailable(tester);
-    // Closing the sheet: the draft is as it was, no scan was kept.
+    // Closing the sheet: no scan was kept.
     await tester.tapAt(const Offset(400, 20));
     await tester.pumpAndSettle();
     expect(find.byType(InvoiceScanSheet), findsNothing);
-    expect(buyerField(tester).controller!.text, 'Acme Corp');
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsNothing);
+    expect(result(tester), isNull);
   });
 
   testWidgets('RF-2: a workspace switch closes the sheet, releases the '
@@ -450,34 +427,7 @@ void main() {
     expect(server.calls.where((c) => c.startsWith('DELETE')), hasLength(1));
     server.holdProcess!.complete();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsNothing);
-  });
-
-  testWidgets('a scan kept for one workspace is dropped on a switch', (
-    tester,
-  ) async {
-    await pump(tester);
-    picker.file = () async => PickedOcrSource(name: 'scan.png', bytes: _png());
-    await openSheet(tester);
-    await tester.tap(find.text(chooseFileLabel));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsOneWidget);
-    container.read(_workspaceState.notifier).set(_workspace(company: 'c2'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsNothing);
-  });
-
-  test('the summary counts fields, confidence and warnings', () {
-    final result = parseOcrResult({
-      ..._resultJson(),
-      'overallConfidence': 72.4,
-      'warnings': ['Blurred'],
-    });
-    expect(
-      scanSummary(result),
-      'Scan read: 2 fields, 72% confidence, 1 warning. Your invoice was not '
-      'changed.',
-    );
+    expect(result(tester), isNull);
   });
 
   test('image_picker codes map to specific problems', () {

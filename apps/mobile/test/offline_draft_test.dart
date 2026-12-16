@@ -14,6 +14,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
@@ -326,26 +327,27 @@ void main() {
       return c;
     }
 
+    // RON-419: the entries are the online form's own fields.
     Future<void> fillLine(
       WidgetTester tester, {
       String description = 'Coffee',
     }) async {
       await tester.enterText(
-        find.widgetWithText(TextField, 'Description, line 1'),
+        find.byKey(const ValueKey('line-0-description')),
         description,
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Quantity, line 1'),
+        find.byKey(const ValueKey('line-0-quantity')),
         '2',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Unit price, line 1'),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '150.00',
       );
     }
 
     Finder saveButton() =>
-        find.widgetWithText(FilledButton, 'Save offline draft');
+        find.widgetWithText(FilledButton, 'Save on this device');
 
     testWidgets('AC1: with a valid lease, saving writes the offline_draft '
         'row (UUID, OFF reference, payload hash, capture time) to the '
@@ -476,7 +478,8 @@ void main() {
       await tester.ensureVisible(saveButton());
       await tester.tap(saveButton());
       await tester.pumpAndSettle();
-      expect(find.text(OfflineDraftProblem.lines.message), findsOneWidget);
+      // RON-419: in the online form's words.
+      expect(find.text(noLinesText), findsWidgets);
       await tester.pumpWidget(const SizedBox());
       await pump(tester, customers: const []);
       await fillLine(tester);
@@ -494,9 +497,9 @@ void main() {
         'labelled, Tab reaches Save, tap targets pass', (tester) async {
       await pump(tester, size: const Size(320, 4000), textScale: 2);
       expect(tester.takeException(), isNull);
-      expect(find.widgetWithText(TextField, 'Description, line 1'), findsOne);
+      expect(find.byKey(const ValueKey('line-0-description')), findsOne);
       var reached = false;
-      for (var i = 0; i < 30 && !reached; i++) {
+      for (var i = 0; i < 80 && !reached; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         final focused = FocusManager.instance.primaryFocus?.context;

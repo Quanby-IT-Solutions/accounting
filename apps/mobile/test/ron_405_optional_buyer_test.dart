@@ -10,13 +10,13 @@ import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-
-import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
+
+import 'support/invoice_form_host.dart';
 
 Customer _customer(
   String id,
@@ -252,8 +252,9 @@ void main() {
 
     testWidgets('the buyer section says what may be left blank and what is '
         'wrong', (tester) async {
-      final name = TextEditingController();
-      addTearDown(name.dispose);
+      tester.view.physicalSize = invoiceFormSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final form = InvoiceDraftController(
         send: (_) async => _preview(),
         workspace: _workspace,
@@ -261,28 +262,13 @@ void main() {
       );
       addTearDown(form.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: form,
-              builder: (context, _) => ListView(
-                children: [
-                  InvoiceBuyerSection(
-                    controller: form,
-                    nameController: name,
-                    onPickCustomer: () {},
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        invoiceFormHost(form), // RON-419
       );
       expect(find.text(buyerOptionalHelpText), findsOneWidget);
       // TIN and address are offered before a name is typed.
       await tester.enterText(
         find.descendant(
-          of: find.byKey(const ValueKey('buyer-typed-tin')),
+          of: find.byKey(const ValueKey('buyer-tin')),
           matching: find.byType(TextField),
         ),
         '123-456-789',

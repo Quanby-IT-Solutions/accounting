@@ -219,7 +219,10 @@ void main() {
       tester,
     ) async {
       await pump(tester, const InvoiceDraftScreen());
-      await tester.tap(find.text('New catalog item'));
+      // RON-419: the item is created from the line's catalog picker.
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
       expect(find.text('VATable (12% VAT)'), findsOneWidget);
       await saveInlineItem(tester);
@@ -261,10 +264,18 @@ void main() {
       ];
       await pump(tester, const InvoiceDraftScreen());
       // RON-405: the line is priced with no buyer.
-      await tester.tap(find.text('New catalog item'));
+      // RON-419: the item is created from the line's catalog picker.
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
       await saveInlineItem(tester);
       await tester.tap(find.text('Add to invoice'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
+      );
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(

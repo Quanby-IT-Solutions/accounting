@@ -162,8 +162,21 @@ void main() {
         'when it adds up', () async {
       draft
         ..setBuyer(const BuyerPick(name: 'Juan'))
-        ..addItem(const CatalogItem({'id': '1', 'name': 'Goods'}))
-        ..addItem(const CatalogItem({'id': '2', 'name': 'Books'}))
+        // RON-419: a line is priced once it has a unit price, as on the web.
+        ..addItem(
+          const CatalogItem({
+            'id': '1',
+            'name': 'Goods',
+            'unitPrice': '1120.00',
+          }),
+        )
+        ..addItem(
+          const CatalogItem({
+            'id': '2',
+            'name': 'Books',
+            'unitPrice': '500.00',
+          }),
+        )
         ..setWithholdingTax('15.00');
       await settle();
       expect(draft.withholdingAllocation.applies, isTrue);
@@ -184,7 +197,13 @@ void main() {
       seller = 'non_vat';
       draft
         ..setBuyer(const BuyerPick(name: 'Juan'))
-        ..addItem(const CatalogItem({'id': '1', 'name': 'Goods'}))
+        ..addItem(
+          const CatalogItem({
+            'id': '1',
+            'name': 'Goods',
+            'unitPrice': '1120.00',
+          }),
+        )
         ..setWithholdingTax('15.00');
       await settle();
       expect(draft.withholdingAllocation.applies, isFalse);

@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
 import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -30,8 +31,6 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_sec
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
-import 'package:mobile/shared/widgets/amount_text.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
@@ -313,10 +312,22 @@ void main() {
 
   /// Picks the customer and the item, and waits for the server's totals.
   Future<void> fill(WidgetTester tester) async {
-    await tapVisible(tester, find.text('Pick customer'));
+    // RON-419: the one-page form's own fields.
+    await tapVisible(tester, find.byKey(const ValueKey('buyer-choose')));
     await tapInSheet(tester, find.byKey(const ValueKey('customer-2')));
-    await tapVisible(tester, find.text('Add item'));
+    await tapVisible(tester, find.byKey(const ValueKey('line-0-catalog')));
     await tapInSheet(tester, find.byKey(const ValueKey('item-1')));
+    final quantity = find.byKey(const ValueKey('line-0-quantity'));
+    await tester.ensureVisible(quantity);
+    await tester.enterText(quantity, '1');
+    await tester.pumpAndSettle();
+    final tax = find.byKey(const ValueKey('invoice-tax'));
+    await tapVisible(
+      tester,
+      find.descendant(of: tax, matching: find.text(perLineTaxText)),
+    );
+    await tester.tap(find.text('VATable (12% VAT)').last);
+    await tester.pumpAndSettle();
     await tester.pump(previewDebounce + const Duration(milliseconds: 50));
     await tester.pumpAndSettle();
   }
@@ -324,38 +335,16 @@ void main() {
   double top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
 
   group('the editor', () {
-    testWidgets('opens on the customer: a compact context block, a quiet '
-        'Scan, then the buyer', (tester) async {
+    testWidgets('opens on Primary Invoice, then the customer; the web’s '
+        'form has no branch line and no scan (RON-419)', (tester) async {
       await pump(tester, const InvoiceDraftScreen(template: _template));
-      expect(find.text('New sales invoice'), findsOneWidget);
-      expect(find.text('North Trading'), findsOneWidget);
-      expect(find.text('TIN 111-222-333-00000'), findsOneWidget);
-      // The branch is a quiet locked line with its reason, not a field.
-      final branch = tester.widget<InputDecorator>(
-        find.byKey(const ValueKey('invoice-branch')),
-      );
-      expect(branch.decoration.border, InputBorder.none);
-      expect(find.text('Head Office'), findsOneWidget);
+      expect(find.text('Create Sales Invoice'), findsOneWidget);
+      expect(find.text('North Trading Incorporated'), findsWidgets);
+      expect(find.byKey(const ValueKey('invoice-branch')), findsNothing);
+      expect(find.byKey(const ValueKey('invoice-scan')), findsNothing);
       expect(
-        find.text('Set by the workspace. Switch workspace to change it.'),
-        findsOneWidget,
-      );
-      // Scan is a compact tonal pill by the heading, with its words and a
-      // 48 dp target; never a full-width button above the form (358 here).
-      final scan = find.byKey(const ValueKey('invoice-scan'));
-      expect(find.text(scanDocumentLabel), findsOneWidget);
-      expect(tester.getSize(scan).height, 48);
-      expect(tester.getSize(scan).width, lessThan(280));
-      expect(
-        top(tester, scan),
-        lessThan(top(tester, find.text('Pick customer'))),
-      );
-      // The buyer is reached within the first screen, above the name field.
-      // (The test font is twice as wide as Inter, so the context wraps more.)
-      expect(top(tester, find.text('Pick customer')), lessThan(340));
-      expect(
-        top(tester, find.text('Pick customer')),
-        lessThan(top(tester, find.widgetWithText(TextField, 'Buyer name'))),
+        top(tester, find.text('Primary Invoice')),
+        lessThan(top(tester, find.text('Customer Information'))),
       );
       expect(find.text(noCustomerSelected), findsOneWidget);
     });
@@ -367,94 +356,71 @@ void main() {
       final control = find.byKey(const ValueKey('invoice-sale-type'));
       expect(tester.getSize(control).width, 390 - 2 * 16 - 2 * 16);
       expect(tester.getSize(control).height, greaterThanOrEqualTo(48));
-      expect(find.text('Cash sale'), findsOneWidget);
-      expect(find.text('Charge sale'), findsOneWidget);
+      expect(find.text('Cash Sales'), findsOneWidget);
+      expect(find.text('Charge Sales'), findsOneWidget);
       // RON-405: the reason a charge sale needs a customer is with the buyer.
     });
 
-    testWidgets('lines are flat rows in one group; the ways to add a line '
-        'are its last rows', (tester) async {
+    // RON-419: the web's line fields are always open; one row adds a line.
+    testWidgets('a line shows its own fields, and the row that adds one is '
+        'under the lines', (tester) async {
       await pump(tester, const InvoiceDraftScreen(template: _template));
-      expect(find.text('No items yet.'), findsOneWidget);
-      final add = find.widgetWithText(EditorActionRow, 'Add item');
-      final free = find.widgetWithText(EditorActionRow, 'Free-text line');
+      final add = find.byKey(const ValueKey('invoice-add-item'));
       expect(add, findsOneWidget);
-      expect(free, findsOneWidget);
       expect(tester.getSize(add).height, greaterThanOrEqualTo(56));
-      expect(tester.getSize(add).width, 390 - 2 * 16);
       expect(
         top(tester, add),
-        greaterThan(top(tester, find.text('No items yet.'))),
+        greaterThan(
+          top(tester, find.byKey(const ValueKey('line-0-unit-price'))),
+        ),
       );
-      expect(top(tester, free), greaterThan(top(tester, add)));
     });
 
-    testWidgets('a picked buyer is a row with an avatar and Change; a line '
-        'shows the server’s figure; totals are label and value rows', (
-      tester,
-    ) async {
+    testWidgets('a picked buyer fills its fields; a line shows the server’s '
+        'figure; totals are label and value rows', (tester) async {
       await pump(tester, const InvoiceDraftScreen(template: _template));
       await fill(tester);
-      // Buyer row.
-      expect(find.text('Pick customer'), findsNothing);
-      expect(find.byKey(const ValueKey('buyer-change')), findsOneWidget);
       final selection = find.byKey(const ValueKey('buyer-selection'));
       expect(tester.widget<Text>(selection).data, 'C-2 · Company');
-      expect(
-        find.descendant(
-          of: find.ancestor(of: selection, matching: find.byType(Row)).first,
-          matching: find.byType(AppAvatar),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('buyer-tin')), findsOneWidget);
-      // The line: its name, the item's price line, the server's gross at
-      // the right, and its two fields.
-      final line = find.byKey(const ValueKey('invoice-line-0'));
-      expect(line, findsOneWidget);
-      expect(
-        find.descendant(
-          of: line,
-          matching: find.text('Rice 5kg premium long grain'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('North Buyer Trading Corporation'), findsOneWidget);
+      expect(find.text('123-456-789-00000'), findsOneWidget);
       expect(
         tester
-            .widget<AmountText>(
-              find.descendant(of: line, matching: find.byType(AmountText)),
+            .widget<FactRow>(
+              find.descendant(
+                of: find.byKey(const ValueKey('line-0-amount')),
+                matching: find.byType(FactRow),
+              ),
             )
-            .amount,
-        '1234567.50',
+            .value,
+        '₱1,102,292.41',
       );
-      expect(
-        find.descendant(of: line, matching: find.byType(TextField)),
-        findsNWidgets(2),
-      );
-      expect(find.byTooltip('Remove Rice 5kg premium long grain'), findsOne);
-      // Totals: FactRows, the server's strings unchanged, the amount due
-      // the largest.
+      // Totals: the server's strings, the amount due the largest.
       final totals = find.byKey(const ValueKey('invoice-preview-totals'));
-      final rows = tester
-          .widgetList<FactRow>(
-            find.descendant(of: totals, matching: find.byType(FactRow)),
-          )
-          .toList();
-      expect(rows.map((r) => r.label), contains('VAT'));
-      expect(rows.last.label, 'Amount due');
-      expect(rows.last.value, '1234567.50');
       expect(
-        rows.last.valueStyle!.fontSize!,
+        tester
+            .widgetList<FactRow>(
+              find.descendant(of: totals, matching: find.byType(FactRow)),
+            )
+            .map((r) => r.label),
+        contains('VAT Amount'),
+      );
+      final due = tester.widget<FactRow>(
+        find.byKey(const ValueKey('invoice-total-amount-due')),
+      );
+      expect(due.value, '₱1,234,567.50');
+      expect(
+        due.valueStyle!.fontSize!,
         greaterThan(
           Theme.of(tester.element(totals)).textTheme.bodyMedium!.fontSize!,
         ),
       );
     });
 
-    testWidgets('the footer pins Create & Post at 56 dp with the server’s '
+    testWidgets('the footer pins Save as Draft at 56 dp with the server’s '
         'amount due at its left', (tester) async {
       await pump(tester, const InvoiceDraftScreen(template: _template));
-      final post = find.byKey(const ValueKey('invoice-create-post'));
+      final post = find.byKey(const ValueKey('invoice-save-as-draft'));
       final bar = find.ancestor(
         of: post,
         matching: find.byType(StickyActionBar),
@@ -465,7 +431,7 @@ void main() {
       expect(tester.getSize(post).width, 390 - 2 * 16);
       expect(tester.widget<FilledButton>(post).onPressed, isNull);
       expect(
-        find.descendant(of: bar, matching: find.text(postNeedsPreviewText)),
+        find.descendant(of: bar, matching: find.text(noLinesText)),
         findsOneWidget,
       );
       expect(find.byType(EditorFooterTotal), findsNothing);
@@ -478,7 +444,7 @@ void main() {
       expect(find.text(footerTotalCaption), findsOneWidget);
       expect(tester.getTopLeft(total).dx, lessThan(tester.getTopLeft(post).dx));
       expect(tester.getSize(post).height, 56);
-      expect(find.text(createAndPostLabel), findsOneWidget);
+      expect(find.text(saveAsDraftLabel), findsOneWidget);
       expect(tester.widget<FilledButton>(post).onPressed, isNotNull);
       expect(find.bySemanticsLabel('Amount due ₱1,234,567.50'), findsOneWidget);
     });
@@ -490,7 +456,7 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard);
       await tester.pumpAndSettle();
       expect(find.byType(EditorFooterTotal), findsNothing);
-      final post = find.byKey(const ValueKey('invoice-create-post'));
+      final post = find.byKey(const ValueKey('invoice-save-as-draft'));
       expect(tester.getSize(post).height, 56);
       expect(tester.getSize(post).width, 390 - 2 * 16);
     });
@@ -511,7 +477,7 @@ void main() {
           await fill(tester);
           expect(tester.takeException(), isNull, reason: 'filled');
           // The primary action is the form's last item and can be reached.
-          final post = find.byKey(const ValueKey('invoice-create-post'));
+          final post = find.byKey(const ValueKey('invoice-save-as-draft'));
           await tester.scrollUntilVisible(
             post,
             300,
@@ -604,7 +570,12 @@ void main() {
     final sheets = <String, Future<Object?> Function(BuildContext, WidgetRef)>{
       'customer picker': pickCustomer,
       'item picker': pickItem,
-      'free-text line': addFreeTextLine,
+      'line catalog link': (context, ref) => pickLineItem(
+        context,
+        ref,
+        exclude: const {},
+        createLabel: 'New catalog item',
+      ),
       'inline item': (context, ref) => createItemInline(context, ref),
       'scan': (context, _) => showInvoiceScanSheet(context),
       'OCR review': (context, _) => showOcrReviewSheet(
@@ -678,21 +649,6 @@ void main() {
       expect(tile.icon, isNotNull);
       expect(tile.amount, '120.00');
       expect(find.text('SKU RICE-5 · 120.00 per piece'), findsOneWidget);
-    });
-
-    testWidgets('free-text line: its 56 dp button is pinned under the form', (
-      tester,
-    ) async {
-      await pump(tester, opener(addFreeTextLine));
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      expect(find.text('Free-text line'), findsOneWidget);
-      final add = find.widgetWithText(FilledButton, 'Add line');
-      expect(tester.getSize(add).height, 56);
-      expect(
-        find.ancestor(of: add, matching: find.byType(StickyActionBar)),
-        findsOneWidget,
-      );
     });
 
     testWidgets('scan: one 56 dp primary source and two quieter ones', (
