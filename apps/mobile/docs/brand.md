@@ -222,6 +222,56 @@ and "Layout, status and motion" differ, this one wins.
 `test/uiux_p5_*_test.dart` cover each area's layouts at 360x640 with
 200 % text, in light and dark.
 
+## Tablets and wide windows (RON-382)
+
+Only the window's width counts, never the device, so split screen and
+rotation need nothing extra. `test/ron_382_tablet_layout_test.dart` covers
+this section at 360x640, 600x960, 800x1280 and 1280x800.
+
+| `AppWidthClass` | Width      | Navigation                      | Page                                  |
+| --------------- | ---------- | ------------------------------- | ------------------------------------- |
+| `compact`       | under 600  | `FloatingPillBottomNav`         | One screen, full width                |
+| `medium`        | 600 to 839 | `AppNavigationRail` at the side | One screen, centred                   |
+| `expanded`      | 840 and up | `AppNavigationRail` at the side | A list beside its open record, or one centred screen |
+
+How a screen adopts it:
+
+1. **Most screens: nothing to do.** The shell centres every page at
+   `AppLayout.contentWidth` (720). Write the phone layout from the shared
+   widgets.
+2. **A full-screen route outside the shell:** wrap the screen in
+   `CentredPage` in `app_router.dart`, not inside the screen. A PDF, the
+   camera and the loading screen keep the whole window.
+3. **A pinned action** goes in `StickyActionBar`, `StickyFormFooter` or
+   `ActionFooterLayout`: its content lines up with the page. For any other
+   bar or row, use `ContentWidth.bar`.
+4. **A form in its own route** uses `SectionedFormLayout`, which centres
+   itself and still scrolls from its margins.
+5. **A list and its record** (`lib/shared/widgets/layout/list_detail.dart`):
+   - the list's `GoRoute` returns a `ListPanePage` from `pageBuilder`, with
+     the words for the empty right pane;
+   - the record's `GoRoute`, a child of the list's, returns a
+     `DetailPanePage` with `location: state.matchedLocation` and a child
+     keyed by the record's ID. Both pages take `key: state.pageKey`;
+   - add the two paths to `listPaneRoot`;
+   - rows open the record with `context.go`, and mark the open one with
+     `isOpenBeside(context, path)` (a tint and `selected` semantics);
+   - the record's title is a `ShellHeading`: the bar shows it on a phone,
+     the pane itself beside the list.
+
+   The paths, redirects and Back stay as they are. Invoices are the example.
+6. **A layout that differs by width** asks `AppWidthClass.of(context)`;
+   never compare a width with a number. Inside a pane it answers for the
+   pane, so a list in the left pane is `compact`.
+7. **Keep the State when the layout switches:** build the same widgets at
+   every width and change only their sizes. Where a subtree has to move, give
+   it a `GlobalKey` (REL-2), or typed text, focus and scroll are lost.
+
+**Steps of a task:** `StepProgressBar(step: 1, total: 2)`
+(`lib/shared/widgets/display/step_progress_bar.dart`), above the heading;
+`label` adds the step's name. It is the one place with an upper-case line
+(mockup 02); screen readers hear "Step 1 of 2".
+
 ## Logo
 
 Use `BrandLogo` (`lib/shared/widgets/brand_logo.dart`). Never write the
