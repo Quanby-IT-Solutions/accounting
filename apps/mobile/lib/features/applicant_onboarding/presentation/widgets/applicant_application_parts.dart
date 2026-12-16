@@ -3,6 +3,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_corrections.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_document_viewer.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -245,11 +246,13 @@ enum ApplicantDocumentState {
   final StatusTone tone;
 }
 
-/// One document category: its status, its files with Remove, why the last
+/// One document category: its status, its files (a tap opens one) with
+/// Remove, why the last
 /// upload failed, and Add.
 class ApplicantDocumentRow extends StatelessWidget {
   const ApplicantDocumentRow({
     super.key,
+    required this.userId,
     required this.kind,
     required this.state,
     required this.documents,
@@ -259,6 +262,8 @@ class ApplicantDocumentRow extends StatelessWidget {
     this.onRemove,
   });
 
+  /// The applicant, whose private files these are.
+  final String userId;
   final ApplicantDocumentKind kind;
   final ApplicantDocumentState state;
   final List<ApplicantDocument> documents;
@@ -325,18 +330,10 @@ class ApplicantDocumentRow extends StatelessWidget {
               padding: const EdgeInsets.only(top: AppSpacing.s4),
               child: Row(
                 children: [
-                  ExcludeSemantics(
-                    child: Icon(
-                      Icons.description_outlined,
-                      size: 20,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.s8),
                   Expanded(
-                    child: Text(
-                      document.name,
-                      style: theme.textTheme.bodyMedium,
+                    child: ApplicantDocumentTile(
+                      userId: userId,
+                      document: document,
                     ),
                   ),
                   IconButton(
@@ -459,7 +456,10 @@ class ApplicantReview extends StatelessWidget {
                 for (final file in application.documentsOf(kind))
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.s4),
-                    child: Text(file.name, style: theme.textTheme.bodyMedium),
+                    child: ApplicantDocumentTile(
+                      userId: application.userId,
+                      document: file,
+                    ),
                   ),
               ],
             ),

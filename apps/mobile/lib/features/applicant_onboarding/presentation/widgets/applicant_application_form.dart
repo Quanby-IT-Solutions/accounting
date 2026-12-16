@@ -982,6 +982,7 @@ class _ApplicantApplicationFormState
               if (index > 0) const Divider(indent: AppSpacing.s16),
               ApplicantDocumentRow(
                 key: _documentKeys[kind],
+                userId: _current.userId,
                 kind: kind,
                 correction: _correctionOf(kind.wire),
                 state: _documentState(kind),

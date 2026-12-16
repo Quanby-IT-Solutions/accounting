@@ -159,3 +159,18 @@ URLs are never logged.
 
 - Downloading a saved document (the web links each name) is not offered.
 - "Need help? Contact support" (the web's `/contact`) is not offered.
+
+## Opening an uploaded file (RON-396)
+
+Every uploaded file shows its type and size ("PDF · 1.2 MB · View", the web's
+words) in the Documents step, the review, and the submitted and approved
+pages. A tap opens `ApplicantDocumentViewer`, which reads
+`GET /onboarding/applications/{userId}/documents/{documentId}` with
+`no-store`. The bytes stay in memory while the viewer is open and are never
+cached or logged. "Share or save" writes a temporary copy, opens the share
+sheet and deletes the copy, also after a failure. Files can be removed only
+in the Documents step.
+
+On Android the share library keeps its own copy in the app's private cache
+until the next share, because the receiving app may still be reading it. This
+is the same for every file the app shares.
