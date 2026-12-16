@@ -24,7 +24,7 @@ String branchRequestOwnStatus(BranchRequest request) =>
     : 'Change for review';
 
 /// RON-366: the company's open branch requests with their status, above its
-/// branches: correct and send again, or cancel.
+/// branches: edit (RON-410), correct and send again, or cancel.
 class BranchRequestsSection extends ConsumerWidget {
   const BranchRequestsSection({super.key, required this.enabled});
 
@@ -103,11 +103,10 @@ class BranchRequestsSection extends ConsumerWidget {
               checking: requests.isLoading,
               checked: !requests.hasError,
               onCheck: () => ref.invalidate(branchRequestsProvider),
-              onCorrect:
+              onEdit:
                   enabled &&
                       cancel.busy == null &&
-                      !cancel.unknown.contains(request.id) &&
-                      request.status == BranchRequestStatus.changesRequested
+                      !cancel.unknown.contains(request.id)
                   ? () => context.push('$branchRequestPath?id=${request.id}')
                   : null,
               onCancel: enabled && cancel.busy == null
@@ -156,7 +155,7 @@ class _RequestCard extends StatelessWidget {
     required this.checking,
     required this.checked,
     required this.onCheck,
-    required this.onCorrect,
+    required this.onEdit,
     required this.onCancel,
   });
 
@@ -170,7 +169,7 @@ class _RequestCard extends StatelessWidget {
   /// The last read of the open requests succeeded, so they are current.
   final bool checked;
   final VoidCallback onCheck;
-  final VoidCallback? onCorrect;
+  final VoidCallback? onEdit;
   final void Function({required bool ask})? onCancel;
 
   static const _pad = EdgeInsets.symmetric(
@@ -294,15 +293,14 @@ class _RequestCard extends StatelessWidget {
             child: Wrap(
               spacing: AppSpacing.s8,
               children: [
-                if (returned)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: onCorrect,
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Correct and send again'),
+                TextButton.icon(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: Text(
+                    returned ? 'Correct and send again' : 'Edit request',
                   ),
+                ),
                 TextButton.icon(
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: cancel == null ? null : () => cancel(ask: true),

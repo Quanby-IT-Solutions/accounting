@@ -371,10 +371,10 @@ void main() {
 
       await tester.tap(find.text('Tax list'));
       await tester.pumpAndSettle();
-      // Change only a dropdown: Default tax code No -> Yes.
+      // Change only a dropdown: Default Tax Code No -> Yes.
       final dropdown = find.widgetWithText(
         DropdownButtonFormField<String>,
-        'Default tax code',
+        'Default Tax Code', // RON-409
       );
       await tester.ensureVisible(dropdown);
       await tester.tap(dropdown);

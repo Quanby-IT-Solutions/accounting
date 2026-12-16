@@ -52,13 +52,19 @@ bool _sameDetails(BranchRequest saved, Map<String, Object?> request) {
       saved.details.entries.every((e) => details[e.key.name] == e.value);
 }
 
-/// Whether [saved] is what sending [request] makes: the same corrected
-/// request at a later version, or an open one with the same details.
+/// Whether [saved] is what sending [request] makes: the same request with
+/// the same details at a later version, or an open one with the same details.
+///
+/// RON-410: sending makes version + 1 and always ends `submitted`, which a
+/// waiting request already was, so only the version tells. One that is
+/// returned at version + 1 was moved by the reviewer, not by this send.
 bool isSentBranchRequest(BranchRequest saved, Map<String, Object?> request) {
   if (!_sameDetails(saved, request)) return false;
   final id = request['id'];
   if (id != null) {
-    return saved.id == id && saved.version > (request['version'] as int);
+    final steps = saved.version - (request['version'] as int);
+    return saved.id == id &&
+        steps >= (saved.status == BranchRequestStatus.submitted ? 1 : 2);
   }
   final branchId = request['branchId'];
   return branchId == null
@@ -86,7 +92,7 @@ enum EarlierSend {
 const branchRequestSettleAfter = Duration(minutes: 3);
 
 /// P08: settles the earlier sends for the same target (a new branch, a
-/// change to [branchId], or the correction of request [id]) against what
+/// change to [branchId], or the edit or correction of request [id]) against what
 /// the server has now, before another one may be sent.
 Future<({EarlierSend state, Map<String, Object?>? request})>
 settleEarlierBranchRequests({

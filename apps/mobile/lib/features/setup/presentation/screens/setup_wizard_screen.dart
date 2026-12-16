@@ -325,7 +325,11 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
                         maxHeight: media.size.height * 0.4,
                       ),
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(AppSpacing.s12),
+                        // As the steps' cards, so the edges line up.
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s16,
+                          vertical: AppSpacing.s12,
+                        ),
                         child: _actions(theme),
                       ),
                     ),
@@ -335,6 +339,8 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
     );
   }
 
+  /// RON-400: Previous, Skip and the save button in one row, as on the web;
+  /// without room the save button gets its own row above the other two.
   Widget _actions(ThemeData theme) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -351,41 +357,104 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
         ),
         const SizedBox(height: AppSpacing.s8),
       ],
-      FilledButton(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(AppSizes.control),
-        ),
-        onPressed: _busy ? null : _saveAndContinue,
-        child: Text(
-          _busy
-              ? 'Saving…'
-              : _last
+      LayoutBuilder(
+        builder: (context, box) {
+          final saveLabel = _last
               ? 'Save and Open Invoices'
-              : 'Save and Continue',
-          textAlign: TextAlign.center,
-        ),
-      ),
-      const SizedBox(height: AppSpacing.s4),
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: AppSpacing.s8,
-        children: [
-          TextButton.icon(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              : 'Save and Continue';
+          final skipLabel = _last ? 'Skip and open invoices' : 'Skip for now';
+          final oneRow =
+              _labelsWidth(context, ['Previous', skipLabel, saveLabel]) +
+                  2 * (2 * _quietPadding + _savePadding) +
+                  2 * AppSpacing.s4 <=
+              box.maxWidth;
+          final quiet = TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: _quietPadding),
+          );
+          final previous = TextButton(
+            style: quiet,
             onPressed: _busy || _index == 0 ? null : _previous,
-            icon: const Icon(Icons.arrow_back),
-            label: const Text('Previous'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            child: const Text('Previous'),
+          );
+          final skip = TextButton(
+            style: quiet,
             onPressed: _busy ? null : _skip,
-            child: Text(_last ? 'Skip and open invoices' : 'Skip for now'),
-          ),
-        ],
+            child: Text(skipLabel),
+          );
+          final save = FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, AppSizes.control),
+              padding: const EdgeInsets.symmetric(
+                horizontal: _savePadding,
+                vertical: AppSpacing.s8,
+              ),
+            ),
+            onPressed: _busy ? null : _saveAndContinue,
+            child: Text(
+              _busy ? 'Saving…' : saveLabel,
+              textAlign: TextAlign.center,
+            ),
+          );
+          if (oneRow) {
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [previous, skip, save],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              save,
+              const SizedBox(height: AppSpacing.s4),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AppSpacing.s8,
+                children: [previous, skip],
+              ),
+            ],
+          );
+        },
       ),
     ],
   );
 }
+
+/// The bar's side padding, small enough for one row on a usual phone.
+const _quietPadding = AppSpacing.s4;
+const _savePadding = AppSpacing.s12;
+
+/// The room the buttons' labels take side by side.
+double _labelsWidth(BuildContext context, List<String> labels) {
+  final theme = Theme.of(context);
+  final style =
+      theme.filledButtonTheme.style?.textStyle?.resolve(const {}) ??
+      theme.textTheme.labelLarge;
+  final bold = MediaQuery.boldTextOf(context);
+  var width = 0.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: bold ? style?.copyWith(fontWeight: FontWeight.bold) : style,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    // Rounded up, as the button's own layout may.
+    width += painter.width.ceilToDouble() + 1;
+    painter.dispose();
+  }
+  return width;
+}
+
+/// The steps' names on the web's cards (RON-399).
+String _stepName(OnboardingStep step) => switch (step) {
+  OnboardingStep.company => 'Company',
+  OnboardingStep.tax => 'Tax',
+  OnboardingStep.template => 'Template',
+};
 
 String _stepStatusLabel(StepStatus? status) => switch (status) {
   StepStatus.saved => 'Saved',
@@ -425,7 +494,7 @@ class _StepHeader extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '$count: ${current.label}. '
+                '$count: ${_stepName(current)}. '
                 '${_stepStatusLabel(readiness?.steps[current])}',
                 style: AppTypography.helper(theme),
               ),
@@ -439,7 +508,7 @@ class _StepHeader extends StatelessWidget {
                   PopupMenuItem(
                     value: step,
                     child: Text(
-                      '${step.label}: '
+                      '${_stepName(step)}: '
                       '${_stepStatusLabel(readiness?.steps[step])}',
                     ),
                   ),
@@ -482,7 +551,7 @@ class _StepHeader extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${step.label}: ${_stepStatusLabel(status)}',
+      label: '${_stepName(step)}: ${_stepStatusLabel(status)}',
       excludeSemantics: true,
       onTap: onSelected == null ? null : () => onSelected!(step),
       child: Material(
@@ -511,7 +580,7 @@ class _StepHeader extends StatelessWidget {
                     const SizedBox(width: AppSpacing.s4),
                     Expanded(
                       child: Text(
-                        step.label,
+                        _stepName(step),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(

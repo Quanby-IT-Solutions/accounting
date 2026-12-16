@@ -361,18 +361,21 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(draft('Acme', 6)));
-    expect(find.text('Acme'), findsNothing);
-    await tester.tap(find.text('Show live preview'));
+    // RON-402: always open, drawn as the printed invoice.
     await tester.pumpAndSettle();
     expect(find.text('Acme'), findsOneWidget);
-    expect(find.text('SERVICE INVOICE'), findsOneWidget);
-    expect(find.text('No. 000001'), findsOneWidget);
-    expect(find.text('VAT REG TIN 123-456-789'), findsOneWidget);
+    expect(find.text('SERVICE'), findsOneWidget); // RON-402
+    expect(find.text('INVOICE'), findsOneWidget); // RON-402
+    expect(find.text('Invoice No. 000001'), findsOneWidget); // RON-402
+    expect(
+      find.text('VAT REG TIN 123-456-789-00000'), // RON-402
+      findsOneWidget,
+    );
     expect(find.textContaining('DRAFT'), findsOneWidget);
     await tester.pumpWidget(app(draft('Acme Renamed', 8)));
     await tester.pumpAndSettle();
     expect(find.text('Acme Renamed'), findsOneWidget);
-    expect(find.text('No. 00000001'), findsOneWidget);
+    expect(find.text('Invoice No. 00000001'), findsOneWidget); // RON-402
     expect(tester.takeException(), isNull);
   });
 }

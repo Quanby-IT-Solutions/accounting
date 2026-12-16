@@ -20,7 +20,11 @@ class CompanyLogoSection extends StatelessWidget {
     required this.onChooseFile,
     required this.onChoosePhoto,
     required this.onRemove,
+    this.plain = false,
   });
+
+  /// Inside another card, without its own (RON-399).
+  final bool plain;
 
   /// The logo the next save sends; empty for none.
   final String url;
@@ -48,10 +52,10 @@ class CompanyLogoSection extends StatelessWidget {
     // UIUX-P5: the header card of the profile. The logo in a rounded tile,
     // what it is beside it, and the quiet actions under it.
     return Material(
-      color: AppSurfaces.cardFill(colors),
-      shape: AppSurfaces.cardShape(colors),
+      color: plain ? Colors.transparent : AppSurfaces.cardFill(colors),
+      shape: plain ? null : AppSurfaces.cardShape(colors),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.s16),
+        padding: EdgeInsets.all(plain ? 0 : AppSpacing.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -200,7 +204,7 @@ class _LogoPreview extends ConsumerWidget {
         Semantics(
           header: true,
           child: Text(
-            'Company logo',
+            'Company Logo',
             style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
           ),
         ),

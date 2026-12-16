@@ -19,6 +19,32 @@ shows only while a reference is saved. It stays on screen while it is being
 cleared and goes once the cleared profile is saved. A company without one
 never sees it, and the save still sends the key (blank).
 
+Field labels, help and placeholders are the web's (RON-399; the full list is
+`companySections` in `company_profile_screen.dart`). A required field has `*`
+after its label, read out as "required".
+
+## In workspace setup (RON-399)
+
+As step 1 of the wizard the same form has the web's four sections
+(`COMPANY_ONBOARDING_LAYOUT`) under a "Required fields" progress card:
+
+| Section | Holds |
+| --- | --- |
+| Details we still need | What is missing or wrong, then Business Tax Registration, Issuing Scope, TIN Issuance Date and tax relief |
+| Details already on file | A summary of what is saved and complete; "Change these details" opens the fields |
+| BIR permit to issue e-invoices | The three e-invoice permit fields |
+| Optional details | Logo, other certificate references, PTU number and system facts, behind "Show optional details" |
+
+- Fields are sorted into the first two sections by the *saved* profile, so a
+  field never moves while it is typed in.
+- A problem is shown on its field, and opens the section that holds it.
+  Registered taxes show here only when they have a problem.
+- "Save and Continue" names every missing required field before anything is
+  sent. Outside setup the server still decides.
+- The save sends the whole profile, the hidden fields too.
+
+More › Company Profile keeps its own sections.
+
 ## Permits, tax relief, registered taxes and logo (SET-2)
 
 | Section          | Fields (server key)                                                                                                                                                             |
@@ -98,6 +124,8 @@ Every refused field carries `field`, and the message text is unchanged.
 
 ## Tests
 
+- `test/ron_399_company_setup_test.dart`: the setup sections, progress,
+  required marks and checks (RON-399).
 - `test/company_permits_logo_test.dart`: permits, registered taxes, logo
   checks and upload, read-only (SET-2).
 - Backend (SET-2): `setup-permits-logo.spec.ts`,

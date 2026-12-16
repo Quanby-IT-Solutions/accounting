@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart'
     show nonVatSellerTaxTypes;
 import 'package:mobile/services/api/api_client.dart';
@@ -158,6 +159,52 @@ List<TaxPresetRow> missingPresetCodes(
       if (!codes.contains(row.code)) row,
   ];
 }
+
+/// The treatments that charge no VAT; their rate is always 0 (RON-409).
+bool isZeroTaxTreatment(String treatment) => treatment != 'VATable';
+
+/// A treatment as the web names it: a Non-VAT company's exempt sales have
+/// their own words. The value sent stays the server's.
+String taxTreatmentLabel(String treatment, {required bool nonVat}) =>
+    nonVat && treatment == 'VAT Exempt' ? _exemptSales : treatment;
+
+/// The web's one line about a treatment (`treatmentHint`).
+String taxTreatmentHint(String treatment, {required bool nonVat}) =>
+    switch (treatment) {
+      'VATable' => 'A regular sale with VAT.',
+      'VAT Exempt' =>
+        nonVat
+            ? 'The law exempts this sale, so no VAT or percentage tax applies.'
+            : 'The law exempts this sale from VAT, so no VAT is charged.',
+      'Zero Rated' =>
+        'VAT applies to this sale at 0%, such as a qualified export sale.',
+      'Non-VAT' =>
+        nonVat
+            ? 'The usual choice for a Non-VAT business. No VAT is charged; '
+                  'any percentage tax is filed separately.'
+            : 'No VAT is charged on this sale.',
+      'Out of Scope' => 'This is outside sales tax, so no tax is charged.',
+      _ => 'Choose how this sale is taxed.',
+    };
+
+final _vatName = RegExp(r'^VAT \d+(\.\d+)?%$');
+
+/// A name the system wrote (`isStandardTaxName`). Anything else was typed by
+/// someone and is kept as it is.
+bool isStandardTaxName(String name) {
+  final text = name.trim();
+  return text.isEmpty ||
+      _vatName.hasMatch(text) ||
+      [...vatTaxPreset, ...nonVatTaxPreset].any((row) => row.name == text);
+}
+
+/// The name a code gets from its treatment and rate (`standardTaxName`).
+String standardTaxName(String treatment, String rate, {required bool nonVat}) =>
+    treatment == 'VATable'
+    ? 'VAT ${formatTrimmed(rate.trim())}%'
+    : treatment == 'Non-VAT' && nonVat
+    ? nonVatTaxPreset.first.name
+    : taxTreatmentLabel(treatment, nonVat: nonVat);
 
 /// The `added` count of an apply answer (`{ok, companyId, added}`), or
 /// `null` when the answer has none.

@@ -203,7 +203,10 @@ void main() {
       await _pump(tester, server);
       expect(_field, findsNothing, reason: '"$reference"');
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Trade name'),
+        find.widgetWithText(
+          TextFormField,
+          'Trade / Registered Business Name',
+        ), // RON-399
         'Example Plus',
       );
       await tester.pump();
@@ -223,7 +226,10 @@ void main() {
         };
       await _pump(tester, server);
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Trade name'),
+        find.widgetWithText(
+          TextFormField,
+          'Trade / Registered Business Name',
+        ), // RON-399
         'Example Plus',
       );
       await tester.pump();

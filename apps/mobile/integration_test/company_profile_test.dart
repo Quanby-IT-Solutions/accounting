@@ -291,7 +291,7 @@ void main() {
       await enterNorth(tester);
       final companies = network.entries.length;
       await openCompanyProfile(tester);
-      await until(tester, field('Trade name'));
+      await until(tester, field('Trade / Registered Business Name')); // RON-399
       final loads = network.entries
           .skip(companies)
           .where((e) => e.uri.path.endsWith('/setup/module-records'));
@@ -299,7 +299,7 @@ void main() {
       expect(find.text('All changes saved'), findsOneWidget);
       expect(
         tester
-            .widget<TextFormField>(field('Name of taxpayer (legal name)'))
+            .widget<TextFormField>(field('Name of Taxpayer')) // RON-399
             .controller!
             .text,
         _north,
@@ -310,17 +310,17 @@ void main() {
       await tester.enterText(field('TIN'), '123-456-701-00000');
       // A real change on every run, whatever an earlier run saved.
       await tester.enterText(
-        field('Trade name'),
+        field('Trade / Registered Business Name'), // RON-399
         'North Trading ${DateTime.now().millisecondsSinceEpoch}',
       );
-      await tester.enterText(field('Branch code'), '1234');
+      await tester.enterText(field('Branch Code'), '1234'); // RON-399
       await tester.pump();
       expect(find.text('Unsaved changes'), findsOneWidget);
       await save(tester);
       await until(tester, find.text('Not saved. Check the highlighted field.'));
       // The error sits on the field, near the top of the form.
       await tester.scrollUntilVisible(
-        field('Branch code'),
+        field('Branch Code'), // RON-399
         -400,
         scrollable: find
             .byWidgetPredicate(
@@ -334,12 +334,15 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.widget<TextFormField>(field('Branch code')).controller!.text,
+        tester
+            .widget<TextFormField>(field('Branch Code'))
+            .controller!
+            .text, // RON-399
         '1234',
       );
 
       // Correct it; the new trade name is still an unsaved change.
-      await tester.enterText(field('Branch code'), '00000');
+      await tester.enterText(field('Branch Code'), '00000'); // RON-399
       await tester.pump();
       await save(tester);
       bool savedOk() => network.entries.any(
@@ -381,7 +384,10 @@ void main() {
       await enterNorth(tester);
       await openCompanyProfile(tester);
       await until(tester, find.text('You don’t have access'));
-      expect(field('Trade name'), findsNothing);
+      expect(
+        field('Trade / Registered Business Name'),
+        findsNothing,
+      ); // RON-399
       expect(
         network.entries.where((e) => e.uri.path.contains('/setup/')),
         isEmpty,

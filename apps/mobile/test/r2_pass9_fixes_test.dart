@@ -300,7 +300,7 @@ void main() {
       server.seller = 'non_vat';
       await openAdd(tester);
       expect(find.text('Non-VAT'), findsOneWidget);
-      expect(find.text('0.0000'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget); // RON-409
       await tester.tap(find.text('Non-VAT'));
       await tester.pumpAndSettle();
       expect(find.text('Out of Scope'), findsWidgets);
@@ -311,7 +311,7 @@ void main() {
     testWidgets('a VAT seller still starts on VATable 12%', (tester) async {
       await openAdd(tester);
       expect(find.text('VATable'), findsOneWidget);
-      expect(find.text('12.0000'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget); // RON-409
     });
   });
 }
