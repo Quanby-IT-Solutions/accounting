@@ -263,7 +263,10 @@ export async function renderCreditMemoPdf(document: CreditMemoPdfDocument): Prom
 	factBox(
 		"SOLD TO:",
 		[
-			["Registered Name", capturedText(customer.name) ?? "Not recorded"],
+			[
+				"Registered Name",
+				capturedText(customer.name) ?? (customer.name === "" ? "-" : "Not recorded"),
+			],
 			["TIN", capturedText(customer.tin) ?? "-"],
 			["Business Address", capturedText(customer.address) ?? "-"],
 		],

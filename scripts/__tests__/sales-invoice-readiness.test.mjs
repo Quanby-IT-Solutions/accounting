@@ -6313,3 +6313,21 @@ test("a credited invoice is labelled in the list and keeps its own total and sta
 	assert.equal(review.props.credited, review.props.total)
 	assert.equal(review.props.statusLabel, "paid")
 })
+
+test("the old automatic walk-in record is recognised by name only, so real buyers stay selectable", () => {
+	assert.equal(formModel.isAutomaticWalkIn(" Walk-in Customer "), true)
+	for (const name of ["", null, "Walk-in Closets Inc", "Juan dela Cruz"])
+		assert.equal(formModel.isAutomaticWalkIn(name), false)
+})
+
+test("typing Walk-in Customer asks for a real name or a blank one, and saves nothing", async () => {
+	const page = await mount({ series: salesSeries })
+	await page.create()
+	page.input("invoice-customer-name", "Walk-in Customer")
+	page.input("invoice-line-0-articles", "Counter sale")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /leave the name, TIN and address blank/)
+	assert.equal(page.writes.length, 0)
+})

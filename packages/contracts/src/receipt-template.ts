@@ -1249,7 +1249,7 @@ export function buildReceiptDocumentMarkup(
 
 				<section class="qb-receipt-sold-to qb-payment-received-from">
 					<div class="qb-receipt-section-label">${receipt.paymentDetails?.kind === "refund" ? "REFUNDED TO:" : "RECEIVED FROM:"}</div>
-					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
 				</section>
@@ -1544,7 +1544,7 @@ export function buildReceiptDocumentMarkup(
 
 				<section class="qb-receipt-sold-to">
 					<div class="qb-receipt-section-label">SOLD TO:</div>
-					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
+					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
 					${receipt.businessStyle?.trim() ? `<div class="qb-receipt-buyer-row"><span>Business Style</span><strong>:</strong><em>${escapeReceiptHtml(receipt.businessStyle.trim())}</em></div>` : ""}

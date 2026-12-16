@@ -150,6 +150,7 @@ import {
 	createSalesInvoiceEditorLine,
 	editInvoiceCustomerName,
 	findInvoiceCustomerForSubmit,
+	isAutomaticWalkIn,
 	isEnteredSalesInvoiceLine,
 	isVisibleSalesInvoiceLine,
 	resolveInvoiceWithholdingAllocation,
@@ -2325,7 +2326,7 @@ export default function SalesInvoicePage() {
 		return (
 			(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 			lookupById(setupOptions.customers, invoice.customerId)?.name ??
-			(invoice.customerId ? `Customer #${invoice.customerId}` : "Walk-in Customer")
+			(invoice.customerId ? `Customer #${invoice.customerId}` : "No buyer name")
 		)
 	}
 	function registerDelivery(invoice: SalesInvoiceRow) {
@@ -2335,7 +2336,10 @@ export default function SalesInvoicePage() {
 	}
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
 	const selectableCustomers = setupOptions.customers.filter(
-		customer => customer.status === "Active" && customer.arStatus !== "Blocked"
+		customer =>
+			customer.status === "Active" &&
+			customer.arStatus !== "Blocked" &&
+			!isAutomaticWalkIn(customer.name)
 	)
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const activeWorkspaceBranch = branchWorkspace?.branches?.find(
@@ -2415,8 +2419,7 @@ export default function SalesInvoicePage() {
 	const hasMixedLineTreatments = lineTaxTreatments.length > 1
 	const draftTaxTreatment = hasMixedLineTreatments ? "mixed" : selectedTax?.taxType
 	const buyerOptional = !isHistoricalRecord && formState.salesType !== "credit"
-	const effectiveCustomerName =
-		formState.customerName.trim() || selectedCustomer?.name || "Walk-in Customer"
+	const effectiveCustomerName = formState.customerName.trim() || selectedCustomer?.name || ""
 	const effectiveCustomerTin = formState.customerTin.trim() || selectedCustomer?.tin || ""
 	const effectiveCustomerAddress =
 		formState.customerAddress.trim() || selectedCustomer?.address || ""
@@ -3296,6 +3299,10 @@ export default function SalesInvoicePage() {
 
 	async function resolveCustomerForSubmit() {
 		const typedName = formState.customerName.trim()
+		if (!formState.customerId && isAutomaticWalkIn(typedName))
+			throw new Error(
+				"Enter the buyer’s registered name. If the buyer gives no details on a cash sale, leave the name, TIN and address blank."
+			)
 		const { customer: selected, ambiguous } = findInvoiceCustomerForSubmit(
 			formState,
 			setupOptions.customers
@@ -3818,7 +3825,7 @@ export default function SalesInvoicePage() {
 			customerName:
 				(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 				lookupById(setupOptions.customers, invoice.customerId)?.name ??
-				(invoice.customerId ? `Customer #${invoice.customerId}` : "Walk-in Customer"),
+				(invoice.customerId ? `Customer #${invoice.customerId}` : ""),
 			customerTin:
 				invoice.recordOrigin === "historical"
 					? (invoice.sourceCustomerTin ?? "")

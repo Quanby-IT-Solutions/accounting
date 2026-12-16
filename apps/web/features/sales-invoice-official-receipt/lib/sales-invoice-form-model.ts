@@ -133,6 +133,11 @@ function customerTin(value: string | null | undefined) {
 	return /^[\d\s-]+$/.test(text) ? text.replace(/\D/g, "") : text
 }
 
+/** The "Walk-in Customer" older companies were given. New invoices leave the buyer blank instead. */
+export function isAutomaticWalkIn(name: string | null | undefined) {
+	return customerText(name) === "walk-in customer"
+}
+
 export function selectInvoiceCustomer<T extends InvoiceCustomerIdentity>(
 	current: T,
 	customer: InvoiceCustomerOption

@@ -115,7 +115,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		ptuNo: preview.permitToUseNo,
 		dateIssued: preview.dateIssued ?? "",
 		approvedInclusiveSeries: preview.approvedInclusiveSeries,
-		customerName: preview.customerName || "Walk-in Customer",
+		customerName: preview.customerName ?? "",
 		customerTin: preview.customerTin ?? "",
 		customerAddress: preview.customerAddress ?? "",
 		customerAccountNo: preview.customerAccountNo ?? "",

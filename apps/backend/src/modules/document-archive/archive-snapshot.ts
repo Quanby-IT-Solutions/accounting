@@ -127,7 +127,8 @@ export function buildArchivedInvoiceEisSource(
 			eInvoicePermitNo: text(company.e_invoice_permit_no),
 		},
 		buyer: {
-			name: receipt.customerName,
+			// The BIR sales data needs a name; the printed invoice leaves it blank.
+			name: receipt.customerName || "Walk-in Customer",
 			businessName: text(customer?.business_name).trim() || text(customer?.trade_name).trim(),
 			tin: text(receipt.customerTin),
 			email: text(invoice.buyer_email).trim() || text(customer?.email).trim(),
@@ -494,7 +495,7 @@ export function buildDocumentSnapshot(
 			series.start_no !== null && series.start_no !== undefined
 				? `${String(series.start_no).padStart(Math.max(6, invoiceNo.length), "0")} to ${String(series.end_no).padStart(Math.max(6, invoiceNo.length), "0")}`
 				: "",
-		customerName: text(customer.name) || "Walk-in Customer",
+		customerName: text(customer.name),
 		customerTin: text(customer.tin),
 		customerAddress: address(customer.address),
 		businessStyle: text(i.business_style),

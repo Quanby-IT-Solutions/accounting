@@ -1,4 +1,9 @@
 import {
+	buildReceiptDocumentMarkup,
+	DEFAULT_RECEIPT_TEMPLATE,
+} from "@repo/contracts/receipt-template"
+
+import {
 	CHARGE_CUSTOMER_REFUSAL,
 	SalesInvoiceOfficialReceiptService,
 } from "./sales-invoice-official-receipt.service"
@@ -48,4 +53,29 @@ describe("an invoice without a customer", () => {
 			service({ companyId: "company-a", arStatus: "blocked" }).assertPostingPreconditions(cash)
 		).rejects.toThrow("Posting blocked: customer is blocked.")
 	})
+})
+
+it("prints a blank buyer as a dash, never as a walk-in customer", () => {
+	const markup = buildReceiptDocumentMarkup(
+		{
+			documentNo: "00000003",
+			companyId: "company-a",
+			branchId: "",
+			terminalId: "",
+			customerName: "",
+			transactionDate: "2026-12-17",
+			salesType: "cash",
+			description: "Service",
+			quantity: 1,
+			unitPrice: 1,
+			grossAmount: 1,
+			discountAmount: 0,
+			vatableSales: 1,
+			outputVat: 0,
+			netAmount: 1,
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	expect(markup).toContain("<span>Registered Name</span><strong>:</strong><em>-</em>")
+	expect(markup).not.toMatch(/walk-in/i)
 })

@@ -238,7 +238,8 @@ export function buildInvoiceSalesData(
 			permitToUseNumber: nullable(receipt.ptuNo),
 		},
 		buyer: {
-			registeredName: receipt.customerName.trim(),
+			// The data file needs a name; the printed invoice leaves it blank.
+			registeredName: receipt.customerName.trim() || "Walk-in Customer",
 			tin: nullable(receipt.customerTin),
 			address: nullable(receipt.customerAddress),
 		},

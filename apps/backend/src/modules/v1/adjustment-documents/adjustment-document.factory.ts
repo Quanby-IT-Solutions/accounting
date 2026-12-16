@@ -139,7 +139,7 @@ export async function readOriginalInvoiceIdentity(
 			? { name: frozen.customerName, tin: frozen.customerTin, address: frozen.customerAddress }
 			: customer
 				? { name: customer.name, tin: customer.tin, address: customer.address }
-				: { name: "Walk-in customer", tin: null, address: null },
+				: { name: "", tin: null, address: null },
 	}
 }
 
