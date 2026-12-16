@@ -45,7 +45,7 @@ import {
 	SidebarRail,
 	useSidebar,
 } from "@/core/components/ui/sidebar"
-import { getInitials } from "@/core/lib/utils"
+import { cn, getInitials } from "@/core/lib/utils"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
 const reviewItems: NavMainItem[] = [
@@ -97,8 +97,15 @@ export function AdminSidebar({
 		})
 
 	return (
-		<Sidebar collapsible="icon" variant="floating" className={styles.sidebar}>
-			<SidebarHeader className={styles.header}>
+		<Sidebar
+			collapsible="icon"
+			variant="floating"
+			className={cn(
+				styles.sidebar,
+				"max-xl:[&_[data-sidebar=menu-button]]:min-h-11 max-xl:[&_[data-slot=sheet-close]]:size-11"
+			)}
+		>
+			<SidebarHeader className={cn(styles.header, "max-xl:pr-14!")}>
 				<SidebarMenu className={styles.brandRow}>
 					<SidebarMenuItem>
 						<SidebarMenuButton

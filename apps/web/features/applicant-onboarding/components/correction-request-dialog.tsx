@@ -97,7 +97,7 @@ export function CorrectionDialog<Item extends string>({
 										const ticked = remark !== undefined
 										return (
 											<li key={item} className={cn(ticked && "bg-muted/60")}>
-												<label className="flex cursor-pointer items-start gap-3 px-4 py-3 text-sm">
+												<label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3 text-sm">
 													<Checkbox
 														className="mt-0.5"
 														checked={ticked}
@@ -116,7 +116,7 @@ export function CorrectionDialog<Item extends string>({
 													</span>
 												</label>
 												{ticked ? (
-													<div className="pb-3 pl-11 pr-4">
+													<div className="pr-4 pb-3 pl-11">
 														<Input
 															value={remark}
 															onChange={event => {
@@ -155,8 +155,8 @@ export function CorrectionDialog<Item extends string>({
 							/>
 						</div>
 					</div>
-					<div className="bg-card flex flex-wrap items-center justify-end gap-2 border-t p-4">
-						<p role="status" className="text-muted-foreground mr-auto text-sm max-sm:w-full">
+					<div className="bg-card flex flex-col gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+						<p role="status" className="text-muted-foreground text-sm sm:mr-auto">
 							{chosen.length === 0
 								? "No items selected"
 								: `${chosen.length} ${chosen.length === 1 ? "item" : "items"} selected`}
@@ -164,12 +164,12 @@ export function CorrectionDialog<Item extends string>({
 						<Button
 							type="button"
 							variant="outline"
-							className="h-10 px-4"
+							className="h-11 px-4 sm:h-10"
 							onClick={() => onOpenChange(false)}
 						>
 							Cancel
 						</Button>
-						<Button type="submit" className="h-10 px-4" disabled={empty}>
+						<Button type="submit" className="h-11 px-4 sm:h-10" disabled={empty}>
 							Send request
 						</Button>
 					</div>

@@ -293,8 +293,10 @@ export function DocumentFiles({
 					{previewed ? (
 						<>
 							<DialogHeader>
-								<DialogTitle className="text-base">{previewed.name}</DialogTitle>
-								<DialogDescription>
+								<DialogTitle className="text-base [overflow-wrap:anywhere]">
+									{previewed.name}
+								</DialogTitle>
+								<DialogDescription className="[overflow-wrap:anywhere]">
 									{title} · {fileDetails(previewed)}
 								</DialogDescription>
 							</DialogHeader>
@@ -305,7 +307,10 @@ export function DocumentFiles({
 							/>
 							<a
 								href={urlOf(previewed.id)}
-								className={buttonVariants({ variant: "outline", className: "justify-self-end" })}
+								className={buttonVariants({
+									variant: "outline",
+									className: "justify-self-end max-sm:w-full max-sm:justify-self-stretch",
+								})}
 							>
 								Download
 							</a>

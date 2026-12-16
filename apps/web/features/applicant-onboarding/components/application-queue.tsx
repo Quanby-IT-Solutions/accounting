@@ -5,6 +5,8 @@ import { ArrowLeft01Icon, ArrowRight01Icon, Search01Icon } from "@hugeicons/core
 import { HugeiconsIcon } from "@hugeicons/react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
+import type { ApplicantReviewSummary, ApplicantStatus } from "@repo/contracts"
+
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import {
@@ -29,19 +31,29 @@ const dateFormat = new Intl.DateTimeFormat("en-PH", {
 	timeZone: "Asia/Manila",
 })
 
+function queueStatus(entry: Pick<ApplicantReviewSummary, "status" | "resubmitted">) {
+	if (entry.status === "changes_requested") return "Corrections"
+	if (entry.status === "submitted") return entry.resubmitted ? "Resubmitted" : "Pending"
+	return statusLabel[entry.status as ApplicantStatus]
+}
+
 /** The table keeps its search and page while it is collapsed. */
 export function ApplicationQueue({
 	reviewerId,
 	selected,
 	onSelect,
+	onOpen,
 	onCollapse,
 	collapsed,
+	className,
 }: {
 	reviewerId: string
 	selected: string | undefined
 	onSelect: (userId: string) => void
+	onOpen: () => void
 	onCollapse: () => void
 	collapsed: boolean
+	className?: string
 }) {
 	const [text, setText] = useState("")
 	const [search, setSearch] = useState("")
@@ -72,12 +84,26 @@ export function ApplicationQueue({
 		setPage(1)
 	}
 
+	function choose(userId: string) {
+		onSelect(userId)
+		onOpen()
+	}
+
+	const emptyMessage = queue.isPending
+		? "Loading applications…"
+		: search
+			? `Nothing matches “${search}”.`
+			: "No applications yet. New ones appear here on their own."
+
 	return (
 		<section
 			id="application-queue"
 			aria-label="Applications"
-			hidden={collapsed}
-			className="bg-card min-w-0 overflow-hidden rounded-2xl border"
+			className={cn(
+				"bg-card min-w-0 overflow-hidden rounded-2xl border",
+				collapsed && "md:hidden",
+				className
+			)}
 		>
 			<div className="space-y-3 border-b p-4">
 				<div className="flex items-center justify-between gap-3">
@@ -91,6 +117,7 @@ export function ApplicationQueue({
 					</h2>
 					<Button
 						variant="ghost"
+						className="max-md:hidden"
 						aria-expanded
 						aria-controls="application-queue"
 						onClick={onCollapse}
@@ -117,9 +144,9 @@ export function ApplicationQueue({
 						aria-label="Search applications"
 						placeholder="Name, email or TIN"
 						maxLength={120}
-						className="h-10 min-w-0 flex-1"
+						className="h-11 min-w-0 flex-1 sm:h-10"
 					/>
-					<Button type="submit" className="h-10 px-4">
+					<Button type="submit" className="h-11 shrink-0 px-3 sm:h-10 lg:px-4">
 						<HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
 						Search
 					</Button>
@@ -136,85 +163,113 @@ export function ApplicationQueue({
 					</Button>
 				</div>
 			) : (
-				<Table
-					sizing="natural"
-					containerClassName="rounded-none border-0 bg-transparent"
-					aria-busy={queue.isPlaceholderData}
-				>
-					<TableHeader>
-						<TableRow>
-							{["Business", "Status", "Submitted"].map(header => (
-								<TableHead key={header} className="text-muted-foreground px-4 text-xs">
-									{header}
-								</TableHead>
-							))}
-						</TableRow>
-					</TableHeader>
-					<TableBody className={cn(queue.isPlaceholderData && "opacity-60")}>
-						{entries?.map(entry => {
-							const open = selected === entry.userId
-							return (
-								<TableRow
-									key={entry.userId}
-									data-state={open ? "selected" : undefined}
-									className={cn(
-										"cursor-pointer",
-										open && "bg-muted shadow-[inset_3px_0_0_var(--primary)]"
-									)}
-									onClick={() => onSelect(entry.userId)}
-								>
-									<TableCell className="whitespace-normal px-4 py-3">
-										<button
-											type="button"
-											aria-current={open ? "true" : undefined}
-											onClick={event => {
-												event.stopPropagation()
-												onSelect(entry.userId)
-											}}
-											className="focus-visible:ring-ring rounded-sm text-left font-medium outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-2"
-										>
-											{entry.legalName || entry.name}
-										</button>
-										<p className="text-muted-foreground mt-0.5 text-xs [overflow-wrap:anywhere]">
-											{entry.email}
-										</p>
-									</TableCell>
-									<TableCell className="px-4 py-3">
-										<StatusPill
-											status={entry.status}
-											label={
-												entry.status === "changes_requested"
-													? "Corrections"
-													: entry.status === "submitted"
-														? entry.resubmitted
-															? "Resubmitted"
-															: "Pending"
-														: statusLabel[entry.status]
-											}
-										/>
-									</TableCell>
-									<TableCell className="text-muted-foreground whitespace-nowrap px-4 py-3 text-xs">
-										{entry.submittedAt ? dateFormat.format(new Date(entry.submittedAt)) : "—"}
+				<>
+					<div className={cn("xl:hidden", queue.isPlaceholderData && "opacity-60")}>
+						{entries?.length ? (
+							<ul>
+								{entries.map(entry => {
+									const open = selected === entry.userId
+									const submitted = entry.submittedAt
+										? dateFormat.format(new Date(entry.submittedAt))
+										: "—"
+									return (
+										<li key={entry.userId} className="border-b last:border-b-0">
+											<button
+												type="button"
+												aria-current={open ? "true" : undefined}
+												onClick={() => choose(entry.userId)}
+												className={cn(
+													"hover:bg-muted/60 focus-visible:ring-ring flex min-h-11 w-full flex-col gap-1 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset",
+													open && "bg-muted shadow-[inset_3px_0_0_var(--primary)]"
+												)}
+											>
+												<span className="flex items-start justify-between gap-3">
+													<span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+														{entry.legalName || entry.name}
+													</span>
+													<span className="shrink-0">
+														<StatusPill status={entry.status} label={queueStatus(entry)} />
+													</span>
+												</span>
+												<span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+													{entry.email}
+												</span>
+												<span className="text-muted-foreground text-xs">{submitted}</span>
+											</button>
+										</li>
+									)
+								})}
+							</ul>
+						) : (
+							<p className="text-muted-foreground px-4 py-10 text-center text-sm">{emptyMessage}</p>
+						)}
+					</div>
+					<Table
+						sizing="natural"
+						containerClassName="hidden rounded-none border-0 bg-transparent xl:block"
+						aria-busy={queue.isPlaceholderData}
+						className={cn(queue.isPlaceholderData && "opacity-60")}
+					>
+						<TableHeader>
+							<TableRow>
+								{["Business", "Status", "Submitted"].map(header => (
+									<TableHead key={header} className="text-muted-foreground px-4 text-xs">
+										{header}
+									</TableHead>
+								))}
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{entries?.map(entry => {
+								const open = selected === entry.userId
+								return (
+									<TableRow
+										key={entry.userId}
+										data-state={open ? "selected" : undefined}
+										className={cn(
+											"cursor-pointer",
+											open && "bg-muted shadow-[inset_3px_0_0_var(--primary)]"
+										)}
+										onClick={() => choose(entry.userId)}
+									>
+										<TableCell className="px-4 py-3 whitespace-normal">
+											<button
+												type="button"
+												aria-current={open ? "true" : undefined}
+												onClick={event => {
+													event.stopPropagation()
+													choose(entry.userId)
+												}}
+												className="focus-visible:ring-ring rounded-sm text-left font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:ring-2"
+											>
+												{entry.legalName || entry.name}
+											</button>
+											<p className="text-muted-foreground mt-0.5 text-xs [overflow-wrap:anywhere]">
+												{entry.email}
+											</p>
+										</TableCell>
+										<TableCell className="px-4 py-3">
+											<StatusPill status={entry.status} label={queueStatus(entry)} />
+										</TableCell>
+										<TableCell className="text-muted-foreground px-4 py-3 text-xs whitespace-nowrap">
+											{entry.submittedAt ? dateFormat.format(new Date(entry.submittedAt)) : "—"}
+										</TableCell>
+									</TableRow>
+								)
+							})}
+							{!entries?.length ? (
+								<TableRow>
+									<TableCell
+										colSpan={3}
+										className="text-muted-foreground px-4 py-10 text-center whitespace-normal"
+									>
+										{emptyMessage}
 									</TableCell>
 								</TableRow>
-							)
-						})}
-						{!entries?.length ? (
-							<TableRow>
-								<TableCell
-									colSpan={3}
-									className="text-muted-foreground whitespace-normal px-4 py-10 text-center"
-								>
-									{queue.isPending
-										? "Loading applications…"
-										: search
-											? `Nothing matches “${search}”.`
-											: "No applications yet. New ones appear here on their own."}
-								</TableCell>
-							</TableRow>
-						) : null}
-					</TableBody>
-				</Table>
+							) : null}
+						</TableBody>
+					</Table>
+				</>
 			)}
 
 			<nav
@@ -224,6 +279,7 @@ export function ApplicationQueue({
 				<Button
 					variant="outline"
 					size="icon"
+					className="max-sm:size-11"
 					aria-label="Previous page"
 					disabled={page <= 1}
 					onClick={() => setPage(page - 1)}
@@ -236,6 +292,7 @@ export function ApplicationQueue({
 				<Button
 					variant="outline"
 					size="icon"
+					className="max-sm:size-11"
 					aria-label="Next page"
 					disabled={page >= pages}
 					onClick={() => setPage(page + 1)}
