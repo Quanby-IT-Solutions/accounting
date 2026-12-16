@@ -65,9 +65,28 @@ used by a product, an invoice or another setup record is refused (409, the
 server's words). After onboarding there is no delete, only archive (the web's
 rule).
 
+## The form (RON-409)
+
+The web's order, labels and help. The treatment comes first and decides the
+rest:
+
+- **Rate:** VATable starts at 12. Every other treatment is 0 and locked
+  ("Always 0 for this treatment."). An old saved rate that does not fit its
+  treatment is set to 0 when the form opens, and counts as a change to save.
+- **Name:** filled in (`standardTaxName`: "VAT 12%", or the treatment). It
+  follows the treatment and the rate. Tax Name shows only for a saved code
+  with its own name, which never changes by itself; left blank, the standard
+  name is sent.
+- **Discount VAT Rule:** shows only where one is saved (never for a Non-VAT
+  company); a saved one is always sent back.
+- A Non-VAT company chooses Non-VAT, "Exempt sales (no VAT / percentage tax)"
+  (sent as `VAT Exempt`) or Out of Scope.
+
 ## Who decides
 
-The phone checks only required fields, the rate's format and real dates. The
+The phone checks only required fields, the rate's format, that the rate fits
+the treatment ("Enter the VAT rate. A VATable sale cannot use 0%."), and real
+dates. The
 server decides everything else and names the refused field in
 `error.details.field` (`invalidTaxField`, message unchanged):
 

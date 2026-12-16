@@ -51,6 +51,14 @@ Map<String, String> validateTaxDraft(Map<String, String> draft) {
   final rate = v('rate');
   if (!RegExp(r'^\d{1,6}(\.\d{1,4})?$').hasMatch(rate)) {
     errors['rate'] = 'Rate must be a valid non-negative percentage.';
+  } else if (draft['taxType'] case final treatment?) {
+    // The treatment decides the rate (RON-409), as the server checks.
+    final zero = !rate.contains(RegExp('[1-9]'));
+    if (treatment == 'VATable' && zero) {
+      errors['rate'] = 'Enter the VAT rate. A VATable sale cannot use 0%.';
+    } else if (isZeroTaxTreatment(treatment) && !zero) {
+      errors['rate'] = '$treatment sales must use a 0% rate.';
+    }
   }
   if (!_realDate(v('effectiveFrom'))) {
     errors['effectiveFrom'] = 'Pick the effective-from date.';
@@ -272,7 +280,9 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                       footer:
                           'Changes apply to new invoices only. Issued '
                           'invoices keep their amounts.',
-                      children: [for (final tax in shown) _row(tax)],
+                      children: [
+                        for (final tax in shown) _row(tax, nonVat: nonVat),
+                      ],
                     ),
                   if (all.isNotEmpty)
                     SetupCounts([
@@ -378,7 +388,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                   ),
                 )
               else
-                for (final tax in all) _row(tax),
+                for (final tax in all) _row(tax, nonVat: nonVat),
             ],
           ),
         ],
@@ -386,10 +396,10 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     );
   }
 
-  Widget _row(TaxConfiguration tax) => EntityRowTile(
+  Widget _row(TaxConfiguration tax, {required bool nonVat}) => EntityRowTile(
     icon: Icons.percent,
     title: '${tax.code} · ${tax.name}',
-    subtitle: tax.taxType,
+    subtitle: taxTreatmentLabel(tax.taxType, nonVat: nonVat),
     figure: '${formatTrimmed(tax.rate)}%',
     status: tax.active ? 'Active' : tax.status,
     statusTone: tax.active ? StatusTone.info : StatusTone.neutral,
@@ -408,15 +418,18 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   );
 }
 
+/// The web's labels (RON-409).
 const _textFields = <(String, String, TextInputType)>[
-  ('code', 'Tax code', TextInputType.text),
-  ('name', 'Tax name', TextInputType.text),
+  ('code', 'Tax Code', TextInputType.text),
+  ('name', 'Tax Name', TextInputType.text),
   ('rate', 'Rate (%)', TextInputType.numberWithOptions(decimal: true)),
-  ('effectiveFrom', 'Effective from', TextInputType.datetime),
-  ('effectiveTo', 'Effective to (optional)', TextInputType.datetime),
-  ('discountVatRule', 'Discount VAT rule', TextInputType.text),
+  ('effectiveFrom', 'Effective From', TextInputType.datetime),
+  ('effectiveTo', 'Effective To (expiry)', TextInputType.datetime),
+  ('discountVatRule', 'Discount VAT Rule', TextInputType.multiline),
   ('taxNotes', 'Notes', TextInputType.multiline),
 ];
+const _requiredFields = {'code', 'rate', 'effectiveFrom'};
+const _vatableRate = '12';
 
 String _today() => DateTime.now().toIso8601String().substring(0, 10);
 
@@ -457,18 +470,19 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   String? _key;
 
   TaxConfiguration? get _saved => widget.tax;
+  bool get _nonVat => widget.sellerVatRegistrationType == 'non_vat';
 
   @override
   void initState() {
     super.initState();
     final t = _saved;
-    final nonVat = widget.sellerVatRegistrationType == 'non_vat';
+    final nonVat = _nonVat;
     _text = {
       for (final (key, _, _) in _textFields)
         key: TextEditingController(
           text: t == null
               ? switch (key) {
-                  'rate' => nonVat ? '0.0000' : '12.0000',
+                  'rate' => nonVat ? '0' : _vatableRate,
                   'effectiveFrom' => _today(),
                   _ => '',
                 }
@@ -482,7 +496,54 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
         : 'VATable';
     _isDefault = t?.isDefault == true ? 'Yes' : 'No';
     _workspace = ref.read(currentWorkspaceProvider);
+    // An old saved rate that can't go with its treatment is corrected here,
+    // and counts as a change to save.
+    if (t != null) _guardBaseline = _guardSnapshot;
+    _fitRate();
   }
+
+  /// The rate a treatment without VAT takes: always 0 (RON-409).
+  void _fitRate() {
+    final rate = _text['rate']!;
+    if (isZeroTaxTreatment(_taxType) && num.tryParse(rate.text.trim()) != 0) {
+      rate.text = '0';
+    }
+  }
+
+  void _setTreatment(String treatment) {
+    _taxType = treatment;
+    final rate = _text['rate']!;
+    if (treatment == 'VATable' && (num.tryParse(rate.text.trim()) ?? 0) == 0) {
+      rate.text = _vatableRate;
+    }
+    _fitRate();
+    // Its error was about the old treatment.
+    _errors
+      ..remove('taxType')
+      ..remove('rate');
+    _followName();
+  }
+
+  /// A standard name follows the treatment and the rate; a name someone
+  /// wrote never changes by itself.
+  void _followName() {
+    final name = _text['name']!;
+    if (!isStandardTaxName(name.text)) return;
+    final standard = _standardName;
+    if (name.text != standard) name.text = standard;
+  }
+
+  String get _standardName =>
+      standardTaxName(_taxType, _text['rate']!.text, nonVat: _nonVat);
+
+  /// Asked only where someone wrote their own name.
+  bool get _nameShown =>
+      !isStandardTaxName(_saved?.name ?? '') || _errors.containsKey('name');
+
+  /// A note that changes no calculation: shown only where one is saved.
+  bool get _ruleShown =>
+      (!_nonVat && (_saved?.text('discountVatRule').trim() ?? '').isNotEmpty) ||
+      _errors.containsKey('discountVatRule');
 
   void _changed() => setState(() => _key = null);
 
@@ -507,8 +568,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final allowed = allowedTaxTreatments(widget.sellerVatRegistrationType);
     final saved = _saved?.taxType;
     return [
+      // The usual choice of a Non-VAT company comes first.
+      if (_nonVat) 'Non-VAT',
       for (final label in taxTreatments)
-        if (allowed.contains(label) || label == saved) label,
+        if (!(_nonVat && label == 'Non-VAT') &&
+            (allowed.contains(label) || label == saved))
+          label,
     ];
   }
 
@@ -584,6 +649,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
 
   Future<void> _save() async {
     final values = _values;
+    // A new code needs no typed name, and a cleared one gets its standard
+    // name back.
+    if (values['name']!.isEmpty ||
+        (_saved == null && isStandardTaxName(values['name']!))) {
+      values['name'] = _standardName;
+    }
     final errors = validateTaxDraft(values);
     if (errors.isNotEmpty) {
       setState(() {
@@ -751,15 +822,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               disabledReason(availability) ??
                   'Your account can view this tax code but not change it.',
             ),
+          // RON-409: the web's order. The treatment decides the rate and the
+          // name.
           FormSection(
-            title: 'Code',
-            children: [
-              for (final key in const ['code', 'name', 'taxNotes'])
-                _field(key, canEdit),
-            ],
-          ),
-          FormSection(
-            title: 'Treatment',
+            title: 'Tax Rule',
+            description:
+                'Choose the treatment first. The rate is filled in for you.',
             children: [
               _choice(
                 'Treatment',
@@ -767,25 +835,35 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 _taxType,
                 _treatmentOptions,
                 canEdit,
-                (v) => _taxType = v,
+                _setTreatment,
+                hint: taxTreatmentHint(_taxType, nonVat: _nonVat),
+                labelOf: (v) => taxTreatmentLabel(v, nonVat: _nonVat),
               ),
+              _field('code', canEdit),
+              if (_nameShown) _field('name', canEdit),
               _field('rate', canEdit),
-              _field('discountVatRule', canEdit),
             ],
           ),
           FormSection(
-            title: 'Validity',
+            title: 'Effective Dates',
             children: [
               _field('effectiveFrom', canEdit),
               _field('effectiveTo', canEdit),
+            ],
+          ),
+          FormSection(
+            title: 'Default and notes',
+            children: [
               _choice(
-                'Default tax code',
+                'Default Tax Code',
                 'isDefault',
                 _isDefault,
                 const ['No', 'Yes'],
                 canEdit,
                 (v) => _isDefault = v,
               ),
+              if (_ruleShown) _field('discountVatRule', canEdit),
+              _field('taxNotes', canEdit),
             ],
           ),
           if (onboarding)
@@ -813,13 +891,17 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   }
 
   Widget _field(String key, bool canEdit) {
-    final (_, label, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    final (_, name, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    final label = key == 'rate' && _nonVat ? 'Invoice tax rate (%)' : name;
+    final required = _requiredFields.contains(key);
+    final locked = key == 'rate' && isZeroTaxTreatment(_taxType);
     if (keyboard == TextInputType.datetime) {
       return CalendarDateField(
         label: label,
         controller: _text[key]!,
         enabled: canEdit,
         clearable: key == 'effectiveTo',
+        required: required,
         errorText: _errors[key],
         errorMaxLines: 3,
         onChanged: (_) => _clearError(key),
@@ -827,12 +909,31 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     }
     return TextFormField(
       controller: _text[key],
-      enabled: canEdit,
+      enabled: canEdit && !locked,
       keyboardType: keyboard,
-      onChanged: (_) => _clearError(key),
-      maxLines: key == 'taxNotes' ? null : 1,
+      onChanged: (_) {
+        _clearError(key);
+        if (key == 'rate') _followName();
+      },
+      maxLines: keyboard == TextInputType.multiline ? null : 1,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: required ? null : label,
+        label: required ? RequiredLabel(label) : null,
+        hintText: key == 'code'
+            ? 'Example: ${_nonVat ? 'NONVAT' : 'VAT12'}'
+            : null,
+        helperText: switch (key) {
+          'code' => 'A short code to find this tax in your list.',
+          'name' =>
+            'Your own name for this code. Leave it blank to use the standard '
+                'name.',
+          'rate' =>
+            locked
+                ? 'Always 0 for this treatment.'
+                : 'The standard VAT rate is 12%.',
+          _ => null,
+        },
+        helperMaxLines: 8,
         errorText: _errors[key],
         errorMaxLines: 3,
         border: const OutlineInputBorder(),
@@ -846,19 +947,29 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     String value,
     List<String> options,
     bool enabled,
-    void Function(String) set,
-  ) => DropdownButtonFormField<String>(
+    void Function(String) set, {
+    String? hint,
+    String Function(String)? labelOf,
+  }) => DropdownButtonFormField<String>(
     initialValue: value,
     isExpanded: true,
+    // Long names wrap at large text instead of being cut.
+    isDense: false,
+    itemHeight: null,
     decoration: InputDecoration(
-      labelText: label,
+      label: RequiredLabel(label),
+      helperText: hint,
+      helperMaxLines: 12,
       errorText: _errors[key],
       errorMaxLines: 3,
       border: const OutlineInputBorder(),
     ),
     items: [
       for (final option in options)
-        DropdownMenuItem(value: option, child: Text(option)),
+        DropdownMenuItem(
+          value: option,
+          child: Text(labelOf?.call(option) ?? option),
+        ),
     ],
     onChanged: enabled
         ? (v) => setState(() {

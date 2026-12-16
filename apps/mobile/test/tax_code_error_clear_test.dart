@@ -104,12 +104,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final code = find.widgetWithText(TextFormField, 'Tax code');
+    // RON-409: the web's label, and the name is filled in.
+    final code = find.widgetWithText(TextFormField, 'Tax Code');
     await tester.enterText(code, 'VAT12');
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Tax name'),
-      'VAT 12%',
-    );
     final save = find.widgetWithText(FilledButton, 'Add tax code');
     await tester.ensureVisible(save);
     await tester.tap(save);

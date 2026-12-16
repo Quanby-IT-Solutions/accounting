@@ -498,8 +498,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    const from = 'Effective from';
-    const to = 'Effective to (optional)';
+    const from = 'Effective From'; // RON-409
+    const to = 'Effective To (expiry)'; // RON-409
 
     testWidgets('a pick replaces a bad date and clears its error', (
       tester,
