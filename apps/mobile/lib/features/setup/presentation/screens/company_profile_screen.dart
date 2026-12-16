@@ -925,7 +925,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       border: const OutlineInputBorder(),
     );
     if (field.choices == null) {
-      return TextFormField(
+      final input = TextFormField(
         key: _fieldKeys[field.key],
         focusNode: _focus[field.key],
         controller: _text[field.key],
@@ -935,6 +935,29 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         maxLines: field.maxLines,
         textInputAction: field.maxLines > 1 ? TextInputAction.next : null,
         decoration: decoration,
+      );
+      if (field.key != _rdoKey) return input;
+      // RON-399: an error replaces the help, but this one says the profile
+      // can be saved without the code, so it stays (as on the web).
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          input,
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s4,
+                AppSpacing.s16,
+                0,
+              ),
+              child: Text(
+                field.hint!,
+                style: AppTypography.helper(Theme.of(context)),
+              ),
+            ),
+        ],
       );
     }
     return DropdownButtonFormField<String>(

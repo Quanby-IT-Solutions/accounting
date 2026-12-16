@@ -385,10 +385,13 @@ void main() {
     ) async {
       await pump(tester);
       expect(textIn(tester, 'TIN Issuance Date'), '2020-01-15'); // RON-399
-      await tester.tap(find.byTooltip('Clear TIN issuance date'));
+      await tester.tap(find.byTooltip('Clear TIN Issuance Date')); // RON-399
       await tester.pumpAndSettle();
       expect(textIn(tester, 'TIN Issuance Date'), isEmpty); // RON-399
-      expect(find.byTooltip('Clear TIN issuance date'), findsNothing);
+      expect(
+        find.byTooltip('Clear TIN Issuance Date'),
+        findsNothing,
+      ); // RON-399
       expect(await askedToDiscard(tester), isTrue);
     });
 
