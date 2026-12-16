@@ -530,3 +530,38 @@ export const RecordDowntimePaperResultSchema = z.object({
 	bookletSerial: z.string(),
 	total: z.string(),
 })
+
+// RON-365: issued invoices checked against their own saved archive. The
+// retained certification checks stay with `birEis.reconciliation`.
+export const LocalArchiveIssueSchema = z.enum([
+	"LOCAL_ARCHIVE_MISSING",
+	"LOCAL_ARCHIVE_INVALID",
+	"LOCAL_ARCHIVE_NUMBER_MISMATCH",
+	"LOCAL_ARCHIVE_AMOUNT_MISMATCH",
+	"LOCAL_ARCHIVE_INCOMPLETE",
+])
+
+export const LocalArchiveChecksInputSchema = z
+	.object({
+		afterInvoiceId: z.number().int().positive().max(2_147_483_647).optional(),
+		limit: z.number().int().min(1).max(50).default(25),
+	})
+	.strict()
+
+export const LocalArchiveChecksSchema = z.object({
+	generatedAt: z.iso.datetime(),
+	rows: z
+		.array(
+			z
+				.object({
+					invoiceId: z.number().int().positive(),
+					invoiceNo: z.string().nullable(),
+					invoiceStatus: z.string(),
+					issues: z.array(LocalArchiveIssueSchema),
+				})
+				.strict()
+		)
+		.max(50),
+	hasMore: z.boolean(),
+	nextAfterInvoiceId: z.number().int().positive().nullable(),
+})
