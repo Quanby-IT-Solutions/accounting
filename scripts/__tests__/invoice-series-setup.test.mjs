@@ -942,13 +942,7 @@ test("each invalid numbering input explains its own whole-number, zero or maximu
 			f.submit()
 			assert.equal(f.requests.length, 0)
 			assert.equal(f.input(key).props["aria-invalid"], true)
-			assert.ok(
-				f
-					.text()
-					.includes(
-						`${label} must be at least 1. Leading zeros do not change the number; 00000 is zero.`
-					)
-			)
+			assert.ok(f.text().includes(`${label} must be at least 1.`))
 		}
 		const f = fixture()
 		f.fill()
@@ -1379,4 +1373,137 @@ test("unmounting or removing configuration access cancels stale save callbacks",
 		await settle()
 		assert.equal(f.saved, 0)
 	}
+})
+
+const DIGIT_LABELS = [
+	["startNo", "Starting number"],
+	["nextNo", "Next unused number"],
+	["endNo", "Last allowed number"],
+]
+
+test("numbers are typed at the chosen length, exactly as they print", async () => {
+	for (const digits of [6, 8, 12]) {
+		const first = "1".padStart(digits, "0")
+		const f = fixture(async () => successResponse({ startNo: 1, nextNo: 1, endNo: 500 }))
+		f.render({ digits })
+		assert.match(f.text(), new RegExp(`have ${digits} digits.*first invoice is ${first}, not 1`))
+		assert.doesNotMatch(f.text(), /leading zeros|means 1/i)
+		for (const [key, label] of DIGIT_LABELS) {
+			f.set("startNo", first)
+			f.set("nextNo", first)
+			f.set("endNo", "500".padStart(digits, "0"))
+			f.set(key, "")
+			f.set(key, "5")
+			f.submit()
+			assert.equal(f.requests.length, 0)
+			assert.equal(f.input(key).props["aria-invalid"], true)
+			assert.ok(
+				f
+					.text()
+					.includes(
+						`${label} must have exactly ${digits} digits. You typed 1. To use 5, type ${"5".padStart(digits, "0")}.`
+					)
+			)
+		}
+		f.set("endNo", "500".padStart(digits, "0"))
+		f.submit()
+		await settle()
+		assert.equal(f.requests.length, 1)
+		assert.equal(f.requests[0].payload.startNo, 1)
+		assert.equal(f.requests[0].payload.endNo, 500)
+	}
+})
+
+test("a number field refuses letters and extra digits, and the next number follows the start", () => {
+	const f = fixture()
+	f.render({ digits: 6 })
+	f.set("startNo", "000101")
+	assert.equal(f.input("nextNo").props.value, "000101")
+	for (const refused of ["0001011", "00010a", "-00101", "0001.1"]) {
+		f.set("startNo", refused)
+		assert.equal(f.input("startNo").props.value, "000101")
+	}
+	f.set("nextNo", "000105")
+	f.set("startNo", "000100")
+	assert.equal(f.input("nextNo").props.value, "000105", "a chosen next number is kept")
+	f.set("startNo", "000000")
+	f.set("endNo", "000200")
+	f.submit()
+	assert.match(f.text(), /Starting number cannot be 000000. The lowest number is 000001/)
+	assert.equal(f.requests.length, 0)
+})
+
+test("another length rewrites complete entries and is saved before the range", async () => {
+	const order = []
+	const f = fixture(async () => {
+		order.push("range")
+		return successResponse({ startNo: 1, nextNo: 1, endNo: 500 })
+	})
+	const drafts = []
+	f.render({
+		digits: 6,
+		onDraftChange: values => drafts.push(clone(values)),
+		saveDigits: async () => {
+			order.push("digits")
+			return true
+		},
+	})
+	f.set("startNo", "000001")
+	f.set("endNo", "000500")
+	f.render({ digits: 8 })
+	f.render()
+	assert.equal(f.input("startNo").props.value, "00000001")
+	assert.equal(f.input("nextNo").props.value, "00000001")
+	assert.equal(f.input("endNo").props.value, "00000500")
+	assert.deepEqual(drafts.at(-1), {
+		startNo: "00000001",
+		nextNo: "00000001",
+		endNo: "00000500",
+	})
+	f.submit()
+	await settle()
+	assert.deepEqual(order, ["digits", "range"])
+
+	const failed = fixture()
+	failed.render({ digits: 6, saveDigits: async () => false })
+	failed.set("startNo", "000001")
+	failed.set("endNo", "000500")
+	failed.submit()
+	await settle()
+	failed.render()
+	assert.equal(failed.requests.length, 0)
+	assert.match(failed.text(), /length could not be saved, so the numbers were not saved either/)
+})
+
+test("branch ranges use the company's number length", async () => {
+	const f = branchFixture("settings", undefined, {
+		invoiceNumberDigits: 6,
+		branches: [
+			{ id: 1, code: "001", name: "Test branch", address: "Test", tinBranchSuffix: "00001" },
+		],
+		series: [
+			{
+				id: 1,
+				branchCode: "001",
+				source: "branch",
+				documentType: "sales_invoice",
+				prefix: "",
+				startNo: 1,
+				nextNo: 1,
+				endNo: 999_999_999_999,
+				lastIssued: null,
+			},
+		],
+	})
+	f.openEditor("onManageSeries", 1, "sales_invoice")
+	assert.equal(f.input("range-start").props.value, "000001")
+	// A saved longer number can be shortened, but never saved at the wrong length.
+	f.set("range-end", "99999999999")
+	assert.equal(f.input("range-end").props.value, "99999999999")
+	await f.submit()
+	assert.match(f.text(), /Last allowed number must have exactly 6 digits. You typed 11\./)
+	f.set("range-end", "000500")
+	await f.submit()
+	assert.equal(f.writes.length, 1)
+	assert.equal(f.writes[0].payload.endNo, 500)
 })

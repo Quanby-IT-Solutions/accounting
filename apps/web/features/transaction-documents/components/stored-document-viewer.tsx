@@ -560,8 +560,8 @@ export function StoredDocumentViewer({
 						automatic purge is disabled.
 					</p>
 					<p>
-						A public buyer link expires after seven days. Its expiry is independent of this archive
-						retention target and does not grant archive access.
+						A public buyer link does not expire. It is independent of this archive retention target
+						and does not grant archive access.
 					</p>
 				</div>
 			) : null}

@@ -21,6 +21,8 @@ import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 
+import 'support/applicant_harness.dart' show agreeToPrivacyPolicy;
+
 const _base = '/api/v1/onboarding/application';
 
 /// A 1x1 PNG.
@@ -632,15 +634,14 @@ void main() {
         find.text('Confirm the privacy notice before submitting.'),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.byType(CheckboxListTile).last);
-      await tester.tap(find.byType(CheckboxListTile).last);
-      await tester.pumpAndSettle();
+      await agreeToPrivacyPolicy(tester); // RON-397
       await tap(tester, 'Submit application');
       final submit = server.writes.last;
       expect((submit.method, submit.uri.path), ('POST', '$_base/submit'));
       expect(submit.data, {'version': 8, 'consent': true});
       expect(find.text('Under review'), findsWidgets);
-      expect(find.text('Refresh status'), findsOneWidget);
+      // RON-398: the page updates by itself.
+      expect(find.text('Refresh status'), findsNothing);
       expect((await saved()).map((record) => record.kind).toSet(), {
         'applicant.save',
         'applicant.uploadDocument',
@@ -673,9 +674,7 @@ void main() {
         await pump(tester);
         await tap(tester, 'Next: documents');
         await tap(tester, 'Next: review and submit');
-        await tester.ensureVisible(find.byType(CheckboxListTile).last);
-        await tester.tap(find.byType(CheckboxListTile).last);
-        await tester.pumpAndSettle();
+        await agreeToPrivacyPolicy(tester); // RON-397
       }
 
       testWidgets('a submission that went through is settled by the re-read, '
@@ -756,24 +755,30 @@ void main() {
       server = _Server(status: 'changes_requested')
         ..app['reviewNote'] = 'Upload a clearer ID.';
       await pump(tester);
+      // RON-395: the note also opens in a message first, as on the web.
+      await tap(tester, 'Update my application');
       expect(find.text('Changes requested'), findsOneWidget);
       expect(find.text('Changes requested by our team'), findsOneWidget);
       expect(find.text('Upload a clearer ID.'), findsOneWidget);
       expect(find.text('Save draft'), findsOneWidget);
     });
 
-    testWidgets('submitted is read-only, with Refresh status', (tester) async {
+    testWidgets('submitted is read-only and is read again by itself', (
+      tester,
+    ) async {
       server = _Server(
         status: 'submitted',
         documents: [_doc('d1', 'bir-registration', name: 'cor.pdf')],
       );
       await pump(tester);
       expect(find.text('Save draft'), findsNothing);
-      expect(find.textContaining('Our team is reviewing'), findsOneWidget);
+      // RON-398: the web's words and its 4 seconds.
+      expect(find.textContaining('Our team is checking'), findsOneWidget);
       final reads = server.reads;
-      await tap(tester, 'Refresh status');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
       expect(server.reads, reads + 1);
-      await tap(tester, 'View submitted details and documents');
+      await tap(tester, 'Submitted details and documents');
       expect(find.text('cor.pdf'), findsOneWidget);
       expect(find.byTooltip('Remove cor.pdf'), findsNothing);
     });
@@ -782,10 +787,8 @@ void main() {
         'again', (tester) async {
       server = _Server(status: 'approved');
       await pump(tester);
-      expect(
-        find.textContaining('Your application was approved'),
-        findsOneWidget,
-      );
+      // RON-398: the web's words.
+      expect(find.text('Congratulations, you’re approved!'), findsOneWidget);
       await tap(tester, 'Open your workspace');
       expect(auth.refreshes, 1);
     });

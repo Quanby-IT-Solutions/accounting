@@ -6,7 +6,7 @@ supported draft work may run offline (P12). Capture is OFF-2; sync is OFF-3.
 
 ## Where
 
-More → Offline Queue → "Prepare for offline" opens
+Invoices → More actions → "Prepare for offline" opens
 `/more/offline-queue/prepare` (`OfflinePreparationScreen`).
 
 The screen shows whether offline capture is ready. When prepared, it shows:

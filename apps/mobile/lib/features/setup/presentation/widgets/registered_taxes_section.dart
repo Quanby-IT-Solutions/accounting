@@ -104,7 +104,7 @@ class _RegisteredTaxesSectionState extends State<RegisteredTaxesSection> {
         Semantics(
           header: true,
           child: Text(
-            'Registered taxes',
+            'Registered Taxes (COR)',
             style: AppTypography.groupLabel(theme),
           ),
         ),

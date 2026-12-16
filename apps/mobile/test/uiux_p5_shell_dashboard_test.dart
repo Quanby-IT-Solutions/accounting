@@ -331,8 +331,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('period, figure, export, amounts, counts, then the search '
-        'with its invoices', (tester) async {
+    testWidgets('period, figure, export, then sales movement with the '
+        'search', (tester) async {
       await pump(tester, theme: _themes['light']!);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final hero = find.byType(HeroSummaryCard);
@@ -340,13 +340,9 @@ void main() {
         top(find.byTooltip('Filters')),
         top(hero),
         top(find.text('Export CSV')),
-        top(find.text('Amounts')),
-        top(find.byType(UnifiedKpiCard)),
-        top(find.text('Invoice counts')),
-        top(find.text('Matching invoices')),
+        top(find.text('Sales movement')), // RON-423
         top(find.byType(TextField)),
-        top(find.text('2 matching invoices.')),
-        top(find.byType(GroupedListCard).last),
+        top(find.byType(UnifiedKpiCard)),
       ];
       expect(order, [...order]..sort());
       // The figure, its caption and the bar are one panel.
@@ -366,7 +362,7 @@ void main() {
       expect(
         tester.getCenter(find.byTooltip('Filters')).dy,
         moreOrLessEquals(
-          tester.getCenter(find.textContaining('Dec 1, 2026')).dy,
+          tester.getCenter(find.text('Dec 11, 2025 – Dec 10, 2026')).dy,
           epsilon: 1,
         ),
       );
@@ -615,9 +611,9 @@ void main() {
       final router = await pump(tester, theme: _themes['light']!);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
-        top(find.text('Sam Staff')),
-        top(find.text('Setup')),
+        // RON-416: the items first, then Account.
         top(find.text('Customers')),
+        top(find.text('Sam Staff')),
         top(find.text('About')),
         top(find.text('Open-source licences')),
         top(find.text('Sign out')),
@@ -629,8 +625,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('SETUP'), findsNothing);
-      // The card is the way to Account, so no second Account row.
-      expect(find.text('Account'), findsNothing);
+      // The card is the way to Account, so no second Account row: only the
+      // group's label (RON-416).
+      expect(find.text('Account'), findsOneWidget);
       expect(
         find.semantics.byLabel('Account, Sam Staff, ${_user.email}'),
         findsOne,

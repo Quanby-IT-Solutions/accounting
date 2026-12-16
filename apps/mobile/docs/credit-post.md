@@ -1,7 +1,8 @@
-# Credit memo posting (CRD-4)
+# Credit memo posting (CRD-4, RON-406)
 
-A user with `credit.memo.post` posts an approved credit memo and sees its PDF
-(guide M15, F5). The correction is issued exactly once. Refunds are CRD-5 and
+A user with `credit.memo.post` posts an older credit memo that was never
+posted, and sees its PDF (guide M15, F5). A new one is created and posted in
+one step ([`credit-request.md`](credit-request.md)). The correction is issued exactly once. Refunds are CRD-5 and
 CRD-6.
 
 ## Who
@@ -17,8 +18,8 @@ and `/accounting/sales-invoice`.
 ## Where
 
 The memo detail (`/credit-memos/invoices/:id/memos/:memoId`, CRD-1) shows
-**Post credit memo** (`CreditMemoPostAction`) for an `approved` memo that is
-not posted.
+**Post credit memo** (`CreditMemoPostAction`) for a memo that is neither
+posted nor rejected.
 
 It takes `actionAvailability(access, credit.memo.post, revalidation:,
 history: creditHistoryReadiness(memos, refunds))`. So it is disabled, with
@@ -35,6 +36,9 @@ is rechecked (WSP-4).
 3. **Send once.** `POST /invoice-credits/{id}/post` goes with that UUID as the
    `Idempotency-Key` (`WriteOperation.creditMemoPost`, not replay-safe:
    `sendWrite` never resends it).
+   A memo whose record still says pending is approved first, as the web does:
+   `POST /invoice-credits/{id}/approve` `{id}` with its own key, kept until it
+   is answered. Nothing is posted unless that succeeds.
 4. **Result (AC1).**
    - The answer must say `posted`.
    - The operation is settled `confirmed` with the memo ID, and both

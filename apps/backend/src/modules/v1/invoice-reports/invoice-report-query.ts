@@ -10,7 +10,13 @@ export function invoiceReportQuery(
 	limit: number
 ) {
 	const branch = branchId === null ? sql`` : sql`AND i.branch_id = ${branchId}`
-	const status = input.status ? sql`AND i.status::text = ${input.status}` : sql``
+	// "Posted" covers every issued invoice; payment is not a separate status (owner, 2026-12-17).
+	const status =
+		input.status === "posted"
+			? sql`AND i.status::text IN ('posted','paid','partially_paid')`
+			: input.status
+				? sql`AND i.status::text = ${input.status}`
+				: sql``
 	const ownBilling = input.ownBillingOnly
 		? sql`AND i.own_billing=true AND i.status::text <> 'draft'`
 		: sql``
@@ -26,7 +32,7 @@ export function invoiceReportQuery(
 		WITH source AS MATERIALIZED (
 			SELECT i.id, i.company_id, i.branch_id AS "branchId", i.net_amount AS original,
 				i.amount_paid AS settled, i.canonical_journal_entry_id,
-				coalesce(nullif(btrim(i.invoice_no),''),i.receipt_no) AS "invoiceNo",
+				CASE WHEN i.status::text='draft' THEN '' ELSE coalesce(nullif(btrim(i.invoice_no),''),i.receipt_no) END AS "invoiceNo",
 				to_char(i.transaction_date,'YYYY-MM-DD') AS "issueDate",
 				CASE WHEN issued.receipt IS NOT NULL THEN nullif(issued.receipt->>'branchName','')
 					ELSE b.name END AS "branchName",
@@ -135,6 +141,14 @@ export function invoiceReportQuery(
 						round(sum(net-outstanding), 2)::text AS "appliedPayments", count(*) AS "issuedCount"
 					FROM figures WHERE included GROUP BY "issueDate"
 				) d
+			), '[]'::jsonb),
+			'topCustomers', coalesce((
+				SELECT jsonb_agg(jsonb_build_object('customerName', t."customerName",
+					'netInvoiced', t.net::text, 'issuedCount', t.issued) ORDER BY t.net DESC, t."customerName") FROM (
+					SELECT nullif(btrim("customerName"),'') AS "customerName", round(sum(net), 2) AS net, count(*) AS issued
+					FROM figures WHERE included GROUP BY 1 HAVING sum(net) > 0
+					ORDER BY net DESC, 1 LIMIT 5
+				) t
 			), '[]'::jsonb)
 		) AS analytics,
 		coalesce(bool_or(invalid),false) AS invalid FROM figures

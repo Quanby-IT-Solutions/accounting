@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -41,10 +43,18 @@ class InvoiceTemplate {
     required this.sellerRegisteredName,
     required this.sellerTin,
     required this.sellerAddress,
+    this.numberDigits,
+    this.logoUrl = '',
   });
 
   final String companyId;
   final String templateType;
+
+  /// `invoiceNumberDigits`: the length every invoice number prints at.
+  final int? numberDigits;
+
+  /// RON-406: the saved logo's address, empty when there is none.
+  final String logoUrl;
 
   /// `vat`, `non_vat` or `unconfigured`.
   final String sellerVatRegistrationType;
@@ -76,6 +86,8 @@ InvoiceTemplate parseInvoiceTemplate(Object? json) {
     sellerRegisteredName: text('sellerRegisteredName'),
     sellerTin: text('sellerTin'),
     sellerAddress: text('sellerAddress'),
+    numberDigits: normalizeInvoiceNumberDigits(json['invoiceNumberDigits']),
+    logoUrl: text('logoUrl'),
   );
 }
 
@@ -92,6 +104,7 @@ class PreviewLine {
     this.taxType = '',
     this.discountAmount = '',
     this.vatInclusive,
+    this.benefit,
   });
 
   final int lineNo;
@@ -107,6 +120,85 @@ class PreviewLine {
   final String vatAmount;
   final String netAmount;
   final String grossAmount;
+
+  /// RON-419: the verified benefit applied to the line, or `null`.
+  final LineBenefit? benefit;
+}
+
+/// RON-419: what a verified benefit took off one line.
+typedef LineBenefit = ({
+  String vatExemptionAmount,
+  String discountAmount,
+
+  /// The ordinary promotion was better, so it was used instead.
+  bool regularPromotion,
+});
+
+/// RON-419: the rows of the web's "Sales and amount due" that are not among
+/// the invoice's saved totals. Decimal strings (P05).
+class SalesSummary {
+  const SalesSummary({
+    required this.totalSalesVatInclusive,
+    required this.lessVat,
+    required this.amountNetOfVat,
+    required this.discountBase,
+    required this.nonVatSales,
+    required this.exemptSales,
+    required this.amountDueBeforeVat,
+    required this.statutoryBenefit,
+  });
+
+  final String totalSalesVatInclusive;
+  final String lessVat;
+  final String amountNetOfVat;
+  final String discountBase;
+  final String nonVatSales;
+  final String exemptSales;
+
+  /// The web's "Amount Due": the total less its VAT and the withholding.
+  final String amountDueBeforeVat;
+
+  /// A line has a statutory benefit, not only an ordinary promotion.
+  final bool statutoryBenefit;
+}
+
+SalesSummary? _parseSalesSummary(Object? json) {
+  if (json is! Map) return null;
+  final values = [
+    for (final key in const [
+      'totalSalesVatInclusive',
+      'lessVat',
+      'amountNetOfVat',
+      'discountBase',
+      'nonVatSales',
+      'exemptSales',
+      'amountDueBeforeVat',
+    ])
+      if (json[key] case final String value) value,
+  ];
+  if (values.length != 7) return null;
+  return SalesSummary(
+    totalSalesVatInclusive: values[0],
+    lessVat: values[1],
+    amountNetOfVat: values[2],
+    discountBase: values[3],
+    nonVatSales: values[4],
+    exemptSales: values[5],
+    amountDueBeforeVat: values[6],
+    statutoryBenefit: json['statutoryBenefit'] == true,
+  );
+}
+
+LineBenefit? _parseLineBenefit(Object? json) {
+  if (json is! Map) return null;
+  final exemption = json['vatExemptionAmount'];
+  final discount = json['discountAmount'];
+  if (exemption is! String || discount is! String) return null;
+  return (
+    vatExemptionAmount: exemption,
+    discountAmount: discount,
+    regularPromotion: json['regularPromotion'] == true,
+  );
 }
 
 /// The server's totals for an unsaved invoice. [preview] is always true on
@@ -117,7 +209,11 @@ class InvoicePreview {
     required this.sellerVatRegistrationType,
     required this.totals,
     required this.lines,
+    this.salesSummary,
   });
+
+  /// RON-419: the web's other summary rows; `null` from an older server.
+  final SalesSummary? salesSummary;
 
   /// The Philippine business date the server priced it for (P06).
   final String transactionDate;
@@ -129,6 +225,12 @@ class InvoicePreview {
 
   /// The amount due, as the server sent it.
   String get amountDue => totals.last.$2;
+
+  /// The amount of one [previewTotalLabels] row, or `null`.
+  String? total(String label) => [
+    for (final (name, value) in totals)
+      if (name == label) value,
+  ].firstOrNull;
 }
 
 /// The totals a preview shows, by the server's key, in order.
@@ -162,6 +264,7 @@ InvoicePreview parseInvoicePreview(Object? json) {
     sellerVatRegistrationType: json['sellerVatRegistrationType'] is String
         ? json['sellerVatRegistrationType'] as String
         : '',
+    salesSummary: _parseSalesSummary(json['salesSummary']),
     totals: [
       for (final (key, label) in previewTotalLabels) (label, money(json, key)),
     ],
@@ -185,6 +288,7 @@ InvoicePreview parseInvoicePreview(Object? json) {
             vatInclusive: row['vatInclusive'] is bool
                 ? row['vatInclusive'] as bool
                 : null,
+            benefit: _parseLineBenefit(row['benefit']),
           )
         else
           throw const MalformedInvoiceEditorAnswer(),
@@ -414,12 +518,11 @@ PostedInvoice parsePostedInvoice(Object? json) {
     return value is String ? value : '';
   }
 
-  final number = [
-    text('invoiceNo'),
-    text('primaryDocumentNo'),
-    text('receiptNo'),
-  ].firstWhere((n) => n.isNotEmpty, orElse: () => '');
-  if (number.isEmpty) throw const MalformedInvoiceEditorAnswer();
+  final number =
+      usableInvoiceNumber(json['invoiceNo']) ??
+      usableInvoiceNumber(json['primaryDocumentNo']) ??
+      usableInvoiceNumber(json['receiptNo']);
+  if (number == null) throw const MalformedInvoiceEditorAnswer();
   return PostedInvoice(
     id: json['id'] as int,
     number: number,

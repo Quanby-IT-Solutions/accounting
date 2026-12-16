@@ -1,6 +1,6 @@
 # Account: profile, photo and signature (ACC-6)
 
-More › Account (`/more/account`) edits the signed-in user's own record (M03).
+Setup › Account (`/more/account`) edits the signed-in user's own record (M03).
 There is no user picker: every call uses the session user's ID.
 
 ## Calls

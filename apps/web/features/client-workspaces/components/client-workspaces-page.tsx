@@ -29,7 +29,7 @@ import { useClientWorkspaces } from "./client-workspaces-provider"
 
 const ROLE_LABELS: Record<ClientWorkspaceRole, string> = {
 	administrator: "Client administrator",
-	accountant: "Accountant",
+	accountant: "Accountant (Cashier)",
 	viewer: "Viewer",
 }
 
@@ -107,7 +107,7 @@ export function ClientWorkspacesPage() {
 		!isSwitching
 	)
 	return (
-		<main className="mx-auto w-full max-w-7xl min-w-0 space-y-6 p-4 sm:p-6">
+		<main className="mx-auto w-full min-w-0 max-w-7xl space-y-6 p-4 sm:p-6">
 			<div className="flex flex-wrap items-start justify-between gap-4">
 				<div>
 					<h1 className="text-2xl font-semibold tracking-tight">Client Workspaces</h1>
@@ -385,7 +385,7 @@ export function ClientWorkspacesPage() {
 					</DialogHeader>
 					<div className="space-y-2">
 						<Label htmlFor="delete-client-name">Type the client name to confirm</Label>
-						<p id="delete-client-name-help" className="text-sm font-medium wrap-anywhere">
+						<p id="delete-client-name-help" className="wrap-anywhere text-sm font-medium">
 							{deleteWorkspace?.name}
 						</p>
 						<Input

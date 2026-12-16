@@ -10,7 +10,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 
 /// INV-8: Save and Save & Post for a saved draft, and what happened.
 
-const saveDraftLabel = 'Save draft';
+const saveDraftLabel = 'Save Draft';
 const saveCorrectedDraftLabel = 'Save corrected draft';
 const saveAndPostLabel = 'Save & Post';
 const sendingLabel = 'Sending\u2026';
@@ -22,11 +22,11 @@ const unsavedEditsText = 'You have changes that are not saved yet.';
 const editNeedsPreviewText =
     'Save & Post is available once the server preview is ready.';
 const editOfflineText =
-    'You\u2019re offline. Save draft keeps these changes on this phone and '
+    'You\u2019re offline. Save Draft keeps these changes on this phone and '
     'sends them when you reconnect. Posting needs a connection.';
 const editQueuedText =
     'Saved on this phone, will sync. The server still has the earlier draft, '
-    'so post it after the change is sent (More \u2192 Offline Queue).';
+    'so post it after the change is sent (Invoices \u2192 Waiting changes).';
 const updateRefusedText =
     'The server did not save these changes. The draft keeps what was last '
     'saved, and your entries are still here. Check the reasons below.';
@@ -52,7 +52,11 @@ class InvoiceDraftEditSection extends StatelessWidget {
     this.onOpenRegister,
     this.part = SubmitPart.all,
     this.amountDue,
+    this.onCancel,
   });
+
+  /// RON-419: leaves the form, asking first while it has changes.
+  final VoidCallback? onCancel;
 
   /// The server's current amount due, shown above the buttons; `null`
   /// while there is no current preview.
@@ -153,6 +157,17 @@ class InvoiceDraftEditSection extends StatelessWidget {
                 child: const Text(saveDraftLabel),
               ),
             ],
+            if (onCancel case final cancel?)
+              HiddenWithKeyboard(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s4),
+                  child: TextButton(
+                    key: const ValueKey('invoice-cancel'),
+                    onPressed: sending ? null : cancel,
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ),
           ],
           if (actions && !canPost)
             _reason(
@@ -167,7 +182,7 @@ class InvoiceDraftEditSection extends StatelessWidget {
               !sending &&
               phase != SubmitPhase.unknown &&
               !controller.canSaveAndPost)
-            _reason(controller.groupSaveBlock ?? editNeedsPreviewText, helper)
+            _reason(controller.saveBlock ?? editNeedsPreviewText, helper)
           else if (actions && controller.hasUnsavedEdits && !sending)
             _reason(unsavedEditsText, helper),
           if (messages && phase == SubmitPhase.refused)

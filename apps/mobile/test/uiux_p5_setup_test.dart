@@ -694,7 +694,10 @@ void main() {
       final logo = find.byType(CompanyLogoSection);
       expect(logo, findsOneWidget);
       expect(
-        find.descendant(of: logo, matching: find.text('Company logo')),
+        find.descendant(
+          of: logo,
+          matching: find.text('Company Logo'),
+        ), // RON-399
         findsOneWidget,
       );
       expect(
@@ -740,7 +743,7 @@ void main() {
       await _pump(tester, const CompanyProfileScreen());
       expect(
         tester.getTopLeft(field('TIN')).dy,
-        tester.getTopLeft(field('Branch code')).dy,
+        tester.getTopLeft(field('Branch Code')).dy, // RON-399
       );
       await _pump(
         tester,
@@ -748,11 +751,11 @@ void main() {
         size: const Size(360, 800),
       );
       expect(
-        tester.getTopLeft(field('Branch code')).dy,
+        tester.getTopLeft(field('Branch Code')).dy, // RON-399
         greaterThan(tester.getBottomLeft(field('TIN')).dy),
       );
       expect(
-        tester.getSize(field('Branch code')).width,
+        tester.getSize(field('Branch Code')).width, // RON-399
         tester.getSize(field('TIN')).width,
       );
       await _pump(
@@ -762,7 +765,7 @@ void main() {
         scale: 2,
       );
       expect(
-        tester.getTopLeft(field('Branch code')).dy,
+        tester.getTopLeft(field('Branch Code')).dy, // RON-399
         greaterThan(tester.getBottomLeft(field('TIN')).dy),
       );
       expect(tester.takeException(), isNull);
@@ -849,7 +852,7 @@ void main() {
       for (final text in [
         'Staff Sam Santos-Villanueva',
         's1.with.a.rather.long.address@example-company.com',
-        'Accountant',
+        'Accountant (Cashier)',
       ]) {
         expect(
           find.descendant(of: header, matching: find.text(text)),

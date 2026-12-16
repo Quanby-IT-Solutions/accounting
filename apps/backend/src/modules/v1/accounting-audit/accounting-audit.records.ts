@@ -1,3 +1,5 @@
+import { recordedInvoiceNo } from "@/utils/draft-invoice-number"
+
 import { maskAuditValues } from "./accounting-audit-format"
 import { accountingSourceHref } from "./accounting-audit.rules"
 
@@ -52,10 +54,7 @@ function occurred(value: Date | string | null | undefined) {
 }
 
 function documentNo(invoiceNo: string | null | undefined, receiptNo: string | null | undefined) {
-	const invoice = invoiceNo?.trim()
-	if (invoice) return invoice
-	const receipt = receiptNo?.trim()
-	return receipt || null
+	return recordedInvoiceNo(invoiceNo, receiptNo) || null
 }
 
 function recordEvent(

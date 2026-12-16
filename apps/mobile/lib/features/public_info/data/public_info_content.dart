@@ -74,6 +74,47 @@ class FaqTopic {
   final List<FaqItem> questions;
 }
 
+/// One numbered part of a legal page (the web's `LegalSection`).
+class LegalSection {
+  const LegalSection({
+    required this.title,
+    this.paragraphs = const [],
+    this.items = const [],
+  });
+
+  final String title;
+  final List<String> paragraphs;
+  final List<String> items;
+}
+
+/// A legal page's title, dates and text (RON-397: the privacy policy).
+class LegalCopy {
+  const LegalCopy({
+    required this.title,
+    required this.updated,
+    required this.sections,
+  });
+
+  final String title;
+
+  /// The web's line with the effective and last updated dates.
+  final String updated;
+  final List<LegalSection> sections;
+
+  factory LegalCopy._fromJson(Map<String, dynamic> json) => LegalCopy(
+    title: json['title'] as String,
+    updated: json['updated'] as String,
+    sections: [
+      for (final section in (json['sections'] as List))
+        LegalSection(
+          title: section['title'] as String,
+          paragraphs: [...?(section['paragraphs'] as List?)?.cast<String>()],
+          items: [...?(section['items'] as List?)?.cast<String>()],
+        ),
+    ],
+  );
+}
+
 /// One block of an article body.
 sealed class ArticleBlock {
   const ArticleBlock();
@@ -166,6 +207,7 @@ class MarketingContent {
             ],
           ),
       ],
+      privacy = LegalCopy._fromJson(json['privacy'] as Map<String, dynamic>),
       articles = [
         for (final a in (json['articles'] as List)) _article(a as Map),
       ],
@@ -194,6 +236,7 @@ class MarketingContent {
   final String aboutDisclaimer;
   final List<InfoCard> aboutCards;
   final List<FaqTopic> faqTopics;
+  final LegalCopy privacy;
   final List<Article> articles;
   final List<String> helpCenterSlugs;
   final List<ArticleAudience> audiences;

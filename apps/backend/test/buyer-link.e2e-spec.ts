@@ -3,8 +3,8 @@
  *
  * The North administrator issues an invoice and creates a buyer link through
  * `einvoiceFunctional.createBuyerLink` (`POST /einvoice/buyer-link`): the
- * answer is the link and its expiry, seven days ahead. Only the token's hash
- * is kept (`buyer_invoice_links.token_hash`); no idempotency receipt holds
+ * answer is the link and its stored date, a hundred years ahead (links do not
+ * expire). Only the token's hash is kept (`buyer_invoice_links.token_hash`); no idempotency receipt holds
  * the token, because the app sends this write without an `Idempotency-Key`
  * (write register: not replay-safe, never resent). Two creations make two
  * different links. A draft cannot be shared. Branch staff without the
@@ -94,24 +94,31 @@ describe("Buyer link creation (DLV-1, e2e)", () => {
 
 	const tokenOf = (url: string) => /\/buyer-invoice\/([^/?#]+)$/.exec(url)?.[1] ?? ""
 
-	it("returns the link and its seven-day expiry; only the token's hash is kept", async () => {
+	it("returns the link and no practical expiry; only the token's hash is kept", async () => {
 		const before = Date.now()
 		const link = await admin.call("POST", "/einvoice/buyer-link", { id: invoiceId }, workspace)
 		expect(link.status).toBe(200)
-		expect(Object.keys(link.json).sort()).toEqual(["buyerUrl", "expiresAt", "invoiceNo"])
+		expect(Object.keys(link.json).sort()).toEqual([
+			"buyerQrUrl",
+			"buyerUrl",
+			"expiresAt",
+			"invoiceNo",
+		])
 		const token = tokenOf(link.json.buyerUrl)
 		expect(token.length).toBeGreaterThan(20)
 		const expires = Date.parse(link.json.expiresAt)
-		expect(expires - before).toBeGreaterThan(7 * DAY - 60_000)
-		expect(expires - before).toBeLessThan(7 * DAY + 60_000)
+		expect(expires - before).toBeGreaterThan(36_525 * DAY - 60_000)
+		expect(expires - before).toBeLessThan(36_525 * DAY + 60_000)
 
 		const stored = await db.query<{ token_hash: string }>(
 			"SELECT token_hash FROM buyer_invoice_links WHERE sales_invoice_id = $1",
 			[invoiceId]
 		)
-		expect(stored.rows).toHaveLength(1)
-		expect(stored.rows[0]!.token_hash).not.toContain(token)
-		expect(stored.rows[0]!.token_hash).toBe(createHash("sha256").update(token).digest("hex"))
+		// The link and its QR each keep one hash.
+		const hashes = stored.rows.map(row => row.token_hash)
+		expect(hashes).toHaveLength(2)
+		expect(hashes.join()).not.toContain(token)
+		expect(hashes).toContain(createHash("sha256").update(token).digest("hex"))
 		// Sent without an Idempotency-Key: no receipt holds the token.
 		const receipts = await db.query(
 			"SELECT 1 FROM gam_page_collections WHERE payload::text LIKE $1",

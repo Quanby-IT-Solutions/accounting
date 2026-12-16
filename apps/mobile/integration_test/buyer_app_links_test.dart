@@ -226,7 +226,7 @@ void main() {
     (tester) async {
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       // The link is made in memory (never printed or logged), as DLV-1 does.
       final made = await client.dio.post<dynamic>(

@@ -21,6 +21,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
@@ -320,7 +321,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Prepare for offline'));
     await until(tester, find.text('Offline capture is ready.'));
     router.go('/more/offline-queue');
-    await until(tester, find.text('No offline drafts for this workspace.'));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     final container = app(tester);
     for (var i = 0; i < 40; i++) {
       if ((await container.read(offlineCustomersProvider.future)).isNotEmpty) {
@@ -347,22 +348,27 @@ void main() {
     _airplane.blocked = true;
     // From the queue: going to the same location again would do nothing.
     router.go('/more/offline-queue');
-    await until(tester, find.text('Prepare for offline'));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     router.go('/more/offline-queue/new');
-    await until(tester, find.widgetWithText(TextField, 'Description, line 1'));
+    await until(tester, find.byKey(const ValueKey('line-0-description')));
     await tester.enterText(
-      find.widgetWithText(TextField, 'Description, line 1'),
+      find.byKey(const ValueKey('line-0-description')),
       text,
     );
+    await tester.enterText(find.byKey(const ValueKey('line-0-quantity')), '1');
     await tester.enterText(
-      find.widgetWithText(TextField, 'Quantity, line 1'),
-      '1',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Unit price, line 1'),
+      find.byKey(const ValueKey('line-0-unit-price')),
       '100.00',
     );
-    final save = find.widgetWithText(FilledButton, 'Save offline draft');
+    // RON-419: every line needs a tax treatment, chosen once here.
+    final tax = find.byKey(const ValueKey('invoice-tax'));
+    await tester.ensureVisible(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('VATable').last);
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(FilledButton, 'Save on this device');
     await tester.ensureVisible(save);
     await tester.pumpAndSettle();
     await tester.tap(save);
@@ -381,7 +387,7 @@ void main() {
       _airplane.blocked = false;
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = await prepare(tester);
       await capture(tester, router, 'OFF-3 first');
@@ -400,7 +406,12 @@ void main() {
       router.go('/more/offline-queue');
       await until(tester, find.text('Sync now (2)'));
       await tester.tap(find.text('Sync now (2)'));
-      await until(tester, find.text('Nothing to sync'));
+      // RON-417: synced drafts leave the group.
+      final group = find.text('Waiting to sync');
+      for (var i = 0; i < 160 && group.evaluate().isNotEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(group, findsNothing);
       expect(network.syncIds, captured.map((d) => d.operationUuid).toList());
       final posts = network.entries.where(
         (e) => e.uri.path.endsWith('/offline/sync'),
@@ -420,19 +431,11 @@ void main() {
           '${ApiConstants.salesInvoices}/${row.serverRecordId}',
         );
         expect((invoice.data as Map)['status'], 'draft');
-        expect(
-          find.bySemanticsLabel(
-            RegExp('Synced: server draft #${row.serverRecordId}, reference'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.text(row.offReference), findsNothing); // RON-417
       }
-      expect(find.text(draftNotIssued), findsNWidgets(2));
+      expect(find.text(draftNotIssued), findsNothing); // RON-417
 
-      final review = find.widgetWithText(OutlinedButton, 'Review draft').first;
-      await tester.ensureVisible(review);
-      await tester.pumpAndSettle();
-      await tester.tap(review);
+      router.go('/invoices/${rows.first.serverRecordId}'); // RON-417
       // The server draft's detail (owner decision): still a draft.
       await until(tester, find.text('Invoice: Draft'));
       expectCleanNetwork();
@@ -452,7 +455,7 @@ void main() {
       _airplane.blocked = false;
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = await prepare(tester);
       await capture(tester, router, 'OFF-3 denied');

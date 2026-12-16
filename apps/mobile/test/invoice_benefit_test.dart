@@ -12,9 +12,10 @@ import 'package:mobile/features/invoices/data/invoice_benefit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
+
+import 'support/invoice_form_host.dart';
 
 Workspace _workspace({String company = 'c1'}) => Workspace(
   userId: 'u1',
@@ -635,6 +636,9 @@ void main() {
 
   group('the screen', () {
     Future<InvoiceDraftController> pump(WidgetTester tester) async {
+      tester.view.physicalSize = invoiceFormSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final draft = InvoiceDraftController(
         send: (_) => Completer<InvoicePreview>().future,
         workspace: _workspace(),
@@ -642,16 +646,8 @@ void main() {
       );
       addTearDown(draft.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: draft,
-              builder: (context, _) => SingleChildScrollView(
-                child: InvoiceBenefitSection(controller: draft),
-              ),
-            ),
-          ),
-        ),
+        // RON-419: in the whole form, with the benefit applied.
+        invoiceFormHost(draft),
       );
       return draft;
     }
@@ -659,12 +655,13 @@ void main() {
     testWidgets('a programme shows its own fields and a change asks to '
         'verify again (AC1, AC3)', (tester) async {
       final draft = await pump(tester);
-      expect(find.text('Statutory benefit'), findsOneWidget);
-      expect(find.text('No statutory benefit'), findsOneWidget);
+      expect(find.text('Beneficiary identification'), findsOneWidget);
+      expect(find.text('None'), findsOneWidget);
       expect(find.text('OSCA or SC ID No.'), findsNothing);
       draft.setBuyer(const BuyerPick(name: 'Lola'));
       draft.addItem(_item('1', 'Meal', codes: ['sc_pwd_20']));
       draft.setBeneficiaryType('senior_citizen');
+      draft.setApplyBenefits(true); // RON-419
       await tester.pump();
       expect(find.text('OSCA or SC ID No.'), findsOneWidget);
       expect(
@@ -676,7 +673,7 @@ void main() {
       );
       expect(find.text('Solo parent verification'), findsNothing);
       expect(
-        find.textContaining('Line 1, Meal: Reviewed eligible: sc_pwd_20'),
+        find.textContaining('Reviewed eligible: sc_pwd_20'),
         findsOneWidget,
       );
       expect(find.textContaining('Enter the beneficiary ID'), findsOneWidget);
@@ -700,6 +697,7 @@ void main() {
         _item('1', 'Diapers', codes: ['solo_parent_child_goods_10']),
       );
       draft.setBeneficiaryType('solo_parent');
+      draft.setApplyBenefits(true); // RON-419
       await tester.pump();
       expect(find.text('Solo parent verification'), findsOneWidget);
       expect(find.text('Verified annual income (\u20b1)'), findsOneWidget);

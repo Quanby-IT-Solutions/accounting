@@ -12,6 +12,7 @@ import {
 import { createHash, randomUUID } from "node:crypto"
 import { sql } from "drizzle-orm"
 
+import { HEAD_OFFICE_SERIES_CODE } from "@repo/contracts/bir-functional"
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
@@ -19,11 +20,20 @@ import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
+import {
+	archiveFailureAction,
+	archiveFailureCode,
+	archiveJobAction,
+	documentReadFailure,
+	type ArchiveStep,
+	type DocumentReadFailure,
+} from "./archive-failure"
 import { archiveRetentionMetadata, selectArchiveHistory } from "./archive-retention"
 import {
 	buildArchivedInvoiceEisSource,
 	buildDocumentSnapshot,
 	captureArchiveSourceIdentity,
+	snapshotInvoiceNo,
 	type SnapshotSource,
 } from "./archive-snapshot"
 import type {
@@ -35,15 +45,20 @@ import type {
 	InvoicePostingCostLine,
 } from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
+import { printedInvoiceQrUrlOrWarn, requirePrintedInvoiceQrUrl } from "./invoice-printed-qr"
 import {
 	buildInvoiceQrRendition,
 	INVOICE_QR_ISSUED_STATUSES,
 	INVOICE_QR_RENDITION_EVENT,
 	INVOICE_QR_RENDITION_VERSION,
-	invoiceDocumentQrUrl,
 	InvoiceQrSourceReviewError,
-	requireInvoiceDocumentQrUrl,
 } from "./invoice-qr-rendition"
+import {
+	invoiceSeriesCode,
+	loadBranchSeries,
+	selectIssuingSeries,
+	storedSeriesFacts,
+} from "./issuing-series"
 
 export type InvoiceQrRefreshResult = {
 	id: string
@@ -76,67 +91,6 @@ function savedDocumentTimestamp(value: Date | string): string {
 	return archiveRetentionMetadata(value).capturedAt
 }
 
-type DocumentReadFailure =
-	| "STORAGE_NOT_FOUND"
-	| "STORAGE_ACCESS_DENIED"
-	| "STORAGE_TIMEOUT"
-	| "STORAGE_UNAVAILABLE"
-	| "CONTENT_INTEGRITY_FAILED"
-
-/** Provider messages, URLs and paths must never become API responses or logs. */
-function documentReadFailure(error: unknown): DocumentReadFailure {
-	const seen = new Set<object>()
-	let current = error
-	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
-		if (seen.has(current)) break
-		seen.add(current)
-		const failure = current as {
-			name?: unknown
-			code?: unknown
-			status?: unknown
-			statusCode?: unknown
-			$metadata?: { httpStatusCode?: unknown }
-			cause?: unknown
-		}
-		const identifiers = [failure.name, failure.code]
-		const status = failure.$metadata?.httpStatusCode ?? failure.statusCode ?? failure.status
-		if (
-			identifiers.some(
-				value => typeof value === "string" && ["NoSuchKey", "NotFound", "ENOENT"].includes(value)
-			) ||
-			status === 404
-		)
-			return "STORAGE_NOT_FOUND"
-		if (
-			identifiers.some(
-				value =>
-					typeof value === "string" &&
-					[
-						"AccessDenied",
-						"EACCES",
-						"EPERM",
-						"InvalidAccessKeyId",
-						"SignatureDoesNotMatch",
-						"ExpiredToken",
-					].includes(value)
-			) ||
-			status === 401 ||
-			status === 403
-		)
-			return "STORAGE_ACCESS_DENIED"
-		if (
-			identifiers.some(
-				value =>
-					typeof value === "string" && ["AbortError", "TimeoutError", "ETIMEDOUT"].includes(value)
-			) ||
-			status === 504
-		)
-			return "STORAGE_TIMEOUT"
-		current = failure.cause
-	}
-	return "STORAGE_UNAVAILABLE"
-}
-
 function verifiedDocumentBytes(value: unknown, size: unknown, hash: unknown): value is Buffer {
 	return (
 		Buffer.isBuffer(value) &&
@@ -150,59 +104,7 @@ function verifiedDocumentBytes(value: unknown, size: unknown, hash: unknown): va
 		createHash("sha256").update(value).digest("hex") === hash
 	)
 }
-const DATABASE_ERROR_CODES = new Set([
-	"42P01",
-	"42703",
-	"42501",
-	"28P01",
-	"28000",
-	"3D000",
-	"53300",
-	"57P01",
-	"57P02",
-	"57P03",
-	"08000",
-	"08001",
-	"08003",
-	"08004",
-	"08006",
-	"08007",
-	"08P01",
-	"ECONNREFUSED",
-	"ECONNRESET",
-	"ENOTFOUND",
-	"ETIMEDOUT",
-	"EAI_AGAIN",
-	"DEPTH_ZERO_SELF_SIGNED_CERT",
-	"SELF_SIGNED_CERT_IN_CHAIN",
-	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-	"CERT_HAS_EXPIRED",
-	"ERR_TLS_CERT_ALTNAME_INVALID",
-])
 
-function archiveFailureCode(error: unknown): string {
-	// Drizzle wraps driver errors in cause. Never log messages, SQL, stack traces,
-	// or arbitrary provider-supplied codes, which may contain connection details.
-	let current = error
-	const seen = new Set<object>()
-	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
-		if (seen.has(current)) break
-		seen.add(current)
-		const { code, cause } = current as { code?: unknown; cause?: unknown }
-		if (typeof code === "string" && DATABASE_ERROR_CODES.has(code)) return code
-		current = cause
-	}
-	return "UNKNOWN"
-}
-
-function archiveFailureAction(code: string): string {
-	if (code === "42P01" || code === "42703") return "check the document archive schema migration"
-	if (code === "42501") return "check document archive database privileges"
-	if (code === "28P01" || code === "28000") return "check database authentication"
-	if (code.includes("CERT") || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE")
-		return "check the configured database TLS certificate"
-	return "check database connectivity and availability"
-}
 export const DOCUMENT_ARCHIVE_DATABASE = Symbol("DOCUMENT_ARCHIVE_DATABASE")
 
 @Injectable()
@@ -226,7 +128,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)
 	}
 	onModuleInit() {
-		if (!backgroundJobsEnabled()) return
+		// RON-422: every server on this database that is "on" takes these jobs.
+		if (!backgroundJobsEnabled()) {
+			this.logger.log(
+				"Saved PDF background jobs are off on this server; draft and payment copies wait for the server that runs them"
+			)
+			return
+		}
+		this.logger.log("Saved PDF background jobs are on for this server")
 		this.timer = setInterval(() => {
 			void this.drain()
 		}, 15_000)
@@ -326,24 +235,21 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			 (SELECT coalesce(jsonb_agg(DISTINCT tax.tax_type), '[]'::jsonb) FROM sales_invoice_line line JOIN tax_configurations tax ON tax.id=line.tax_config_id AND tax.company_id=i.company_id WHERE line.sales_invoice_id=i.id) AS "taxTypes",
 			 (SELECT to_jsonb(rt) FROM receipt_templates rt WHERE rt.company_id=i.company_id AND rt.template_type=${kind === "invoice" ? "vat_invoice" : "payment_receipt"} LIMIT 1) AS template,
 			 (SELECT to_jsonb(p) FROM system_provider_profile p WHERE p.id='quanby' LIMIT 1) AS provider,
-			 (SELECT CASE
-				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=1 THEN (jsonb_agg(to_jsonb(ds)) FILTER(WHERE ds.document_type=i.document_type))->0
-				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=0 AND count(*)=1 THEN jsonb_agg(to_jsonb(ds))->0 ELSE NULL END
-				 FROM document_series ds WHERE ds.company_id=i.company_id AND ds.document_type IN (i.document_type,'invoice') AND ds.is_primary=true
-				 AND (CASE WHEN i.invoice_no ~ '^[0-9]+$' THEN i.invoice_no::numeric ELSE NULL END) BETWEEN ds.start_no AND ds.end_no) AS series,
+			 (SELECT jsonb_agg(to_jsonb(ds)) FROM document_series ds WHERE ds.company_id=i.company_id AND ds.is_primary=true) AS "companySeries",
 			 (SELECT to_jsonb(pay) FROM sales_payments pay WHERE pay.id=${paymentId} AND pay.sales_invoice_id=i.id) AS payment
 			FROM sales_invoice i JOIN companies c ON c.id=i.company_id
 			LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id LEFT JOIN pos_terminals t ON t.id=i.terminal_id AND t.branch_id=b.id
 			LEFT JOIN customers u ON u.id=i.customer_id AND u.company_id=i.company_id WHERE i.id=${invoiceId}
 		`)
-		)[0] as SnapshotSource | undefined
+		)[0] as (SnapshotSource & { companySeries?: Record<string, any>[] | null }) | undefined
 		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
 		if (kind === "invoice" && source.invoice.record_origin === "historical") return null
 		const sourceIdentity = captureArchiveSourceIdentity(source, kind)
 		if (sourceIdentity.invoiceId !== invoiceId || sourceIdentity.paymentId !== paymentId)
 			throw new Error("DOCUMENT_SOURCE_IDENTITY_MISMATCH")
+		const series = await this.issuingSeries(tx, source)
 		const snapshot = buildDocumentSnapshot(
-			{ ...source, ...(postingCostLines ? { postingCostLines } : {}) },
+			{ ...source, series, ...(postingCostLines ? { postingCostLines } : {}) },
 			kind
 		)
 		snapshot.sourceIdentity = sourceIdentity
@@ -356,7 +262,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			snapshot.receipt.isDraft !== true &&
 			!source.invoice.manual_serial?.trim()
 		) {
-			const qrUrl = invoiceDocumentQrUrl(invoiceId)
+			const qrUrl = printedInvoiceQrUrlOrWarn(source.invoice.company_id, invoiceId)
 			if (qrUrl) snapshot.receipt.invoiceQrUrl = qrUrl
 		}
 		const id = randomUUID(),
@@ -364,7 +270,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		const inserted = rows(
 			await tx.execute(sql`
 			INSERT INTO transaction_documents(id,company_id,invoice_id,payment_id,kind,event,document_number,storage_key,snapshot,actor_id)
-			VALUES(${id}::uuid,${source.invoice.company_id},${invoiceId},${paymentId},${kind},${event},${snapshot.receipt.documentNo},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId || null})
+			VALUES(${id}::uuid,${source.invoice.company_id},${invoiceId},${paymentId},${kind},${event},${snapshot.receipt.documentNo || `DRAFT-${invoiceId}`},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId || null})
 			ON CONFLICT(payment_id,kind) DO NOTHING RETURNING id
 		`)
 		)[0]
@@ -376,6 +282,32 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0]
 		if (!existing) throw new Error("DOCUMENT_CAPTURE_FAILED")
 		return String(existing.id)
+	}
+
+	/** RON-421: a branch prints its own range and permit, never the head office's. */
+	private async issuingSeries(
+		tx: Transaction,
+		source: SnapshotSource & { companySeries?: Record<string, any>[] | null }
+	) {
+		const { invoice, branch } = source
+		const number = snapshotInvoiceNo(invoice)
+		if (!number && invoice.status !== "draft") return null
+		const code = invoiceSeriesCode({ savedCode: invoice.series_branch_code, branch, number })
+		const candidates =
+			code === HEAD_OFFICE_SERIES_CODE
+				? (source.companySeries ?? [])
+				: await loadBranchSeries(tx, {
+						companyId: invoice.company_id,
+						code,
+						branch,
+						documentType: invoice.document_type,
+					})
+		return (
+			selectIssuingSeries(candidates, storedSeriesFacts, {
+				documentType: invoice.document_type,
+				number,
+			}) ?? null
+		)
 	}
 
 	/** Caller authorizes company/branch write scope; no financial operation is performed here. */
@@ -393,7 +325,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			invoiceId <= 0
 		)
 			throw new BadRequestException("Select a valid company invoice and operator.")
-		const url = requireInvoiceDocumentQrUrl(invoiceId, frontendUrl)
+		const url = requirePrintedInvoiceQrUrl(companyId, invoiceId, frontendUrl)
 		const result = await this.db.transaction(async tx => {
 			await tx.execute(sql`SET LOCAL lock_timeout='3000'`)
 			await tx.execute(sql`SET LOCAL statement_timeout='15000'`)
@@ -527,9 +459,10 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			retention: archiveRetentionMetadata(row.createdAt),
 		})) as DocumentMetadata[]
 	}
+	/** A person asked for it, so it does not wait for the next automatic try. It only prepares the PDF. */
 	async processDocument(companyId: string, id: string) {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
-		return this.worker.process(companyId, id)
+		return this.worker.process(companyId, id, true)
 	}
 	async getContent(
 		companyId: string,
@@ -838,15 +771,26 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			`Archived PDF storage read failed [${code}] document=${reference}; check original storage copies and deployment configuration`
 		)
 	}
+	private warnJobFailure(job: ArchiveJob, step: ArchiveStep, reason: string) {
+		const reference = createHash("sha256").update(job.id).digest("hex").slice(0, 12)
+		const action =
+			reason === "LEASE_LOST"
+				? "another server took over this document"
+				: `${archiveJobAction({ step, reason })}; it is tried again automatically`
+		this.logger.warn(
+			`Saved PDF failed step=${step} reason=${reason} document=${reference} attempt=${job.attempts}; ${action}`
+		)
+	}
 	private repository(): ArchiveRepository {
 		return {
-			claim: async (companyId, id) => {
+			claim: async (companyId, id, immediate) => {
 				const token = randomUUID()
 				const scope = companyId && id ? sql`AND company_id=${companyId} AND id=${id}::uuid` : sql``
+				const due = immediate ? sql`` : sql`AND next_attempt_at<=now()`
 				const row = rows(
 					await this.db.execute(sql`
 					WITH candidate AS (SELECT id FROM transaction_documents
-					 WHERE status<>'ready' AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ${scope}
+					 WHERE status<>'ready' ${due} AND (lease_until IS NULL OR lease_until<now()) ${scope}
 					 ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1)
 					UPDATE transaction_documents d SET status='processing',lease_token=${token}::uuid,lease_until=now()+interval '120 seconds',attempts=attempts+1
 					FROM candidate c WHERE d.id=c.id RETURNING d.*
@@ -871,23 +815,34 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 						} as ArchiveJob)
 					: null
 			},
-			checkpoint: async (job, bytes, hash) =>
-				rows(
-					await this.db.execute(sql`
+			checkpoint: async (job, bytes, hash) => {
+				const saved =
+					rows(
+						await this.db.execute(sql`
 				UPDATE transaction_documents SET pdf_bytes=${bytes},pdf_sha256=${hash},byte_size=${bytes.length}
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' AND pdf_sha256 IS NULL RETURNING id
 			`)
-				).length === 1,
-			complete: async job =>
-				rows(
-					await this.db.execute(sql`
+					).length === 1
+				if (!saved) this.warnJobFailure(job, "save", "LEASE_LOST")
+				return saved
+			},
+			complete: async job => {
+				const completed =
+					rows(
+						await this.db.execute(sql`
 				UPDATE transaction_documents SET status='ready',ready_at=now(),lease_token=NULL,lease_until=NULL,last_error_code=NULL
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' RETURNING id
 			`)
-				).length === 1,
+					).length === 1
+				if (!completed) this.warnJobFailure(job, "complete", "LEASE_LOST")
+				return completed
+			},
 			fail: async job => {
+				const { step, reason } = job.failure ?? { step: "render", reason: "PDF_RENDER_FAILED" }
+				// Logged first: the database may be what failed.
+				this.warnJobFailure(job, step, reason)
 				await this.db.execute(sql`
-				UPDATE transaction_documents SET status='pending',lease_token=NULL,lease_until=NULL,last_error_code='DOCUMENT_RENDER_OR_STORAGE_UNAVAILABLE',
+				UPDATE transaction_documents SET status='pending',lease_token=NULL,lease_until=NULL,last_error_code=${reason},
 				next_attempt_at=now()+(least(3600,30*power(2,least(attempts-1,7)))::integer*interval '1 second')
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND status='processing'
 			`)

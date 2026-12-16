@@ -872,9 +872,15 @@ export class EinvoiceFunctionalService {
 		const ready = await schemaCapability(this.db)
 		const branches = await this.branchNames(actor.companyId, ready.branchSeries, scope.branchId)
 		const series = ready.birFunctional ? await this.branchSeries(actorId) : []
+		const [company] = rowsOf<{ digits: number | null }>(
+			await this.db.execute(sql`
+				SELECT invoice_number_digits AS digits FROM companies WHERE id = ${actor.companyId}
+			`)
+		)
 		return {
 			ready: ready.branchSeries,
 			canWrite: actor.isAdmin === true && canWriteCompanyAccounting(actor),
+			invoiceNumberDigits: normalizeInvoiceNumberDigits(company?.digits),
 			actorBranchId: scope.branchId,
 			branches,
 			series,
@@ -1209,6 +1215,10 @@ export class EinvoiceFunctionalService {
 
 	getBuyerShare(id: number, shareId: number, actorId: string) {
 		return this.invoices.getBuyerShare(id, shareId, actorId)
+	}
+
+	printedInvoiceQr(id: number, actorId: string) {
+		return this.invoices.printedInvoiceQr(id, actorId)
 	}
 
 	publicInvoice(token: string) {

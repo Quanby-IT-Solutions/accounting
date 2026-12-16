@@ -3,18 +3,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
-import 'package:mobile/features/offline/presentation/offline_widgets.dart';
-import 'package:mobile/shared/widgets/lists/fact_row.dart';
 
 /// RON-341: the live estimate under the offline draft form, and its layout
 /// preview. Both are made on the phone, with no network.
 
-const estimateTitle = 'Estimated totals';
 const estimateConfirmedText =
     'Estimates made on this phone. The server confirms them when the draft '
     'syncs.';
@@ -27,75 +23,10 @@ const draftLayoutHelpText =
     'The provisional slip of what is entered, made on this phone. The printed '
     'invoice layout needs a connection.';
 
-/// Why a line with no tax treatment matters.
-String untaxedLineText(int line, {required bool nonVatSeller}) =>
-    'Line $line has no tax treatment'
-    '${nonVatSeller ? '.' : ', so it is counted as VAT-exempt.'} Pick one '
-    'under Unit, discount and tax.';
-
-class OfflineEstimateCard extends StatelessWidget {
-  const OfflineEstimateCard({
-    super.key,
-    required this.result,
-    this.untaxed = const [],
-    this.nonVatSeller = false,
-  });
-
-  final OfflineTotalsResult result;
-  final List<int> untaxed;
-  final bool nonVatSeller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final result = this.result;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const OfflineSectionTitle(estimateTitle),
-        for (final line in untaxed) ...[
-          OfflineNote(
-            untaxedLineText(line, nonVatSeller: nonVatSeller),
-            icon: Icons.warning_amber_outlined,
-            tone: OfflineTone.caution,
-          ),
-          const SizedBox(height: AppSpacing.s8),
-        ],
-        switch (result) {
-          OfflineTotalsRefused(:final message) => OfflineNote(
-            '$noEstimateText $message',
-            icon: Icons.warning_amber_outlined,
-            tone: OfflineTone.caution,
-            live: true,
-          ),
-          OfflineTotals() => Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (label, value) in estimateRows(result)) ...[
-                    FactRow(label, formatMoney(value)),
-                    const SizedBox(height: AppSpacing.s4),
-                  ],
-                  FactRow(
-                    'Estimated amount due',
-                    formatMoney(result.amountDue),
-                    strong: true,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        },
-        const SizedBox(height: AppSpacing.s8),
-        Text(estimateConfirmedText, style: AppTypography.helper(theme)),
-      ],
-    );
-  }
-}
+/// Said while the phone holds no tax treatments.
+const offlineNoTaxesText =
+    'Tax treatments are saved on this phone while online. Until then each '
+    'item\u2019s own tax setting is used.';
 
 /// Offered once the entries can be priced, and closed until asked for. While
 /// open it shows the slip of the entries, made again when they change.

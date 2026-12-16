@@ -88,6 +88,7 @@ function fixture() {
 		queries: [],
 		requests: [],
 		refetches: [],
+		toasts: [],
 		jsonReads: 0,
 		directory: { data: { actorBranchId: null, branches: [] } },
 		register: { data: [{ id: 7, salesInvoiceId: 42, branchId: 2 }] },
@@ -134,6 +135,7 @@ function fixture() {
 				}
 			},
 		},
+		"sonner": { toast: { success: message => state.toasts.push(message) } },
 		"@/services/orpc/client": {
 			orpc: {
 				einvoiceFunctional: { branchDirectory: options("directory") },
@@ -147,6 +149,8 @@ function fixture() {
 		},
 		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
 		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },
+		"./credit-memo-document-dialog": { CreditMemoDocumentDialog: "CreditMemoDocumentDialog" },
+		"./credit-memo-editor": { CreditMemoEditor: "CreditMemoEditor" },
 		"./credit-memo-register": { CreditMemoRegister: "CreditMemoRegister" },
 		"./credit-memo-template-preview": { CreditMemoTemplatePreview: "CreditMemoTemplatePreview" },
 		"./invoice-credit-panel": {
@@ -198,7 +202,16 @@ function fixture() {
 	}
 	state.nodes = () => nodes(tree)
 	state.text = () => text(tree)
-	state.panel = () => state.nodes().find(node => node.type === "InvoiceCreditPanel")
+	// The invoice's credit details: the history panel, or the new memo form once it has an invoice.
+	state.editor = () => state.nodes().find(node => node.type === "CreditMemoEditor")
+	state.panel = () =>
+		state
+			.nodes()
+			.find(
+				node =>
+					node.type === "InvoiceCreditPanel" ||
+					(node.type === "CreditMemoEditor" && node.props.invoice)
+			)
 	state.query = kind => state.queries.filter(query => query.kind === kind).at(-1)
 	state.pick = id => {
 		const select = state.nodes().find(node => node.props.id === "credit-memo-invoice")
@@ -253,7 +266,7 @@ test("register reads are restricted to the live authorized branch and reject off
 	assert.equal(f.jsonReads, 1)
 	for (const change of [
 		() => {
-			f.directory.isFetching = true
+			f.directory.isPending = true
 		},
 		() => {
 			f.online = false
@@ -266,7 +279,7 @@ test("register reads are restricted to the live authorized branch and reject off
 	}
 })
 
-test("selecting an issued invoice reuses the existing credit panel after a scoped detail read", () => {
+test("selecting an issued invoice fills the new credit memo form after a scoped detail read", () => {
 	const f = fixture()
 	f.openPicker()
 	assert.match(f.text(), /Credit Memo/)
@@ -278,7 +291,7 @@ test("selecting an issued invoice reuses the existing credit panel after a scope
 	assert.equal(f.panel().props.invoice, f.detail.data)
 	assert.equal(f.panel().props.userId, "user-a")
 	assert.equal(f.panel().props.online, true)
-	assert.equal(f.panel().props.readOnly, false)
+	assert.equal(f.panel().type, "CreditMemoEditor")
 	assert.equal(f.panel().key, "user-a:company-a:42")
 	assert.doesNotMatch(f.text(), /Create invoice|Create sales invoice/i)
 	for (const kind of ["directory", "list", "detail"]) {
@@ -337,7 +350,6 @@ for (const [name, change] of [
 
 for (const flags of [
 	{ isError: true },
-	{ isFetching: true },
 	{ isPending: true },
 	{ isPlaceholderData: true },
 	{ fetchStatus: "paused" },
@@ -372,7 +384,8 @@ test("viewer and non-accountant access stays read-only while a company admin can
 		f.render()
 		f.openPicker(readOnly ? "Find original invoice" : "New credit memo")
 		f.pick(42)
-		assert.equal(f.panel().props.readOnly, readOnly)
+		assert.equal(f.panel().type, readOnly ? "InvoiceCreditPanel" : "CreditMemoEditor")
+		if (readOnly) assert.equal(f.panel().props.readOnly, true)
 	}
 })
 
@@ -527,4 +540,79 @@ test("empty and failed reads offer explicit recovery without selecting or creati
 	f.render()
 	await f.button("Retry selected invoice").props.onClick()
 	assert.deepEqual(f.refetches, ["list", "detail"])
+})
+
+test("a new credit memo opens in a window over the register, and closing it clears the selection", () => {
+	const f = fixture()
+	const dialog = () => f.nodes().find(node => node.type === "Dialog")
+	assert.equal(dialog().props.open, false)
+	f.openPicker()
+	assert.equal(dialog().props.open, true)
+	assert.ok(f.registerView(), "the register stays behind the window")
+	f.pick(42)
+	assert.ok(f.panel())
+	dialog().props.onOpenChange(false)
+	f.render()
+	assert.equal(dialog().props.open, false)
+	assert.equal(f.panel(), undefined)
+	f.openPicker()
+	assert.equal(f.panel(), undefined)
+	f.online = false
+	f.render()
+	assert.equal(dialog().props.open, false)
+})
+
+test("the new credit memo form is open before an invoice is chosen, and posting returns to the register", () => {
+	const f = fixture()
+	f.openPicker()
+	assert.equal(f.editor().props.invoice, null)
+	f.pick(42)
+	f.editor().props.onCreated({ salesInvoiceId: 42, adjustmentDocumentNo: "CM-000007" })
+	f.render()
+	assert.equal(f.editor(), undefined)
+	assert.equal(f.panel(), undefined, "no second window opens after posting")
+	assert.equal(f.query("register").enabled, true)
+	assert.deepEqual(f.toasts, ["Credit memo CM-000007 was created and posted."])
+	f.registerView().props.onOpenInvoice(f.register.data[0])
+	f.render()
+	f.panel().props.onNewCreditMemo()
+	f.render()
+	assert.equal(f.editor().props.invoice.id, 42, "another memo starts on the same invoice")
+})
+
+test("a background refresh keeps the register, picker and form on screen", () => {
+	const f = fixture()
+	for (const kind of ["directory", "register", "list", "detail"]) f[kind].isFetching = true
+	f.render()
+	assert.equal(f.registerView().props.memos, f.register.data)
+	f.openPicker()
+	f.pick(42)
+	assert.equal(f.editor().props.invoice, f.detail.data)
+	assert.ok(f.nodes().find(node => node.props.id === "credit-memo-invoice"))
+})
+
+test("viewing a memo shows its document only, and an unposted one leads to posting", () => {
+	const f = fixture()
+	const view = () => f.nodes().find(node => node.type === "CreditMemoDocumentDialog")
+	f.registerView().props.onView(f.register.data[0])
+	f.render()
+	assert.equal(view().props.memo, f.register.data[0])
+	assert.equal(f.panel(), undefined)
+	assert.ok(f.registerView(), "the register stays behind the document")
+	view().props.onClose()
+	f.render()
+	assert.equal(view(), undefined)
+	f.registerView().props.onView(f.register.data[0])
+	f.render()
+	view().props.onManage()
+	f.render()
+	assert.equal(view(), undefined)
+	assert.equal(f.panel().type, "InvoiceCreditPanel")
+	f.auth.data.user.role = "viewer"
+	f.registerView()?.props.onView(f.register.data[0])
+	f.render()
+	assert.equal(view().props.onManage, undefined, "read-only access cannot post or reject")
+	f.workspace.branchId = 2
+	f.render()
+	assert.equal(view(), undefined, "a workspace switch closes the document")
 })

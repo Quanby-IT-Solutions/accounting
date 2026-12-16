@@ -8,14 +8,17 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
+
+import 'support/invoice_form_host.dart';
 
 Workspace _workspace({String company = 'c1'}) => Workspace(
   userId: 'u1',
@@ -190,7 +193,7 @@ Future<void> _settle() =>
 /// The value on the totals row labelled [label].
 Finder _total(String label, String value) => find.descendant(
   of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
-  matching: find.text(value),
+  matching: find.text(formatMoney(value)),
 );
 
 void main() {
@@ -521,29 +524,12 @@ void main() {
         debounce: const Duration(milliseconds: 1),
       );
       addTearDown(draft.dispose);
-      final cwt = TextEditingController();
-      addTearDown(cwt.dispose);
+      tester.view.physicalSize = invoiceFormSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: draft,
-              builder: (context, _) => SingleChildScrollView(
-                child: Column(
-                  children: [
-                    InvoiceTaxReviewSection(
-                      controller: draft,
-                      withholdingController: cwt,
-                      taxOptions: _taxes,
-                      sellerVatRegistrationType: seller,
-                    ),
-                    InvoicePreviewSection(controller: draft),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        // RON-419: in the whole form.
+        invoiceFormHost(draft, seller: seller, taxOptions: _taxes),
       );
       return draft;
     }
@@ -554,16 +540,26 @@ void main() {
       final draft = await pump(tester, seller: 'non_vat');
       draft.addItem(_item('1', 'Rice'));
       await tester.pump();
-      expect(find.byKey(const ValueKey('line-0-vat-inclusive')), findsNothing);
+      // RON-419: the price basis is fixed for this seller.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('invoice-price-basis')),
+          matching: find.byType(DropdownButton<bool>),
+        ),
+        findsNothing,
+      );
       await tester.tap(find.byKey(const ValueKey('line-0-tax')));
-      await tester.pumpAndSettle();
+      // RON-405: the preview is being asked, so it never settles.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Sales Subject to Percentage Tax (SSPT)'), findsWidgets);
       expect(find.text('Exempt sales'), findsWidgets);
       expect(find.text('Out of Scope'), findsWidgets);
       expect(find.text('VATable (12% VAT)'), findsNothing);
       expect(find.text('Zero-Rated Sale (0% VAT)'), findsNothing);
       await tester.tap(find.text('Exempt sales').last);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(draft.lines.single.taxConfigId, '2');
     });
 
@@ -574,8 +570,11 @@ void main() {
       draft.addItem(_item('1', 'Rice'), taxConfigId: '1');
       await tester.pump();
       expect(find.text('VATable (12% VAT)'), findsWidgets);
-      await tester.tap(find.byKey(const ValueKey('line-0-vat-inclusive')));
-      await tester.pump();
+      // RON-419: the price basis is chosen once for the invoice.
+      await tester.tap(find.byKey(const ValueKey('invoice-price-basis')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('VAT Exclusive').last);
+      await tester.pump(const Duration(milliseconds: 400));
       expect(draft.lines.single.vatInclusive, isFalse);
       await tester.enterText(
         find.byKey(const ValueKey('line-0-discount')),
@@ -587,7 +586,10 @@ void main() {
         '10',
       );
       expect(draft.withholdingTax, '10');
-      expect(find.text(withholdingHelpText), findsOneWidget);
+      await tester.pump();
+      expect(find.text(cashWithholdingText), findsOneWidget);
+      // RON-405: priced without a buyer; let the debounced ask run.
+      await tester.pump(const Duration(milliseconds: 5));
     });
 
     testWidgets('a treatment the seller may not use is flagged', (
@@ -600,6 +602,8 @@ void main() {
         find.textContaining('isn\u2019t allowed for this seller'),
         findsOneWidget,
       );
+      // RON-405: priced without a buyer; let the debounced ask run.
+      await tester.pump(const Duration(milliseconds: 5));
     });
 
     testWidgets('the server\u2019s figures and line treatment are shown '
@@ -615,20 +619,18 @@ void main() {
       final invoice = ((c['expected'] as Map)['invoice'] as Map)
           .cast<String, Object?>();
       expect(
-        _total('VATable sales', invoice['vatableAmount'] as String),
+        _total('VATable Sales', invoice['vatableAmount'] as String),
         findsOneWidget,
       );
       expect(
-        _total('VAT', invoice['outputVatAmount'] as String),
+        _total('VAT Amount', invoice['outputVatAmount'] as String),
         findsOneWidget,
       );
       expect(
-        _total('Amount due', invoice['totalAmountDue'] as String),
+        _total('Total Amount Due', invoice['totalAmountDue'] as String),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('line-0-server-tax')), findsOneWidget);
-      expect(find.textContaining('Server: VATable'), findsOneWidget);
-      expect(find.textContaining('discount 112.00'), findsOneWidget);
+      expect(_total('Line discount', '112.00'), findsOneWidget);
       expect(find.text(previewStaleText), findsNothing);
       draft.setLineDiscount(0, '1');
       await tester.pump();

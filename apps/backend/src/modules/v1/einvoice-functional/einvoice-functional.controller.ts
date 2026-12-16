@@ -45,6 +45,11 @@ const buyerShareRevealAudit: PageDenialAudit = {
 	module: "sales-invoice",
 	entityName: "Buyer invoice share",
 }
+// The public code shown beside an issued invoice audits a page-grant refusal; same 403.
+const printedInvoiceQrAudit: PageDenialAudit = {
+	module: "sales-invoice",
+	entityName: "Printed invoice QR",
+}
 // OFF-5: the manual invoice history (legacy rows) and the paper register rows
 // it reads from the downtime report audit their page-grant refusals.
 const manualInvoiceHistoryAudit: PageDenialAudit = {
@@ -224,6 +229,16 @@ export class EinvoiceFunctionalController {
 	async getBuyerShare(@Session() session: UserSession) {
 		return implement(v1.einvoiceFunctional.getBuyerShare).handler(async ({ input }) =>
 			this.service.getBuyerShare(input.id, input.shareId, session.user.id)
+		)
+	}
+
+	@Implement(v1.einvoiceFunctional.printedInvoiceQr)
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/sales-invoice")
+	@SetMetadata(AUDIT_PAGE_DENIAL, printedInvoiceQrAudit)
+	async printedInvoiceQr(@Session() session: UserSession) {
+		return implement(v1.einvoiceFunctional.printedInvoiceQr).handler(async ({ input }) =>
+			this.service.printedInvoiceQr(input.id, session.user.id)
 		)
 	}
 

@@ -82,7 +82,7 @@ const version = z.number().int().nonnegative()
 /** Sent as the `request` field of the upload. Files travel beside it, one per document kind. */
 export const BranchRequestInputSchema = z
 	.strictObject({
-		/** Set when answering a correction request. */
+		/** Set when editing a request that waits for review, or answering a correction request. */
 		id: z.uuid().optional(),
 		version: version.optional(),
 		/** Set when changing the registration of an approved branch. */

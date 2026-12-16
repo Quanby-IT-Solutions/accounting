@@ -21,7 +21,14 @@ import { LinkButton } from "@/core/components/ui/link-button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
 import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
-import { MAX_INVOICE_SERIAL } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
+import {
+	formatSerial,
+	MAX_INVOICE_SERIAL,
+	serialCount,
+	serialError,
+	serialGuide,
+	typeSerial,
+} from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 
 import { BranchTable } from "./branch-table"
 
@@ -92,7 +99,10 @@ export default function BranchSettingsPage() {
 		((currentSeries.lastIssued !== null && currentSeries.lastIssued !== undefined) ||
 			currentSeries.nextNo > currentSeries.startNo)
 
-	const startNo = numbering.startNo ?? String(currentSeries?.startNo ?? "")
+	const digits = data?.invoiceNumberDigits
+	const savedNumber = (value?: number) => (value === undefined ? "" : formatSerial(value, digits))
+	const startNo = numbering.startNo ?? savedNumber(currentSeries?.startNo)
+	const endNo = numbering.endNo ?? savedNumber(currentSeries?.endNo)
 
 	function openEditor(next: Editor, type: DocumentType | null = null) {
 		setRegistration({})
@@ -116,7 +126,15 @@ export default function BranchSettingsPage() {
 		try {
 			if (isSeries) {
 				const startText = startNo
-				const endText = numbering.endNo ?? String(currentSeries?.endNo ?? "")
+				const endText = endNo
+				const lengthError = digits
+					? (serialError("Starting number", startText, digits) ??
+						serialError("Last allowed number", endText, digits))
+					: null
+				if (lengthError) {
+					setFormError(lengthError)
+					return
+				}
 				const start = Number(startText)
 				const end = Number(endText)
 				if (
@@ -248,6 +266,7 @@ export default function BranchSettingsPage() {
 					branches={branches}
 					requests={data?.requests}
 					series={series}
+					digits={digits}
 					canWrite={canWrite}
 					approvalRequired={approvalRequired}
 					onEditBranch={branchId => openEditor({ kind: "edit", branchId })}
@@ -312,7 +331,13 @@ export default function BranchSettingsPage() {
 													? currentSeries
 														? "This series is registered to the selected branch."
 														: "No series is configured for this invoice type."
-													: "Enter this branch’s approved range. Each branch has its own numbers, so it can start at 1."}
+													: `Enter this branch’s approved range. Each branch has its own numbers, so it can start at ${formatSerial(1, digits)}.`}
+											{digits && !readOnlySeries ? (
+												<span className="mt-1 block">
+													{serialGuide(digits)} You can change the number of digits in Invoice
+													Setup.
+												</span>
+											) : null}
 										</p>
 										<div className="space-y-1.5">
 											<Label htmlFor="range-start">Starting number</Label>
@@ -322,9 +347,17 @@ export default function BranchSettingsPage() {
 												inputMode="numeric"
 												value={startNo}
 												onChange={event =>
-													setNumbering({ ...numbering, startNo: event.target.value })
+													setNumbering({
+														...numbering,
+														startNo: typeSerial(startNo, event.target.value, digits),
+													})
 												}
 											/>
+											{digits && !readOnlySeries ? (
+												<p className="text-muted-foreground text-xs tabular-nums">
+													{serialCount(startNo, digits)}
+												</p>
+											) : null}
 										</div>
 										<div className="space-y-1.5">
 											<Label htmlFor="range-end">Last allowed number</Label>
@@ -332,11 +365,19 @@ export default function BranchSettingsPage() {
 												id="range-end"
 												readOnly={readOnlySeries}
 												inputMode="numeric"
-												value={numbering.endNo ?? String(currentSeries?.endNo ?? "")}
+												value={endNo}
 												onChange={event =>
-													setNumbering({ ...numbering, endNo: event.target.value })
+													setNumbering({
+														...numbering,
+														endNo: typeSerial(endNo, event.target.value, digits),
+													})
 												}
 											/>
+											{digits && !readOnlySeries ? (
+												<p className="text-muted-foreground text-xs tabular-nums">
+													{serialCount(endNo, digits)}
+												</p>
+											) : null}
 										</div>
 										<div className="space-y-1.5 sm:col-span-2">
 											<Label htmlFor="ptu-no">PTU number (if applicable)</Label>
@@ -353,7 +394,7 @@ export default function BranchSettingsPage() {
 											<p className="text-muted-foreground text-sm sm:col-span-2">
 												{currentSeries.nextNo > currentSeries.endNo
 													? "This range is exhausted."
-													: `Next unused number: ${currentSeries.nextNo}`}
+													: `Next unused number: ${formatSerial(currentSeries.nextNo, digits)}`}
 											</p>
 										) : null}
 									</fieldset>

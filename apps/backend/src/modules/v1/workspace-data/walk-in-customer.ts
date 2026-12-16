@@ -25,9 +25,10 @@ const hasProtectedWalkIn = async (db: Executor, companyId: string) =>
 	).length > 0
 
 /**
- * SET-7: every company has one protected, Cash Only walk-in customer. Safe to
- * call repeatedly: a per-company advisory lock serializes concurrent callers.
- * A walk-in record already saved under the WALK-IN number is protected instead
+ * SET-7: adds a company's protected, Cash Only walk-in customer. Nothing calls
+ * this any more (owner, 2026-12-17): a company adds its own customers, and a
+ * cash sale may have none. Safe to call repeatedly: a per-company advisory lock
+ * serializes concurrent callers. A walk-in record already saved under the WALK-IN number is protected instead
  * of adding a second one. Returns true when a record was added or protected.
  */
 export async function ensureWalkInCustomer(

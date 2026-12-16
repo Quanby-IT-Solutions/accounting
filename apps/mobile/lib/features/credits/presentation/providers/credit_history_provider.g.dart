@@ -312,14 +312,200 @@ final class InvoiceRefundsFamily extends $Family
   String toString() => r'invoiceRefundsProvider';
 }
 
+/// What a credit memo for the invoice will print (RON-406), fresh from
+/// `invoiceCredits.creditMemoSource`. Never cached.
+
+@ProviderFor(creditMemoSource)
+const creditMemoSourceProvider = CreditMemoSourceFamily._();
+
+/// What a credit memo for the invoice will print (RON-406), fresh from
+/// `invoiceCredits.creditMemoSource`. Never cached.
+
+final class CreditMemoSourceProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<CreditMemoSource>,
+          CreditMemoSource,
+          FutureOr<CreditMemoSource>
+        >
+    with $FutureModifier<CreditMemoSource>, $FutureProvider<CreditMemoSource> {
+  /// What a credit memo for the invoice will print (RON-406), fresh from
+  /// `invoiceCredits.creditMemoSource`. Never cached.
+  const CreditMemoSourceProvider._({
+    required CreditMemoSourceFamily super.from,
+    required int super.argument,
+  }) : super(
+         retry: _noRetry,
+         name: r'creditMemoSourceProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$creditMemoSourceHash();
+
+  @override
+  String toString() {
+    return r'creditMemoSourceProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<CreditMemoSource> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<CreditMemoSource> create(Ref ref) {
+    final argument = this.argument as int;
+    return creditMemoSource(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CreditMemoSourceProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$creditMemoSourceHash() => r'2be7028cd9385b4a3ffacfe4a96d3e524ba0ae0f';
+
+/// What a credit memo for the invoice will print (RON-406), fresh from
+/// `invoiceCredits.creditMemoSource`. Never cached.
+
+final class CreditMemoSourceFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<CreditMemoSource>, int> {
+  const CreditMemoSourceFamily._()
+    : super(
+        retry: _noRetry,
+        name: r'creditMemoSourceProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// What a credit memo for the invoice will print (RON-406), fresh from
+  /// `invoiceCredits.creditMemoSource`. Never cached.
+
+  CreditMemoSourceProvider call(int invoiceId) =>
+      CreditMemoSourceProvider._(argument: invoiceId, from: this);
+
+  @override
+  String toString() => r'creditMemoSourceProvider';
+}
+
+/// The invoice an unposted memo corrects (RON-407): its line, for the draft
+/// page. Fresh from `salesInvoices.get`, never cached.
+
+@ProviderFor(creditMemoInvoice)
+const creditMemoInvoiceProvider = CreditMemoInvoiceFamily._();
+
+/// The invoice an unposted memo corrects (RON-407): its line, for the draft
+/// page. Fresh from `salesInvoices.get`, never cached.
+
+final class CreditMemoInvoiceProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<InvoiceDetail>,
+          InvoiceDetail,
+          FutureOr<InvoiceDetail>
+        >
+    with $FutureModifier<InvoiceDetail>, $FutureProvider<InvoiceDetail> {
+  /// The invoice an unposted memo corrects (RON-407): its line, for the draft
+  /// page. Fresh from `salesInvoices.get`, never cached.
+  const CreditMemoInvoiceProvider._({
+    required CreditMemoInvoiceFamily super.from,
+    required int super.argument,
+  }) : super(
+         retry: _noRetry,
+         name: r'creditMemoInvoiceProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$creditMemoInvoiceHash();
+
+  @override
+  String toString() {
+    return r'creditMemoInvoiceProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<InvoiceDetail> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<InvoiceDetail> create(Ref ref) {
+    final argument = this.argument as int;
+    return creditMemoInvoice(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CreditMemoInvoiceProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$creditMemoInvoiceHash() => r'9bc23ca9493aee03e9e614be053986173d476c1d';
+
+/// The invoice an unposted memo corrects (RON-407): its line, for the draft
+/// page. Fresh from `salesInvoices.get`, never cached.
+
+final class CreditMemoInvoiceFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<InvoiceDetail>, int> {
+  const CreditMemoInvoiceFamily._()
+    : super(
+        retry: _noRetry,
+        name: r'creditMemoInvoiceProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The invoice an unposted memo corrects (RON-407): its line, for the draft
+  /// page. Fresh from `salesInvoices.get`, never cached.
+
+  CreditMemoInvoiceProvider call(int invoiceId) =>
+      CreditMemoInvoiceProvider._(argument: invoiceId, from: this);
+
+  @override
+  String toString() => r'creditMemoInvoiceProvider';
+}
+
 /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
 /// cached and never rendered on the device: the bytes are the server's.
+///
+/// The server audits each read, so it is read once per opening (RON-407):
+/// access that was only checked again reads nothing; access taken away
+/// drops the bytes.
 
 @ProviderFor(creditMemoPdf)
 const creditMemoPdfProvider = CreditMemoPdfFamily._();
 
 /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
 /// cached and never rendered on the device: the bytes are the server's.
+///
+/// The server audits each read, so it is read once per opening (RON-407):
+/// access that was only checked again reads nothing; access taken away
+/// drops the bytes.
 
 final class CreditMemoPdfProvider
     extends
@@ -331,6 +517,10 @@ final class CreditMemoPdfProvider
     with $FutureModifier<CreditMemoPdf>, $FutureProvider<CreditMemoPdf> {
   /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
   /// cached and never rendered on the device: the bytes are the server's.
+  ///
+  /// The server audits each read, so it is read once per opening (RON-407):
+  /// access that was only checked again reads nothing; access taken away
+  /// drops the bytes.
   const CreditMemoPdfProvider._({
     required CreditMemoPdfFamily super.from,
     required int super.argument,
@@ -375,10 +565,14 @@ final class CreditMemoPdfProvider
   }
 }
 
-String _$creditMemoPdfHash() => r'd5798af5c5e87eb6fbb205522c83b07d39541743';
+String _$creditMemoPdfHash() => r'3aaf9c48e84ff62426202eba2039362514fb9d8b';
 
 /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
 /// cached and never rendered on the device: the bytes are the server's.
+///
+/// The server audits each read, so it is read once per opening (RON-407):
+/// access that was only checked again reads nothing; access taken away
+/// drops the bytes.
 
 final class CreditMemoPdfFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<CreditMemoPdf>, int> {
@@ -393,6 +587,10 @@ final class CreditMemoPdfFamily extends $Family
 
   /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
   /// cached and never rendered on the device: the bytes are the server's.
+  ///
+  /// The server audits each read, so it is read once per opening (RON-407):
+  /// access that was only checked again reads nothing; access taken away
+  /// drops the bytes.
 
   CreditMemoPdfProvider call(int memoId) =>
       CreditMemoPdfProvider._(argument: memoId, from: this);

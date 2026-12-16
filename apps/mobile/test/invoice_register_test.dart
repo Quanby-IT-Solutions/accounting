@@ -105,14 +105,14 @@ void main() {
     );
 
     test(
-      'a draft without a number shows its receipt number, never a guess',
+      'a draft without a number says so, never a guess', // RON-418
       () {
         final row = parseRegisterRow({
           ..._invoice(8, source: 'draft', status: 'draft'),
           'invoiceNo': null,
           'primaryDocumentNo': 'DRAFT-8',
         });
-        expect(row.number, 'DRAFT-8');
+        expect(row.number, 'No number yet');
       },
     );
 
@@ -165,7 +165,7 @@ void main() {
       () {
         final actions = registerRowActions(row('electronic'), _access());
         expect(actions.map((a) => a.$1.label), [
-          'Request credit memo',
+          'New credit memo', // RON-415
           'Share buyer link',
           'Email to buyer',
         ]);
@@ -207,14 +207,14 @@ void main() {
             row('electronic'),
             _access(extra: const {}),
           ).map((a) => a.$1.label),
-          ['Request credit memo', 'Share buyer link', 'Email to buyer'],
+          ['New credit memo', 'Share buyer link', 'Email to buyer'], // RON-415
         );
         expect(
           registerRowActions(
             row('electronic'),
             _access(register: false),
           ).map((a) => a.$1.label),
-          isNot(contains('Request credit memo')),
+          isNot(contains('New credit memo')), // RON-415
         );
         final readOnly = registerRowActions(
           row('electronic'),
@@ -462,7 +462,7 @@ void main() {
       expect(find.byTooltip('Actions for invoice 000001'), findsOneWidget);
       await tester.tap(find.byTooltip('Actions for invoice 000001'));
       await tester.pumpAndSettle();
-      expect(find.text('Request credit memo'), findsOneWidget);
+      expect(find.text('New credit memo'), findsOneWidget); // RON-415
       expect(find.text('Share buyer link'), findsOneWidget);
       expect(find.text('Email to buyer'), findsOneWidget);
     });
@@ -485,7 +485,11 @@ void main() {
       server.openStatus = 200;
       await pump(tester, location: '/invoices/5');
       expect(find.text('Invoice 000005'), findsOneWidget);
-      expect(find.text('Saved PDF versions'), findsOneWidget);
+      // RON-420
+      expect(
+        find.text('No saved invoice PDF is available for this record.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('AC5: without invoice.register.view the server is still asked; '

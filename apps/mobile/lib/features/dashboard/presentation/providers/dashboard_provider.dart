@@ -14,13 +14,14 @@ part 'dashboard_provider.g.dart';
 Duration? _noRetry(int retryCount, Object error) => null;
 
 /// The dashboard filters for the current workspace. A new workspace (a switch,
-/// or a resume that rebinds it) starts again from this month in Manila.
+/// or a resume that rebinds it) starts again from the last 12 months
+/// in Manila (RON-412).
 @riverpod
 class DashboardFilters extends _$DashboardFilters {
   @override
   ReportFilters build() {
     ref.watch(currentWorkspaceProvider);
-    return ReportFilters.monthToDate(ref.read(dashboardClockProvider)());
+    return ReportFilters.lastTwelveMonths(ref.read(dashboardClockProvider)());
   }
 
   /// Applies a period. An invalid one (end before start, or more than 366
@@ -47,7 +48,7 @@ class DashboardFilters extends _$DashboardFilters {
       state = state.copyWith(ownBillingOnly: value);
 }
 
-/// The clock "this month" is taken from (tests move it).
+/// The clock "today" is taken from (tests move it).
 @riverpod
 DateTime Function() dashboardClock(Ref ref) => DateTime.now;
 
@@ -86,7 +87,7 @@ Future<void> dashboardDeniedProbe(Ref ref) async {
     await ref
         .read(dashboardRepositoryProvider)
         .overview(
-          ReportFilters.monthToDate(ref.read(dashboardClockProvider)()),
+          ReportFilters.lastTwelveMonths(ref.read(dashboardClockProvider)()),
         );
   } catch (_) {
     // Refused (403, audited by the server) or failed: denied either way.

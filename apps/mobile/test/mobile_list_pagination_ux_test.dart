@@ -13,7 +13,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
-import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/widgets/credit_invoice_picker.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -383,7 +383,9 @@ void main() {
     });
   });
 
-  group('Credit Memos (server mode)', () {
+  // RON-415: the issued invoices moved from the tab to the new credit
+  // memo's invoice picker.
+  group('Credit memo invoice picker (server mode)', () {
     late _Server server;
     setUp(() => server = _Server());
 
@@ -410,9 +412,19 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: c,
-          child: const MaterialApp(home: Scaffold(body: CreditMemosScreen())),
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => pickCreditInvoice(context),
+                  child: const Text('Pick'),
+                ),
+              ),
+            ),
+          ),
         ),
       );
+      await tester.tap(find.text('Pick'));
       await tester.pumpAndSettle();
     }
 
@@ -428,13 +440,11 @@ void main() {
       await pump(tester);
       expect(server.invoiceOffsets, [0, 25, 50]);
       expect(find.text('Invoice INV-7'), findsOneWidget);
-      expect(find.text('Showing 1 invoice'), findsOneWidget);
       expect(find.text('Show more invoices'), findsOneWidget);
       await tester.tap(find.text('Show more invoices'));
       await tester.pumpAndSettle();
       expect(server.invoiceOffsets, [0, 25, 50, 75]);
       expect(find.text('Invoice INV-8'), findsOneWidget);
-      expect(find.text('Showing all 2 invoices'), findsOneWidget);
       expect(find.text('All 2 shown'), findsOneWidget);
     });
 
@@ -449,7 +459,7 @@ void main() {
       // The first page plus 3 automatic ones, then it waits for the user.
       expect(server.invoiceOffsets, [0, 25, 50, 75]);
       expect(find.text('Show more invoices'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Search invoices'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Find an invoice'), findsOneWidget);
     });
   });
 
@@ -564,8 +574,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       final last = server.registerRequests.last.queryParameters;
       expect(last['search'], 'ACME');
-      expect(last['status'], 'posted');
-      expect(find.text('Status: Posted'), findsOneWidget);
+      // RON-418: Posted covers every issued status and has its quick chip.
+      expect(last['status'], isNull);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Posted'))
+            .selected,
+        isTrue,
+      );
       expect(offset(tester), 0);
     });
 

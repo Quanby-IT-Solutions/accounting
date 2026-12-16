@@ -414,7 +414,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
               DropdownMenuItem(value: adminRole, child: Text('Admin')),
               DropdownMenuItem(
                 value: accountantRole,
-                child: Text('Accountant'),
+                child: Text('Accountant (Cashier)'),
               ),
             ],
             onChanged: canEdit && !self

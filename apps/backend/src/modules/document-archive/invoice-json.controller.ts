@@ -279,7 +279,7 @@ export class InvoiceJsonController {
 				vatRegistrationType: receipt.sellerVatRegistrationType,
 			},
 			buyer: {
-				registeredName: receipt.customerName,
+				registeredName: receipt.customerName || "Walk-in Customer",
 				tin: receipt.customerTin,
 				address: receipt.customerAddress,
 			},

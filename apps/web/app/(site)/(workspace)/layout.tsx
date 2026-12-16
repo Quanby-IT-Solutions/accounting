@@ -16,6 +16,7 @@ import {
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { ConnectionStatus } from "@/core/components/header/connection-status"
+import { ThemeToggle } from "@/core/components/header/theme-toggle"
 import { WorkspaceBreadcrumbs } from "@/core/components/header/workspace-breadcrumbs"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
 import { Separator } from "@/core/components/ui/separator"
@@ -153,6 +154,9 @@ export default async function RootLayout({
 								<SidebarTrigger className={styles.sidebarTrigger} />
 								<WorkspaceBreadcrumbs />
 							</div>
+							<div className={styles.actions}>
+								<ThemeToggle />
+							</div>
 						</div>
 					</header>
 					<div id="workspace-content" tabIndex={-1} className={styles.content}>
@@ -272,7 +276,7 @@ export default async function RootLayout({
 							Skip to content
 						</a>
 						<AppSidebar
-							workspaceSwitcher={canSelectClients ? <ClientWorkspaceSwitcher /> : null}
+							workspaceSwitcher={<BranchWorkspaceSwitcher placement="sidebar" />}
 							session={session}
 							allowedRoutes={userRouteAccess.allowedRoutes}
 						/>
@@ -301,10 +305,8 @@ export default async function RootLayout({
 											}
 											allowedRoutes={userRouteAccess.allowedRoutes}
 										/>
-										<div data-tour="branch" className="min-w-0">
-											<BranchWorkspaceSwitcher />
-										</div>
 										<ConnectionStatus />
+										<ThemeToggle />
 									</div>
 								</div>
 							</header>

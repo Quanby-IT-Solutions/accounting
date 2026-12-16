@@ -273,10 +273,9 @@ void main() {
   testWidgets('adds a code through save-step with a key', (tester) async {
     await pump(tester);
     await tapText(tester, 'Add tax code');
-    await tester.enterText(field('Tax code'), 'ZR');
-    await tester.enterText(field('Tax name'), 'Zero rated');
-    await tester.enterText(field('Rate (%)'), '0');
-    await tester.enterText(field('Effective from'), '2026-02-01');
+    // RON-409: the treatment fills in the name and the rate.
+    await tester.enterText(field('Tax Code'), 'ZR');
+    await tester.enterText(field('Effective From'), '2026-02-01');
     await tester.tap(find.text('VATable'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Zero Rated').last);
@@ -295,7 +294,7 @@ void main() {
     expect(body['draft'], containsPair('status', 'Active'));
     expect(body['draft'], containsPair('isDefault', 'No'));
     expect(find.text('Tax code added'), findsOneWidget);
-    expect(find.text('ZR · Zero rated'), findsOneWidget);
+    expect(find.text('ZR · Zero Rated'), findsOneWidget); // RON-409
   });
 
   testWidgets('a Non-VAT refusal shows on Treatment and keeps the entries', (
@@ -319,7 +318,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('VATable'), findsOneWidget);
-    expect(find.text('Tax code'), findsWidgets);
+    expect(find.text('Tax Code'), findsWidgets); // RON-409
     expect(server.records[1]['taxType'], 'VAT Exempt');
   });
 
@@ -345,10 +344,12 @@ void main() {
   testWidgets('an edit keeps hidden mappings and the saved status', (
     tester,
   ) async {
+    // RON-409: only a code with its own name shows the name.
+    server.records[0] = _row('1', 'VAT12', 'House VAT', isDefault: 'Yes');
     await pump(tester);
-    await tester.tap(find.text('VAT12 · VAT 12%'));
+    await tester.tap(find.text('VAT12 · House VAT'));
     await tester.pumpAndSettle();
-    await tester.enterText(field('Tax name'), 'VAT twelve');
+    await tester.enterText(field('Tax Name'), 'VAT twelve');
     await tester.pump();
     await tapText(tester, 'Save tax code');
     final write = server.writes.single;
@@ -387,7 +388,7 @@ void main() {
     await tester.tap(find.text('VAT12 · VAT 12%'));
     await tester.pumpAndSettle();
     server.writeAnswer = (403, {'message': 'Forbidden'});
-    await tester.enterText(field('Tax name'), 'Edited');
+    await tester.enterText(field('Notes'), 'Edited'); // RON-409
     await tester.pump();
     await tapText(tester, 'Save tax code');
     expect(
@@ -406,7 +407,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Save tax code'), findsNothing);
     expect(find.text('Archive tax code'), findsNothing);
-    final code = tester.widget<TextFormField>(field('Tax code'));
+    final code = tester.widget<TextFormField>(field('Tax Code')); // RON-409
     expect(code.enabled, isFalse);
     expect(server.writes, isEmpty);
   });

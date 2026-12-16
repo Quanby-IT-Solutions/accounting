@@ -42,7 +42,8 @@ export function incompleteDraftFields(invoice: SalesInvoice & { pendingSync?: bo
 	const fields: string[] = []
 	if (!invoice.companyId.trim()) fields.push("Seller")
 	if (!invoice.branchId) fields.push("Issuing branch")
-	if (!invoice.customerId) fields.push("Customer")
+	// Only a charge sale needs a customer.
+	if (!invoice.customerId && invoice.salesType !== "cash") fields.push("Customer")
 	if (!isInvoiceDate(invoice.transactionDate)) fields.push("Invoice date")
 
 	const lines = invoice.lineItems

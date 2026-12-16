@@ -1,7 +1,7 @@
 # Buyer link (DLV-1)
 
 For an issued electronic invoice, a user with `invoice.delivery.send` creates
-an expiring buyer link (7 days) and copies or shares it (guide M13, F7). Link
+a buyer link that does not expire (owner, 2026-12-17) and copies or shares it (guide M13, F7). Link
 creation and email (DLV-2) are separate operations. The app never promises
 permanent access.
 
@@ -36,8 +36,7 @@ plus a valid expiry; anything else is a failure.
   - 403: denied.
   - 400, 404 or 409: "This invoice can't be shared with a buyer."
   - Writes paused (WSP-4): checking.
-  - No answer: "No link was confirmed… Each try makes a new link that expires
-    in 7 days".
+  - No answer: "No link was confirmed… Each try makes a new link".
   - Anything else: failed.
 
 ## The sheet
@@ -45,9 +44,9 @@ plus a valid expiry; anything else is a failure.
 `BuyerLinkSheet` shows:
 
 - the link (selectable);
-- "Expires <Manila time>, Philippine time";
-- the note that anyone with the link can view the invoice until it expires,
-  and that it gives no permanent access;
+- "This link does not expire." (a link made before 2026-12-17 shows "Expires
+  <Manila time>, Philippine time");
+- the note that anyone with the link can view the invoice;
 - **Copy link** (clipboard);
 - **Share link** (OS share sheet, `share_plus`, the link as text, subject
   "Invoice <number>").
@@ -96,18 +95,26 @@ Owner request, 2026-12-13: the app showed no QR for an invoice.
   link: in memory only, never written as text, cached or logged. With no
   `buyerQrUrl`, or one that is not a buyer link, the sheet is the link
   alone.
-- **Invoice QR (staff).** An issued invoice shows the row "Invoice QR
-  code". It opens the code for
+- **Invoice QR (RON-413).** An issued invoice shows the row "Invoice QR
+  code", as the web's side panel (`InvoiceCardQr`). Opening it on an invoice
+  that can be shared (`canShareWithBuyer`) asks
+  `GET /einvoice/printed-qr/{id}` (`einvoiceFunctional.printedInvoiceQr`,
+  `no-store`) for the public address printed on the invoice and draws it with
+  "Opens without sign-in". When the server answers `url: null`, or the
+  invoice can't be shared (voided, for example), it draws the staff code,
   `https://<APP_LINK_HOSTS first host>/accounting/sales-invoice/scan/<id>`,
-  the lookup link printed on the invoice. Scanning it asks for sign-in and
-  the server decides (DLV-3); the link grants nothing. The row is hidden
-  when `APP_LINK_HOSTS` is not set, because the app can't know the web
-  address then, and on a draft.
+  with "Needs sign-in": the link grants nothing and the server decides
+  (DLV-3). A failed load says so and offers "Try again"; a 403 shows denied.
+  The row is hidden on a draft, and when there is neither a public code to
+  ask for nor an `APP_LINK_HOSTS` host. The public address is a secret like
+  the buyer link: it lives only in the open sheet, and is never written as
+  text, cached, logged or put in an error (P14).
 - **Drawing.** `QrCodeView` (`shared/widgets/display/qr_code_view.dart`),
   with the `qr` package (pure Dart, already locked through `pdf`): black
   on white with a four-module quiet zone in both themes
   (`BrandColors.qrInk`).
-- **Tests:** `test/invoice_qr_test.dart`. **Device:** both codes seen on
+- **Tests:** `test/invoice_qr_test.dart`, `test/ron_413_public_qr_test.dart`.
+  **Device (QR-1, before RON-413):** both codes seen on
   `emulator-5554` against the sandbox (run with
   `--dart-define=APP_LINK_HOSTS=demo.invoices.test`); not scanned with a
   second phone.
@@ -128,7 +135,7 @@ one when there is none:
    (`einvoiceFunctional.getBuyerShare`, `no-store`). The first answer with a
    QR link and an expiry still in the future is shown, with its own expiry.
    `null` moves to the next share.
-3. With none, `POST /einvoice/buyer-link` as before (one new link, 7 days).
+3. With none, `POST /einvoice/buyer-link` as before (one new link).
 
 The revealed link follows every DLV-1 rule: held only in memory, never
 cached, logged or put in an error (P14). A failure of the history or the

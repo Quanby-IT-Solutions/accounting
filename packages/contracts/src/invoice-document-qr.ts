@@ -1,6 +1,12 @@
 import { qrcodegen } from "./vendor/qrcodegen.js"
 
-/** A document QR opens the existing authenticated invoice lookup, never a bearer link. */
+const PRINTED_PUBLIC_PATH =
+	/^(?:\/[A-Za-z0-9._~-]+)*\/buyer-invoice\/p1_([1-9]\d{0,9})_[A-Za-z0-9_-]{22}$/
+
+/**
+ * A document QR opens the public copy signed for that printed invoice, or the authenticated
+ * invoice lookup. Expiring buyer sharing links are never printed.
+ */
 export function normalizedInvoiceQrUrl(value: unknown): string | null {
 	if (typeof value !== "string" || value.length > 1024) return null
 	const text = value.trim()
@@ -15,9 +21,9 @@ export function normalizedInvoiceQrUrl(value: unknown): string | null {
 		const url = new URL(text)
 		if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
 			return null
-		const match = /^(?:\/[A-Za-z0-9._~-]+)*\/accounting\/sales-invoice\/scan\/([1-9]\d*)$/.exec(
-			url.pathname
-		)
+		const match =
+			/^(?:\/[A-Za-z0-9._~-]+)*\/accounting\/sales-invoice\/scan\/([1-9]\d*)$/.exec(url.pathname) ??
+			PRINTED_PUBLIC_PATH.exec(url.pathname)
 		if (
 			!match ||
 			!Number.isSafeInteger(Number(match[1])) ||
@@ -36,6 +42,9 @@ export function invoiceDocumentQrSvg(value: unknown): string {
 	const url = normalizedInvoiceQrUrl(value)
 	if (!url) return ""
 	const qr = qrcodegen.QrCode.encodeText(url, qrcodegen.QrCode.Ecc.MEDIUM)
+	const label = url.includes("/buyer-invoice/")
+		? "Invoice QR code"
+		: "Invoice lookup QR code; sign-in required"
 	const quiet = 4
 	const size = qr.size + quiet * 2
 	const paths: string[] = []
@@ -51,7 +60,7 @@ export function invoiceDocumentQrSvg(value: unknown): string {
 			paths.push(`M${start + quiet},${y + quiet}h${length}v1h-${length}z`)
 		}
 	}
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 ${size} ${size}" role="img" aria-label="Invoice lookup QR code; sign-in required" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${paths.join("")}" fill="#000"/></svg>`
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 ${size} ${size}" role="img" aria-label="${label}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${paths.join("")}" fill="#000"/></svg>`
 }
 
 export function invoiceDocumentQrMarkup(value: unknown): string {

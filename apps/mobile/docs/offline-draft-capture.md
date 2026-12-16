@@ -7,14 +7,16 @@ number. Sync is OFF-3; the draft is reviewed and posted online (F3).
 
 ## Where
 
-- **More → Offline Queue** (`OfflineQueueScreen`) shows this workspace's
-  offline drafts, newest first. Each reads **"Draft – not issued"**, with its
+- **Invoices → "Waiting to sync"** (`WaitingToSyncGroup`, RON-417) shows this
+  workspace's offline drafts that are not synced, newest first. Each reads **"Draft – not issued"**, with its
   OFF reference, its capture time (device time, shown in Philippine time) and
   its line count.
-- **"New offline draft"** (`/more/offline-queue/new`, `OfflineDraftScreen`)
-  captures one.
-- Both actions also sit on the Offline Queue page: "Prepare for offline"
-  (OFF-1) and "Sync now" (OFF-3).
+- **"New invoice"** with no connection opens `OfflineDraftScreen`, which
+  captures one. `/more/offline-queue/new` still opens it too.
+- "Sync now" (OFF-3) is in the group; "Prepare for offline" (OFF-1) is in the
+  Invoices tab's menu.
+- A user without the invoice grant sees their drafts on the Offline Queue page
+  (`OfflineQueueScreen`), from Setup.
 
 ## When capture is allowed (AC5)
 
@@ -37,7 +39,7 @@ both (below).
 
 - **Customer:** the server needs one on a system-issued draft. The prepared
   snapshot carries none, so the customers are saved while online:
-  - Opening the Offline Queue with a live lease runs
+  - Preparing the phone, by itself or by hand, runs
     `offlineCustomersRefreshProvider`.
   - It saves the pickable customers (the protected walk-in first, then
     active ones; INV-4's rule) as the WSP-2 cache resource

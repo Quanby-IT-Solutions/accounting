@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -55,13 +57,15 @@ import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
 import 'package:mobile/features/admin/presentation/release_log_screen.dart';
 import 'package:mobile/features/admin/presentation/system_admin_routes.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/under_invoices.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
-import 'package:mobile/features/credits/presentation/screens/credit_memo_register_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_document_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_template_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
@@ -669,9 +673,9 @@ GoRouter appRouter(Ref ref) {
             path: AppRoutes.home,
             builder: (context, state) => const ShellHome(),
           ),
-          // More and its sub-screens (U1): each sub-screen is a child of
-          // /more, so going to one builds the stack More > sub-screen and
-          // Android Back pops to More instead of leaving the app.
+          // Setup and its sub-screens (U1): each sub-screen is a child of
+          // /more, so going to one builds the stack Setup > sub-screen and
+          // Android Back pops to Setup instead of leaving the app.
           GoRoute(
             path: '/more',
             // UIUX-P4 (P6): a tab replaces a tab with a fade through.
@@ -684,11 +688,19 @@ GoRouter appRouter(Ref ref) {
                 builder: (context, state) => const AboutScreen(),
               ),
               for (final destination in shellDestinations)
-                if (destination.path.startsWith('/more/'))
+                // RON-416: the Audit Trail is a tab; it keeps its /more path.
+                if (destination.path.startsWith('/more/') &&
+                    destination.group != DestinationGroup.tab)
                   GoRoute(
                     path: destination.path.substring('/more/'.length),
                     builder: _listPaneWords.containsKey(destination.path)
                         ? null
+                        : destination.group == DestinationGroup.offline
+                        ? (context, state) => UnderInvoices(
+                            isQueue: destination.id == 'offline-queue',
+                            pushed: state.pageKey.value != destination.path,
+                            child: destinationScreen(destination),
+                          )
                         : (context, state) => destinationScreen(destination),
                     // RON-379: the open record shows beside its list.
                     pageBuilder: _listPaneWords.containsKey(destination.path)
@@ -702,8 +714,16 @@ GoRouter appRouter(Ref ref) {
                       if (destination.path == '/more/offline-queue')
                         GoRoute(
                           path: 'prepare',
-                          builder: (context, state) =>
-                              const OfflinePreparationScreen(),
+                          builder: (context, state) => OfflinePreparationScreen(
+                            onPrepared: () {
+                              ref.invalidate(offlineCustomersRefreshProvider);
+                              unawaited(
+                                ref.read(
+                                  offlineCustomersRefreshProvider.future,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       // Saved records to browse offline (RON-335).
                       if (destination.path == '/more/offline-queue')
@@ -802,15 +822,6 @@ GoRouter appRouter(Ref ref) {
                                 : OfflineNoticeScreen(noticeId: id);
                           },
                         ),
-                      // One accounting audit entry (RON-364).
-                      if (destination.path == accountingAuditPath)
-                        GoRoute(
-                          path: ':entry',
-                          builder: (context, state) =>
-                              AccountingAuditEntryScreen(
-                                entryId: state.pathParameters['entry']!,
-                              ),
-                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -823,7 +834,8 @@ GoRouter appRouter(Ref ref) {
             ],
           ),
           for (final destination in shellDestinations)
-            if (!destination.path.startsWith('/more/'))
+            if (!destination.path.startsWith('/more/') ||
+                destination.group == DestinationGroup.tab)
               GoRoute(
                 path: destination.path,
                 pageBuilder: (context, state) =>
@@ -842,6 +854,14 @@ GoRouter appRouter(Ref ref) {
                     ...creditMemoRegisterRoutes,
                     ...creditMemoChildRoutes,
                   ],
+                  // One audit entry (RON-364).
+                  if (destination.path == accountingAuditPath)
+                    GoRoute(
+                      path: ':entry',
+                      builder: (context, state) => AccountingAuditEntryScreen(
+                        entryId: state.pathParameters['entry']!,
+                      ),
+                    ),
                 ],
               ),
         ],
@@ -1037,7 +1057,7 @@ final invoiceChildRoutes = <RouteBase>[
   // Registered before :id so "new" is never read as an invoice ID.
   GoRoute(
     path: 'new',
-    builder: (context, state) => const InvoiceEditorScreen(steps: true),
+    builder: (context, state) => const InvoiceEditorScreen(),
   ),
   // The editor's historical mode (INV-14). Gated by the screen; also
   // registered before :id.
@@ -1127,12 +1147,26 @@ final invoiceChildRoutes = <RouteBase>[
   ),
 ];
 
-/// The workspace's credit memo register, with search (CRD-8): a child of
-/// /credit-memos beside the per-invoice screens.
+/// Screens opened from the credit memo register, which is the tab itself
+/// (RON-415).
 final creditMemoRegisterRoutes = <RouteBase>[
+  // The register's old address (CRD-8).
+  GoRoute(path: 'register', redirect: (_, _) => '/credit-memos'),
+  // RON-406: a new credit memo, its invoice picked on the form.
+  GoRoute(path: 'new', builder: (_, _) => const CreditRequestScreen()),
+  // RON-407: a memo of the register as its document.
   GoRoute(
-    path: 'register',
-    builder: (context, state) => const CreditMemoRegisterScreen(),
+    path: 'memos/:memoId',
+    pageBuilder: (context, state) {
+      final id = int.tryParse(state.pathParameters['memoId'] ?? '');
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : CreditMemoDocumentScreen(key: ValueKey(id), memoId: id),
+      );
+    },
   ),
   // RON-379: a memo opened from the list of every memo is a child of that
   // list, so it shows beside it and Back returns to it. Registered before
@@ -1227,10 +1261,7 @@ final creditMemoChildRoutes = <RouteBase>[
 /// the words of their empty right pane (RON-382, RON-379).
 const _listPaneWords = {
   '/invoices': ('No invoice open', 'Choose an invoice to see it here.'),
-  '/credit-memos': (
-    'Nothing open',
-    'Choose an invoice or a credit memo to see it here.',
-  ),
+  '/credit-memos': ('Nothing open', 'Choose a credit memo to see it here.'),
   '/more/customers': ('No customer open', 'Choose a customer to see it here.'),
   '/more/products-services': ('No item open', 'Choose an item to see it here.'),
 };

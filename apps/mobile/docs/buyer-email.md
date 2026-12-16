@@ -4,7 +4,7 @@ A user with `invoice.delivery.send` emails an issued invoice to the buyer,
 and sees what happened to each attempt (guide M13).
 
 - The email goes through the company's existing SMTP: the invoice PDF, plus
-  a buyer link that expires in 7 days.
+  a buyer link that does not expire.
 - SMTP accepted only means the mail server took the email. It is not proof
   it reached the buyer's inbox, and nothing in the app says "delivered".
 

@@ -249,10 +249,25 @@ void main() {
 
   group('Company Profile calendar pickers', () {
     for (final (label, typed, day, picked) in const [
-      ('TIN issuance date', '2020-01-15', '20', '2020-01-20'),
-      ('Business registration date', '2019-05-01', '9', '2019-05-09'),
-      ('Permit date issued', '2026-03-10', '25', '2026-03-25'),
-      ('Permit valid until', '2027-12-01', '31', '2027-12-31'),
+      ('TIN Issuance Date', '2020-01-15', '20', '2020-01-20'), // RON-399
+      (
+        'Business Registration Date (COR)',
+        '2019-05-01',
+        '9',
+        '2019-05-09',
+      ), // RON-399
+      (
+        'E-invoice permit date issued (optional)',
+        '2026-03-10',
+        '25',
+        '2026-03-25',
+      ), // RON-399
+      (
+        'E-invoice permit valid until (optional)',
+        '2027-12-01',
+        '31',
+        '2027-12-31',
+      ), // RON-399
     ]) {
       testWidgets('$label: a picked day fills the field as YYYY-MM-DD', (
         tester,
@@ -266,20 +281,31 @@ void main() {
 
     testWidgets('the calendar opens on the typed date', (tester) async {
       await pump(tester);
-      await edit(tester, 'Permit date issued', '2026-03-10');
-      await tester.tap(calendarOf('Permit date issued'));
+      await edit(
+        tester,
+        'E-invoice permit date issued (optional)',
+        '2026-03-10',
+      ); // RON-399
+      await tester.tap(
+        calendarOf('E-invoice permit date issued (optional)'),
+      ); // RON-399
       await tester.pumpAndSettle();
       expect(find.text('March 2026'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(textIn(tester, 'Permit date issued'), '2026-03-10');
+      expect(
+        textIn(tester, 'E-invoice permit date issued (optional)'),
+        '2026-03-10',
+      ); // RON-399
     });
 
     testWidgets('closing the calendar changes nothing and stays clean', (
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(calendarOf('Permit date issued'));
+      await tester.tap(
+        calendarOf('E-invoice permit date issued (optional)'),
+      ); // RON-399
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -290,31 +316,67 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await pickDay(tester, 'TIN issuance date', '20');
+      await pickDay(tester, 'TIN Issuance Date', '20'); // RON-399
       expect(await askedToDiscard(tester), isTrue);
     });
 
     testWidgets('a pick clears the stale permit date error', (tester) async {
       await pump(tester);
-      await edit(tester, 'E-invoice permit number', 'EP-1');
-      await edit(tester, 'Permit date issued', '2026-05-01');
-      await edit(tester, 'Permit valid until', '2026-01-01');
+      await edit(
+        tester,
+        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
+        'EP-1',
+      ); // RON-399
+      await edit(
+        tester,
+        'E-invoice permit date issued (optional)',
+        '2026-05-01',
+      ); // RON-399
+      await edit(
+        tester,
+        'E-invoice permit valid until (optional)',
+        '2026-01-01',
+      ); // RON-399
       await tapSave(tester);
-      expect(errorOf(tester, 'Permit valid until'), isNotNull);
+      expect(
+        errorOf(tester, 'E-invoice permit valid until (optional)'),
+        isNotNull,
+      ); // RON-399
 
-      await pickDay(tester, 'Permit valid until', '20');
-      expect(textIn(tester, 'Permit valid until'), '2026-01-20');
-      expect(errorOf(tester, 'Permit valid until'), isNull);
+      await pickDay(
+        tester,
+        'E-invoice permit valid until (optional)',
+        '20',
+      ); // RON-399
+      expect(
+        textIn(tester, 'E-invoice permit valid until (optional)'),
+        '2026-01-20',
+      ); // RON-399
+      expect(
+        errorOf(tester, 'E-invoice permit valid until (optional)'),
+        isNull,
+      ); // RON-399
     });
 
     testWidgets('the field is not typed into; a later pick replaces it', (
       tester,
     ) async {
       await pump(tester);
-      await edit(tester, 'Permit date issued', '2026-03-10');
+      await edit(
+        tester,
+        'E-invoice permit date issued (optional)',
+        '2026-03-10',
+      ); // RON-399
       expect(find.text('Mar 10, 2026'), findsOneWidget);
-      await pickDay(tester, 'Permit date issued', '11');
-      expect(textIn(tester, 'Permit date issued'), '2026-03-11');
+      await pickDay(
+        tester,
+        'E-invoice permit date issued (optional)',
+        '11',
+      ); // RON-399
+      expect(
+        textIn(tester, 'E-invoice permit date issued (optional)'),
+        '2026-03-11',
+      ); // RON-399
       expect(find.text('Mar 11, 2026'), findsOneWidget);
     });
 
@@ -322,11 +384,14 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      expect(textIn(tester, 'TIN issuance date'), '2020-01-15');
-      await tester.tap(find.byTooltip('Clear TIN issuance date'));
+      expect(textIn(tester, 'TIN Issuance Date'), '2020-01-15'); // RON-399
+      await tester.tap(find.byTooltip('Clear TIN Issuance Date')); // RON-399
       await tester.pumpAndSettle();
-      expect(textIn(tester, 'TIN issuance date'), isEmpty);
-      expect(find.byTooltip('Clear TIN issuance date'), findsNothing);
+      expect(textIn(tester, 'TIN Issuance Date'), isEmpty); // RON-399
+      expect(
+        find.byTooltip('Clear TIN Issuance Date'),
+        findsNothing,
+      ); // RON-399
       expect(await askedToDiscard(tester), isTrue);
     });
 
@@ -335,10 +400,10 @@ void main() {
     ) async {
       await pump(tester, facts: _facts(readOnly: true));
       for (final label in const [
-        'TIN issuance date',
-        'Business registration date',
-        'Permit date issued',
-        'Permit valid until',
+        'TIN Issuance Date', // RON-399
+        'Business Registration Date (COR)', // RON-399
+        'E-invoice permit date issued (optional)', // RON-399
+        'E-invoice permit valid until (optional)', // RON-399
       ]) {
         final button = calendarButton(tester, label);
         expect(button.onPressed, isNull, reason: label);
@@ -350,10 +415,10 @@ void main() {
     ) async {
       await pump(tester);
       for (final label in const [
-        'TIN issuance date',
-        'Business registration date',
-        'Permit date issued',
-        'Permit valid until',
+        'TIN Issuance Date', // RON-399
+        'Business Registration Date (COR)', // RON-399
+        'E-invoice permit date issued (optional)', // RON-399
+        'E-invoice permit valid until (optional)', // RON-399
       ]) {
         final button = calendarButton(tester, label);
         expect(button.onPressed, isNotNull, reason: label);
@@ -436,8 +501,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    const from = 'Effective from';
-    const to = 'Effective to (optional)';
+    const from = 'Effective From'; // RON-409
+    const to = 'Effective To (expiry)'; // RON-409
 
     testWidgets('a pick replaces a bad date and clears its error', (
       tester,

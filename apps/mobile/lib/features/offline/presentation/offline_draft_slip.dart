@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
@@ -148,7 +149,7 @@ OfflineDraftSlip offlineSlipOf(
   final buyer = typed is Map && '${typed['name'] ?? ''}'.trim().isNotEmpty
       ? '${typed['name']}'.trim()
       : customerName ??
-            (customerId == null ? 'Not chosen' : 'Customer #$customerId');
+            (customerId == null ? noBuyerName : 'Customer #$customerId');
   final lines = <SlipLine>[];
   BigInt? total = BigInt.zero;
   for (final line in payload['lineItems'] as List? ?? const []) {

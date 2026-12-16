@@ -10,7 +10,7 @@ import {
 	ServiceUnavailableException,
 } from "@nestjs/common"
 import { createHash, createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto"
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { classifyAuthSecret } from "@repo/auth/secret-schema"
@@ -20,6 +20,7 @@ import {
 	applyGroupDiscountToTotals,
 	BUYER_LINK_TTL_MS,
 	buyerAccessExpired,
+	buyerAccessPermanent,
 	buyerEmailError,
 	claimReservedOfficialNumber,
 	fiveDigitBranchCode,
@@ -93,6 +94,7 @@ import {
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
+	salesReturns,
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
@@ -110,6 +112,7 @@ import {
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
+import { RealtimeBusService } from "@/common/realtime/realtime-bus.service"
 import {
 	canWriteCompanyAccounting,
 	isPlatformAdministrator,
@@ -127,6 +130,21 @@ import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-c
 import { canClassifyEspOwnBilling } from "@/modules/bir-eis/eis-reporting-scope"
 import type { InvoicePostingCostLine } from "@/modules/document-archive/archive-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
+import {
+	printedInvoiceQrExpiry,
+	printedInvoiceQrUrl,
+	printedInvoiceTokenId,
+	verifyPrintedInvoiceToken,
+} from "@/modules/document-archive/invoice-printed-qr"
+import {
+	approvedSeriesRange,
+	invoiceSeriesCode,
+	loadBranchSeries,
+	printedSeriesPrefix,
+	selectIssuingSeries,
+	storedSeriesFacts,
+	type SeriesFacts,
+} from "@/modules/document-archive/issuing-series"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import {
 	assertNoPrintedSeriesCollision,
@@ -147,7 +165,14 @@ import {
 import { EmailService } from "@/modules/v1/users/email.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
+import {
+	draftHoldsNoNumber,
+	draftReceiptNo,
+	recordedInvoiceNo,
+	UNNUMBERED_DRAFT_LABEL,
+} from "@/utils/draft-invoice-number"
 
+import { takeHeldDraftNumber } from "./draft-number-reuse"
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
 import { invoiceBuyerName, invoiceCashPaid } from "./invoice-detail-fields"
@@ -162,10 +187,12 @@ import {
 } from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 import {
+	groupSalesSummary,
 	InvoicePreviewRefused,
 	invoiceTotalsPreview,
 	lineRefusals,
 	previewInvoiceError,
+	type SalesSummary,
 } from "./invoice-totals-preview"
 import {
 	recordOfflineNumberChange,
@@ -254,6 +281,7 @@ type ComputedTotals = {
 	netAmount: string
 	statutoryDiscountAmount?: string
 	groupDiscountAllocation?: StoredGroupDiscountAllocation | null
+	salesSummary?: SalesSummary
 	lines: ComputedLine[]
 }
 
@@ -507,7 +535,7 @@ function internalReceiptNo(seriesCode: string, invoiceNo: string) {
 }
 
 function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
-	return invoiceNo?.trim() || receiptNo
+	return recordedInvoiceNo(invoiceNo, receiptNo) || UNNUMBERED_DRAFT_LABEL
 }
 
 function documentLabelForType(documentType: string) {
@@ -523,6 +551,29 @@ function normalizedInvoiceDocumentType(documentType: string | null | undefined) 
 	return "sales_invoice"
 }
 
+/** The series facts an invoice footer prints. A branch row has no id here: its permits have no dates. */
+type InvoiceFooterSeries = SeriesFacts & { printedPrefix?: string } & Partial<
+		Pick<
+			typeof documentSeries.$inferSelect,
+			| "id"
+			| "atpNo"
+			| "atpIssuedAt"
+			| "looseLeafPermitNo"
+			| "looseLeafPermitIssuedAt"
+			| "ptuNo"
+			| "dateIssued"
+		>
+	>
+
+function branchFooterSeries(row: Record<string, any>): InvoiceFooterSeries {
+	return {
+		...storedSeriesFacts(row),
+		printedPrefix: printedSeriesPrefix(row),
+		atpNo: row.atp_no,
+		ptuNo: row.ptu_no,
+	}
+}
+
 function formatNewInvoiceNumber(serial: number, digits: number) {
 	try {
 		return formatInvoiceNumber(serial, digits)
@@ -534,6 +585,9 @@ function formatNewInvoiceNumber(serial: number, digits: number) {
 /** INV-7: the refusal for a charge sale to a Cash Only customer. */
 export const CASH_ONLY_CHARGE_REFUSAL =
 	"This customer is Cash Only. Record a cash sale, or change the customer's credit status before charging."
+
+/** A cash sale may have no customer; a charge sale leaves a receivable, so it needs one. */
+export const CHARGE_CUSTOMER_REFUSAL = "Choose a customer for a charge sale."
 
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
@@ -917,7 +971,8 @@ export class SalesInvoiceOfficialReceiptService {
 		private readonly paymentsService: PaymentsService,
 		private readonly documentArchive: DocumentArchiveService,
 		@Optional() @Inject(BIR_EIS_CAPTURE) private readonly birEis?: EisInvoiceCapture,
-		@Optional() private readonly email?: EmailService
+		@Optional() private readonly email?: EmailService,
+		@Optional() private readonly realtime?: RealtimeBusService
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
@@ -945,8 +1000,11 @@ export class SalesInvoiceOfficialReceiptService {
 						.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 				: await query.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 
-		const invoices = await this.hydrateInvoices(rows)
+		const invoices = await this.hydrateInvoices(rows, { credits: true })
 		const search = normalizeSearch(input.search)
+		const names = search
+			? await this.customerNames(rows, scope.companyId)
+			: new Map<number, string>()
 		const filtered = search
 			? invoices.filter(invoice =>
 					[
@@ -955,6 +1013,7 @@ export class SalesInvoiceOfficialReceiptService {
 						invoice.invoiceNo ?? "",
 						invoice.status,
 						String(invoice.customerId ?? ""),
+						invoiceBuyerName(invoice, names) ?? "",
 					]
 						.join(" ")
 						.toLowerCase()
@@ -962,6 +1021,19 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 			: invoices
 		return this.withBuyerDeliveryModes(filtered, scope)
+	}
+
+	/** Customer names by ID, for the invoices in `rows`. */
+	private async customerNames(rows: { customerId: number | null }[], companyId: string) {
+		const ids = [
+			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
+		]
+		if (!ids.length) return new Map<number, string>()
+		const found = await this.db
+			.select({ id: customers.id, name: customers.name })
+			.from(customers)
+			.where(and(inArray(customers.id, ids), eq(customers.companyId, companyId)))
+		return new Map(found.map(row => [row.id, row.name] as const))
 	}
 
 	private async withBuyerDeliveryModes(
@@ -1046,22 +1118,8 @@ export class SalesInvoiceOfficialReceiptService {
 			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 			.limit(input.limit!)
 			.offset(input.offset ?? 0)
-		const invoices = await this.hydrateInvoices(rows)
-		const customerIds = [
-			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
-		]
-		const names = new Map(
-			customerIds.length
-				? (
-						await this.db
-							.select({ id: customers.id, name: customers.name })
-							.from(customers)
-							.where(
-								and(inArray(customers.id, customerIds), eq(customers.companyId, scope.companyId))
-							)
-					).map(row => [row.id, row.name] as const)
-				: []
-		)
+		const invoices = await this.hydrateInvoices(rows, { credits: true })
+		const names = await this.customerNames(rows, scope.companyId)
 		// The same link, QR and email openings the full list shows.
 		return this.withBuyerDeliveryModes(
 			invoices.map(invoice => ({
@@ -1366,6 +1424,12 @@ export class SalesInvoiceOfficialReceiptService {
 					offlineBlockId = reserved.blockId
 					seriesCode = reserved.seriesCode
 					seriesNumber = reserved.seriesNumber
+				} else if (!historical && !shouldAutoPostInvoice(options)) {
+					// A draft takes no number: posting allocates the next one.
+					if (ready.branchSeries)
+						seriesCode =
+							(await this.seriesCodeForBranch(tx, input.companyId, issuingBranchId)) ??
+							HEAD_OFFICE_SERIES_CODE
 				} else if (!historical) {
 					const branchNumber = await this.issueBranchSeriesNumber(
 						tx,
@@ -1502,7 +1566,9 @@ export class SalesInvoiceOfficialReceiptService {
 						cashierId: input.cashierId?.trim() || null,
 						receiptNo: historical
 							? `HIST-${randomUUID()}`
-							: internalReceiptNo(seriesCode, invoiceNo!),
+							: invoiceNo
+								? internalReceiptNo(seriesCode, invoiceNo)
+								: draftReceiptNo(),
 						recordOrigin: historical ? "historical" : "system_issued",
 						sourceReference: facts?.sourceReference,
 						sourceCustomerName: historical ? input.sourceCustomerName?.trim() : null,
@@ -1641,7 +1707,7 @@ export class SalesInvoiceOfficialReceiptService {
 						mutationId: options.offlineReceipt.mutationId,
 						kind: "sales-draft",
 						recordId: String(invoice.id),
-						referenceNo: invoiceNo!,
+						referenceNo: invoiceNo ?? `${UNNUMBERED_DRAFT_LABEL} #${invoice.id}`,
 						syncedAt: now.toISOString(),
 						...offlineMetadata,
 					})
@@ -2005,7 +2071,8 @@ export class SalesInvoiceOfficialReceiptService {
 						companyId: input.companyId,
 						branchId: input.branchId,
 						terminalId: input.terminalId,
-						customerId: input.customerId,
+						// A cleared buyer must not leave the previous customer on the draft.
+						customerId: historical ? input.customerId : (input.customerId ?? null),
 						cashierId: input.cashierId?.trim() || null,
 						documentType: input.documentType,
 						...(historical
@@ -2339,6 +2406,26 @@ export class SalesInvoiceOfficialReceiptService {
 		const documentLabel = documentLabelForType(documentType)
 		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, tx) : null
 		const counterUpdatedAt = new Date()
+		// A number an older draft still holds is used before the counter moves on.
+		if (
+			invoice.recordOrigin === "system_issued" &&
+			!manual?.manualSerial &&
+			!manual?.offlineBlockId
+		) {
+			const held = (await schemaCapability(tx)).branchSeries
+				? await takeHeldDraftNumber(tx, {
+						companyId: invoice.companyId,
+						branchId: invoice.branchId,
+						userId: actorId,
+						seriesCode:
+							(await this.seriesCodeForBranch(tx, invoice.companyId, invoice.branchId)) ??
+							HEAD_OFFICE_SERIES_CODE,
+						documentType,
+						invoice,
+					})
+				: null
+			if (held) Object.assign(invoice, held)
+		}
 		let invoiceNo = invoice.invoiceNo?.trim() || ""
 		// A draft numbered for its branch keeps the receipt number it was saved with.
 		let receiptNo =
@@ -2395,7 +2482,16 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!invoiceSequence) {
 				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 			}
-			const nextNo = Number(invoiceSequence.nextNo)
+			let nextNo = Number(invoiceSequence.nextNo)
+			// RON-340: with offline reservation on, skip numbers a phone holds.
+			if (offlineNumberReservationEnabled() && nextNo <= Number(invoiceSequence.endNo))
+				nextNo = await firstUnreservedNumber(tx, {
+					companyId: invoice.companyId,
+					documentTypes: [documentType, "invoice"],
+					scope: "company",
+					hasCounterScope: (await schemaCapability(tx)).branchSeries,
+					candidate: nextNo,
+				})
 			if (nextNo > Number(invoiceSequence.endNo)) {
 				throw new BadRequestException(`${documentLabel} series is exhausted.`)
 			}
@@ -2408,6 +2504,16 @@ export class SalesInvoiceOfficialReceiptService {
 				.update(documentSeries)
 				.set({ nextNo: nextNo + 1, updatedAt: counterUpdatedAt })
 				.where(eq(documentSeries.id, invoiceSequence.id))
+			if ((await schemaCapability(tx)).branchSeries) {
+				await tx.execute(
+					sql`SELECT set_config('app.series_branch_code', ${HEAD_OFFICE_SERIES_CODE}, true)`
+				)
+				await tx.execute(sql`
+					UPDATE sales_invoice SET series_branch_code = ${HEAD_OFFICE_SERIES_CODE},
+						series_number = ${nextNo}
+					WHERE id = ${invoice.id} AND company_id = ${invoice.companyId}
+				`)
+			}
 		}
 
 		// An already-numbered draft still receives its official day only on issuance.
@@ -2918,10 +3024,9 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 		const changeAmount = Math.max(tenderedAmount - toNumber(invoice.netAmount), 0)
 		const primaryDocumentNoValue =
-			invoice.primaryDocumentNo?.trim() ||
-			invoice.invoiceNo?.trim() ||
-			invoice.receiptNo?.trim() ||
-			""
+			[invoice.primaryDocumentNo, invoice.invoiceNo, invoice.receiptNo]
+				.map(value => value?.trim())
+				.find(value => value && value !== UNNUMBERED_DRAFT_LABEL) ?? ""
 		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 		const invoiceSequences = await this.db
 			.select()
@@ -2933,28 +3038,34 @@ export class SalesInvoiceOfficialReceiptService {
 					inArray(documentSeries.documentType, [documentType, "invoice"])
 				)
 			)
-		const issuedNumber = /^\d+$/.test(primaryDocumentNoValue) ? Number(primaryDocumentNoValue) : NaN
-		const matchingSequences = invoiceSequences.filter(
-			sequence =>
-				Number.isSafeInteger(issuedNumber) &&
-				issuedNumber > 0 &&
-				issuedNumber >= sequence.startNo &&
-				issuedNumber <= sequence.endNo
-		)
-		const exactMatches = matchingSequences.filter(
-			sequence => sequence.documentType === documentType
-		)
-		const candidates = exactMatches.length
-			? exactMatches
-			: matchingSequences.filter(sequence => sequence.documentType === "invoice")
+		const numbering = await this.invoiceNumberingBranch(invoice, branch)
+		const seriesCode = invoiceSeriesCode({ ...numbering, number: primaryDocumentNoValue })
 		// Rollover retires old rows; their ranges still identify previously issued
-		// numeric invoices. Never borrow the current range when the match is absent
-		// or ambiguous, and never infer a match from prefixes that are not printed.
-		const selectedSequence = candidates.length === 1 ? candidates[0] : undefined
-		// A saved number keeps its issued width even after the company changes its setting.
-		const issuedDigits = Math.max(6, primaryDocumentNoValue.length)
+		// numeric invoices. Never borrow the current range, or the head office's for
+		// a branch, when the match is absent or ambiguous (RON-421).
+		const selectedSequence =
+			!primaryDocumentNoValue && invoice.status !== "draft"
+				? undefined
+				: selectIssuingSeries<InvoiceFooterSeries>(
+						seriesCode === HEAD_OFFICE_SERIES_CODE
+							? invoiceSequences
+							: (
+									await loadBranchSeries(this.db, {
+										companyId: invoice.companyId,
+										code: seriesCode,
+										branch: numbering.branch,
+										documentType,
+									})
+								).map(branchFooterSeries),
+						sequence => sequence,
+						{ documentType, number: primaryDocumentNoValue }
+					)
 		const approvedInclusiveSeries = selectedSequence
-			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
+			? approvedSeriesRange(selectedSequence, {
+					number: primaryDocumentNoValue,
+					digits: company.invoiceNumberDigits,
+					prefix: selectedSequence.printedPrefix,
+				})
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
 		const sellerVatRegistrationType =
@@ -3092,6 +3203,33 @@ export class SalesInvoiceOfficialReceiptService {
 			})),
 			footerNote:
 				"This invoice is system-generated and recorded in the accounting ledger. Keep this for audit and BIR compliance.",
+		}
+	}
+
+	/** The branch facts that decide which series numbers this invoice, read as stored. */
+	private async invoiceNumberingBranch(
+		invoice: SalesInvoiceOutput,
+		branch: typeof branches.$inferSelect | null
+	): Promise<{ savedCode: string | null; branch: Record<string, unknown> | null }> {
+		const [stored] =
+			typeof this.db.execute === "function"
+				? rowsFromExecuteResult<{
+						savedCode: string | null
+						branch: Record<string, unknown> | null
+					}>(
+						await this.db.execute(sql`
+							SELECT to_jsonb(i)->>'series_branch_code' AS "savedCode", to_jsonb(b) AS branch
+							FROM sales_invoice i
+							LEFT JOIN branches b ON b.id = i.branch_id AND b.company_id = i.company_id
+							WHERE i.id = ${invoice.id} AND i.company_id = ${invoice.companyId} LIMIT 1
+						`)
+					)
+				: []
+		return {
+			savedCode: stored?.savedCode ?? null,
+			branch:
+				stored?.branch ??
+				(branch ? { code: branch.code, is_head_office: branch.isHeadOffice } : null),
 		}
 	}
 
@@ -3563,8 +3701,8 @@ export class SalesInvoiceOfficialReceiptService {
 		if (terminal && terminal.branchId !== input.branchId) {
 			throw new BadRequestException("Terminal does not belong to the selected branch.")
 		}
-		if (!customer && input.recordOrigin !== "historical")
-			throw new BadRequestException("Customer is required for system-issued invoices.")
+		if (!customer && input.recordOrigin !== "historical" && input.salesType === "credit")
+			throw new BadRequestException(CHARGE_CUSTOMER_REFUSAL)
 		if (customer && customer.companyId !== input.companyId) {
 			throw new BadRequestException("Customer does not belong to this company.")
 		}
@@ -3588,7 +3726,8 @@ export class SalesInvoiceOfficialReceiptService {
 		// Posting validates this invoice's tax, accounts, number and balanced journal
 		// below. Navigation progress and a nonzero opening entry are not prerequisites
 		// for recording an otherwise valid sale.
-		if (invoice.recordOrigin !== "historical" && (!invoice.customerId || !customer)) {
+		const requiresCustomer = Boolean(invoice.customerId) || invoice.salesType !== "cash"
+		if (invoice.recordOrigin !== "historical" && requiresCustomer && !customer) {
 			throw new BadRequestException("Posting blocked: customer is required.")
 		}
 		if (customer && customer.companyId !== invoice.companyId)
@@ -4056,6 +4195,15 @@ export class SalesInvoiceOfficialReceiptService {
 		let outputVatAmount = 0n
 		let netAmount = 0n
 		let statutoryDiscountAmount = 0n
+		// RON-419: the calculation's own summary rows, for the preview only.
+		const sales = {
+			totalSalesVatInclusive: 0n,
+			lessVat: 0n,
+			amountNetOfVat: 0n,
+			discountBase: 0n,
+			nonVatSales: 0n,
+			exemptSales: 0n,
+		}
 		const statutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] = []
 		const benefitState = benefitContext
 			? createStatutoryBenefitState({
@@ -4252,6 +4400,8 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount += parseInvoiceMoneyCents(result.vatAmount)!
 			netAmount += parseInvoiceMoneyCents(calculated.netAmount)!
 			statutoryDiscountAmount += parseInvoiceMoneyCents(calculated.scPwdDiscount)!
+			for (const key of Object.keys(sales) as Array<keyof typeof sales>)
+				sales[key] += parseInvoiceMoneyCents(calculated[key])!
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -4355,6 +4505,17 @@ export class SalesInvoiceOfficialReceiptService {
 			zeroRatedAmount: invoiceMoney(zeroRatedAmount),
 			outputVatAmount: invoiceMoney(outputVatAmount),
 			netAmount: invoiceMoney(netAmount),
+			salesSummary: {
+				totalSalesVatInclusive: invoiceMoney(sales.totalSalesVatInclusive),
+				lessVat: invoiceMoney(sales.lessVat),
+				amountNetOfVat: invoiceMoney(sales.amountNetOfVat),
+				discountBase: invoiceMoney(sales.discountBase),
+				nonVatSales: invoiceMoney(sales.nonVatSales),
+				exemptSales: invoiceMoney(sales.exemptSales),
+				statutoryBenefit: statutoryDiscountBreakdown.some(
+					row => row.discountSource !== "regular_promotion"
+				),
+			},
 			lines,
 		}
 	}
@@ -4510,7 +4671,31 @@ export class SalesInvoiceOfficialReceiptService {
 		return ensureInvoicePostingAccount(db, companyId, accountCode, purpose)
 	}
 
-	private async hydrateInvoices(rows: SalesInvoiceRow[]): Promise<SalesInvoiceOutput[]> {
+	/** Posted credit memos per invoice, by the report's rule: posted, and not rejected. */
+	private async postedCredits(invoiceIds: number[]) {
+		const rows = await this.db
+			.select({
+				invoiceId: salesReturns.salesInvoiceId,
+				amount: sql<string>`sum(${salesReturns.returnAmount})::numeric(16,2)::text`,
+			})
+			.from(salesReturns)
+			.where(
+				and(
+					inArray(salesReturns.salesInvoiceId, invoiceIds),
+					isNotNull(salesReturns.reversalJournalEntryId),
+					sql`${salesReturns.returnedAt} > '1970-01-01'::timestamp`,
+					sql`${salesReturns.reason} !~* ${/^\s*\[REJECTED\]/i.source}`
+				)
+			)
+			.groupBy(salesReturns.salesInvoiceId)
+			.having(sql`sum(${salesReturns.returnAmount}) > 0`)
+		return new Map(rows.map(row => [row.invoiceId, row.amount] as const))
+	}
+
+	private async hydrateInvoices(
+		rows: SalesInvoiceRow[],
+		options: { credits?: boolean } = {}
+	): Promise<SalesInvoiceOutput[]> {
 		if (rows.length === 0) return []
 
 		const invoiceIds = rows.map(row => row.id)
@@ -4577,22 +4762,32 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const extras = await this.invoiceExtras(rows.map(row => row.id))
 		const offlineSerials = await this.offlineSerialColumns(rows.map(row => row.id))
+		const credits = options.credits ? await this.postedCredits(invoiceIds) : undefined
 
 		return rows.map(row => {
+			const creditedAmount = credits?.get(row.id)
 			const payments = paymentMap.get(row.id) ?? []
 			const documentType = normalizedInvoiceDocumentType(row.documentType)
 			const documentLabel = documentLabelForType(documentType)
 			const enteredAdditionalVat = toNumber(row.additionalVat)
+			// A number an older draft still holds belongs to the next posting, not to it.
+			const numberless = draftHoldsNoNumber({
+				...row,
+				manualSerial: extras.get(row.id)?.manualSerial,
+			})
+			const invoiceNo = numberless ? null : row.invoiceNo
+			const receiptNo = numberless ? "" : row.receiptNo
 			return {
 				id: row.id,
+				...(creditedAmount ? { creditedAmount } : {}),
 				sellerVatRegistrationType: row.sellerVatRegistrationType ?? null,
 				companyId: row.companyId,
 				branchId: row.branchId,
 				terminalId: row.terminalId,
 				customerId: row.customerId,
 				cashierId: row.cashierId,
-				receiptNo: row.receiptNo,
-				invoiceNo: row.invoiceNo,
+				receiptNo: recordedInvoiceNo(null, receiptNo) || UNNUMBERED_DRAFT_LABEL,
+				invoiceNo,
 				recordOrigin: (row.recordOrigin === "historical" ? "historical" : "system_issued") as
 					"historical" | "system_issued",
 				originalInvoiceNo: row.recordOrigin === "historical" ? row.invoiceNo : null,
@@ -4611,7 +4806,7 @@ export class SalesInvoiceOfficialReceiptService {
 				primaryDocumentNo:
 					row.recordOrigin === "historical"
 						? row.invoiceNo || "Unconfirmed historical reference"
-						: primaryDocumentNo(row.receiptNo, row.invoiceNo),
+						: primaryDocumentNo(receiptNo, invoiceNo),
 				documentType,
 				documentLabel,
 				transactionNo: row.transactionNo,
@@ -4998,6 +5193,12 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount: (toNumber(applied.amounts.outputVatAmount) + nonFoodVat).toFixed(2),
 			netAmount: (toNumber(applied.amounts.netAmount) + nonFoodNet).toFixed(2),
 			lines: totals.lines.map(line => adjustedFood.get(line.lineNo) ?? line),
+			salesSummary: groupSalesSummary(
+				totals.salesSummary,
+				totals.lines.filter(line => adjustedFood.has(line.lineNo)),
+				allocated.allocation,
+				foodBase.foodGross
+			),
 			groupDiscountAllocation: allocated.allocation,
 		}
 	}
@@ -6004,7 +6205,6 @@ export class SalesInvoiceOfficialReceiptService {
 			const subject = `Invoice ${documentNo}`
 			const intro = `Your invoice ${documentNo} is attached.`
 			const linkLabel = "View or download the invoice"
-			const expiryNotice = "This link expires in 7 days."
 			const attachmentName = `invoice-${documentNo}.pdf`
 			const escape = (value: string) =>
 				value.replace(
@@ -6016,7 +6216,7 @@ export class SalesInvoiceOfficialReceiptService {
 				? await this.email.sendBuyerDocument({
 						to: recipient!,
 						subject,
-						html: `<p>${escape(intro)}</p><p><a href="${escape(share.buyerUrl)}">${linkLabel}</a>. ${expiryNotice}</p>`,
+						html: `<p>${escape(intro)}</p><p><a href="${escape(share.buyerUrl)}">${linkLabel}</a>.</p>`,
 						attachments: [{ filename: attachmentName, content: pdf }],
 					})
 				: { success: false as const, messageId: null, errorCategory: "configuration" as const }
@@ -6026,7 +6226,7 @@ export class SalesInvoiceOfficialReceiptService {
 			if (sent.success) {
 				const snapshot = BuyerEmailMessageSchema.safeParse({
 					subject,
-					body: [intro, `${linkLabel}. ${expiryNotice}`, BRAND_IDENTITY].join("\n\n"),
+					body: [intro, `${linkLabel}.`, BRAND_IDENTITY].join("\n\n"),
 					attachmentName,
 				})
 				if (snapshot.success) messageSnapshot = snapshot.data
@@ -6230,12 +6430,26 @@ export class SalesInvoiceOfficialReceiptService {
 								: {}),
 						...(expires && {
 							expiresAt: expires.toISOString(),
-							canReveal: recoveryEnabled && hasRecovery === true && !buyerAccessExpired(expires),
+							// A link that still expires is not offered again; a new one does not expire.
+							canReveal: recoveryEnabled && hasRecovery === true && buyerAccessPermanent(expires),
 						}),
 					} satisfies V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"][number]
 				}
 			),
 		].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+	}
+
+	/** The public code printed on an issued invoice. Null while only signed-in staff may open it. */
+	async printedInvoiceQr(
+		invoiceId: number,
+		actorId: string
+	): Promise<V1Outputs["einvoiceFunctional"]["printedInvoiceQr"]> {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		const invoice = await this.get(invoiceId, actorId)
+		if (!invoice.companyId || invoice.manualSerial || !this.buyerInvoiceIsShareable(invoice))
+			return { url: null }
+		const url = printedInvoiceQrUrl(invoice.companyId, invoice.id)
+		return { url: url?.includes("/buyer-invoice/") ? url : null }
 	}
 
 	async publicBuyerInvoice(token: string) {
@@ -6274,7 +6488,8 @@ export class SalesInvoiceOfficialReceiptService {
 		format: "html" | "pdf",
 		content: string | Buffer,
 		deliveryMode: BuyerLinkMode | undefined,
-		buyerLinkId: number
+		/** Null for the code printed on the invoice, which has no stored sharing grant. */
+		buyerLinkId: number | null
 	) {
 		try {
 			const event = await recordWorkspaceAudit(this.db, {
@@ -6290,19 +6505,42 @@ export class SalesInvoiceOfficialReceiptService {
 				newValues: {
 					accessMethod: "buyer-link",
 					...(deliveryMode ? { deliveryMode } : {}),
-					...(deliveryMode === "link" || deliveryMode === "qr" ? { buyerLinkId } : {}),
+					...(buyerLinkId === null
+						? { printedQr: true }
+						: deliveryMode === "link" || deliveryMode === "qr"
+							? { buyerLinkId }
+							: {}),
 					format,
 					byteSize: Buffer.byteLength(content),
 					sha256: createHash("sha256").update(content).digest("hex"),
 				},
 			})
-			if (event) return
+			if (event) {
+				this.announceBuyerAccess(invoice.companyId)
+				return
+			}
 		} catch {
 			// Return a safe availability error without including request or credential details.
 		}
 		throw new ServiceUnavailableException(
 			"The requested buyer copy could not be audited. Try again."
 		)
+	}
+
+	/** A buyer open is a read, so no mutation announces it to the seller's open screens. */
+	private announceBuyerAccess(companyId: string | null | undefined) {
+		if (!companyId) return
+		try {
+			this.realtime?.publish({
+				companyId,
+				moduleKey: "sales-invoices",
+				collectionKey: "*",
+				updatedAt: new Date().toISOString(),
+				actorId: null,
+			})
+		} catch {
+			// A missed live update never blocks the buyer's recorded copy.
+		}
 	}
 
 	/** Buyer copies keep the identity captured at issuance, without repairing or rewriting the archive. */
@@ -6346,6 +6584,8 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buyerLink(token: string) {
 		if (!/^[A-Za-z0-9_-]{20,128}$/.test(token))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const printedId = printedInvoiceTokenId(token)
+		if (printedId !== null) return this.printedInvoiceLink(token, printedId)
 		const saved = savedBuyerShareTokenPattern.exec(token)
 		const savedId = saved ? Number(saved[2]) : null
 		const key = saved ? buyerShareKey(savedBuyerShareKeyPurpose) : null
@@ -6371,6 +6611,33 @@ export class SalesInvoiceOfficialReceiptService {
 			return { ...link, deliveryMode: mode } as const
 		}
 		return { ...link, deliveryMode: buyerTokenDeliveryMode(token) }
+	}
+
+	/** The code printed on the invoice is signed, so it needs no stored grant. */
+	private async printedInvoiceLink(token: string, invoiceId: number) {
+		const [invoice] = await this.db
+			.select({
+				companyId: salesInvoices.companyId,
+				transactionDate: salesInvoices.transactionDate,
+			})
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, invoiceId))
+			.limit(1)
+		const expiresAt = invoice && printedInvoiceQrExpiry(invoice.transactionDate)
+		if (
+			!invoice?.companyId ||
+			!expiresAt ||
+			!verifyPrintedInvoiceToken(token, invoice.companyId, invoiceId) ||
+			buyerAccessExpired(expiresAt)
+		)
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		return {
+			id: null,
+			companyId: invoice.companyId,
+			salesInvoiceId: invoiceId,
+			expiresAt,
+			deliveryMode: "qr",
+		} as const
 	}
 
 	private async templateForInvoice(

@@ -71,6 +71,79 @@ function originalDocumentNo(invoice: typeof salesInvoices.$inferSelect) {
 }
 
 /**
+ * The seller, buyer, number and date a credit memo takes from the invoice it
+ * adjusts: the issued copy's own facts when one is archived, else the saved ones.
+ */
+export async function readOriginalInvoiceIdentity(
+	tx: any,
+	{
+		companyId,
+		branchId,
+		originalInvoice,
+		customer,
+	}: {
+		companyId: string
+		branchId: number | null
+		originalInvoice: typeof salesInvoices.$inferSelect
+		customer: { name: string; tin: string | null; address: string | null } | null
+	}
+) {
+	const companyResult = await tx.execute(sql`
+		SELECT to_jsonb(c) AS company,to_jsonb(b) AS branch,
+		 (SELECT d.snapshot FROM transaction_documents d WHERE d.company_id=c.id AND d.invoice_id=${originalInvoice.id}
+		 AND d.kind='invoice' AND d.event='invoice_posted' ORDER BY d.created_at,d.id LIMIT 1) AS archived
+		FROM companies c LEFT JOIN branches b ON b.id=${branchId} AND b.company_id=c.id
+		WHERE c.id=${companyId} LIMIT 1
+	`)
+	const evidence = (Array.isArray(companyResult) ? companyResult : (companyResult?.rows ?? []))[0]
+	const frozen = evidence?.archived?.receipt
+	const frozenTemplate = evidence?.archived?.template
+	if (
+		evidence?.archived &&
+		(!frozen?.documentNo?.trim() || frozen.companyId !== companyId || frozen.isDraft === true)
+	)
+		throw new BadRequestException(
+			"The original issued invoice copy needs archive review before creating a credit memo."
+		)
+	let seller: Record<string, unknown> | null = null
+	if (frozen)
+		seller = {
+			registeredName: frozen.sellerRegisteredName || frozenTemplate?.sellerRegisteredName,
+			tradeName: frozen.sellerTradeName || frozenTemplate?.brandName,
+			tin: frozen.sellerTin || frozenTemplate?.sellerTin,
+			address: frozen.sellerAddress || frozenTemplate?.sellerAddress,
+			branchCode: frozen.sellerBranchCode,
+		}
+	else if (evidence?.company) {
+		const location = invoiceSellerLocation(
+			{ branch_id: branchId, record_origin: originalInvoice.recordOrigin },
+			evidence.company,
+			evidence.branch ?? {}
+		)
+		seller = {
+			registeredName: evidence.company.legal_name,
+			tradeName: evidence.company.trade_name,
+			tin: registeredSellerTin(String(evidence.company.tin ?? ""), location.sellerBranchCode),
+			address: location.sellerAddress,
+			branchCode: location.sellerBranchCode,
+		}
+	}
+	const documentNo = frozen?.documentNo?.trim() || originalDocumentNo(originalInvoice)
+	return {
+		frozen,
+		seller,
+		documentNo,
+		transactionDate: (frozen?.transactionDate ||
+			originalInvoice.transactionDate.toISOString()) as string,
+		customer: frozen
+			? { name: frozen.customerName, tin: frozen.customerTin, address: frozen.customerAddress }
+			: customer
+				? { name: customer.name, tin: customer.tin, address: customer.address }
+				: { name: "", tin: null, address: null },
+	}
+}
+
+/**
  * Creates an immutable, print-ready BIR evidence record in the same transaction
  * as the accounting reversal. Financial values are copied from the posted source
  * so later edits to a sale, customer, or product cannot rewrite the evidence.
@@ -178,47 +251,8 @@ export async function createPostedAdjustmentDocument(
 			"The adjustment evidence references an unavailable workspace record."
 		)
 
-	const companyResult = await tx.execute(sql`
-		SELECT to_jsonb(c) AS company,to_jsonb(b) AS branch,
-		 (SELECT d.snapshot FROM transaction_documents d WHERE d.company_id=c.id AND d.invoice_id=${input.originalInvoice.id}
-		 AND d.kind='invoice' AND d.event='invoice_posted' ORDER BY d.created_at,d.id LIMIT 1) AS archived
-		FROM companies c LEFT JOIN branches b ON b.id=${input.branchId} AND b.company_id=c.id
-		WHERE c.id=${input.companyId} LIMIT 1
-	`)
-	const evidence = (Array.isArray(companyResult) ? companyResult : (companyResult?.rows ?? []))[0]
-	const frozen = evidence?.archived?.receipt
-	const frozenTemplate = evidence?.archived?.template
-	if (
-		evidence?.archived &&
-		(!frozen?.documentNo?.trim() || frozen.companyId !== input.companyId || frozen.isDraft === true)
-	)
-		throw new BadRequestException(
-			"The original issued invoice copy needs archive review before creating a credit memo."
-		)
-	let seller: Record<string, unknown> | null = null
-	if (frozen)
-		seller = {
-			registeredName: frozen.sellerRegisteredName || frozenTemplate?.sellerRegisteredName,
-			tradeName: frozen.sellerTradeName || frozenTemplate?.brandName,
-			tin: frozen.sellerTin || frozenTemplate?.sellerTin,
-			address: frozen.sellerAddress || frozenTemplate?.sellerAddress,
-			branchCode: frozen.sellerBranchCode,
-		}
-	else if (evidence?.company) {
-		const location = invoiceSellerLocation(
-			{ branch_id: input.branchId, record_origin: input.originalInvoice.recordOrigin },
-			evidence.company,
-			evidence.branch ?? {}
-		)
-		seller = {
-			registeredName: evidence.company.legal_name,
-			tradeName: evidence.company.trade_name,
-			tin: registeredSellerTin(String(evidence.company.tin ?? ""), location.sellerBranchCode),
-			address: location.sellerAddress,
-			branchCode: location.sellerBranchCode,
-		}
-	}
-	const originalNo = frozen?.documentNo?.trim() || originalDocumentNo(input.originalInvoice)
+	const identity = await readOriginalInvoiceIdentity(tx, { ...input, customer })
+	const { frozen, seller, documentNo: originalNo } = identity
 	const issuedAt = new Date()
 	const originalSnapshot = {
 		...(seller
@@ -236,12 +270,8 @@ export async function createPostedAdjustmentDocument(
 		originalDocumentNo: originalNo,
 		transactionNo: input.originalInvoice.transactionNo,
 		sourceReference: input.originalInvoice.sourceReference ?? null,
-		transactionDate: frozen?.transactionDate || input.originalInvoice.transactionDate.toISOString(),
-		customer: frozen
-			? { name: frozen.customerName, tin: frozen.customerTin, address: frozen.customerAddress }
-			: customer
-				? { name: customer.name, tin: customer.tin, address: customer.address }
-				: { name: "Walk-in customer", tin: null, address: null },
+		transactionDate: identity.transactionDate,
+		customer: identity.customer,
 		terminal: frozen
 			? { code: frozen.terminalCode, machineIdentificationNo: frozen.min }
 			: terminal

@@ -30,7 +30,7 @@ export function CreditMemoTemplatePreview(identity: WorkspaceIdentity) {
 				<DialogHeader>
 					<DialogTitle>Credit Memo template</DialogTitle>
 					<DialogDescription>
-						The final Quanby layout shown with example transaction data.
+						Your company’s credit memo, shown with example transaction data.
 					</DialogDescription>
 				</DialogHeader>
 				{open && <CreditMemoTemplatePdf {...identity} />}
@@ -102,7 +102,7 @@ function CreditMemoTemplatePdf({ companyId, userId }: WorkspaceIdentity) {
 				<iframe
 					className="min-h-0 w-full flex-1 rounded-lg border bg-white"
 					src={`${url}#view=Fit&zoom=page-fit`}
-					title="Quanby Credit Memo template PDF"
+					title="Credit Memo template PDF"
 				/>
 			</>
 		)

@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/waiting_to_sync.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -48,7 +52,7 @@ class RowAction {
 
 const _issuedElectronicActions = [
   RowAction(
-    'Request credit memo',
+    'New credit memo',
     Capability.creditMemoRequest,
     'CRD-2',
     Icons.assignment_return_outlined,
@@ -333,7 +337,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         action.capability,
         revalidation: ref.watch(resumeRevalidationProvider),
         readiness: access.can(action.capability)
-            ? issueReadinessOf(ref.watch(setupReadinessProvider))
+            ? watchIssueReadiness(ref, access)
             : IssueReadiness.notApplicable,
       ),
     );
@@ -375,6 +379,15 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     ) {
       if (search != _search.text.trim()) _search.text = search;
     });
+    // RON-417: a draft that just synced leaves "Waiting to sync", so the
+    // server's list is read again to show it, once for the run.
+    ref.listen(offlineSyncProvider, (previous, next) {
+      if (previous?.running == true &&
+          !next.running &&
+          (next.lastRun?.synced ?? 0) > 0) {
+        ref.read(invoiceRegisterProvider.notifier).refreshInPlace();
+      }
+    });
     _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
@@ -403,6 +416,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).
       const SetupReadinessPanel(),
+      // RON-417: this phone's own drafts, apart from the server's rows.
+      const WaitingToSyncGroup(),
       const SizedBox(height: 12),
     ];
 
@@ -672,13 +687,14 @@ class _NewInvoiceButton extends StatelessWidget {
   }
 }
 
-/// The register's quick filters (RON-377): the payment states the server's
-/// answer can tell apart. No counts: the server sends none.
+/// The register's quick filters (RON-377): the web's own (RON-418: every
+/// issued invoice is Posted, so payment is not a filter). No counts: the
+/// server sends none.
 enum _Quick {
   all('All'),
-  unpaid('Unpaid'),
-  partlyPaid('Partially paid'),
-  paid('Paid');
+  posted('Posted'),
+  draft('Draft'),
+  incompleteDrafts('Incomplete drafts');
 
   const _Quick(this.label);
   final String label;
@@ -687,20 +703,19 @@ enum _Quick {
   static _Quick? of(RegisterFilters filters) =>
       switch ((filters.view, filters.status)) {
         (null, null) => all,
-        (RegisterView.submitted, _) => unpaid,
-        (null, ReportStatus.partiallyPaid) => partlyPaid,
-        (null, ReportStatus.paid) => paid,
+        (RegisterView.submitted, _) => posted,
+        (RegisterView.incompleteDrafts, _) => incompleteDrafts,
+        (null, ReportStatus.draft) => draft,
         _ => null,
       };
 
-  /// Unpaid is the web's own filter for a posted invoice with nothing paid.
   RegisterFilters apply(RegisterFilters filters) => filters.copyWith(
-    view: () => this == unpaid ? RegisterView.submitted : null,
-    status: () => switch (this) {
-      partlyPaid => ReportStatus.partiallyPaid,
-      paid => ReportStatus.paid,
+    view: () => switch (this) {
+      posted => RegisterView.submitted,
+      incompleteDrafts => RegisterView.incompleteDrafts,
       _ => null,
     },
+    status: () => this == draft ? ReportStatus.draft : null,
   );
 }
 
@@ -711,14 +726,12 @@ List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
     selected: filters.view ?? filters.status,
     options: [
       (null, 'All statuses'),
-      for (final status in ReportStatus.values) ...[
-        (status, status.label),
-        // INV-16: the web's review filters, beside the status they narrow.
-        if (status == ReportStatus.draft)
-          (RegisterView.incompleteDrafts, RegisterView.incompleteDrafts.label),
-        if (status == ReportStatus.posted)
-          (RegisterView.submitted, RegisterView.submitted.label),
-      ],
+      // The web's status filter, in its order (INV-16, RON-418).
+      (RegisterView.submitted, RegisterView.submitted.label),
+      (ReportStatus.draft, ReportStatus.draft.label),
+      (RegisterView.incompleteDrafts, RegisterView.incompleteDrafts.label),
+      (ReportStatus.voided, ReportStatus.voided.label),
+      (ReportStatus.refunded, ReportStatus.refunded.label),
     ],
   ),
   FilterSheetSection<Object?>(
@@ -941,15 +954,18 @@ class _RowTile extends ConsumerWidget {
         ? const <(RowAction, ActionAvailability)>[]
         : registerRowActions(row, access, revalidation: revalidation);
     final date = row.date?.label ?? 'No date';
-    final buyer = row.buyer ?? 'No buyer name';
+    final buyer = row.buyer ?? noBuyerName;
     final summary = [
-      'Invoice ${row.number}',
+      'Invoice ${row.reference}',
       date,
       buyer,
       ?branch,
       row.source.label,
       row.statusLabel,
+      ?row.creditLabel,
       'Total ${formatMoney(row.total)}',
+      if (row.creditedAmount case final credited?)
+        'Credited ${formatMoney(credited)}',
       if (details) 'Balance ${formatMoney(row.balance)}',
     ].join(', ');
     // RON-331: live badges are buttons under the row, opening that
@@ -976,17 +992,37 @@ class _RowTile extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
       style: AppTypography.rowTitle(theme),
     );
-    final total = AmountText(
+    final amountEdge = stacked
+        ? AlignmentDirectional.centerStart
+        : AlignmentDirectional.centerEnd;
+    final invoiceTotal = AmountText(
       row.total,
       prefix: 'Total ',
-      alignment: stacked
-          ? AlignmentDirectional.centerStart
-          : AlignmentDirectional.centerEnd,
+      alignment: amountEdge,
     );
+    // RON-408: what posted credit memos credited, under the total.
+    final total = row.creditedAmount == null
+        ? invoiceTotal
+        : Column(
+            crossAxisAlignment: stacked
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              invoiceTotal,
+              AmountText(
+                row.creditedAmount!,
+                prefix: 'Credited ',
+                style: helper,
+                centsScale: 1,
+                alignment: amountEdge,
+              ),
+            ],
+          );
     // The number has a line of its own and is never cut short or broken
     // in the middle (UX-002): it is scaled down when the row is narrow.
     final number = IdentifierText(
-      row.number,
+      invoiceNumberLine(id: row.id, number: row.number),
       style: helper.copyWith(
         color: colors.onSurface,
         fontWeight: FontWeight.w600,
@@ -1025,7 +1061,11 @@ class _RowTile extends ConsumerWidget {
         for (final badge in row.deliveryBadges)
           StatusPill(badge, tone: StatusTone.tag),
     ];
-    final status = StatusPill(row.statusLabel);
+    final status = [
+      StatusPill(row.statusLabel),
+      if (row.creditLabel case final credit?)
+        StatusPill(credit, tone: StatusTone.tag),
+    ];
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
     final balance = !details
         ? const SizedBox.shrink()
@@ -1065,7 +1105,7 @@ class _RowTile extends ConsumerWidget {
               Wrap(
                 spacing: AppSpacing.s8,
                 runSpacing: AppSpacing.s8,
-                children: [status, source, ...delivery],
+                children: [...status, source, ...delivery],
               ),
               const SizedBox(height: AppSpacing.s4),
               balance,
@@ -1127,7 +1167,7 @@ class _RowTile extends ConsumerWidget {
                           Wrap(
                             spacing: AppSpacing.s8,
                             runSpacing: AppSpacing.s4,
-                            children: [status, source, ...delivery],
+                            children: [...status, source, ...delivery],
                           ),
                           balance,
                         ],
@@ -1143,7 +1183,7 @@ class _RowTile extends ConsumerWidget {
         ? null
         : PopupMenuButton<RowAction>(
             useRootNavigator: true,
-            tooltip: 'Actions for invoice ${row.number}',
+            tooltip: 'Actions for invoice ${row.reference}',
             icon: Icon(Icons.more_horiz, color: colors.onSurfaceVariant),
             // 48 x 48 whatever the theme's icon button size is (REL-2).
             style: const ButtonStyle(
@@ -1164,7 +1204,7 @@ class _RowTile extends ConsumerWidget {
                     subtitle: Text(
                       disabledReason(availability) ??
                           switch (action.ticket) {
-                            'DLV-1' => 'Creates a link that expires in 7 days.',
+                            'DLV-1' => 'Creates a link the buyer can open.',
                             'CRD-2' => 'For a returned or repriced line.',
                             'QR' => 'Shows the active code, if there is one.',
                             _ => 'Opens the invoice to send it by email.',

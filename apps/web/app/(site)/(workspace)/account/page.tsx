@@ -4,6 +4,8 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { accountRoleLabel } from "@repo/contracts"
+
 import { BrandArtwork } from "@/core/components/brand/qaccounting-brand"
 import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { PageHeader } from "@/core/components/page-header"
@@ -301,8 +303,8 @@ export default function AccountPage() {
 									}}
 								/>
 								<div>
-									<p className="text-lg leading-tight font-semibold">{user.name}</p>
-									<p className="text-muted-foreground text-sm break-all">{user.email}</p>
+									<p className="text-lg font-semibold leading-tight">{user.name}</p>
+									<p className="text-muted-foreground break-all text-sm">{user.email}</p>
 									<p className="text-muted-foreground mt-1 text-xs">
 										Tap profile photo to change avatar
 									</p>
@@ -318,7 +320,16 @@ export default function AccountPage() {
 							</div>
 							<div className="grid gap-1.5">
 								<Label>Role</Label>
-								<Input value={user.role} readOnly />
+								<Input
+									value={accountRoleLabel({
+										...user,
+										isOnboardingAdmin:
+											session?.user !== undefined &&
+											"isOnboardingAdmin" in session.user &&
+											session.user.isOnboardingAdmin === true,
+									})}
+									readOnly
+								/>
 							</div>
 							<div className="grid gap-1.5 md:col-span-2">
 								<Label>Address</Label>
@@ -493,7 +504,7 @@ export default function AccountPage() {
 					if (!open) setEnableTwoFactorCode("")
 				}}
 			>
-				<DialogContent className="w-[min(440px,calc(100vw-2rem))] max-w-none!">
+				<DialogContent className="max-w-none! w-[min(440px,calc(100vw-2rem))]">
 					<DialogHeader>
 						<DialogTitle>Enable Two-Factor Authentication</DialogTitle>
 						<DialogDescription>
@@ -542,7 +553,7 @@ export default function AccountPage() {
 					if (!open) setDisableTwoFactorPassword("")
 				}}
 			>
-				<DialogContent className="w-[min(440px,calc(100vw-2rem))] max-w-none!">
+				<DialogContent className="max-w-none! w-[min(440px,calc(100vw-2rem))]">
 					<DialogHeader>
 						<DialogTitle>Disable Two-Factor Authentication</DialogTitle>
 						<DialogDescription>Enter your current password to disable 2FA.</DialogDescription>

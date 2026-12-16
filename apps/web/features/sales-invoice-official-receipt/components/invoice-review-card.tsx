@@ -16,14 +16,19 @@ import {
 import { Separator } from "@/core/components/ui/separator"
 import { cn } from "@/core/lib/utils"
 
-import { InvoiceStaffQr } from "./invoice-qr"
+import { InvoiceCardQr } from "./invoice-card-qr"
 import styles from "./invoice-review-card.module.css"
 
 type InvoiceReviewCardProps = {
 	invoiceNumber: string
-	staffQrInvoiceId?: number
+	qrInvoiceId?: number
+	/** An issued invoice's code opens its public copy; any other keeps the staff code. */
+	qrIssued?: boolean
 	customerName: string
 	statusLabel: string
+	creditLabel?: string
+	/** Posted credit memos on this invoice. */
+	credited?: string
 	paid: boolean
 	issued: string
 	issuedLabel?: string
@@ -33,14 +38,20 @@ type InvoiceReviewCardProps = {
 	delivery: string
 	onClose: () => void
 	onOpenInvoice: () => void
+	/** Set only for a draft that is ready to post. */
+	onPost?: () => void
+	posting?: boolean
 	onViewQr?: () => void
 }
 
 export function InvoiceReviewCard({
 	invoiceNumber,
-	staffQrInvoiceId,
+	qrInvoiceId,
+	qrIssued = false,
 	customerName,
 	statusLabel,
+	creditLabel,
+	credited,
 	paid,
 	issued,
 	issuedLabel = "Issued",
@@ -50,6 +61,8 @@ export function InvoiceReviewCard({
 	delivery,
 	onClose,
 	onOpenInvoice,
+	onPost,
+	posting = false,
 	onViewQr,
 }: InvoiceReviewCardProps) {
 	return (
@@ -79,15 +92,18 @@ export function InvoiceReviewCard({
 						{invoiceNumber}
 					</p>
 					<CardDescription className="wrap-break-word">{customerName}</CardDescription>
-					<Badge variant="outline" className="mt-0.5 capitalize">
-						{paid ? (
-							<span
-								aria-hidden="true"
-								className="size-1.5 rounded-full bg-[var(--brand-verified)]"
-							/>
-						) : null}
-						{statusLabel}
-					</Badge>
+					<div className="mt-0.5 flex flex-wrap gap-1.5">
+						<Badge variant="outline" className="capitalize">
+							{paid ? (
+								<span
+									aria-hidden="true"
+									className="size-1.5 rounded-full bg-[var(--brand-verified)]"
+								/>
+							) : null}
+							{statusLabel}
+						</Badge>
+						{creditLabel ? <Badge variant="secondary">{creditLabel}</Badge> : null}
+					</div>
 				</div>
 				<Separator />
 				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5">
@@ -95,6 +111,12 @@ export function InvoiceReviewCard({
 					<dd className="text-right tabular-nums">{issued}</dd>
 					<dt className="text-muted-foreground">{totalLabel}</dt>
 					<dd className="text-right font-semibold tabular-nums">{total}</dd>
+					{credited ? (
+						<>
+							<dt className="text-muted-foreground">Credited</dt>
+							<dd className="text-right tabular-nums">{credited}</dd>
+						</>
+					) : null}
 					<dt className="text-muted-foreground">Balance</dt>
 					<dd className="text-right font-semibold tabular-nums">{balance}</dd>
 					<dt className="text-muted-foreground">Email delivery</dt>
@@ -103,7 +125,7 @@ export function InvoiceReviewCard({
 				<div
 					className={cn(
 						"grid items-center gap-3 rounded-lg bg-[color-mix(in_srgb,var(--brand-verified)_8%,var(--card))] p-3",
-						staffQrInvoiceId ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "justify-items-center"
+						qrInvoiceId ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "justify-items-center"
 					)}
 				>
 					<Button
@@ -137,15 +159,24 @@ export function InvoiceReviewCard({
 							</span>
 						</span>
 					</Button>
-					{staffQrInvoiceId ? (
+					{qrInvoiceId ? (
 						<div className="grid min-w-0 justify-items-center gap-1.5 border-l pl-3">
-							<span className="text-muted-foreground text-center text-xs">Staff QR</span>
-							<InvoiceStaffQr invoiceId={staffQrInvoiceId} label={invoiceNumber} />
+							<InvoiceCardQr
+								key={qrInvoiceId}
+								invoiceId={qrInvoiceId}
+								label={invoiceNumber}
+								issued={qrIssued}
+							/>
 						</div>
 					) : null}
 				</div>
 			</CardContent>
 			<CardFooter className="grid gap-3 bg-transparent p-5 [&>button]:h-11">
+				{onPost ? (
+					<Button type="button" disabled={posting} onClick={onPost}>
+						{posting ? "Posting…" : "Post invoice"}
+					</Button>
+				) : null}
 				<Button type="button" variant="outline" onClick={onOpenInvoice}>
 					<HugeiconsIcon icon={ArrowUpRight01Icon} data-icon="inline-start" aria-hidden="true" />
 					Open invoice

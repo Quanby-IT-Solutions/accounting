@@ -1,11 +1,9 @@
-# Credit memo approval and rejection (CRD-3)
+# Credit memo rejection (CRD-3, RON-406)
 
-A user with `credit.memo.approve` approves or rejects a pending credit memo,
-each with a reason (guide M15).
-
-- Approval and posting are separate stages. Posting is CRD-4.
-- The person who requested a memo may also approve it: the server doesn't
-  require a second approver today, and enforcing one is out of scope.
+A user with `credit.memo.approve` rejects an older credit memo that was never
+posted, with a reason. As on the web there is no separate approval: an
+unposted memo, whether its record says pending or approved, shows "Not posted"
+and can be posted ([`credit-post.md`](credit-post.md)) or rejected.
 
 ## Who
 
@@ -15,32 +13,27 @@ That is the server's rule: `approveCreditMemo` and `rejectCreditMemo` check
 accounting write authority and `/accounting/sales-invoice`.
 
 - The `/accounting/credit-memo` grant alone opens nothing.
-- A read-only workspace shows both actions disabled, with the reason.
+- A read-only workspace shows it disabled, with the reason.
 
 ## Where
 
-The memo detail (`/credit-memos/invoices/:id/memos/:memoId`, CRD-1) shows a
-**Decision** section (`CreditMemoDecisions`) for a `pending` memo that is not
-posted. An approved, rejected or posted memo has no decision.
+The memo detail (`/credit-memos/invoices/:id/memos/:memoId`, CRD-1) shows
+**Reject** (`CreditMemoDecisions`) under "Post credit memo" for every memo
+that is neither posted nor rejected. Each waits while the other is on its way
+or unanswered.
 
-Approve and Reject share one availability:
+Reject takes its availability from:
 `actionAvailability(access, credit.memo.approve, revalidation:, history:
-creditHistoryReadiness(memos, refunds))`. Both are disabled, with the reason,
+creditHistoryReadiness(memos, refunds))`. It is disabled, with the reason,
 while either history loads, reloads or failed (AC3, P11, RF-7), or while
-access is rechecked (WSP-4). A reload keeps the memo on screen while its
-decisions wait.
+access is rechecked (WSP-4). A reload keeps the memo on screen meanwhile.
 
-## The dialogs
+## The dialog
 
-Each button opens a dialog that requires a reason. The error is shown under
-the field.
-
-| | Says | Button | Sends | Where the reason is kept |
-| --- | --- | --- | --- | --- |
-| **Approve** | Posting is a separate step | Approve | `POST /invoice-credits/{id}/approve` `{id, notes}` | The server's audit entry for the approval (`audit_logs.new_values.note`); `sales_returns` has no approval-reason column |
-| **Reject** | It ends the request, releases the reserved value, and can't be undone | Reject (error-coloured) | `POST /invoice-credits/{id}/reject` `{id, reason}` | On the memo (`sales_returns.reason`, `[REJECTED] …`). A rejected memo no longer counts against the line's remaining values (CRD-2) |
-
-Cancel sends nothing.
+It says that rejection ends the memo, releases the value it reserved and can't
+be undone, and it requires a reason. Reject sends
+`POST /invoice-credits/{id}/reject` `{id, reason}`; the server keeps the
+reason on the memo. Cancel sends nothing.
 
 ## Write safety (P08, P09)
 
@@ -48,9 +41,9 @@ Cancel sends nothing.
   replay-safe (`credit-approval.e2e-spec.ts`).
 - **One key per decision.** A lost answer is resent once with the same key
   (`sendWrite`).
-- **A second loss** shows "No answer…". The key and reason are kept, the
-  other decision waits, and "Try again: approve" or "Try again: reject" sends
-  the same request without asking again.
+- **A second loss** shows "No answer…". The key and reason are kept,
+  posting waits, and "Try again: reject" sends the same request without
+  asking again.
 
 | Answer | App behaviour |
 | --- | --- |

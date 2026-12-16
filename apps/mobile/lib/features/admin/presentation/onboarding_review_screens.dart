@@ -19,7 +19,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The review queue inside the shell (More → Onboarding Applications), for a
+/// The review queue inside the shell (Setup → Onboarding Applications), for a
 /// platform administrator the server lets review. A dedicated reviewer has
 /// no workspace and uses `/onboarding-review` instead.
 const onboardingApplicationsPath = '/more/onboarding-applications';

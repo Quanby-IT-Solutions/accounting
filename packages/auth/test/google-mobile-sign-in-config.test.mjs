@@ -74,13 +74,22 @@ test("the ID-token path follows the web's sign-up rule: verified email, restrict
 	assert.equal(data.restrictedRedirectPath, "/onboarding")
 })
 
-test("the ID-token path keeps the web's two-factor refusal and account linking off", async t => {
+test("the ID-token path keeps the web's account linking guard and blocked link endpoint", async t => {
 	withHook(
 		t,
 		createGoogleMobileSignIn([ANDROID], async () => null)
 	)
 	const options = createAuth().options
-	assert.equal(options.account.accountLinking.enabled, false)
+	// Better Auth runs this guard before it links either Google path to an existing account.
+	assert.equal(options.account.accountLinking.enabled, true)
+	const source = { action: "link-account", method: "oauth", oauth: { providerId: "google" } }
+	assert.deepEqual(
+		await options.user.validateUserInfo({
+			user: { id: "existing-user", email: applicant.email, emailVerified: false },
+			source,
+		}),
+		{ error: "account_not_linked" }
+	)
 	assert.ok(options.disabledPaths.includes("/link-social"))
 })
 

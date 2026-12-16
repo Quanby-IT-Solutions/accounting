@@ -7,6 +7,32 @@
 	width: min(15.5rem, 100%);
 }
 
+/* Inside the sidebar the switch looks like its neighbours: no box until it is used. */
+.sidebar {
+	min-width: 0;
+}
+
+.sidebar .control {
+	border-color: transparent;
+	background: transparent;
+}
+
+.sidebar .icon {
+	border: 1px solid var(--workspace-border);
+	background: var(--workspace-surface);
+	color: var(--primary);
+}
+
+:global([data-collapsible="icon"]) .sidebar .control {
+	min-height: 2rem;
+	justify-content: center;
+	padding: 0;
+}
+
+:global([data-collapsible="icon"]) .sidebar :is(.summary, .control > svg) {
+	display: none;
+}
+
 .control {
 	display: flex;
 	width: 100%;

@@ -80,6 +80,12 @@ export function invoiceSourceOf(invoice: {
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, match => `\\${match}`)
 
+/** A number an older draft still holds is not its own (`draftHoldsNoNumber`). */
+const heldByDraft = sql`(${salesInvoices.status}::text = 'draft'
+	AND ${salesInvoices.recordOrigin} <> 'historical'
+	AND coalesce(to_jsonb(${salesInvoices})->>'manual_serial', '') = ''
+	AND ${salesInvoices.transactionNo} NOT LIKE 'OFFLINE-ISSUE-%')`
+
 /**
  * The register's filters as SQL: issue date in Philippine calendar days (as
  * the invoice report), source, and search over the same fields as the list
@@ -95,8 +101,9 @@ export function registerConditions(input: RegisterInput): SQL[] {
 	if (search) {
 		const like = `%${escapeLike(search)}%`
 		conditions.push(sql`(
-			lower(concat_ws(' ', ${salesInvoices.transactionNo}, ${salesInvoices.receiptNo},
-				coalesce(${salesInvoices.invoiceNo}, ''), ${salesInvoices.status}::text,
+			lower(concat_ws(' ', ${salesInvoices.transactionNo},
+				CASE WHEN ${heldByDraft} THEN NULL ELSE ${salesInvoices.receiptNo} END,
+				CASE WHEN ${heldByDraft} THEN NULL ELSE ${salesInvoices.invoiceNo} END, ${salesInvoices.status}::text,
 				coalesce(${salesInvoices.customerId}::text, ''),
 				coalesce(${salesInvoices.sourceCustomerName}, ''))) LIKE ${like} ESCAPE '\\'
 			OR EXISTS (SELECT 1 FROM ${customers} WHERE ${customers.id} = ${salesInvoices.customerId}

@@ -187,7 +187,7 @@ export function ProductsServicesManager({
 			embeddedCreate={inlineCreate}
 			title="Products and Services"
 			shortTitle="Item"
-			description="Manage invoice item details, selling prices, and classification."
+			description="Manage invoice item details, unit prices, and classification."
 			category="Optional"
 			beforeContent={inlineCreate ? undefined : <CatalogInventoryNav active="catalog" />}
 			accessCapability="setup.products_services"
@@ -215,13 +215,13 @@ export function ProductsServicesManager({
 					{ key: "name", label: "Product Name" },
 					{ key: "isFood", label: "Food" },
 					{ key: "unit", label: "Unit" },
-					{ key: "unitPrice", label: "Selling Price", format: "currency" },
+					{ key: "unitPrice", label: "Unit Price", format: "currency" },
 				],
 				Service: [
 					{ key: "sku", label: "Service Code" },
 					{ key: "name", label: "Service Name" },
 					{ key: "unit", label: "Billing Unit" },
-					{ key: "unitPrice", label: "Service Fee", format: "currency" },
+					{ key: "unitPrice", label: "Unit Price", format: "currency" },
 				],
 				Fee: [
 					{ key: "sku", label: "Fee Code" },
@@ -247,7 +247,7 @@ export function ProductsServicesManager({
 							},
 							{
 								key: "unitPrice",
-								label: inlineCreate.type === "Product" ? "Selling Price" : "Service Fee",
+								label: "Unit Price",
 								type: "number",
 								required: true,
 							},

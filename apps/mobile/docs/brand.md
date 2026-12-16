@@ -13,7 +13,7 @@ is the source. `test/brand_theme_test.dart` enforces what this page says.
 - **Not renamed:** the server's `softwareName` and `PRODUCT_NAME`
   ("Quanby E-Invoicing"). That is the registered software name printed on
   invoices. The app shows it as the server sends it.
-- **About this app** (More, REL-7) shows that registered name and version
+- **About this app** (Setup, REL-7) shows that registered name and version
   under "Registered software", read from the server (`GET /mobile/app-info`);
   it is never written in `lib/`. "This app" there is invoices.ph.
 - **Not renamed:** the application ID, the bundle ID, `CFBundleName` and
@@ -102,7 +102,7 @@ Rules:
 - Licence: both fonts are under the SIL Open Font License 1.1.
   `BrandFonts.registerLicence()` (called in `main.dart`) adds
   `assets/fonts/OFL.txt` to Flutter's licence page.
-- Where a user reads it (BRAND-3): More → "Open-source licences", above
+- Where a user reads it (BRAND-3): Setup → "Open-source licences", above
   Sign out. The page is Flutter's own (`showLicensePage`), titled
   "invoices.ph"; "Inter" and "Parkinsans" each open the notices and the
   full OFL text.
@@ -307,7 +307,7 @@ How a screen adopts it:
      route: open it with `openFormPane` (`form_pane.dart`, RON-379). It covers
      the right pane on an expanded window and is a full screen otherwise, and
      it asks before a second record replaces unsaved input;
-   - a list under More passes `tabRoot: false` to `ListPanePage`.
+   - a list under Setup passes `tabRoot: false` to `ListPanePage`.
 
    The paths, redirects and Back stay as they are. Invoices are the example.
 6. **A layout that differs by width** asks `AppWidthClass.of(context)`;
@@ -322,18 +322,20 @@ How a screen adopts it:
 `label` adds the step's name. It is the one place with an upper-case line
 (mockup 02); screen readers hear "Step 1 of 2".
 
-## Offline Queue, More and Search (RON-380)
+## Offline Queue, Setup and Search (RON-380, RON-416, RON-417)
 
-- **Offline Queue:** the status card (on the positive wash while ready, with
+- **Waiting to sync** (`WaitingToSyncGroup`): the group above the invoice
+  list, shown only while something waits. "Sync now" is the 56 dp bar, then
+  the drafts as `OfflineDraftTile`s in one card.
+- **Offline Queue:** only for a user without the Invoices tab. The status card (on the positive wash while ready, with
   "Details" to the preparation), `OfflineCountCards` (Waiting, Failed,
   Synced), "Sync now" as the 56 dp bar, then the drafts. "New offline draft"
   floats over the page's end; above 130 % text it sits in the page instead.
   `QuickAction.shape` draws both.
-- **More:** the groups come from `destinations.dart`. The shortcut row
-  (`MoreScreen._shortcuts`) is a short label per destination ID, shown only
-  when the destination is visible; a shortcut never replaces its row, and
-  above 130 % text the row is left out. An expanded window puts Setup in one
-  column and the other groups in the next.
+- **Setup** (`MoreScreen`): the groups come from `destinations.dart`, and
+  there are no shortcuts (RON-416). The setup items come first with no label,
+  because the page's title says it. An expanded window puts them in one
+  column, labelled, and the other groups in the next.
 - **Search:** the field is the header, with the back button beside it. Results
   are grouped by kind, each row with its type as a `StatusTone.tag` pill. The
   Invoices group opens the register searched for the same words: the search
@@ -453,6 +455,14 @@ Things to know:
   is a one-of-several filter whose choices stay in view.
 - `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
   record is open beside the list.
+- RON-415: Credit Memos has no figures, segments or chips. Its one list is the
+  web's register, with "New credit memo" in the bottom bar.
+- RON-406: the new credit memo form uses menus for the type and the item, as
+  on the web, and ends with `CreditMemoPaper`, a preview drawn in theme
+  colours. A memo has no step track: its status is Not posted, Posted or
+  Rejected. Refunds keep theirs.
+- RON-407: a memo opens as its document: the number and where it stands, then
+  the issued PDF or the draft `CreditMemoPaper`.
 
 ## Collect payment and Account (RON-381)
 

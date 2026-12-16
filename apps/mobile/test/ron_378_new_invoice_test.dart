@@ -1,6 +1,7 @@
-// RON-378: a new invoice in three steps (mockup 06), opened by the app's own
-// route inside the real shell. The steps arrange the sections of the one-page
-// editor; the entries, the preview and the send are the same.
+// RON-378, RON-419: a new invoice opened by the app's own route inside the
+// real shell. RON-419 replaced the three steps by the web's one page, so the
+// step header, the side panel and the closed extras are gone; what they were
+// tested for (one send, a lost answer, Back, every window size) stays.
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -14,10 +15,11 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -124,10 +126,11 @@ Map<String, Object?> _preview(int lines) => {
   ],
 };
 
-const _posted = {
+/// RON-419: a new invoice is saved as a draft, with no number.
+const _savedDraft = {
   'id': 41,
-  'invoiceNo': 'SI-B001-000000041',
-  'status': 'posted',
+  'invoiceNo': null,
+  'status': 'draft',
   'transactionDate': '2026-12-11',
   'totalAmountDue': '1234567.50',
   'salesType': 'cash',
@@ -203,7 +206,7 @@ class _Server implements HttpClientAdapter {
             type: DioExceptionType.connectionError,
           );
         }
-        body = _posted;
+        body = _savedDraft;
       } else {
         status = 404;
         body = const <String, Object?>{};
@@ -368,109 +371,76 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> step(WidgetTester tester, String name) async {
-    await tester.tap(key('invoice-step-$name'));
-    await tester.pumpAndSettle();
-  }
-
   Future<void> pickBuyer(WidgetTester tester) async {
-    await tap(tester, find.text('Pick customer'));
+    await tap(tester, key('buyer-choose'));
     await tapInSheet(tester, key('customer-2'));
   }
 
   Future<void> addItem(WidgetTester tester) async {
-    await tap(tester, key('invoice-add-item'));
+    await tap(tester, key('line-0-catalog'));
     await tapInSheet(tester, key('item-1'));
+    await tester.ensureVisible(key('line-0-quantity'));
+    await tester.enterText(key('line-0-quantity'), '1');
+    await tester.pump();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    // Its value: at large text the help under it is the taller part.
+    await tap(
+      tester,
+      find.descendant(
+        of: key('invoice-tax'),
+        matching: find.text(perLineTaxText),
+      ),
+    );
+    await tester.tap(find.text('VATable (12% VAT)').last);
+    await tester.pumpAndSettle();
     await answer(tester);
   }
 
-  /// Buyer picked, one item, the server's answer in, on Items.
+  /// Buyer picked, one item with its treatment, the server's answer in.
   Future<void> fill(WidgetTester tester) async {
     await pickBuyer(tester);
-    await step(tester, 'items');
     await addItem(tester);
   }
 
-  final next = key('invoice-step-next');
-  final back = key('invoice-step-back');
-  final post = key('invoice-create-post');
-  final summary = key('invoice-buyer-summary');
-  final panel = key('invoice-side-panel');
+  final save = key('invoice-save-as-draft');
 
-  Finder stepIcon(String name, IconData icon) => find.descendant(
-    of: key('invoice-step-$name'),
-    matching: find.byIcon(icon),
-  );
-
-  testWidgets('the header marks the current step and checks the done ones; '
-      'the bar goes forward and back', (tester) async {
-    final semantics = tester.ensureSemantics();
+  testWidgets('one page: no steps, one action in the bar, and looking around '
+      'sends nothing', (tester) async {
     await pump(tester);
-    expect(find.bySemanticsLabel('Step 1 of 3, Buyer, current step'), findsOne);
-    expect(find.text('Pick customer'), findsOneWidget);
-    expect(key('invoice-sale-type'), findsOneWidget);
-    expect(key('invoice-add-item'), findsNothing);
-    expect(back, findsNothing);
-    expect(post, findsNothing);
-
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Step 1 of 3, Buyer, done'), findsOne);
-    expect(stepIcon('buyer', Icons.check), findsOneWidget);
-    expect(find.bySemanticsLabel('Step 2 of 3, Items, current step'), findsOne);
-    expect(find.text('Pick customer'), findsNothing);
-    expect(find.text('Lines (0)'), findsOneWidget);
-
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(stepIcon('items', Icons.check), findsOneWidget);
-    expect(next, findsNothing);
+    expect(find.text('Primary Invoice'), findsOneWidget);
+    expect(find.text('Customer Information'), findsOneWidget);
+    expect(key('invoice-add-item'), findsOneWidget);
+    expect(key('invoice-notes'), findsOneWidget);
+    expect(find.textContaining('Step 1'), findsNothing);
+    expect(find.text('Scan document'), findsNothing);
+    expect(find.text('Save Draft'), findsNothing);
     expect(
-      find.ancestor(of: post, matching: find.byType(StickyActionBar)),
+      find.ancestor(of: save, matching: find.byType(StickyActionBar)),
       findsOneWidget,
     );
-
-    await tester.tap(back);
-    await tester.pumpAndSettle();
-    expect(find.text('Lines (0)'), findsOneWidget);
-    // Looking around sends nothing.
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
     expect(server.writes, isEmpty);
     expect(server.previews, isEmpty);
-    semantics.dispose();
   });
 
-  testWidgets('Items: the buyer with Change, short lines with the server’s '
-      'amount, the chips, and the bar’s preview figure', (tester) async {
+  testWidgets('a line shows the server’s amount, and the bar its preview '
+      'figure', (tester) async {
     await pump(tester);
-    await pickBuyer(tester);
-    await tap(tester, find.text('Charge sale'));
-    await tester.enterText(key('invoice-terms'), 'Net 30');
-    await step(tester, 'items');
+    await tap(tester, find.text('Charge Sales'));
+    await fill(tester);
+    // 107.14 is only in the server's answer.
     expect(
-      find.descendant(
-        of: summary,
-        matching: find.text('North Buyer Trading Corporation'),
-      ),
+      find.descendant(of: key('line-0-amount'), matching: find.text('₱107.14')),
       findsOneWidget,
     );
-    expect(find.text('Charge sale · Net 30'), findsOneWidget);
-    await addItem(tester);
-    expect(find.text('Lines (1)'), findsOneWidget);
-    expect(find.text('1 piece × ₱120.00'), findsOneWidget);
-    // 987.65 is only in the server's answer.
-    expect(find.bySemanticsLabel(RegExp('₱987.65')), findsOneWidget);
-    expect(find.widgetWithText(ActionChip, 'Free-text line'), findsOneWidget);
-    expect(find.widgetWithText(ActionChip, 'New catalog item'), findsOneWidget);
     final bar = find.byType(StickyActionBar);
     expect(
       find.descendant(of: bar, matching: find.text(footerTotalCaption)),
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Amount due ₱1,234,567.50'), findsOneWidget);
-
-    await tester.tap(key('invoice-summary-change'));
-    await tester.pumpAndSettle();
-    expect(key('buyer-change'), findsOneWidget);
+    expect(server.previews.last['salesType'], 'credit');
     expect(server.writes, isEmpty);
   });
 
@@ -478,141 +448,65 @@ void main() {
       'server answers the new entries', (tester) async {
     await pump(tester);
     await fill(tester);
-    expect(key('line-0-quantity'), findsNothing);
-    await tap(tester, find.byTooltip('Edit Rice 5kg premium long grain'));
+    await tester.ensureVisible(key('line-0-quantity'));
     await tester.enterText(key('line-0-quantity'), '3');
     await tester.pump();
     expect(find.byType(EditorFooterTotal), findsNothing);
     await answer(tester);
     expect(find.byType(EditorFooterTotal), findsOneWidget);
     expect((server.previews.last['lineItems'] as List).single['quantity'], '3');
-    await tap(tester, key('line-0-done'));
-    expect(find.text('3 piece × ₱120.00'), findsOneWidget);
   });
 
-  testWidgets('Tax, discounts and notes starts closed with the VAT, holds '
-      'every option, and keeps what was typed', (tester) async {
-    await pump(tester);
-    await fill(tester);
-    final row = key('invoice-extras');
-    expect(
-      find.descendant(of: row, matching: find.text('VAT ₱132,275.09')),
-      findsOneWidget,
-    );
-    expect(find.text('Statutory benefit'), findsNothing);
-    await tap(tester, row);
-    expect(find.text('Statutory benefit'), findsOneWidget);
-    final notes = find.widgetWithText(TextField, 'Notes (optional)');
-    await tester.ensureVisible(notes);
-    await tester.enterText(notes, 'Leave at the gate');
-    // Let the focused field finish scrolling itself into view.
-    await tester.pumpAndSettle();
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-    await tap(tester, row);
-    expect(notes, findsNothing);
-    await step(tester, 'review');
-    await step(tester, 'items');
-    await tap(tester, row);
-    expect(find.text('Leave at the gate'), findsOneWidget);
-  });
-
-  testWidgets('a refusal on another step is marked on that step, and its '
-      'line opens', (tester) async {
-    final semantics = tester.ensureSemantics();
+  testWidgets('a refusal is shown on its line and nothing can be sent', (
+    tester,
+  ) async {
     await pump(tester);
     server.refuse = const [
       {'line': 1, 'field': 'quantity', 'message': 'Line 1: Quantity is wrong.'},
     ];
     await fill(tester);
-    expect(key('line-0-quantity'), findsOneWidget);
     expect(find.text('Line 1: Quantity is wrong.'), findsWidgets);
-    await step(tester, 'review');
-    expect(
-      find.bySemanticsLabel('Step 2 of 3, Items, done, needs a correction'),
-      findsOneWidget,
-    );
-    expect(stepIcon('items', Icons.priority_high), findsOneWidget);
-    expect(tester.widget<FilledButton>(post).onPressed, isNull);
-    semantics.dispose();
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
   });
 
-  testWidgets('Review reads the lines and totals and has the only send', (
+  testWidgets('Save as Draft sends once; the next invoice starts empty', (
     tester,
   ) async {
-    await pump(tester);
-    await fill(tester);
-    expect(post, findsNothing);
-    await step(tester, 'review');
-    expect(find.text('Lines (1)'), findsOneWidget);
-    expect(find.byTooltip('Edit Rice 5kg premium long grain'), findsNothing);
-    expect(key('invoice-preview-totals'), findsOneWidget);
-    expect(tester.widget<FilledButton>(post).onPressed, isNotNull);
-    expect(server.writes, isEmpty);
-  });
-
-  testWidgets('Create & Post sends once; the next invoice starts on Buyer, '
-      'empty', (tester) async {
     await pump(tester, size: _wide);
     await fill(tester);
-    await step(tester, 'review');
-    await tester.tap(post);
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(server.writes, hasLength(1));
-    expect(find.text('SI-B001-000000041'), findsOneWidget);
-    expect(panel, findsNothing);
+    expect(find.text('Saved as draft 41'), findsOneWidget);
     await tap(
       tester,
       find.descendant(
-        of: find.byType(InvoicePostedView),
+        of: find.byType(InvoiceSavedDraftView),
         matching: find.text('New invoice'),
       ),
     );
-    expect(find.text('Pick customer'), findsOneWidget);
-    await step(tester, 'items');
-    expect(find.text('Lines (0)'), findsOneWidget);
+    expect(find.text('Rice 5kg premium long grain'), findsNothing);
+    expect(find.text('North Buyer Trading Corporation'), findsNothing);
+    expect(key('line-0-description'), findsOneWidget);
     expect(server.writes, hasLength(1));
   });
 
-  testWidgets('a lost answer locks every step until Try again (P08)', (
+  testWidgets('a lost answer locks the form until Try again (P08)', (
     tester,
   ) async {
     await pump(tester);
     server.lose = true;
     await fill(tester);
-    await step(tester, 'review');
-    await tester.tap(post);
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(key('invoice-outcome-unknown'), findsOneWidget);
     expect(find.text(tryAgainLabel), findsOneWidget);
-    expect(post, findsNothing);
-    expect(next, findsNothing);
-    expect(
-      tester.widget<TextButton>(key('invoice-summary-change')).onPressed,
-      isNull,
-    );
-    expect(
-      tester.widget<IconButton>(key('invoice-step-scan')).onPressed,
-      isNull,
-    );
-    await step(tester, 'items');
-    await tester.tap(
-      find.byTooltip('Edit Rice 5kg premium long grain'),
-      warnIfMissed: false,
-    );
+    expect(save, findsNothing);
+    await tester.ensureVisible(key('line-0-remove'));
+    await tester.tap(key('buyer-choose'), warnIfMissed: false);
     await tester.pumpAndSettle();
-    expect(key('line-0-quantity'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(server.writes, hasLength(1));
-  });
-
-  testWidgets('scan stays in the header; Save draft is not offered before '
-      'there is a saved record', (tester) async {
-    await pump(tester);
-    for (final name in ['items', 'review', 'buyer']) {
-      await step(tester, name);
-      expect(find.byTooltip(scanDocumentLabel), findsOneWidget, reason: name);
-      expect(find.text('Save draft'), findsNothing, reason: name);
-    }
   });
 
   testWidgets('Back with entries asks before they are thrown away', (
@@ -620,7 +514,6 @@ void main() {
   ) async {
     await pump(tester);
     await pickBuyer(tester);
-    await step(tester, 'items');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
@@ -628,38 +521,24 @@ void main() {
   });
 
   group('wide windows', () {
-    testWidgets('expanded: the step at the left, buyer and totals at the '
-        'right, the bar under the step only', (tester) async {
-      await pump(tester, size: _wide);
-      await fill(tester);
-      expect(panel, findsOneWidget);
-      expect(summary, findsOneWidget);
-      expect(find.descendant(of: panel, matching: summary), findsOneWidget);
-      expect(
-        find.descendant(of: panel, matching: key('invoice-preview-totals')),
-        findsOneWidget,
-      );
-      final side = tester.getRect(panel);
-      expect(tester.getRect(next).right, lessThanOrEqualTo(side.left));
-      expect(side.width, 360);
-      await step(tester, 'review');
-      expect(key('invoice-preview-totals'), findsOneWidget);
-    });
+    for (final size in [_portrait, _wide]) {
+      testWidgets('${size.width.toInt()} wide: one form, as wide as any other '
+          'page', (tester) async {
+        await pump(tester, size: size);
+        await fill(tester);
+        expect(
+          tester.getRect(find.byType(InvoiceForm)).width,
+          lessThanOrEqualTo(720),
+        );
+      });
+    }
 
-    testWidgets('medium: one centred form, no panel', (tester) async {
+    testWidgets('turning the device keeps the entries and the focused field, '
+        'with the keyboard up', (tester) async {
       await pump(tester, size: _portrait);
       await fill(tester);
-      expect(panel, findsNothing);
-      final form = tester.getRect(key('invoice-step-page-items'));
-      expect(form.width, 720);
-      expect(form.center.dx, closeTo(_portrait.width / 2, 1));
-    });
-
-    testWidgets('turning the device keeps the step, the entries and the '
-        'focused field, with the keyboard up', (tester) async {
-      await pump(tester, size: _portrait);
-      await fill(tester);
-      await tap(tester, find.byTooltip('Edit Rice 5kg premium long grain'));
+      await tester.ensureVisible(key('line-0-quantity'));
+      await tester.pumpAndSettle();
       await tester.tap(key('line-0-quantity'));
       await tester.enterText(key('line-0-quantity'), '7');
       await tester.pump();
@@ -678,7 +557,6 @@ void main() {
         tester.view.viewInsets = const FakeViewPadding(bottom: 360);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$size');
-        expect(panel, size == _wide ? findsOneWidget : findsNothing);
         expect(focus(), same(before), reason: '$size');
         expect(before.hasFocus, isTrue, reason: '$size');
         expect(find.text('7'), findsOneWidget);
@@ -696,7 +574,7 @@ void main() {
   for (final size in [..._sizes, const Size(844, 390)]) {
     for (final brightness in Brightness.values) {
       for (final scale in [1.0, 2.0]) {
-        testWidgets('every step fits ${size.width.toInt()}x'
+        testWidgets('the form fits ${size.width.toInt()}x'
             '${size.height.toInt()}, ${brightness.name}, ${scale}x text, with '
             'and without the keyboard', (tester) async {
           final semantics = tester.ensureSemantics();
@@ -708,46 +586,30 @@ void main() {
           );
           expect(tester.takeException(), isNull, reason: 'empty');
           await fill(tester);
-          await tap(tester, key('invoice-extras'));
-          await tap(tester, find.byTooltip('Edit Rice 5kg premium long grain'));
-          for (final name in ['buyer', 'items', 'review']) {
-            await step(tester, name);
-            expect(tester.takeException(), isNull, reason: name);
-            // From the top: a target cut by the edge is not a small one.
-            await tester.drag(
-              key('invoice-step-page-$name'),
-              const Offset(0, 5000),
-            );
-            await tester.pumpAndSettle();
-            await expectLater(
-              tester,
-              meetsGuideline(androidTapTargetGuideline),
-            );
-            await expectLater(
-              tester,
-              meetsGuideline(labeledTapTargetGuideline),
-            );
-            tester.view.viewInsets = FakeViewPadding(
-              bottom: size.height < 600 ? 200 : 280,
-            );
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull, reason: '$name, keyboard');
-            tester.view.viewInsets = FakeViewPadding.zero;
-            await tester.pumpAndSettle();
-            // The way on can always be reached.
-            final on = name == 'review' ? post : next;
-            await tester.scrollUntilVisible(
-              on,
-              300,
-              scrollable: find
-                  .descendant(
-                    of: key('invoice-step-page-$name'),
-                    matching: find.byType(Scrollable),
-                  )
-                  .first,
-            );
-            expect(tester.takeException(), isNull, reason: '$name, scrolled');
-          }
+          expect(tester.takeException(), isNull, reason: 'filled');
+          final page = find
+              .descendant(
+                of: find.byType(UnsavedChangesGuard),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          // From the top: a target cut by the edge is not a small one.
+          await tester.drag(page, const Offset(0, 20000));
+          await tester.pumpAndSettle();
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: size.height < 600 ? 200 : 280,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: 'keyboard');
+          tester.view.viewInsets = FakeViewPadding.zero;
+          await tester.pumpAndSettle();
+          // Save can always be reached.
+          await tester.ensureVisible(save);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: 'scrolled');
+          expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
           semantics.dispose();
         });
       }

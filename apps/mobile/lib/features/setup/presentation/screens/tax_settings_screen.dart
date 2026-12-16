@@ -28,6 +28,7 @@ import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_step_scope.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -50,6 +51,14 @@ Map<String, String> validateTaxDraft(Map<String, String> draft) {
   final rate = v('rate');
   if (!RegExp(r'^\d{1,6}(\.\d{1,4})?$').hasMatch(rate)) {
     errors['rate'] = 'Rate must be a valid non-negative percentage.';
+  } else if (draft['taxType'] case final treatment?) {
+    // The treatment decides the rate (RON-409), as the server checks.
+    final zero = !rate.contains(RegExp('[1-9]'));
+    if (treatment == 'VATable' && zero) {
+      errors['rate'] = 'Enter the VAT rate. A VATable sale cannot use 0%.';
+    } else if (isZeroTaxTreatment(treatment) && !zero) {
+      errors['rate'] = '$treatment sales must use a 0% rate.';
+    }
   }
   if (!_realDate(v('effectiveFrom'))) {
     errors['effectiveFrom'] = 'Pick the effective-from date.';
@@ -78,6 +87,9 @@ class TaxSettingsScreen extends ConsumerStatefulWidget {
 class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   bool _showArchived = false;
 
+  /// What the last applied preset did, kept in the preset card (RON-400).
+  String? _presetMessage;
+
   @override
   void dispose() {
     _search.dispose();
@@ -104,6 +116,9 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(currentWorkspaceProvider, (previous, next) {
+      if (previous != next) setState(() => _presetMessage = null);
+    });
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
     if (access == null || workspace == null) {
@@ -161,6 +176,23 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
         ? null
         : disabledReason(availability) ??
               'Your account can view tax settings but not change them.';
+    // SET-14: the web's optional preset, above the codes.
+    final preset = _PresetPanel(
+      saved: all,
+      enabled: enabled,
+      message: _presetMessage,
+      onApplied: (message) => setState(() => _presetMessage = message),
+    );
+    if (SetupStepScope.maybeOf(context) != null) {
+      return _setupStep(
+        all,
+        nonVat: nonVat,
+        preset: offered ? preset : null,
+        onAdd: enabled ? () => _open(null) : null,
+        offered: offered,
+        reason: reason,
+      );
+    }
     // With nothing to list, the empty card carries the one Add button.
     final empty = shown.isEmpty && !filtered;
     return ActionFooterLayout(
@@ -222,8 +254,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                     SetupNote(reason),
                     const SizedBox(height: AppSpacing.s12),
                   ],
-                  // SET-14: the web's optional preset, above the codes.
-                  if (offered) _PresetPanel(saved: all, enabled: enabled),
+                  if (offered) preset,
                   if (shown.isEmpty && filtered)
                     AppEmptyState(
                       kind: EmptyKind.noMatch,
@@ -249,7 +280,9 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                       footer:
                           'Changes apply to new invoices only. Issued '
                           'invoices keep their amounts.',
-                      children: [for (final tax in shown) _row(tax)],
+                      children: [
+                        for (final tax in shown) _row(tax, nonVat: nonVat),
+                      ],
                     ),
                   if (all.isNotEmpty)
                     SetupCounts([
@@ -278,10 +311,95 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     );
   }
 
-  Widget _row(TaxConfiguration tax) => EntityRowTile(
+  /// The Tax step of the first-run setup (RON-400), as the web's: the preset,
+  /// then every saved code under a heading with its own "Add Tax Code". The
+  /// wizard's bar is the only one, so nothing here is pinned.
+  Widget _setupStep(
+    List<TaxConfiguration> all, {
+    required bool nonVat,
+    required Widget? preset,
+    required VoidCallback? onAdd,
+    required bool offered,
+    required String? reason,
+  }) {
+    final theme = Theme.of(context);
+    Widget heading(String text, TextStyle? style) =>
+        Semantics(header: true, child: Text(text, style: style));
+    return RefreshIndicator(
+      color: BrandColors.accentInk(theme.colorScheme),
+      onRefresh: () => ref.refresh(taxSettingsProvider.future),
+      child: ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.all(AppSpacing.s16),
+        ),
+        children: [
+          heading('Tax Configuration', theme.textTheme.headlineSmall),
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            nonVat
+                ? 'Classify NON-VAT, exempt and out-of-scope invoice sales '
+                      'without charging VAT.'
+                : 'Configure tax treatments, rates and effective dates used '
+                      'by invoice items.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          ?preset,
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: AppSpacing.s8,
+            overflowSpacing: AppSpacing.s8,
+            children: [
+              heading(
+                'Current Tax Code Records',
+                AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
+              ),
+              if (offered)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: onAdd,
+                  child: const Text('Add Tax Code'),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            'Review the records that will be used for this setup step.',
+            style: AppTypography.helper(theme),
+          ),
+          if (reason != null) ...[
+            const SizedBox(height: AppSpacing.s8),
+            SetupNote(reason),
+          ],
+          const SizedBox(height: AppSpacing.s12),
+          GroupedListCard(
+            dividerIndent: setupRowIndent(context),
+            children: [
+              if (all.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.s24),
+                  child: Text(
+                    'No records yet.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.helper(theme),
+                  ),
+                )
+              else
+                for (final tax in all) _row(tax, nonVat: nonVat),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(TaxConfiguration tax, {required bool nonVat}) => EntityRowTile(
     icon: Icons.percent,
     title: '${tax.code} · ${tax.name}',
-    subtitle: tax.taxType,
+    subtitle: taxTreatmentLabel(tax.taxType, nonVat: nonVat),
     figure: '${formatTrimmed(tax.rate)}%',
     status: tax.active ? 'Active' : tax.status,
     statusTone: tax.active ? StatusTone.info : StatusTone.neutral,
@@ -300,15 +418,18 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   );
 }
 
+/// The web's labels (RON-409).
 const _textFields = <(String, String, TextInputType)>[
-  ('code', 'Tax code', TextInputType.text),
-  ('name', 'Tax name', TextInputType.text),
+  ('code', 'Tax Code', TextInputType.text),
+  ('name', 'Tax Name', TextInputType.text),
   ('rate', 'Rate (%)', TextInputType.numberWithOptions(decimal: true)),
-  ('effectiveFrom', 'Effective from', TextInputType.datetime),
-  ('effectiveTo', 'Effective to (optional)', TextInputType.datetime),
-  ('discountVatRule', 'Discount VAT rule', TextInputType.text),
+  ('effectiveFrom', 'Effective From', TextInputType.datetime),
+  ('effectiveTo', 'Effective To (expiry)', TextInputType.datetime),
+  ('discountVatRule', 'Discount VAT Rule', TextInputType.multiline),
   ('taxNotes', 'Notes', TextInputType.multiline),
 ];
+const _requiredFields = {'code', 'rate', 'effectiveFrom'};
+const _vatableRate = '12';
 
 String _today() => DateTime.now().toIso8601String().substring(0, 10);
 
@@ -349,18 +470,19 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   String? _key;
 
   TaxConfiguration? get _saved => widget.tax;
+  bool get _nonVat => widget.sellerVatRegistrationType == 'non_vat';
 
   @override
   void initState() {
     super.initState();
     final t = _saved;
-    final nonVat = widget.sellerVatRegistrationType == 'non_vat';
+    final nonVat = _nonVat;
     _text = {
       for (final (key, _, _) in _textFields)
         key: TextEditingController(
           text: t == null
               ? switch (key) {
-                  'rate' => nonVat ? '0.0000' : '12.0000',
+                  'rate' => nonVat ? '0' : _vatableRate,
                   'effectiveFrom' => _today(),
                   _ => '',
                 }
@@ -374,7 +496,54 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
         : 'VATable';
     _isDefault = t?.isDefault == true ? 'Yes' : 'No';
     _workspace = ref.read(currentWorkspaceProvider);
+    // An old saved rate that can't go with its treatment is corrected here,
+    // and counts as a change to save.
+    if (t != null) _guardBaseline = _guardSnapshot;
+    _fitRate();
   }
+
+  /// The rate a treatment without VAT takes: always 0 (RON-409).
+  void _fitRate() {
+    final rate = _text['rate']!;
+    if (isZeroTaxTreatment(_taxType) && num.tryParse(rate.text.trim()) != 0) {
+      rate.text = '0';
+    }
+  }
+
+  void _setTreatment(String treatment) {
+    _taxType = treatment;
+    final rate = _text['rate']!;
+    if (treatment == 'VATable' && (num.tryParse(rate.text.trim()) ?? 0) == 0) {
+      rate.text = _vatableRate;
+    }
+    _fitRate();
+    // Its error was about the old treatment.
+    _errors
+      ..remove('taxType')
+      ..remove('rate');
+    _followName();
+  }
+
+  /// A standard name follows the treatment and the rate; a name someone
+  /// wrote never changes by itself.
+  void _followName() {
+    final name = _text['name']!;
+    if (!isStandardTaxName(name.text)) return;
+    final standard = _standardName;
+    if (name.text != standard) name.text = standard;
+  }
+
+  String get _standardName =>
+      standardTaxName(_taxType, _text['rate']!.text, nonVat: _nonVat);
+
+  /// Asked only where someone wrote their own name.
+  bool get _nameShown =>
+      !isStandardTaxName(_saved?.name ?? '') || _errors.containsKey('name');
+
+  /// A note that changes no calculation: shown only where one is saved.
+  bool get _ruleShown =>
+      (!_nonVat && (_saved?.text('discountVatRule').trim() ?? '').isNotEmpty) ||
+      _errors.containsKey('discountVatRule');
 
   void _changed() => setState(() => _key = null);
 
@@ -399,8 +568,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final allowed = allowedTaxTreatments(widget.sellerVatRegistrationType);
     final saved = _saved?.taxType;
     return [
+      // The usual choice of a Non-VAT company comes first.
+      if (_nonVat) 'Non-VAT',
       for (final label in taxTreatments)
-        if (allowed.contains(label) || label == saved) label,
+        if (!(_nonVat && label == 'Non-VAT') &&
+            (allowed.contains(label) || label == saved))
+          label,
     ];
   }
 
@@ -476,6 +649,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
 
   Future<void> _save() async {
     final values = _values;
+    // A new code needs no typed name, and a cleared one gets its standard
+    // name back.
+    if (values['name']!.isEmpty ||
+        (_saved == null && isStandardTaxName(values['name']!))) {
+      values['name'] = _standardName;
+    }
     final errors = validateTaxDraft(values);
     if (errors.isNotEmpty) {
       setState(() {
@@ -643,15 +822,12 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               disabledReason(availability) ??
                   'Your account can view this tax code but not change it.',
             ),
+          // RON-409: the web's order. The treatment decides the rate and the
+          // name.
           FormSection(
-            title: 'Code',
-            children: [
-              for (final key in const ['code', 'name', 'taxNotes'])
-                _field(key, canEdit),
-            ],
-          ),
-          FormSection(
-            title: 'Treatment',
+            title: 'Tax Rule',
+            description:
+                'Choose the treatment first. The rate is filled in for you.',
             children: [
               _choice(
                 'Treatment',
@@ -659,25 +835,35 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 _taxType,
                 _treatmentOptions,
                 canEdit,
-                (v) => _taxType = v,
+                _setTreatment,
+                hint: taxTreatmentHint(_taxType, nonVat: _nonVat),
+                labelOf: (v) => taxTreatmentLabel(v, nonVat: _nonVat),
               ),
+              _field('code', canEdit),
+              if (_nameShown) _field('name', canEdit),
               _field('rate', canEdit),
-              _field('discountVatRule', canEdit),
             ],
           ),
           FormSection(
-            title: 'Validity',
+            title: 'Effective Dates',
             children: [
               _field('effectiveFrom', canEdit),
               _field('effectiveTo', canEdit),
+            ],
+          ),
+          FormSection(
+            title: 'Default and notes',
+            children: [
               _choice(
-                'Default tax code',
+                'Default Tax Code',
                 'isDefault',
                 _isDefault,
                 const ['No', 'Yes'],
                 canEdit,
                 (v) => _isDefault = v,
               ),
+              if (_ruleShown) _field('discountVatRule', canEdit),
+              _field('taxNotes', canEdit),
             ],
           ),
           if (onboarding)
@@ -705,13 +891,17 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   }
 
   Widget _field(String key, bool canEdit) {
-    final (_, label, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    final (_, name, keyboard) = _textFields.firstWhere((f) => f.$1 == key);
+    final label = key == 'rate' && _nonVat ? 'Invoice tax rate (%)' : name;
+    final required = _requiredFields.contains(key);
+    final locked = key == 'rate' && isZeroTaxTreatment(_taxType);
     if (keyboard == TextInputType.datetime) {
       return CalendarDateField(
         label: label,
         controller: _text[key]!,
         enabled: canEdit,
         clearable: key == 'effectiveTo',
+        required: required,
         errorText: _errors[key],
         errorMaxLines: 3,
         onChanged: (_) => _clearError(key),
@@ -719,12 +909,31 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     }
     return TextFormField(
       controller: _text[key],
-      enabled: canEdit,
+      enabled: canEdit && !locked,
       keyboardType: keyboard,
-      onChanged: (_) => _clearError(key),
-      maxLines: key == 'taxNotes' ? null : 1,
+      onChanged: (_) {
+        _clearError(key);
+        if (key == 'rate') _followName();
+      },
+      maxLines: keyboard == TextInputType.multiline ? null : 1,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: required ? null : label,
+        label: required ? RequiredLabel(label) : null,
+        hintText: key == 'code'
+            ? 'Example: ${_nonVat ? 'NONVAT' : 'VAT12'}'
+            : null,
+        helperText: switch (key) {
+          'code' => 'A short code to find this tax in your list.',
+          'name' =>
+            'Your own name for this code. Leave it blank to use the standard '
+                'name.',
+          'rate' =>
+            locked
+                ? 'Always 0 for this treatment.'
+                : 'The standard VAT rate is 12%.',
+          _ => null,
+        },
+        helperMaxLines: 8,
         errorText: _errors[key],
         errorMaxLines: 3,
         border: const OutlineInputBorder(),
@@ -738,19 +947,29 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     String value,
     List<String> options,
     bool enabled,
-    void Function(String) set,
-  ) => DropdownButtonFormField<String>(
+    void Function(String) set, {
+    String? hint,
+    String Function(String)? labelOf,
+  }) => DropdownButtonFormField<String>(
     initialValue: value,
     isExpanded: true,
+    // Long names wrap at large text instead of being cut.
+    isDense: false,
+    itemHeight: null,
     decoration: InputDecoration(
-      labelText: label,
+      label: RequiredLabel(label),
+      helperText: hint,
+      helperMaxLines: 12,
       errorText: _errors[key],
       errorMaxLines: 3,
       border: const OutlineInputBorder(),
     ),
     items: [
       for (final option in options)
-        DropdownMenuItem(value: option, child: Text(option)),
+        DropdownMenuItem(
+          value: option,
+          child: Text(labelOf?.call(option) ?? option),
+        ),
     ],
     onChanged: enabled
         ? (v) => setState(() {
@@ -762,13 +981,21 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
 }
 
 /// SET-14: the web's optional tax preset (`SetupPresetPanel`, module
-/// `tax`): VAT or Non-VAT by the company's Business Tax Registration. A row
-/// opens the preview, where it is applied.
+/// `tax`): VAT or Non-VAT by the company's Business Tax Registration. Its
+/// button opens the preview, where it is applied; what that did stays in the
+/// card (RON-400).
 class _PresetPanel extends ConsumerWidget {
-  const _PresetPanel({required this.saved, required this.enabled});
+  const _PresetPanel({
+    required this.saved,
+    required this.enabled,
+    required this.message,
+    required this.onApplied,
+  });
 
   final List<TaxConfiguration> saved;
   final bool enabled;
+  final String? message;
+  final ValueChanged<String> onApplied;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -835,47 +1062,108 @@ class _PresetPanel extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.s12),
           ],
-          GroupedListCard(
-            title: 'Optional preset',
-            dividerIndent: setupRowIndent(context),
-            children: [
-              EntityRowTile(
-                key: const ValueKey('tax-preset'),
-                icon: Icons.table_chart_outlined,
-                title: title,
-                subtitle:
+          Material(
+            color: AppSurfaces.cardFill(theme.colorScheme),
+            shape: AppSurfaces.cardShape(theme.colorScheme),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Optional preset',
+                    style: AppTypography.groupLabel(theme),
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Semantics(
+                    header: true,
+                    child: Text(title, style: AppTypography.rowTitle(theme)),
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(
                     '${rows.length} preset tax codes to review for your '
                     'company.',
-                subtitleLines: 3,
-                showChevron: true,
-                onTap: () async {
-                  final message = await Navigator.of(context).push<String>(
-                    MaterialPageRoute(
-                      builder: (_) => TaxPresetScreen(
-                        rows: rows,
-                        title: title,
-                        description: description,
-                        enabled: enabled,
-                      ),
+                    style: AppTypography.helper(theme),
+                  ),
+                  const SizedBox(height: AppSpacing.s12),
+                  OutlinedButton(
+                    key: const ValueKey('tax-preset'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
                     ),
-                  );
-                  if (message != null && context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(message)));
-                  }
-                },
+                    onPressed: () async {
+                      final message = await Navigator.of(context).push<String>(
+                        MaterialPageRoute(
+                          builder: (_) => TaxPresetScreen(
+                            rows: rows,
+                            title: title,
+                            description: description,
+                            enabled: enabled,
+                          ),
+                        ),
+                      );
+                      if (message != null && context.mounted) {
+                        onApplied(message);
+                      }
+                    },
+                    child: const Text('Preview preset'),
+                  ),
+                  if (message case final message?) ...[
+                    const SizedBox(height: AppSpacing.s12),
+                    _PresetResult(message),
+                  ],
+                ],
               ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.s4),
-            child: Text(
-              'Adds missing codes only. Existing codes stay unchanged.',
-              style: AppTypography.helper(theme),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// What applying the preset did. A preset kept for later (no connection) is
+/// not done yet, so it has no tick.
+class _PresetResult extends StatelessWidget {
+  const _PresetResult(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final queued = message == queuedMessage;
+    final (wash, ink) = BrandColors.status(
+      theme.colorScheme,
+      queued ? StatusHue.neutral : StatusHue.positive,
+    );
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: wash,
+          borderRadius: AppRadii.tileRadius,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.s12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                queued ? Icons.schedule : Icons.check_circle_outline,
+                size: 20,
+                color: ink,
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1027,7 +1315,6 @@ class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final saved = ref.watch(taxSettingsProvider).value ?? const [];
     final byCode = {for (final tax in saved) tax.code.trim(): tax};
     final error = _error;
@@ -1051,46 +1338,201 @@ class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
               const SetupNote(
                 'Your account can view tax settings but not change them.',
               ),
-            FormSection(
-              title: widget.title,
-              description: widget.description,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Adds missing codes only to your company. Existing names, '
-                  'statuses, mappings and custom records stay unchanged.',
-                  style: AppTypography.helper(theme),
+                _PresetIntro(
+                  count: widget.rows.length,
+                  title: widget.title,
+                  description: widget.description,
                 ),
-                GroupedListCard(
-                  dividerIndent: setupRowIndent(context),
-                  children: [
-                    for (final row in widget.rows)
-                      EntityRowTile(
-                        icon: Icons.percent,
-                        title: '${row.code} · ${row.name}',
-                        subtitle: row.detail,
-                        subtitleLines: 2,
-                        footer: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: AppSpacing.s8),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: StatusPill(
-                                byCode[row.code] == null
-                                    ? 'Will add'
-                                    : 'Already saved · ${byCode[row.code]!.status}',
-                                tone: StatusTone.tag,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
+                const SizedBox(height: AppSpacing.s16),
+                _PresetTable([
+                  for (final row in widget.rows)
+                    (row, byCode[row.code]?.status),
+                ]),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The head of the preset preview, as the web's dialog (RON-401): how many
+/// codes, what they are, and what applying changes.
+class _PresetIntro extends StatelessWidget {
+  const _PresetIntro({
+    required this.count,
+    required this.title,
+    required this.description,
+  });
+
+  final int count;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Company preset · $count tax codes',
+          style: AppTypography.groupLabel(theme),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Semantics(
+          header: true,
+          child: Text(title, style: AppTypography.sectionTitle(theme)),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          description,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s12),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
+            borderRadius: AppRadii.tileRadius,
+          ),
+          child: const Padding(
+            padding: EdgeInsets.all(AppSpacing.s12),
+            child: SetupNote(
+              'Adds missing codes only to your company. Existing names, '
+              'statuses, mappings and custom records stay unchanged.',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The web's preset table (RON-401): code, name over details, and saved
+/// status, one compact row per code. Without room for the names (large text)
+/// the cells stack instead.
+class _PresetTable extends StatelessWidget {
+  const _PresetTable(this.rows);
+
+  /// Each code with its saved status; `null` when it is not saved yet.
+  final List<(TaxPresetRow, String?)> rows;
+
+  /// Fits the longest code, NONVAT.
+  static const _codeWidth = 64.0;
+  static const _statusWidth = 100.0;
+  static const _leastNameWidth = 110.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final theme = Theme.of(context);
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      final stacked =
+          box.maxWidth -
+              2 * AppSpacing.s16 -
+              (_codeWidth + _statusWidth) * scale -
+              AppSpacing.s8 <
+          _leastNameWidth;
+      final head = theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+      const padding = EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s8,
+      );
+      return GroupedListCard(
+        dividerIndent: 0,
+        children: [
+          if (!stacked)
+            // Each row is read as a whole, so the header is for the eye.
+            ExcludeSemantics(
+              child: ColoredBox(
+                color: theme.colorScheme.surfaceContainer,
+                child: Padding(
+                  padding: padding,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: _codeWidth * scale,
+                        child: Text('Code', style: head),
+                      ),
+                      Expanded(child: Text('Name and details', style: head)),
+                      const SizedBox(width: AppSpacing.s8),
+                      Text('Saved status', style: head),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          for (final (row, status) in rows)
+            MergeSemantics(
+              child: Padding(
+                padding: padding,
+                child: _cells(theme, row, status, scale, stacked: stacked),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _cells(
+    ThemeData theme,
+    TaxPresetRow row,
+    String? status,
+    double scale, {
+    required bool stacked,
+  }) {
+    final code = Text(
+      row.code,
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final name = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(row.name, style: AppTypography.rowTitle(theme)),
+        Text(row.detail, style: AppTypography.helper(theme)),
+      ],
+    );
+    final pill = StatusPill(
+      status == null ? 'Will add' : 'Already saved · $status',
+      tone: StatusTone.tag,
+    );
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          code,
+          const SizedBox(height: AppSpacing.s4),
+          name,
+          const SizedBox(height: AppSpacing.s8),
+          pill,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        SizedBox(width: _codeWidth * scale, child: code),
+        Expanded(child: name),
+        const SizedBox(width: AppSpacing.s8),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _statusWidth * scale),
+          child: pill,
+        ),
+      ],
     );
   }
 }

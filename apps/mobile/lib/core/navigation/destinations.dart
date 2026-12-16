@@ -4,7 +4,10 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
 /// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
-enum DestinationGroup { tab, setup, offline, support, account }
+/// [offline] ones open from the Invoices menu (RON-417), or from Setup for a
+/// user without that tab. [unlisted] ones are on no menu; search and other
+/// screens open them.
+enum DestinationGroup { tab, setup, offline, support, account, unlisted }
 
 /// One action on a placeholder screen, gated by a capability key. Feature
 /// tickets replace the placeholders; the gating rule stays (FND-4 AC3).
@@ -66,8 +69,8 @@ bool _invoiceGrant(Access a) =>
     a.grant(GrantRoutes.salesInvoice) ||
     a.grant('/accounting/sales-invoice-official-receipt');
 
-/// The approved navigation: Dashboard, Invoices, Credit Memos and More, with
-/// the eight setup destinations, offline and downtime, and Account in More.
+/// The approved navigation (RON-416): the tabs Dashboard, Invoices, Credit
+/// Memos and Audit Trail, then what the Setup tab lists.
 const shellDestinations = <Destination>[
   Destination(
     id: 'dashboard',
@@ -117,13 +120,25 @@ const shellDestinations = <Destination>[
     ticket: 'CRD-1',
     actions: [
       GatedActionSpec(
-        'Request credit memo',
+        'New credit memo',
         Capability.creditMemoRequest,
         Icons.add,
       ),
     ],
   ),
-  // More → Setup, in the web's order.
+  // RON-416: the web's Audit Trail (RON-364) is a tab. It keeps its path, so
+  // old links work. The Offline Audit Trail is another page, below.
+  Destination(
+    id: 'accounting-audit',
+    label: 'Audit Trail',
+    icon: LucideIcons.bookOpenCheck,
+    path: '/more/accounting-audit',
+    group: DestinationGroup.tab,
+    visible: _accountingAudit,
+    ticket: 'RON-364',
+  ),
+  // Setup (RON-416): the web's eight items, in its order, then the entries
+  // only platform and firm administrators see.
   Destination(
     id: 'company-profile',
     label: 'Company Profile',
@@ -181,22 +196,6 @@ const shellDestinations = <Destination>[
     ],
   ),
   Destination(
-    id: 'terminals',
-    label: 'Terminals',
-    icon: LucideIcons.monitorSmartphone,
-    path: '/more/terminals',
-    group: DestinationGroup.setup,
-    visible: _terminals,
-    ticket: 'SET-6',
-    actions: [
-      GatedActionSpec(
-        'Add terminal',
-        Capability.setupTerminalManage,
-        Icons.add,
-      ),
-    ],
-  ),
-  Destination(
     id: 'customers',
     label: 'Customers',
     icon: LucideIcons.users,
@@ -246,16 +245,6 @@ const shellDestinations = <Destination>[
     visible: _taxpayerExport,
     ticket: 'SET-17',
   ),
-  // RON-364: the web's Audit Trail. The offline one is under Offline.
-  Destination(
-    id: 'accounting-audit',
-    label: 'Accounting Audit Trail',
-    icon: LucideIcons.bookOpenCheck,
-    path: '/more/accounting-audit',
-    group: DestinationGroup.setup,
-    visible: _accountingAudit,
-    ticket: 'RON-364',
-  ),
   // RON-320: firm and platform administrators only, as on the web.
   Destination(
     id: 'client-workspaces',
@@ -304,7 +293,8 @@ const shellDestinations = <Destination>[
     visible: _platformAdmin,
     ticket: 'RON-322',
   ),
-  // More → offline and downtime.
+  // Offline and downtime, in the Invoices tab (RON-417). They keep their
+  // /more paths, so old links work; the queue's own opens that tab.
   Destination(
     id: 'offline-queue',
     label: 'Offline Queue',
@@ -352,7 +342,7 @@ const shellDestinations = <Destination>[
   ),
   Destination(
     id: 'audit-trail',
-    // RON-364: named apart from the Accounting Audit Trail.
+    // RON-364: named apart from the Audit Trail tab.
     label: 'Offline Audit Trail',
     icon: LucideIcons.scrollText,
     path: '/more/audit-trail',
@@ -376,7 +366,7 @@ const shellDestinations = <Destination>[
       ),
     ],
   ),
-  // More → Support (SUP-1, SUP-2): always reachable on the web
+  // Support (SUP-1), below Setup's items: always reachable on the web
   // (`isRouteAllowedByUser`); the server says what an account may do.
   Destination(
     id: 'support',
@@ -387,16 +377,34 @@ const shellDestinations = <Destination>[
     visible: _companyWorkspace,
     ticket: 'SUP-1',
   ),
+  // Not on the menu (RON-416): Support opens Service Notices (SUP-2), and
+  // Search finds both.
   Destination(
     id: 'service-notices',
     label: 'Service Notices',
     icon: LucideIcons.megaphone,
     path: '/more/service-notices',
-    group: DestinationGroup.support,
+    group: DestinationGroup.unlisted,
     visible: _companyWorkspace,
     ticket: 'SUP-2',
   ),
-  // More → Account.
+  Destination(
+    id: 'terminals',
+    label: 'Terminals',
+    icon: LucideIcons.monitorSmartphone,
+    path: '/more/terminals',
+    group: DestinationGroup.unlisted,
+    visible: _terminals,
+    ticket: 'SET-6',
+    actions: [
+      GatedActionSpec(
+        'Add terminal',
+        Capability.setupTerminalManage,
+        Icons.add,
+      ),
+    ],
+  ),
+  // Account, below Setup's items.
   Destination(
     id: 'account',
     label: 'Account',
@@ -482,7 +490,7 @@ Destination? destinationFor(String location) {
   return null;
 }
 
-/// The first tab [access] may see; More when none.
+/// The first tab [access] may see; Setup when none.
 String firstVisibleTab(Access access) => shellDestinations
     .where((d) => d.group == DestinationGroup.tab && d.visible(access))
     .map((d) => d.path)

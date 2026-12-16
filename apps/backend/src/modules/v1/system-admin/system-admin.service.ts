@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Logger, NotFoundException } from "@nest
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 
-import { canViewSystemData } from "@repo/auth/onboarding-admin"
+import { canViewSystemData, getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
 import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import { maskAuditValues } from "@repo/db/audit-log"
 import { createDBClient } from "@repo/db/client"
@@ -20,6 +20,11 @@ import {
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { requireCurrentActor } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import {
+	draftHoldsNoNumber,
+	recordedInvoiceNo,
+	UNNUMBERED_DRAFT_LABEL,
+} from "@/utils/draft-invoice-number"
 
 type Inputs = V1Inputs["systemAdmin"]
 type Outputs = V1Outputs["systemAdmin"]
@@ -31,6 +36,8 @@ const invoiceColumns = {
 	id: salesInvoices.id,
 	invoiceNo: salesInvoices.invoiceNo,
 	receiptNo: salesInvoices.receiptNo,
+	transactionNo: salesInvoices.transactionNo,
+	recordOrigin: salesInvoices.recordOrigin,
 	companyId: salesInvoices.companyId,
 	companyName: companies.legalName,
 	branchName: branches.name,
@@ -59,16 +66,22 @@ const auditColumns = {
 }
 
 /** A plain "contains" search: the caller's % and _ are ordinary characters. */
-function matches(search: string | undefined, columns: PgColumn[]): SQL | undefined {
+function matches(search: string | undefined, columns: (PgColumn | SQL)[]): SQL | undefined {
 	if (!search) return undefined
 	const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`
 	return or(...columns.map(column => ilike(column, pattern)))
 }
 
+/** A draft cannot be found by a number it does not show (`draftHoldsNoNumber`). */
+const issuedNumber = (column: PgColumn) =>
+	sql`CASE WHEN ${salesInvoices.status}::text = 'draft' AND ${salesInvoices.recordOrigin} <> 'historical' THEN NULL ELSE ${column} END`
+
 function presentInvoice(row: {
 	id: number
 	invoiceNo: string | null
 	receiptNo: string
+	transactionNo: string
+	recordOrigin: string
 	companyId: string
 	companyName: string
 	branchName: string | null
@@ -82,7 +95,9 @@ function presentInvoice(row: {
 }): Outputs["invoices"]["items"][number] {
 	return {
 		id: row.id,
-		number: row.invoiceNo?.trim() || row.receiptNo,
+		number:
+			(draftHoldsNoNumber(row) ? "" : recordedInvoiceNo(row.invoiceNo, row.receiptNo)) ||
+			UNNUMBERED_DRAFT_LABEL,
 		companyId: row.companyId,
 		companyName: row.companyName,
 		branchName: row.branchName,
@@ -241,10 +256,14 @@ export class SystemAdminService {
 		const page = input.page ?? 1
 		const where = and(
 			input.companyId ? eq(salesInvoices.companyId, input.companyId) : undefined,
-			input.status ? eq(salesInvoices.status, input.status) : undefined,
+			input.status === "posted"
+				? inArray(salesInvoices.status, ["posted", "paid", "partially_paid"])
+				: input.status
+					? eq(salesInvoices.status, input.status)
+					: undefined,
 			matches(input.search, [
-				salesInvoices.invoiceNo,
-				salesInvoices.receiptNo,
+				issuedNumber(salesInvoices.invoiceNo),
+				issuedNumber(salesInvoices.receiptNo),
 				companies.legalName,
 				customers.name,
 				salesInvoices.sourceCustomerName,
@@ -406,7 +425,7 @@ export class SystemAdminService {
 				email: row.email,
 				companyName: row.companyName,
 				branchName: row.branchName,
-				access: canViewSystemData(row.id)
+				access: getOnboardingAdminAccess(row.id).isOnboardingAdmin
 					? "system_administrator"
 					: row.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH && !row.companyId
 						? "applicant"

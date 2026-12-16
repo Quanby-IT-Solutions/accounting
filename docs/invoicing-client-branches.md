@@ -84,6 +84,7 @@ Broader legacy suites retain four unrelated assertion failures: two supplier con
 A new branch, and any change to an approved branch's registration (name, address, TIN suffix, RDO), is a request that an applicant reviewer decides. `BRANCH_APPROVAL_REQUIRED=false` restores direct saves.
 
 - The company administrator sends the request from Branch & Numbering with the branch's BIR Form 2303. Proof of BIR notification and the branch's PTI document are optional, and the reviewer sees "Not provided" when they are missing (owner decision, 2026-12-16).
+- The administrator can edit or cancel a request while it waits for review (owner decision, 2026-12-17). An edit keeps its place in the queue, raises the request's version, so a reviewer who opened the earlier one must reload before deciding, and is in the audit trail.
 - Requests live in `gam_page_collections` (`branch-requests-v1`). The `branches` row is written only on approval, so nothing can select or issue from an unapproved branch.
 - Every company has its main branch (`000`) automatically: `ensureHeadOffice` creates it from the Company Profile when the application is approved, when the profile is saved, or when an administrator first opens a workspace that lacks it. It follows later Company Profile changes unless the branch itself was edited. There is no "Add head office" button.
 - The branches table lists open requests beside the branches, with a status.

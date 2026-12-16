@@ -19,6 +19,7 @@ import { getApiErrorMessage } from "@/core/lib/api-error"
 import { env } from "@/env"
 
 import {
+	buyerLinkExpires,
 	invoiceQrUrl,
 	parseBuyerInvoiceQr,
 	parseInvoiceQr,
@@ -91,12 +92,13 @@ export function InvoiceBuyerShareHistory({
 		if (!share) return
 		const timeout = window.setTimeout(
 			() => {
+				if (Date.parse(share.expiresAt) > Date.now()) return
 				setShare(null)
 				setCopied(null)
 				if (operations.current.reveal) setOperation("reveal")
 				else setUnavailable(true)
 			},
-			Math.max(0, Date.parse(share.expiresAt) - Date.now())
+			Math.min(Math.max(0, Date.parse(share.expiresAt) - Date.now()), 2_147_483_647)
 		)
 		return () => window.clearTimeout(timeout)
 	}, [share])
@@ -175,16 +177,18 @@ export function InvoiceBuyerShareHistory({
 							</Button>
 						</div>
 					)}
-					<p className="text-muted-foreground text-xs">
-						Expires{" "}
-						<time dateTime={share.expiresAt}>
-							{new Intl.DateTimeFormat("en-PH", {
-								timeZone: "Asia/Manila",
-								dateStyle: "medium",
-								timeStyle: "short",
-							}).format(new Date(share.expiresAt))}
-						</time>
-					</p>
+					{buyerLinkExpires(share.expiresAt) ? (
+						<p className="text-muted-foreground text-xs">
+							Expires{" "}
+							<time dateTime={share.expiresAt}>
+								{new Intl.DateTimeFormat("en-PH", {
+									timeZone: "Asia/Manila",
+									dateStyle: "medium",
+									timeStyle: "short",
+								}).format(new Date(share.expiresAt))}
+							</time>
+						</p>
+					) : null}
 					{copied ? <p role="status">{copied}</p> : null}
 				</>
 			) : busy ? (
@@ -430,7 +434,10 @@ export function InvoiceQrEnlargeDialog({
 			setExpired(true)
 			return
 		}
-		const timeout = window.setTimeout(() => setExpired(true), Math.min(remaining, 2_147_483_647))
+		const timeout = window.setTimeout(
+			() => setExpired(Date.parse(link.expiresAt) <= Date.now()),
+			Math.min(remaining, 2_147_483_647)
+		)
 		return () => window.clearTimeout(timeout)
 	}, [open, invoiceId, link])
 	const activeLink =
@@ -476,8 +483,8 @@ export function InvoiceQrEnlargeDialog({
 					{activeLink ? (
 						<>
 							<p className="text-muted-foreground text-sm">
-								Buyers can scan or use the link to download the PDF without seller sign-in. Links
-								expire after 7 days.
+								Buyers can scan or use the link to download the PDF without seller sign-in.
+								{buyerLinkExpires(activeLink.expiresAt) ? null : " The link and QR do not expire."}
 							</p>
 							<div className="space-y-2">
 								<label className="text-sm font-medium" htmlFor="buyer-invoice-share-link">
@@ -498,17 +505,19 @@ export function InvoiceQrEnlargeDialog({
 									onFocus={event => event.currentTarget.select()}
 									onClick={event => event.currentTarget.select()}
 								/>
-								<p className="text-muted-foreground text-xs">
-									Expires{" "}
-									<time dateTime={activeLink.expiresAt}>
-										{new Intl.DateTimeFormat("en-PH", {
-											timeZone: "Asia/Manila",
-											dateStyle: "medium",
-											timeStyle: "short",
-										}).format(new Date(activeLink.expiresAt))}
-									</time>{" "}
-									Philippine time.
-								</p>
+								{buyerLinkExpires(activeLink.expiresAt) ? (
+									<p className="text-muted-foreground text-xs">
+										Expires{" "}
+										<time dateTime={activeLink.expiresAt}>
+											{new Intl.DateTimeFormat("en-PH", {
+												timeZone: "Asia/Manila",
+												dateStyle: "medium",
+												timeStyle: "short",
+											}).format(new Date(activeLink.expiresAt))}
+										</time>{" "}
+										Philippine time.
+									</p>
+								) : null}
 							</div>
 						</>
 					) : null}

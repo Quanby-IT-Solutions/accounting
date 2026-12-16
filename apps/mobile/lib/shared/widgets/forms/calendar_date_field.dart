@@ -36,6 +36,30 @@ Future<String?> pickCalendarDate(
   return picked == null ? null : BusinessDate.fromPicked(picked).toIso();
 }
 
+/// A field's label with an asterisk, read out as "required" (RON-399). For
+/// [InputDecoration.label]; a long label is cut before its asterisk.
+class RequiredLabel extends StatelessWidget {
+  const RequiredLabel(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '$label, required',
+    excludeSemantics: true,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        const SizedBox(width: AppSpacing.s4),
+        const Text('*'),
+      ],
+    ),
+  );
+}
+
 /// A picker field for a date (UX-025): it shows `Mar 5, 2026` and keeps
 /// `YYYY-MM-DD` in its [TextEditingController], so what is sent is unchanged
 /// and anything listening to it (dirty tracking, error clearing) sees a pick.
@@ -59,9 +83,13 @@ class CalendarDateField extends StatefulWidget {
     this.onChanged,
     this.firstDate,
     this.lastDate,
+    this.required = false,
   });
 
   final String label;
+
+  /// Marks the label with an asterisk, read out as "required".
+  final bool required;
 
   /// Key of the inner [TextFormField] (for scrolling to it, or tests).
   final Key? fieldKey;
@@ -166,7 +194,8 @@ class _CalendarDateFieldState extends State<CalendarDateField> {
       readOnly: true,
       onTap: _editable ? _pick : null,
       decoration: InputDecoration(
-        labelText: widget.label,
+        labelText: widget.required ? null : widget.label,
+        label: widget.required ? RequiredLabel(widget.label) : null,
         helperText: widget.helperText,
         helperMaxLines: widget.helperMaxLines,
         errorText: widget.errorText,

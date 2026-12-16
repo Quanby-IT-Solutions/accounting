@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -20,7 +22,6 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart'; // UIUX-P5
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 
 import 'support/dashboard_harness.dart';
@@ -87,6 +88,29 @@ class _Invoices implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+CreditMemo _memo(int id) => CreditMemo(
+  id: id,
+  returnNo: 'SR-00000$id',
+  priceReduction: true,
+  salesInvoiceId: 7,
+  sourceInvoiceNo: '000001',
+  customerName: 'ACME Trading',
+  itemName: 'Example item',
+  quantityReturned: '0.0000',
+  itemCondition: 'good',
+  restock: false,
+  reason: 'Price corrected',
+  amount: '112.00',
+  vat: '12.00',
+  status: CreditStatus.posted,
+  posted: true,
+  documentNo: 'CM-000$id',
+  hasDocument: true,
+  linkedRefundRef: null,
+  requestedAt: DateTime.utc(2026, 12, 1, 1),
+  postedAt: DateTime.utc(2026, 12, 1, 1),
+);
+
 class _SlowReports extends ReportServer {
   _SlowReports(this.gate);
 
@@ -123,6 +147,10 @@ Future<ProviderContainer> _pumpList(
       accessProvider.overrideWith((ref) async => testAccess()),
       currentWorkspaceProvider.overrideWithValue(testWorkspace()),
       cachedRegisterPageProvider.overrideWith((ref) async => null),
+      // RON-415: the Credit Memos tab lists the memos.
+      creditMemoRegisterProvider.overrideWith(
+        (ref) async => [_memo(1), _memo(2)],
+      ),
     ],
   );
   addTearDown(c.dispose);
@@ -190,18 +218,14 @@ void main() {
     });
 
     // UIUX-P5: the figure first; the search sits with the invoices it finds.
-    testWidgets('hero, amounts, counts, matching invoices, then search', (
-      tester,
-    ) async {
+    testWidgets('hero, then sales movement with the search', (tester) async {
       await pumpDashboard(tester, server, exportDir: dir);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
         top(find.byType(HeroSummaryCard)),
-        top(find.byType(UnifiedKpiCard)),
-        top(find.text('Invoice counts')),
-        top(find.text('Matching invoices')),
+        top(find.text('Sales movement')), // RON-423
         top(find.byType(TextField)), // UIUX-P5
-        top(find.byType(GroupedListCard).last),
+        top(find.byType(UnifiedKpiCard)),
       ];
       expect(order, [...order]..sort());
       expect(find.text('Export CSV'), findsOneWidget);
@@ -246,11 +270,15 @@ void main() {
       tester,
     ) async {
       server.rows = [];
-      server.totals = {...reportTotals, 'recordCount': 0};
+      server.totals = {...reportTotals, 'recordCount': 0, 'issuedCount': 0};
       final c = await pumpDashboard(tester, server, exportDir: dir);
       c.read(dashboardFiltersProvider.notifier).setSearch('zzz');
       await tester.pumpAndSettle();
-      expect(find.text('No invoices match these filters.'), findsOneWidget);
+      // RON-423: the web's words.
+      expect(
+        find.text('No posted sales match the selected period and filters.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Clear filters'));
       await tester.pumpAndSettle();
       expect(c.read(dashboardFiltersProvider).search, isEmpty);
@@ -333,12 +361,13 @@ void main() {
       await _pumpList(tester, server, const InvoiceRegisterScreen());
       await tester.tap(find.byTooltip('Filters'));
       await tester.pumpAndSettle();
-      await _choose(tester, 'Posted');
+      // RON-418: Posted is a quick chip now; Voided is only in the sheet.
+      await _choose(tester, 'Voided');
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
-      expect(find.text('Status: Posted'), findsOneWidget);
-      expect(server.pages.last.queryParameters['status'], 'posted');
-      await tester.tap(find.byTooltip('Remove Status: Posted'));
+      expect(find.text('Status: Voided'), findsOneWidget);
+      expect(server.pages.last.queryParameters['status'], 'voided');
+      await tester.tap(find.byTooltip('Remove Status: Voided'));
       await tester.pumpAndSettle();
       expect(server.pages.last.queryParameters.containsKey('status'), isFalse);
     });
@@ -391,10 +420,10 @@ void main() {
   group('Credit Memos', () {
     testWidgets('rows and footer', (tester) async {
       await _pumpList(tester, _Invoices(), const CreditMemosScreen());
-      expect(find.text('Invoice 000001'), findsOneWidget);
-      // UX-002: the buyer and the date have their own lines.
+      // RON-415: credit memos, not their source invoices.
+      expect(find.text('CM-0001'), findsOneWidget);
       expect(find.text('ACME Trading'), findsNWidgets(2));
-      expect(find.text('Dec 1, 2026'), findsNWidgets(2));
+      expect(find.text('Invoice 000001 · Dec 1, 2026'), findsNWidgets(2));
       expect(find.text('All 2 shown'), findsOneWidget);
       expect(find.byTooltip('Filters'), findsNothing);
     });

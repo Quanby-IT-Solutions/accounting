@@ -18,7 +18,14 @@ import { Label } from "@/core/components/ui/label"
 import { LinkButton } from "@/core/components/ui/link-button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
-import { MAX_INVOICE_SERIAL } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
+import {
+	formatSerial,
+	MAX_INVOICE_SERIAL,
+	serialCount,
+	serialError,
+	serialGuide,
+	typeSerial,
+} from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 
 import { useOptionalBranchWorkspaces } from "./branch-workspaces-provider"
 
@@ -58,7 +65,7 @@ export function BranchNumberingPrompt() {
 	const [requested, setRequested] = useState(false)
 	const [postponed, setPostponed] = useState(false)
 	const [selectedType, setSelectedType] = useState<InvoiceType | null>(null)
-	const [startNo, setStartNo] = useState("1")
+	const [typedStartNo, setStartNo] = useState<string | null>(null)
 	const [endNo, setEndNo] = useState("")
 	const [ptuNo, setPtuNo] = useState("")
 	const [error, setError] = useState<string | null>(null)
@@ -82,6 +89,8 @@ export function BranchNumberingPrompt() {
 	const open = missing && (requested || (!postponed && !wasPostponed(storageKey)))
 	const documentType = selectedType ?? data.newSeries?.documentType ?? "sales_invoice"
 	const branchCode = branch.code
+	const digits = data.invoiceNumberDigits
+	const startNo = typedStartNo ?? formatSerial(1, digits)
 
 	function close() {
 		if (save.isPending) return
@@ -98,6 +107,14 @@ export function BranchNumberingPrompt() {
 		event.preventDefault()
 		if (save.isPending) return
 		setError(null)
+		const lengthError = digits
+			? (serialError("Starting number", startNo, digits) ??
+				serialError("Last allowed number", endNo, digits))
+			: null
+		if (lengthError) {
+			setError(lengthError)
+			return
+		}
 		const start = Number(startNo)
 		const end = Number(endNo)
 		if (
@@ -157,9 +174,12 @@ export function BranchNumberingPrompt() {
 									>
 										{[
 											["Invoice type", row.label],
-											["Starting number", row.startNo],
-											["Next unused number", row.nextNo > row.endNo ? "None left" : row.nextNo],
-											["Last allowed number", row.endNo],
+											["Starting number", formatSerial(row.startNo, digits)],
+											[
+												"Next unused number",
+												row.nextNo > row.endNo ? "None left" : formatSerial(row.nextNo, digits),
+											],
+											["Last allowed number", formatSerial(row.endNo, digits)],
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
@@ -205,6 +225,11 @@ export function BranchNumberingPrompt() {
 							</DialogDescription>
 						</DialogHeader>
 						<div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
+							{digits ? (
+								<p className="text-muted-foreground text-sm">
+									{serialGuide(digits)} You can change the number of digits in Invoice Setup.
+								</p>
+							) : null}
 							<fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2">
 								<legend className="sr-only">Branch invoice numbering</legend>
 								<div className="space-y-1.5">
@@ -237,10 +262,15 @@ export function BranchNumberingPrompt() {
 										inputMode="numeric"
 										aria-describedby="branch-numbering-start-help"
 										value={startNo}
-										onChange={event => setStartNo(event.target.value)}
+										onChange={event => setStartNo(typeSerial(startNo, event.target.value, digits))}
 									/>
 									<p id="branch-numbering-start-help" className="text-muted-foreground text-xs">
-										Each branch has its own numbers, so this can start at 1.
+										Each branch has its own numbers, so this can start at {formatSerial(1, digits)}.
+										{digits ? (
+											<span className="text-foreground block tabular-nums">
+												{serialCount(startNo, digits)}
+											</span>
+										) : null}
 									</p>
 								</div>
 								<div className="space-y-1.5">
@@ -250,10 +280,15 @@ export function BranchNumberingPrompt() {
 										inputMode="numeric"
 										aria-describedby="branch-numbering-end-help"
 										value={endNo}
-										onChange={event => setEndNo(event.target.value)}
+										onChange={event => setEndNo(typeSerial(endNo, event.target.value, digits))}
 									/>
 									<p id="branch-numbering-end-help" className="text-muted-foreground text-xs">
 										The end of the range, not the last invoice issued.
+										{digits ? (
+											<span className="text-foreground block tabular-nums">
+												{serialCount(endNo, digits)}
+											</span>
+										) : null}
 									</p>
 								</div>
 							</fieldset>

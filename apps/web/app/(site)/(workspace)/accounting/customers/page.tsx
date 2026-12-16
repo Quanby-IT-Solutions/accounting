@@ -12,7 +12,11 @@ async function loadCustomers(): Promise<SetupRecord[]> {
 	const res = await fetch("/api/v1/customers", { cache: "no-store" })
 	const data = (await res.json()) as { records?: SetupRecord[]; message?: string }
 	if (!res.ok) throw new Error(getApiErrorMessage(data, "Unable to load your company customers."))
-	return data.records ?? []
+	// Older companies were given a protected walk-in record. Issued invoices may
+	// still name it, so it stays saved, but nobody needs to see or manage it.
+	return (data.records ?? []).filter(
+		record => !(record.type === "Walk-in" && record.isProtected === "Yes")
+	)
 }
 
 async function saveCustomer(draft: SetupRecord, mode: "create" | "edit"): Promise<string | null> {
@@ -63,7 +67,7 @@ export default function CustomersPage() {
 		<SetupModulePage
 			title="Customers"
 			shortTitle="Customer"
-			description="Maintain customer master records, protected walk-in customer, BIR-facing details, and credit-sale eligibility."
+			description="Maintain customer master records, BIR-facing details, and credit-sale eligibility."
 			category="Optional"
 			accessCapability="setup.customers"
 			prefix="CUST"
@@ -152,7 +156,7 @@ export default function CustomersPage() {
 			auditEvents={[
 				"Create, edit, archive, and restore customer records.",
 				"AR status changes: Cash Only, Good Standing, Watchlist, Blocked.",
-				"Credit limit updates and walk-in protection changes.",
+				"Credit limit updates.",
 			]}
 			seedNotes={[]}
 			linkedActions={[

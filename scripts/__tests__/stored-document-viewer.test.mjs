@@ -762,7 +762,7 @@ test("selected saved copy shows its server retention target independently from p
 		/Retention target: at least five years from capture, through Feb 28, 2029, 1:45:00 PM UTC/
 	)
 	assert.match(page.text(), /does not guarantee storage availability; automatic purge is disabled/)
-	assert.match(page.text(), /public buyer link expires after seven days.*expiry is independent/s)
+	assert.match(page.text(), /public buyer link does not expire.*independent of this archive/s)
 	assert.match(page.text(), /authorized access to the active workspace/)
 	assert.match(page.text(), /offboarding.*policy that has not yet been established/s)
 	await page.select(ids[1])

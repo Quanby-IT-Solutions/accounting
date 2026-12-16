@@ -52,7 +52,7 @@ export type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 export const APP_ROLE_LABELS: Record<AppRole, string> = {
 	super_administrator: "Admin",
-	accountant: "Accountant",
+	accountant: "Accountant (Cashier)",
 	system_admin: "Super Administrator",
 	department_user: "Super Administrator",
 	budget_officer: "Super Administrator",
@@ -62,6 +62,19 @@ export const APP_ROLE_LABELS: Record<AppRole, string> = {
 	supply_property_officer: "Super Administrator",
 	inspection_officer: "Super Administrator",
 	internal_auditor: "Super Administrator",
+}
+
+/** Quanby staff who approve onboarding. A server list grants it; no stored role does. */
+export const SUPERADMIN_LABEL = "Superadmin"
+
+/** The role an account holds, for display only. It never grants access. */
+export function accountRoleLabel(user: {
+	role: AppRole
+	isAdmin?: boolean | null
+	isOnboardingAdmin?: boolean | null
+}) {
+	if (user.isOnboardingAdmin) return SUPERADMIN_LABEL
+	return APP_ROLE_LABELS[user.isAdmin ? "super_administrator" : user.role]
 }
 
 export const APP_ROLE_DEFAULT_POSITION: Record<AppRole, string> = {

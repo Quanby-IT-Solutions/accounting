@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/core/access/access_provider.dart';
-import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
@@ -15,14 +14,11 @@ import 'package:mobile/features/setup/presentation/providers/setup_readiness_pro
 import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
-/// Setup readiness on Invoices (WSP-3, F1 step 5, F2). Nothing when the
-/// server says the seller may issue. Otherwise:
-///   - an administrator who may change setup sees each onboarding step with
-///     its status and a link to its screen, can skip a step (confirmed) or
-///     finish onboarding, and sees what the server still requires;
-///   - everyone else (staff, a read-only workspace) sees a blocked state that
-///     names what an administrator must finish, with no setup links.
-/// Loading and failure never claim a denial (P11).
+/// The three setup steps on Invoices (WSP-3, RON-414), for an administrator
+/// who may change setup and has not finished them: each step with its status
+/// and a link to its screen, Skip (confirmed) and Finish onboarding. Nothing
+/// once setup is finished, and nothing for anyone else: setup never holds
+/// them. Loading and failure never claim a denial (P11).
 class SetupReadinessPanel extends ConsumerStatefulWidget {
   const SetupReadinessPanel({super.key});
 
@@ -79,7 +75,7 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
         title: Text('Skip ${step.label} for now?'),
         content: const Text(
           'Skipping does not finish setup. Creating and posting invoices stay '
-          'off until the server says setup is complete.',
+          'off until you finish onboarding.',
         ),
         actions: [
           TextButton(
@@ -108,19 +104,17 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final readiness = ref.watch(setupReadinessProvider);
     final access = ref.watch(accessProvider).value;
+    if (access == null || !mayRunSetupWizard(access)) {
+      return const SizedBox.shrink();
+    }
+    final readiness = ref.watch(setupReadinessProvider);
     final theme = Theme.of(context);
     return switch (readiness) {
-      AsyncData(:final value) when value.ready => const SizedBox.shrink(),
-      AsyncData(:final value) when access != null => _notReady(
-        context,
-        value,
-        manage:
-            access.facts.administrator &&
-            access.can(Capability.setupCompanyManage),
-        readOnly: access.readOnly,
-      ),
+      AsyncData(:final value) =>
+        value.onboardingFinished
+            ? const SizedBox.shrink()
+            : _unfinished(context, value),
       AsyncError() => _card(
         theme,
         title: 'Invoice setup could not be checked',
@@ -152,34 +146,18 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
     };
   }
 
-  Widget _notReady(
-    BuildContext context,
-    SetupReadiness readiness, {
-    required bool manage,
-    required bool readOnly,
-  }) {
+  Widget _unfinished(BuildContext context, SetupReadiness readiness) {
     final theme = Theme.of(context);
-    final names = readiness.missing.map((r) => r.label).toList();
     final done = OnboardingStep.values
         .where((s) => readiness.steps[s] == StepStatus.saved)
         .length;
     return _card(
       theme,
-      title: manage ? 'Finish invoice setup' : 'Invoicing is not set up yet',
+      title: 'Finish invoice setup',
       children: [
-        Text(
-          manage
-              ? 'Creating and posting invoices start once the server says '
-                    'setup is complete.'
-              : names.isEmpty
-              ? 'An administrator must finish invoice setup before invoices '
-                    'can be created.'
-              : 'An administrator must finish: ${names.join(', ')}.',
+        const Text(
+          'Creating and posting invoices start once these steps are finished.',
         ),
-        if (readOnly) ...[
-          const SizedBox(height: 8),
-          Text(readOnlyReason, style: theme.textTheme.bodySmall),
-        ],
         const SizedBox(height: AppSpacing.s12),
         // UIUX-P5: a checklist. The bar is a picture of the count; the
         // count and each step's status are also said in words.
@@ -204,45 +182,19 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
           _StepRow(
             step: step,
             status: readiness.steps[step]!,
-            manage: manage,
             busy: _busy,
             onSkip: () => _skip(step),
           ),
         ],
-        if (manage && readiness.missing.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.s12),
-          Semantics(
-            header: true,
-            child: Text(
-              'Still required before issuing',
-              style: AppTypography.groupLabel(theme),
-            ),
+        const SizedBox(height: AppSpacing.s12),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSizes.controlSmall),
           ),
-          for (final requirement in readiness.missing)
-            _ChecklistRow(
-              icon: Icons.error_outline,
-              hue: StatusHue.caution,
-              centered: true,
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: () => context.go(requirement.route),
-                  child: Text(requirement.label),
-                ),
-              ),
-            ),
-        ],
-        if (manage && !readiness.onboardingFinished) ...[
-          const SizedBox(height: AppSpacing.s12),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(AppSizes.controlSmall),
-            ),
-            onPressed: _busy ? null : () => context.push(setupWizardRoute),
-            child: const Text('Set up step by step'),
-          ),
-        ],
-        if (manage && readiness.canFinishOnboarding) ...[
+          onPressed: _busy ? null : () => context.push(setupWizardRoute),
+          child: const Text('Set up step by step'),
+        ),
+        if (readiness.canFinishOnboarding) ...[
           const SizedBox(height: AppSpacing.s12),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -302,14 +254,12 @@ class _StepRow extends StatelessWidget {
   const _StepRow({
     required this.step,
     required this.status,
-    required this.manage,
     required this.busy,
     required this.onSkip,
   });
 
   final OnboardingStep step;
   final StepStatus status;
-  final bool manage;
   final bool busy;
   final VoidCallback onSkip;
 
@@ -343,7 +293,7 @@ class _StepRow extends StatelessWidget {
             ),
           ),
           // The fix sits on the row it fixes.
-          if (manage && status != StepStatus.saved)
+          if (status != StepStatus.saved)
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: AppSpacing.s8,
@@ -371,28 +321,22 @@ class _ChecklistRow extends StatelessWidget {
     required this.icon,
     required this.hue,
     required this.child,
-    this.centered = false,
   });
 
   final IconData icon;
   final StatusHue hue;
   final Widget child;
 
-  /// The icon sits beside the middle of a one-control row.
-  final bool centered;
-
   @override
   Widget build(BuildContext context) {
     final (_, ink) = BrandColors.status(Theme.of(context).colorScheme, hue);
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: centered ? 0 : AppSpacing.s8),
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.s8),
       child: Row(
-        crossAxisAlignment: centered
-            ? CrossAxisAlignment.center
-            : CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: EdgeInsets.only(top: centered ? 0 : 2),
+            padding: const EdgeInsets.only(top: 2),
             child: ExcludeSemantics(child: Icon(icon, size: 20, color: ink)),
           ),
           const SizedBox(width: AppSpacing.s12),

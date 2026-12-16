@@ -197,7 +197,7 @@ void main() {
     for (final label in [
       'All roles (3)',
       'Admin (1)',
-      'Accountant (2)',
+      'Accountant (Cashier) (2)',
       'All (3)',
       'Active (2)',
       'Inactive (1)',

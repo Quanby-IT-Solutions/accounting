@@ -148,7 +148,7 @@ void main() {
   final today = BusinessDate.todayInManila();
 
   testWidgets(
-    'AC1 + AC2: branch staff see the server totals for this month in Manila; '
+    'AC1 + AC2: branch staff see the server totals for the last 12 months; '
     'each filter is sent; an invalid period is never sent',
     (tester) async {
       await launch(tester);
@@ -158,12 +158,15 @@ void main() {
       final first = network.reports.first;
       expect(first.status, 200);
       expect(first.uri.queryParameters, {
-        'from': today.startOfMonth.toIso(),
+        'from': BusinessDate.fromPicked(
+          today.toUtcMidnight().subtract(const Duration(days: 364)),
+        ).toIso(), // RON-412
         'to': today.toIso(),
       });
       // Amounts are the server's decimal strings, shown as pesos.
       expect(find.textContaining('₱'), findsWidgets);
-      expect(find.textContaining('Philippine time.'), findsOneWidget);
+      // RON-423
+      expect(find.textContaining('Generated '), findsOneWidget);
 
       final filters = app(tester).read(dashboardFiltersProvider.notifier);
       filters.setStatus(ReportStatus.posted);
@@ -177,7 +180,9 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await until(tester, find.text('Net invoiced'));
       expect(network.reports.last.uri.queryParameters, {
-        'from': today.startOfMonth.toIso(),
+        'from': BusinessDate.fromPicked(
+          today.toUtcMidnight().subtract(const Duration(days: 364)),
+        ).toIso(), // RON-412
         'to': today.toIso(),
         'status': 'posted',
         'deliveryStatus': 'not_sent',

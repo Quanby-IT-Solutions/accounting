@@ -357,6 +357,8 @@ export const SalesInvoiceSchema = z.object({
 	buyerEmail: z.string().nullable().optional(),
 	buyerDeliveryStatus: z.enum(["pending", "sent", "failed", "unknown"]).nullable().optional(),
 	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
+	/** Posted credit memos on this invoice, in lists only. Absent without one; `netAmount` never changes. */
+	creditedAmount: z.string().optional(),
 	buyerAccessModes: z.array(z.enum(["email", "link", "qr", "legacy"])).optional(),
 	buyerCreatedModes: z.array(z.enum(["link", "qr"])).optional(),
 	sendToBuyerOnPost: z.boolean().nullable().optional(),
@@ -476,6 +478,8 @@ export const CreateSalesInvoiceSchema = z
 		cardholderSignature: z.string().trim().max(200).optional(),
 		buyerEmail: z.string().trim().max(160).optional(),
 		sendToBuyerOnPost: z.boolean().optional(),
+		/** Save without posting. The draft has no invoice number; posting gives the next one. */
+		saveAsDraft: z.boolean().optional(),
 		manualSerial: z.string().trim().max(40).optional(),
 		downtimeReason: z.string().trim().max(300).optional(),
 		downtimeFrom: z
@@ -553,7 +557,18 @@ export const SalesInvoicePreviewFieldErrorSchema = z.object({
 })
 
 /** One priced line of a preview: a saved line without its ID. */
-export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({ id: true })
+export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({
+	id: true,
+}).extend({
+	/** RON-419: the verified benefit applied to the line; absent without one. */
+	benefit: z
+		.object({
+			vatExemptionAmount: MoneyStringSchema,
+			discountAmount: MoneyStringSchema,
+			regularPromotion: z.boolean(),
+		})
+		.optional(),
+})
 
 /**
  * INV-5: the server's totals for an unsaved invoice. Nothing is written and
@@ -575,6 +590,19 @@ export const SalesInvoiceTotalsPreviewSchema = z.object({
 	statutoryDiscountAmount: MoneyStringSchema,
 	withholdingTax: MoneyStringSchema,
 	amountDue: MoneyStringSchema,
+	/** RON-419: the summary rows of the invoice form; absent from an older server. */
+	salesSummary: z
+		.object({
+			totalSalesVatInclusive: MoneyStringSchema,
+			lessVat: MoneyStringSchema,
+			amountNetOfVat: MoneyStringSchema,
+			discountBase: MoneyStringSchema,
+			nonVatSales: MoneyStringSchema,
+			exemptSales: MoneyStringSchema,
+			amountDueBeforeVat: MoneyStringSchema,
+			statutoryBenefit: z.boolean(),
+		})
+		.optional(),
 	lines: z.array(SalesInvoiceTotalsPreviewLineSchema),
 })
 

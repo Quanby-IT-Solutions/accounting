@@ -1,12 +1,43 @@
 import 'package:dio/dio.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
 /// RON-308: a buyer typed on an invoice is matched with a saved customer, or
 /// saved as one, before the invoice is sent, as the web does
-/// (`resolveCustomerForSubmit`): the server takes no invoice without a
-/// customer.
+/// (`resolveCustomerForSubmit`). RON-405: a cash sale may have no buyer.
+
+/// RON-405: what a cash sale's buyer needs, the web's words.
+const buyerOptionalHelpText =
+    'Leave these blank if the buyer gives no details. A VAT-registered buyer '
+    'needs all three on a sale of \u20b11,000 or more.';
+
+/// What a charge sale's buyer needs, the web's words.
+const buyerRequiredHelpText =
+    'Choose a saved customer to fill their TIN and address, or enter a name '
+    'manually.';
+
+const chargeNeedsCustomerText = 'Choose or enter a customer for a charge sale.';
+
+const buyerNameMissingText =
+    'Enter the registered name for this TIN or address, or clear them.';
+
+const buyerIsWalkInText =
+    'Enter the buyer\u2019s registered name. If the buyer gives no details on a '
+    'cash sale, leave the name, TIN and address blank.';
+
+/// RON-405: why an invoice can't be saved for [buyer], in the web's order and
+/// words, or `null`.
+String? buyerRefusal(BuyerPick buyer, SaleType saleType) {
+  if (buyer.customer != null) return null;
+  if (isAutomaticWalkIn(buyer.name)) return buyerIsWalkInText;
+  if (buyer.name.trim().isNotEmpty) return null;
+  if (buyer.tin.trim().isNotEmpty || buyer.address.trim().isNotEmpty) {
+    return buyerNameMissingText;
+  }
+  return saleType == SaleType.charge ? chargeNeedsCustomerText : null;
+}
 
 /// The web's words when saved customers carry the typed name but none fits.
 const ambiguousBuyerText =
@@ -60,12 +91,15 @@ String _tin(String value) {
   return (customer: null, ambiguous: named.isNotEmpty);
 }
 
-/// The record the web saves for a typed buyer.
+/// The record the web saves for a typed buyer. TIN and address are optional on
+/// an invoice, and only the `Walk-in` type may go without them.
 Map<String, Object?> manualCustomerDraft(BuyerPick buyer, String customerNo) =>
     {
       'status': 'Active',
       'customerNo': customerNo,
-      'type': 'Company',
+      'type': buyer.tin.trim().isNotEmpty && buyer.address.trim().isNotEmpty
+          ? 'Company'
+          : 'Walk-in',
       'name': buyer.name.trim(),
       'tin': buyer.tin.trim(),
       'email': '',

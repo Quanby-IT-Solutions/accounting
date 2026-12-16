@@ -8,28 +8,36 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 /// (`GET /workspace-data/customers`, `GET /workspace-data/products-services`),
 /// which the server already scopes to the current company.
 
-/// The company's protected walk-in record (SET-7): offered first in every
-/// search, and never edited from the invoice.
+/// The protected walk-in record older companies were given (SET-7). RON-405:
+/// issued invoices may still name it, so it stays saved, but it is never
+/// offered or listed; a cash sale leaves the buyer blank instead.
 bool isWalkIn(Customer customer) => customer.protected && customer.walkIn;
 
-/// The customers the picker offers: the protected walk-in first, then the
-/// active customers in the server's order. Archived, draft and for-review
-/// customers never appear.
+/// RON-405: the name that record has (the web's `isAutomaticWalkIn`).
+bool isAutomaticWalkIn(String name) =>
+    name.trim().toLowerCase() == 'walk-in customer';
+
+/// RON-405: how an invoice with no buyer reads, the web's words.
+const noBuyerName = 'No buyer name';
+
+/// The customers the picker offers, as the web's: the active ones in the
+/// server's order, without the blocked ones (RON-419) or the walk-in record.
 List<Customer> pickableCustomers(List<Customer> all) => [
-  ...all.where(isWalkIn),
   for (final customer in all)
-    if (!isWalkIn(customer) && customer.active) customer,
+    if (customer.active &&
+        customer.arStatus != 'Blocked' &&
+        !isWalkIn(customer) &&
+        !isAutomaticWalkIn(customer.name))
+      customer,
 ];
 
 /// [pickable] narrowed by [query] (name, customer number or TIN, any case).
-/// The walk-in stays offered whatever the query (AC1).
 List<Customer> searchCustomers(List<Customer> pickable, String query) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return pickable;
   return [
     for (final customer in pickable)
-      if (isWalkIn(customer) ||
-          customer.name.toLowerCase().contains(q) ||
+      if (customer.name.toLowerCase().contains(q) ||
           customer.customerNo.toLowerCase().contains(q) ||
           customer.text('tin').toLowerCase().contains(q))
         customer,
@@ -107,8 +115,8 @@ class BuyerPick {
   /// The ID a draft would send, or `null`: never a hidden earlier pick.
   String? get customerId => customer?.id;
 
-  /// The walk-in is protected: its name can't be edited on the invoice;
-  /// clear it to type another buyer.
+  /// An old draft's walk-in record is protected: its name can't be edited on
+  /// the invoice; clear it to type another buyer.
   bool get locked => customer != null && isWalkIn(customer!);
 
   /// The line under the buyer name.
@@ -181,6 +189,15 @@ class LinePick {
     }),
   );
 
+  /// RON-419: the empty line the form starts with, as on the web.
+  factory LinePick.blank({String? taxConfigId, bool vatInclusive = true}) =>
+      LinePick(
+        LinePick.freeText(description: '').item,
+        quantity: '',
+        taxConfigId: taxConfigId,
+        vatInclusive: vatInclusive,
+      );
+
   final CatalogItem item;
 
   /// The quantity as typed; a new line starts at 1.
@@ -217,6 +234,40 @@ class LinePick {
   /// RON-311: "Exclude whole line from statutory benefits (companion or
   /// other use)".
   bool get excludedFromBenefit => carry['excludeFromStatutoryBenefit'] == true;
+
+  /// RON-419: nothing was entered on this line yet.
+  bool get isBlank =>
+      isFreeText &&
+      label.trim().isEmpty &&
+      quantity.trim().isEmpty &&
+      unitPrice.trim().isEmpty &&
+      discountAmount.trim().isEmpty;
+
+  /// RON-419: this line linked to [picked], as the web's catalog link does:
+  /// the item's name, unit and price, and everything else as it was.
+  LinePick linkedTo(CatalogItem picked, {String? taxConfigId}) => LinePick(
+    picked,
+    quantity: quantity,
+    unitPrice: picked.unitPrice.trim().isEmpty ? unitPrice : picked.unitPrice,
+    taxConfigId: taxConfigId ?? this.taxConfigId,
+    discountAmount: discountAmount,
+    vatInclusive: vatInclusive,
+    carry: carry,
+    unit: picked.unit.trim().isEmpty ? unit : picked.unit,
+  );
+
+  /// RON-419: the same entries over a fresh copy of the catalog record.
+  LinePick withItem(CatalogItem record) => LinePick(
+    record,
+    quantity: quantity,
+    unitPrice: unitPrice,
+    taxConfigId: taxConfigId,
+    discountAmount: discountAmount,
+    vatInclusive: vatInclusive,
+    carry: carry,
+    description: label,
+    unit: unit,
+  );
 
   /// Whether this line is free text (no catalog record).
   bool get isFreeText => item.id.isEmpty;

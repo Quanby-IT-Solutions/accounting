@@ -11,7 +11,6 @@ import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import type { DataSession } from "./types"
-import { ensureWalkInCustomer } from "./walk-in-customer"
 
 type QueryRow = Record<string, unknown>
 
@@ -72,21 +71,6 @@ const STATUS_TO_DB: Record<string, string> = {
 	"Draft": "draft",
 	"For Review": "for_review",
 	"Archived": "archived",
-}
-
-/**
- * Companies set up before SET-7's walk-in record get it the first time their
- * customers are listed. A failure never blocks the list.
- */
-export async function ensureWalkIn(session: DataSession): Promise<void> {
-	if (!session) return
-	try {
-		const db = createDBClient()
-		const companyId = await getCompanyId(db, session.user.id)
-		if (companyId) await ensureWalkInCustomer(db, companyId, session.user.id)
-	} catch (error) {
-		console.error("[customers walk-in]", error)
-	}
 }
 
 export async function GET(session: DataSession): Promise<Response> {

@@ -34,7 +34,7 @@ import { SessionActivity } from "@/features/auth/components/session-activity"
 import { PrivacyConsent } from "./marketing-onboarding-consent"
 import { CorrectionsNotice } from "./marketing-onboarding-corrections"
 import { ApplicationDocuments, documentTitle } from "./marketing-onboarding-documents"
-import { ApplicationStatus } from "./marketing-onboarding-status"
+import { ApplicationStatus, WORKSPACE_PATH } from "./marketing-onboarding-status"
 import styles from "./marketing-onboarding.module.css"
 import formStyles from "./marketing-support.module.css"
 
@@ -663,9 +663,9 @@ export function MarketingOnboarding({
 				{application === null ? (
 					<div className={formStyles.formCard}>
 						<p>There’s no onboarding application for this account.</p>
-						<Link href="/dashboard" className={styles.link}>
+						<a href={WORKSPACE_PATH} className={styles.link}>
 							Go to your workspace
-						</Link>
+						</a>
 					</div>
 				) : null}
 				{application?.status === "approved" || application?.status === "submitted" ? (

@@ -228,13 +228,13 @@ void main() {
       (tester) async {
         await pump(tester);
         await edit(tester, 'TIN', '123-456-701');
-        await edit(tester, 'Branch code', '123');
+        await edit(tester, 'Branch Code', '123'); // RON-399
         server.saveAnswer = (
           400,
           refusalBody('tin', 'TIN must be in the format 000-000-000-00000.'),
         );
         await tapSave(tester);
-        expect(errorOf(tester, 'Branch code'), branchCodeRefusal);
+        expect(errorOf(tester, 'Branch Code'), branchCodeRefusal); // RON-399
         expect(errorOf(tester, 'TIN'), isNull);
         expect(
           find.text('TIN must be in the format 000-000-000-00000.'),
@@ -242,8 +242,8 @@ void main() {
         );
 
         // Fixing the suffix clears the error at once, before Save.
-        await edit(tester, 'Branch code', '00000');
-        expect(errorOf(tester, 'Branch code'), isNull);
+        await edit(tester, 'Branch Code', '00000'); // RON-399
+        expect(errorOf(tester, 'Branch Code'), isNull); // RON-399
         expect(find.textContaining('highlighted'), findsNothing);
       },
     );
@@ -253,15 +253,15 @@ void main() {
     ) async {
       await pump(tester);
       await edit(tester, 'TIN', '123-456-701');
-      await edit(tester, 'Branch code', '12');
+      await edit(tester, 'Branch Code', '12'); // RON-399
       server.saveAnswer = (
         400,
         refusalBody('tin', 'TIN must be in the format 000-000-000-00000.'),
       );
       await tapSave(tester);
-      expect(errorOf(tester, 'Branch code'), branchCodeRefusal);
+      expect(errorOf(tester, 'Branch Code'), branchCodeRefusal); // RON-399
       await edit(tester, 'TIN', '123-456-702');
-      expect(errorOf(tester, 'Branch code'), isNull);
+      expect(errorOf(tester, 'Branch Code'), isNull); // RON-399
     });
 
     testWidgets('the TIN hint no longer asks for the suffix', (tester) async {
@@ -279,27 +279,49 @@ void main() {
       'Valid until before the date issued is caught on Valid until, unsent',
       (tester) async {
         await pump(tester);
-        await edit(tester, 'E-invoice permit number', 'EP-1');
-        await edit(tester, 'Permit date issued', '2026-05-01');
-        await edit(tester, 'Permit valid until', '2026-01-01');
+        await edit(
+          tester,
+          'Permit to Issue E-Invoice / E-Receipt No. (optional)',
+          'EP-1',
+        ); // RON-399
+        await edit(
+          tester,
+          'E-invoice permit date issued (optional)',
+          '2026-05-01',
+        ); // RON-399
+        await edit(
+          tester,
+          'E-invoice permit valid until (optional)',
+          '2026-01-01',
+        ); // RON-399
         await tapSave(tester);
         expect(server.saves, isEmpty);
         expect(
-          errorOf(tester, 'Permit valid until'),
+          errorOf(tester, 'E-invoice permit valid until (optional)'), // RON-399
           "Valid until can't be before the date issued (2026-05-01).",
         );
-        expect(errorOf(tester, 'Permit date issued'), isNull);
+        expect(
+          errorOf(tester, 'E-invoice permit date issued (optional)'),
+          isNull,
+        ); // RON-399
         // Scrolled to and focused on the field to fix.
         final validUntil = tester.widget<TextField>(
           find.descendant(
-            of: field('Permit valid until'),
+            of: field('E-invoice permit valid until (optional)'), // RON-399
             matching: find.byType(TextField),
           ),
         );
         expect(validUntil.focusNode?.hasFocus, isTrue);
 
-        await edit(tester, 'Permit valid until', '2027-01-01');
-        expect(errorOf(tester, 'Permit valid until'), isNull);
+        await edit(
+          tester,
+          'E-invoice permit valid until (optional)',
+          '2027-01-01',
+        ); // RON-399
+        expect(
+          errorOf(tester, 'E-invoice permit valid until (optional)'),
+          isNull,
+        ); // RON-399
         expect(find.textContaining('highlighted'), findsNothing);
       },
     );
@@ -308,7 +330,11 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await edit(tester, 'Permit valid until', '2027-01-01');
+      await edit(
+        tester,
+        'E-invoice permit valid until (optional)',
+        '2027-01-01',
+      ); // RON-399
       server.saveAnswer = (
         400,
         refusalBody(
@@ -318,7 +344,7 @@ void main() {
       );
       await tapSave(tester);
       expect(
-        errorOf(tester, 'Permit date issued'),
+        errorOf(tester, 'E-invoice permit date issued (optional)'), // RON-399
         'Enter the e-invoice permit date issued with its Valid Until date.',
       );
     });
@@ -327,7 +353,11 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await edit(
+        tester,
+        'Trade / Registered Business Name',
+        'Example Trading Plus',
+      ); // RON-399
       server.saveAnswer = (
         400,
         refusalBody('somethingNew', 'This company cannot be saved right now.'),
@@ -373,7 +403,11 @@ void main() {
         tester.widget<TextFormField>(field('TIN')).controller!.text,
         '123-456-701',
       );
-      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await edit(
+        tester,
+        'Trade / Registered Business Name',
+        'Example Trading Plus',
+      ); // RON-399
       await tapSave(tester);
       expect(draftOf(server)['tin'], '123-456-701-00000');
       expect(draftOf(server)['branchCode'], '00000');
@@ -382,7 +416,11 @@ void main() {
 
     testWidgets('a stored 14-digit TIN is sent unchanged', (tester) async {
       await pump(tester);
-      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await edit(
+        tester,
+        'Trade / Registered Business Name',
+        'Example Trading Plus',
+      ); // RON-399
       await tapSave(tester);
       expect(draftOf(server)['tin'], '123-456-789-00000');
     });
@@ -392,14 +430,14 @@ void main() {
     ) async {
       server.record = {...server.record, 'tin': '123-456-701'};
       await pump(tester);
-      await edit(tester, 'Branch code', '123');
+      await edit(tester, 'Branch Code', '123'); // RON-399
       server.saveAnswer = (
         400,
         refusalBody('tin', 'TIN must be in the format 000-000-000-00000.'),
       );
       await tapSave(tester);
       expect(draftOf(server)['tin'], '123-456-701');
-      expect(errorOf(tester, 'Branch code'), branchCodeRefusal);
+      expect(errorOf(tester, 'Branch Code'), branchCodeRefusal); // RON-399
       expect(errorOf(tester, 'TIN'), isNull);
     });
   });

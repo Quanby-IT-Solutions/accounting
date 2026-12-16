@@ -151,10 +151,14 @@ void main() {
       expect(invoice.buyer, 'North Trading Demo Sample Buyer');
     });
 
-    test('no customer is the walk-in buyer; an old server answer has none', () {
+    // RON-405: no customer is no buyer name, whatever the server calls it.
+    test('no customer has no buyer name', () {
+      expect(parseInvoiceDetail(_detail(customerId: null)).buyer, isNull);
       expect(
-        parseInvoiceDetail(_detail(customerId: null)).buyer,
-        'Walk-in Customer',
+        parseInvoiceDetail(
+          _detail(customerId: null, buyerName: 'Walk-in Customer'),
+        ).buyer,
+        isNull,
       );
       expect(parseInvoiceDetail(_detail()).buyer, isNull);
     });

@@ -1,6 +1,6 @@
 # Customers (SET-7)
 
-More › Customers (`/more/customers`) lists the company's customers and adds,
+Setup › Customers (`/more/customers`) lists the company's customers and adds,
 edits, archives and restores them (M21, G06). Inline customer creation in the
 invoice editor is out of scope (deferred).
 

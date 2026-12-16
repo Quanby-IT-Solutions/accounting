@@ -297,7 +297,8 @@ void main() {
     tester,
   ) async {
     await pump(tester, const MoreScreen());
-    expect(find.text('Setup'), findsOneWidget); // UIUX-P5
+    // RON-416: the tab's title says Setup; the groups below it are labelled.
+    expect(find.text('Support'), findsWidgets);
     expect(find.byType(EntityRowTile), findsWidgets);
     // SUP-1 (owner decision 2026-12-14): Support sits above About, so
     // Sign out, still the last row, is scrolled to first.
@@ -309,7 +310,7 @@ void main() {
     expect(find.text('Sign out'), findsOneWidget);
   });
 
-  testWidgets('invoice detail: summary first, then PDFs with one notice, '
+  testWidgets('invoice detail: summary first, then the PDF notice, '
       'facts and lines', (tester) async {
     await pump(
       tester,
@@ -318,17 +319,19 @@ void main() {
     );
     double top(Finder f) => tester.getTopLeft(f).dy;
     final number = find.text('Invoice 0000770001');
-    final notice = find.textContaining('PDFs are being prepared');
+    final notice = find.text(
+      'The saved invoice PDF is being prepared.', // RON-420
+    );
     expect(notice, findsOneWidget);
     expect(top(number), lessThan(top(notice)));
     expect(top(notice), lessThan(top(find.text('Lines (1)'))));
   });
 
-  testWidgets('invoice editor pins Create & Post below the scrolling form', (
+  testWidgets('invoice editor pins Save as Draft below the scrolling form', (
     tester,
   ) async {
     await pump(tester, const InvoiceDraftScreen());
-    final post = find.byKey(const ValueKey('invoice-create-post'));
+    final post = find.byKey(const ValueKey('invoice-save-as-draft'));
     expect(
       find.ancestor(of: post, matching: find.byType(StickyActionBar)),
       findsOneWidget,
@@ -396,7 +399,7 @@ void main() {
     await pump(tester, const InvoiceCreditsScreen(invoiceId: 1));
     expect(
       find.ancestor(
-        of: find.text('Request credit memo'),
+        of: find.text('New credit memo'), // RON-415
         matching: find.byType(StickyActionBar),
       ),
       findsOneWidget,

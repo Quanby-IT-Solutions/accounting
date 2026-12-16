@@ -1,24 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/core/format/money.dart';
+import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/company_logo_provider.dart';
-import 'package:mobile/shared/widgets/lists/fact_row.dart';
+import 'package:mobile/features/setup/presentation/widgets/invoice_paper.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 
-/// RON-334: the template editor's live preview, as on the web: the example
-/// invoice drawn on the phone from what is in the form right now, saved or
-/// not. A simplified layout; "Preview PDF" is the server's printed one. The
-/// figures are the web's fixed sample, not a calculation. Closed until asked
-/// for.
-class TemplateLivePreview extends StatefulWidget {
+/// RON-334, RON-402: the template editor's preview, as on the web: always
+/// open, drawn on the phone from what is in the form right now, saved or
+/// not. A tap opens it larger.
+class TemplateLivePreview extends ConsumerWidget {
   const TemplateLivePreview({
     super.key,
     required this.draft,
     required this.format,
     required this.vatRegistration,
     required this.footer,
+    this.showVatBreakdown = true,
+    this.series,
   });
 
   /// The entries as typed.
@@ -28,183 +29,141 @@ class TemplateLivePreview extends StatefulWidget {
   /// `vat`, `non_vat` or `unconfigured`, from the saved template.
   final String vatRegistration;
   final String footer;
+  final bool showVatBreakdown;
+  final PaperSeries? series;
 
   @override
-  State<TemplateLivePreview> createState() => _TemplateLivePreviewState();
-}
-
-class _TemplateLivePreviewState extends State<TemplateLivePreview> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final paper = InvoicePaper(
+      draft: draft,
+      format: format,
+      vatRegistration: vatRegistration,
+      footer: footer,
+      showVatBreakdown: showVatBreakdown,
+      series: series,
+    );
+    final key = logoStorageKey(draft.logoUrl);
+    final logoMissing =
+        draft.logoUrl.isNotEmpty &&
+        (key == null || ref.watch(companyLogoBytesProvider(key)).hasError);
+    void enlarge() => Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => _LargePreview(paper: paper)),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        OutlinedButton.icon(
-          key: const ValueKey('template-live-preview-toggle'),
-          onPressed: () => setState(() => _open = !_open),
-          icon: Icon(
-            _open ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        if (logoMissing) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'The logo couldn’t be loaded, so the preview leaves it out.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
           ),
-          label: Text(_open ? 'Hide live preview' : 'Show live preview'),
-        ),
-        if (_open) ...[
+          if (key != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => ref.invalidate(companyLogoBytesProvider(key)),
+                child: const Text('Try again'),
+              ),
+            ),
           const SizedBox(height: AppSpacing.s8),
-          Text(
-            'Updates as you edit, saved or not. A simplified example, not an '
-            'invoice; Preview PDF shows the printed layout.',
-            style: AppTypography.helper(theme),
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          _Paper(widget: widget),
         ],
+        Semantics(
+          button: true,
+          label: 'Preview of the sample invoice. Opens it larger.',
+          excludeSemantics: true,
+          onTap: enlarge,
+          child: GestureDetector(
+            onTap: enlarge,
+            child: Align(
+              // Never larger than it prints, as on the web.
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: Border.fromBorderSide(
+                    AppSurfaces.hairline(theme.colorScheme),
+                  ),
+                ),
+                child: FittedBox(fit: BoxFit.scaleDown, child: paper),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s8),
+        Text(
+          'Tap the preview to enlarge it.',
+          style: AppTypography.helper(theme),
+        ),
       ],
     );
   }
 }
 
-class _Paper extends StatelessWidget {
-  const _Paper({required this.widget});
+/// The same paper at the width it prints, to pan and zoom.
+class _LargePreview extends ConsumerStatefulWidget {
+  const _LargePreview({required this.paper});
 
-  final TemplateLivePreview widget;
+  final Widget paper;
+
+  @override
+  ConsumerState<_LargePreview> createState() => _LargePreviewState();
+}
+
+class _LargePreviewState extends ConsumerState<_LargePreview> {
+  static const _min = 0.5;
+  static const _max = 4.0;
+  final _view = TransformationController();
+
+  @override
+  void dispose() {
+    _view.dispose();
+    super.dispose();
+  }
+
+  void _zoom(double factor) {
+    final now = _view.value.getMaxScaleOnAxis();
+    final by = (now * factor).clamp(_min, _max) / now;
+    _view.value = _view.value.clone()..scaleByDouble(by, by, by, 1);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final helper = AppTypography.helper(theme);
-    final draft = widget.draft;
-    final nonVat = widget.vatRegistration == 'non_vat';
-    final exempt = widget.format == InvoiceFormat.vatExempt;
-    final zeroRated = !nonVat && widget.format == InvoiceFormat.vatZeroRated;
-    final mixed = nonVat && widget.format == InvoiceFormat.nonVatMixed;
-    final taxable = widget.vatRegistration == 'vat' && !exempt && !zeroRated;
-    final item = switch (widget.format) {
-      InvoiceFormat.vatExempt => 'VAT-Exempt Retail Item',
-      InvoiceFormat.vatZeroRated => 'Zero-Rated Retail Item',
-      InvoiceFormat.nonVatMixed => 'Mixed Sales Transaction',
-      _ => switch (draft.documentTitle) {
-        'Service Invoice' => 'Professional Service Fee',
-        'Commercial Invoice' => 'Commercial goods',
-        _ => 'Product / Service Line',
-      },
-    };
-    final tinLabel = switch (widget.vatRegistration) {
-      'non_vat' => 'NON-VAT REG TIN',
-      'vat' => 'VAT REG TIN',
-      _ => 'REG TIN',
-    };
-    Widget line(String text, [TextStyle? style]) => Text(text, style: style);
-    Widget money(String label, String value) =>
-        FactRow(label, formatMoney(value), joined: true);
-    return Semantics(
-      container: true,
-      label: 'Live preview of the invoice template',
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.s16),
-        decoration: AppSurfaces.card(theme.colorScheme),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            line('DRAFT - NOT ISSUED', AppTypography.groupLabel(theme)),
-            const SizedBox(height: AppSpacing.s8),
-            if (draft.logoUrl.isNotEmpty) ...[
-              _Logo(url: draft.logoUrl, alt: draft.logoAlt),
-              const SizedBox(height: AppSpacing.s8),
-            ],
-            if (draft.brandName.trim().isNotEmpty)
-              line(draft.brandName, AppTypography.sectionTitle(theme)),
-            if (draft.sellerRegisteredName.trim().isNotEmpty)
-              line(draft.sellerRegisteredName),
-            if (draft.sellerTin.trim().isNotEmpty)
-              line('$tinLabel ${draft.sellerTin}', helper),
-            if (draft.sellerAddress.trim().isNotEmpty)
-              line(draft.sellerAddress, helper),
-            const SizedBox(height: AppSpacing.s16),
-            line(
-              draft.documentTitle.toUpperCase(),
-              AppTypography.rowTitle(theme),
-            ),
-            line('No. ${'1'.padLeft(draft.numberDigits, '0')}'),
-            const SizedBox(height: AppSpacing.s8),
-            line('Sold to: Customer name', helper),
-            line('Address: Customer address', helper),
-            const Divider(height: AppSpacing.s24),
-            line(item),
-            money('1 x ${formatMoney('1600.00')}', '1600.00'),
-            const Divider(height: AppSpacing.s24),
-            money('Total Sales', '1600.00'),
-            if (taxable) ...[
-              money('VATable Sales', '1428.57'),
-              money('VAT', '171.43'),
-            ],
-            if (!nonVat && exempt) money('VAT-Exempt Sales', '1600.00'),
-            if (zeroRated) money('Zero-Rated Sales', '1600.00'),
-            if (nonVat) ...[
-              money(
-                'Non-VAT Sales',
-                exempt
-                    ? '0.00'
-                    : mixed
-                    ? '800.00'
-                    : '1600.00',
-              ),
-              money(
-                'Exempt Sales',
-                exempt
-                    ? '1600.00'
-                    : mixed
-                    ? '800.00'
-                    : '0.00',
-              ),
-            ],
-            money('Total Amount Due', '1600.00'),
-            if (widget.footer.trim().isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.s12),
-              line(widget.footer, helper),
-            ],
-          ],
+    // A switch closes the preview: it belongs to the other company (P03).
+    ref.listen(currentWorkspaceProvider, (previous, next) {
+      if (next != previous && mounted) Navigator.of(context).maybePop();
+    });
+    return Scaffold(
+      appBar: AppCompactHeader.sub(
+        title: 'Preview',
+        actions: [
+          IconButton(
+            tooltip: 'Zoom out',
+            onPressed: () => _zoom(1 / 1.5),
+            icon: const Icon(Icons.zoom_out),
+          ),
+          IconButton(
+            tooltip: 'Zoom in',
+            onPressed: () => _zoom(1.5),
+            icon: const Icon(Icons.zoom_in),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: InteractiveViewer(
+          transformationController: _view,
+          constrained: false,
+          minScale: _min,
+          maxScale: _max,
+          boundaryMargin: const EdgeInsets.all(AppSpacing.s32),
+          child: widget.paper,
         ),
       ),
     );
-  }
-}
-
-/// The picked logo, from the server's storage; any other address is not
-/// fetched.
-class _Logo extends ConsumerWidget {
-  const _Logo({required this.url, required this.alt});
-
-  final String url;
-  final String alt;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final key = logoStorageKey(url);
-    final label = alt.isEmpty ? 'Invoice logo' : alt;
-    final missing = Text(
-      'Logo (shown in Preview PDF)',
-      style: AppTypography.helper(Theme.of(context)),
-    );
-    if (key == null) return missing;
-    return ref
-        .watch(companyLogoBytesProvider(key))
-        .when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => missing,
-          data: (bytes) => Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Image.memory(
-              bytes,
-              height: 64,
-              fit: BoxFit.contain,
-              semanticLabel: label,
-              errorBuilder: (_, _, _) => missing,
-            ),
-          ),
-        );
   }
 }

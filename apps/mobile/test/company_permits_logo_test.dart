@@ -316,20 +316,35 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await enter(tester, 'Permit valid until', '2027-01-01');
+      await enter(
+        tester,
+        'E-invoice permit valid until (optional)',
+        '2027-01-01',
+      ); // RON-399
       server.saveAnswer = (
         400,
         refusal('eInvoicePermitNo', 'Enter the permit number first.'),
       );
       await tapText(tester, 'Save company profile');
       expect(
-        errorOf(tester, 'E-invoice permit number'),
+        errorOf(
+          tester,
+          'Permit to Issue E-Invoice / E-Receipt No. (optional)',
+        ), // RON-399
         'Enter the permit number first.',
       );
 
-      await enter(tester, 'E-invoice permit number', 'EP-1');
-      await enter(tester, 'Permit date issued', '2026-01-01');
-      await enter(tester, 'Permit to use (PTU) number', 'PTU-1');
+      await enter(
+        tester,
+        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
+        'EP-1',
+      ); // RON-399
+      await enter(
+        tester,
+        'E-invoice permit date issued (optional)',
+        '2026-01-01',
+      ); // RON-399
+      await enter(tester, 'PTU No. (optional)', 'PTU-1'); // RON-399
       await tapText(tester, 'Save company profile');
       final draft = server.savedDraft;
       expect(draft['eInvoicePermitNo'], 'EP-1');
@@ -353,12 +368,16 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.widget<TextFormField>(field('E-invoice permit number')).enabled,
+        tester
+            .widget<TextFormField>(
+              field('Permit to Issue E-Invoice / E-Receipt No. (optional)'),
+            )
+            .enabled, // RON-399
         isFalse,
       );
       expect(
         tester
-            .widget<TextFormField>(field('Permit to use (PTU) number'))
+            .widget<TextFormField>(field('PTU No. (optional)')) // RON-399
             .enabled,
         isTrue,
       );

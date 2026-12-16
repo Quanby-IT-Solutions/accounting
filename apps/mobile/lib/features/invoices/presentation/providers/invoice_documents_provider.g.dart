@@ -92,12 +92,14 @@ final class InvoiceDetailFamily extends $Family
   String toString() => r'invoiceDetailProvider';
 }
 
-/// Its saved PDF versions, original first (AC1, AC3).
+/// Its saved PDF versions, newest first as the server sends them. The screen
+/// shows only the one [selectInvoicePdf] picks (RON-420).
 
 @ProviderFor(invoiceDocuments)
 const invoiceDocumentsProvider = InvoiceDocumentsFamily._();
 
-/// Its saved PDF versions, original first (AC1, AC3).
+/// Its saved PDF versions, newest first as the server sends them. The screen
+/// shows only the one [selectInvoicePdf] picks (RON-420).
 
 final class InvoiceDocumentsProvider
     extends
@@ -109,7 +111,8 @@ final class InvoiceDocumentsProvider
     with
         $FutureModifier<List<SavedDocument>>,
         $FutureProvider<List<SavedDocument>> {
-  /// Its saved PDF versions, original first (AC1, AC3).
+  /// Its saved PDF versions, newest first as the server sends them. The screen
+  /// shows only the one [selectInvoicePdf] picks (RON-420).
   const InvoiceDocumentsProvider._({
     required InvoiceDocumentsFamily super.from,
     required int super.argument,
@@ -156,7 +159,8 @@ final class InvoiceDocumentsProvider
 
 String _$invoiceDocumentsHash() => r'a4c4f1dd3760bd2a7ede84a8aeb8adbedcc4c9f6';
 
-/// Its saved PDF versions, original first (AC1, AC3).
+/// Its saved PDF versions, newest first as the server sends them. The screen
+/// shows only the one [selectInvoicePdf] picks (RON-420).
 
 final class InvoiceDocumentsFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<List<SavedDocument>>, int> {
@@ -169,7 +173,8 @@ final class InvoiceDocumentsFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// Its saved PDF versions, original first (AC1, AC3).
+  /// Its saved PDF versions, newest first as the server sends them. The screen
+  /// shows only the one [selectInvoicePdf] picks (RON-420).
 
   InvoiceDocumentsProvider call(int invoiceId) =>
       InvoiceDocumentsProvider._(argument: invoiceId, from: this);

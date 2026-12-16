@@ -129,9 +129,10 @@ const postedCreditMemoEvidence = sql`
 
 export function birMonitoringCreditMemoQuery(companyId: string, adjustmentId: number) {
 	return sql`
-		SELECT d.id, d.branch_id AS "branchId", d.terminal_id AS "terminalId",
-			d.document_no AS "documentNo", d.document_type AS "documentType",
+		SELECT d.id, d.company_id AS "companyId", d.branch_id AS "branchId",
+			d.terminal_id AS "terminalId", d.document_no AS "documentNo", d.document_type AS "documentType",
 			d.original_document_no AS "originalDocumentNo", d.original_sales_invoice_id AS "invoiceId",
+			d.original_sales_invoice_id AS "originalSalesInvoiceId",
 			d.issued_at AT TIME ZONE 'UTC' AS "issuedAt", d.original_snapshot AS "originalSnapshot",
 			d.adjustment_snapshot AS "adjustmentSnapshot"
 		FROM public.adjustment_documents d

@@ -219,7 +219,7 @@ it.each([true, false])(
 			expect(evidence?.messageSnapshot).toMatchObject({
 				subject: f.sendBuyerDocument.mock.calls[0]?.[0].subject,
 				attachmentName: f.sendBuyerDocument.mock.calls[0]?.[0].attachments[0]?.filename,
-				body: expect.stringContaining("View or download the invoice. This link expires in 7 days."),
+				body: expect.stringContaining("View or download the invoice."),
 			})
 			expect(JSON.stringify(evidence?.messageSnapshot)).not.toContain("/buyer-invoice/")
 		} else expect(evidence).not.toHaveProperty("messageSnapshot")

@@ -57,7 +57,8 @@ final class CreditPostRepositoryProvider
 String _$creditPostRepositoryHash() =>
     r'cf348a2d43dbd77424ae00361c103aaaa423a489';
 
-/// Posts one approved memo exactly once (CRD-4, RF-3): the
+/// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+/// approved first, in the same step, as on the web (RON-406). The
 /// `operation_record` (UUID and payload `{id}`) is saved first, and the
 /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
 /// the histories are re-read first (AC2). Starts over for every workspace.
@@ -65,13 +66,15 @@ String _$creditPostRepositoryHash() =>
 @ProviderFor(CreditPost)
 const creditPostProvider = CreditPostFamily._();
 
-/// Posts one approved memo exactly once (CRD-4, RF-3): the
+/// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+/// approved first, in the same step, as on the web (RON-406). The
 /// `operation_record` (UUID and payload `{id}`) is saved first, and the
 /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
 /// the histories are re-read first (AC2). Starts over for every workspace.
 final class CreditPostProvider
     extends $NotifierProvider<CreditPost, CreditPostState> {
-  /// Posts one approved memo exactly once (CRD-4, RF-3): the
+  /// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+  /// approved first, in the same step, as on the web (RON-406). The
   /// `operation_record` (UUID and payload `{id}`) is saved first, and the
   /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
   /// the histories are re-read first (AC2). Starts over for every workspace.
@@ -119,9 +122,10 @@ final class CreditPostProvider
   }
 }
 
-String _$creditPostHash() => r'1a0e8dc2a6be8a3b1a21fec8d50120356e384941';
+String _$creditPostHash() => r'f44d67eda67824a99c5579c3a19f6a2ff32cc298';
 
-/// Posts one approved memo exactly once (CRD-4, RF-3): the
+/// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+/// approved first, in the same step, as on the web (RON-406). The
 /// `operation_record` (UUID and payload `{id}`) is saved first, and the
 /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
 /// the histories are re-read first (AC2). Starts over for every workspace.
@@ -144,7 +148,8 @@ final class CreditPostFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// Posts one approved memo exactly once (CRD-4, RF-3): the
+  /// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+  /// approved first, in the same step, as on the web (RON-406). The
   /// `operation_record` (UUID and payload `{id}`) is saved first, and the
   /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
   /// the histories are re-read first (AC2). Starts over for every workspace.
@@ -156,7 +161,8 @@ final class CreditPostFamily extends $Family
   String toString() => r'creditPostProvider';
 }
 
-/// Posts one approved memo exactly once (CRD-4, RF-3): the
+/// Posts one unposted memo exactly once (CRD-4, RF-3). A pending one is
+/// approved first, in the same step, as on the web (RON-406). The
 /// `operation_record` (UUID and payload `{id}`) is saved first, and the
 /// UUID is the `Idempotency-Key`. A lost answer is never resent on its own:
 /// the histories are re-read first (AC2). Starts over for every workspace.

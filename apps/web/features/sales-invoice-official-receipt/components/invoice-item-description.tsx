@@ -23,7 +23,7 @@ export function InvoiceItemDescription({
 				render={
 					<span
 						tabIndex={0}
-						className="focus-visible:outline-ring block w-fit max-w-36 cursor-help truncate rounded-sm outline-offset-2 focus-visible:outline-2 xl:max-w-44"
+						className="focus-visible:outline-ring block w-fit max-w-[min(100%,11rem)] cursor-help truncate rounded-sm outline-offset-2 focus-visible:outline-2"
 					/>
 				}
 			>

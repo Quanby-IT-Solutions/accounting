@@ -1,15 +1,8 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import {
-	BadgeCheck,
-	LogoutIcon,
-	Moon02Icon,
-	Sun03Icon,
-	UnfoldMoreIcon,
-} from "@hugeicons/core-free-icons"
+import { BadgeCheck, LogoutIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useTheme } from "next-themes"
 
 import type { AuthSession } from "@repo/auth"
 
@@ -37,12 +30,10 @@ import styles from "./workspace-sidebar.module.css"
 export function NavUser({ session }: { session: AuthSession }) {
 	const { isMobile } = useSidebar()
 	const router = useRouter()
-	const { theme, resolvedTheme, setTheme } = useTheme()
 	const signOutMutation = useSignOutMutation()
 	const avatarUrl = session.user?.image || undefined
 	const displayName = session.user?.name ?? ""
 	const accountSubtitle = session.user.isBusinessOwner ? "Business Owner" : session.user.email
-	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
 
 	const handleLogout = async () => {
 		signOutMutation.mutate()
@@ -106,13 +97,6 @@ export function NavUser({ session }: { session: AuthSession }) {
 							<DropdownMenuItem onClick={() => router.push("/account")}>
 								<HugeiconsIcon icon={BadgeCheck} strokeWidth={2} />
 								Account
-							</DropdownMenuItem>
-						</DropdownMenuGroup>
-						<DropdownMenuSeparator />
-						<DropdownMenuGroup>
-							<DropdownMenuItem onClick={() => setTheme(isDarkMode ? "light" : "dark")}>
-								<HugeiconsIcon icon={isDarkMode ? Sun03Icon : Moon02Icon} strokeWidth={2} />
-								{isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
 							</DropdownMenuItem>
 						</DropdownMenuGroup>
 						<DropdownMenuSeparator />

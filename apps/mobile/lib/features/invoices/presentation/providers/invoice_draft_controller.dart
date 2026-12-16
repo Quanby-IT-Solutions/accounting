@@ -94,7 +94,19 @@ const ownBillingRefusedText =
     'can mark its own billing: untick "Quanby own billing" and try again.';
 
 /// The line fields that show their own error under the field.
-const linePreviewFields = {'quantity', 'unitPrice'};
+const linePreviewFields = {
+  'quantity',
+  'unitPrice',
+  'taxConfigId',
+  'discountAmount',
+};
+
+/// RON-419: what the form says while a save isn't possible yet, in the web's
+/// words (`buildPayload`).
+const beneficiaryPairText =
+    'Select the beneficiary identification type and enter its ID number, or '
+    'clear both.';
+const noLinesText = 'At least one line item is required.';
 
 /// INV-9: the invoice field the CWT entry shows its own error under.
 const withholdingPreviewField = 'withholdingTax';
@@ -145,6 +157,7 @@ class InvoiceDraftController extends ChangeNotifier {
     Future<PostedInvoice> Function(int id, String key)? post,
     Future<Customer> Function(BuyerPick buyer)? resolveBuyer,
     this.previews = true,
+    this.form = false,
   }) : _resolveBuyer = resolveBuyer,
        _send = send,
        _workspace = workspace,
@@ -152,7 +165,14 @@ class InvoiceDraftController extends ChangeNotifier {
        _create = create,
        _records = records,
        _update = update,
-       _post = post;
+       _post = post {
+    if (form) _addBlankLine();
+  }
+
+  /// RON-419: this holds the web's one-page form. It always has a line (an
+  /// empty one to start with), and a new invoice is saved as a draft, never
+  /// posted at creation.
+  final bool form;
 
   final Future<InvoicePreview> Function(Map<String, Object?> body) _send;
 
@@ -176,6 +196,18 @@ class InvoiceDraftController extends ChangeNotifier {
   String _notes = '';
   String _withholding = '';
   BenefitDraft _benefit = const BenefitDraft();
+
+  /// RON-419: "Apply verified statutory benefits to eligible items". Without
+  /// it only the beneficiary's identification is saved.
+  bool _applyBenefits = false;
+
+  /// RON-419: the treatment chosen for every line, or empty for per-line.
+  String _invoiceTax = '';
+
+  /// RON-419: the treatments a line must name, or `null` while the company's
+  /// list isn't known (the server then uses the item's setting).
+  Set<String>? _allowedTaxes;
+  bool _nonVatTaxes = false;
 
   /// INV-10 AC3: the beneficiary and lines when a verification was ticked,
   /// and the server's business date it was ticked for.
@@ -253,28 +285,153 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-10: the statutory benefit as entered.
   BenefitDraft get benefit => _benefit;
 
+  bool get applyBenefits => _applyBenefits;
+
+  void setApplyBenefits(bool apply) {
+    if (locked || _recorded || _applyBenefits == apply) return;
+    _applyBenefits = apply;
+    _changed();
+  }
+
+  /// RON-419: the treatment every line has, or empty when each line has its
+  /// own ("Mixed / per-line tax treatments").
+  String get invoiceTax => _invoiceTax;
+
+  /// RON-419: puts [taxConfigId] on every line; empty leaves each line the
+  /// treatment it has and lets it be changed on its own.
+  void setInvoiceTax(String taxConfigId) {
+    if (locked || _recorded || _invoiceTax == taxConfigId) return;
+    _invoiceTax = taxConfigId;
+    if (taxConfigId.isNotEmpty) {
+      for (var i = 0; i < _lines.length; i++) {
+        _lines[i] = _lines[i].withTaxConfig(taxConfigId);
+      }
+    }
+    _changed();
+  }
+
+  /// RON-419: whether prices include VAT on every line, or `null` when the
+  /// lines of a saved draft differ: it is then never chosen for the user,
+  /// because that would reprice them.
+  bool? get priceIncludesVat {
+    if (_lines.isEmpty) return true;
+    final first = _lines.first.vatInclusive;
+    return _lines.every((line) => line.vatInclusive == first) ? first : null;
+  }
+
+  void setPriceIncludesVat(bool inclusive) {
+    if (locked || _recorded || priceIncludesVat == inclusive) return;
+    for (var i = 0; i < _lines.length; i++) {
+      _lines[i] = _lines[i].withVatInclusive(inclusive);
+    }
+    _changed();
+  }
+
+  /// RON-419: the treatments this seller may use, once known. A non-VAT
+  /// seller's lines without one get [nonVatDefault], as on the web.
+  void setAllowedTaxes(Set<String> allowed, {String? nonVatDefault}) {
+    if (allowed.isEmpty || setEquals(_allowedTaxes, allowed)) return;
+    final priced = canPreview;
+    _allowedTaxes = allowed;
+    _nonVatTaxes = nonVatDefault != null;
+    if (locked || _recorded) return;
+    var changed = false;
+    if (nonVatDefault != null) {
+      final none = !_lines.any((line) => allowed.contains(line.taxConfigId));
+      if (none) _invoiceTax = nonVatDefault;
+      for (var i = 0; i < _lines.length; i++) {
+        if (!allowed.contains(_lines[i].taxConfigId)) {
+          _lines[i] = _lines[i].withTaxConfig(nonVatDefault);
+          changed = true;
+        }
+      }
+    }
+    if (changed || priced != canPreview) {
+      _changed();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// RON-419: why line [index] can't be priced yet, or `null`.
+  String? _lineWaitsFor(int index) {
+    final line = _lines[index];
+    final no = index + 1;
+    if (line.quantity.trim().isEmpty) {
+      return 'Quantity on line $no must be a positive number.';
+    }
+    if (line.unitPrice.trim().isEmpty) {
+      return 'Enter a valid, non-negative unit price on line $no.';
+    }
+    final taxes = _allowedTaxes;
+    if (taxes != null && !taxes.contains(line.taxConfigId)) {
+      return _nonVatTaxes
+          ? 'Select a Non-VAT sales treatment on line $no.'
+          : 'Select a tax treatment on line $no.';
+    }
+    return null;
+  }
+
+  /// RON-419: the first thing that keeps the totals waiting, or `null`.
+  String? get totalsWaitFor {
+    if (_lines.every((line) => line.isBlank)) return noLinesText;
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lineWaitsFor(i) case final reason?) return reason;
+    }
+    return null;
+  }
+
+  static bool _hasDigits(String value) => RegExp(r'[1-9]').hasMatch(value);
+
+  static bool _plainNumber(String value) =>
+      RegExp(r'^(\d+\.?\d*|\.\d+)$').hasMatch(value.trim());
+
+  /// RON-419: the first reason this invoice can't be saved, in the web's
+  /// order and words, or `null`. What only the server knows stays its own.
+  String? get saveBlock {
+    if (buyerRefusalText case final refusal?) return refusal;
+    if (_recorded) return groupSaveBlock;
+    if (totalsWaitFor case final reason?) return reason;
+    for (final (index, line) in _lines.indexed) {
+      final no = index + 1;
+      if (line.label.trim().isEmpty) return 'Articles is required on line $no.';
+      if (!_plainNumber(line.quantity) || !_hasDigits(line.quantity)) {
+        return 'Quantity on line $no must be a positive number.';
+      }
+      if (!_plainNumber(line.unitPrice)) {
+        return 'Enter a valid, non-negative unit price on line $no.';
+      }
+    }
+    if (_benefit.type.isEmpty != _benefit.idNo.trim().isEmpty) {
+      return beneficiaryPairText;
+    }
+    if (groupSaveBlock case final reason?) return reason;
+    if (_applyBenefits && !_group.ready) {
+      if (!_benefit.selected) return benefitNeedsTypeText;
+      final codes = lineStatutoryCodes(_lines);
+      // Items with no reviewed classification are sold as usual.
+      if (codes.isNotEmpty) return benefitCue(_benefit, codes);
+    }
+    return null;
+  }
+
   /// INV-10 AC3: the beneficiary, date or lines changed after verification,
   /// so the ticks were cleared and must be given again.
   bool get reverificationRequired => _reverify;
 
-  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  /// INV-7: the sale type chosen, and the one sent.
   SaleType get saleType => _saleType;
 
   /// The due date as `YYYY-MM-DD`, or empty.
   String get dueDate => _dueDate;
   String get terms => _terms;
 
-  /// A charge sale needs a picked customer record that can carry a
-  /// receivable: not a typed name, and not the protected walk-in (AC1).
-  bool get canCharge => _buyer.customer != null && !_buyer.locked;
-
-  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
-  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
-      ? SaleType.charge
-      : SaleType.cash;
+  /// RON-405: why the invoice can't be saved for this buyer, or `null`: a
+  /// charge sale needs a customer, a cash sale may have no buyer.
+  String? get buyerRefusalText => buyerRefusal(_buyer, _saleType);
 
   /// Whether the due date and terms fields are shown (AC1).
-  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
+  bool get showsChargeFields => _saleType == SaleType.charge;
 
   /// INV-17: the invoice type picked.
   InvoiceDocumentType get documentType => _documentType;
@@ -499,25 +656,28 @@ class InvoiceDraftController extends ChangeNotifier {
     return true;
   }
 
-  /// Whether the server is asked: a buyer name, at least one line and a
-  /// concrete branch.
+  /// Whether the server is asked: at least one line and a concrete branch.
+  /// The totals don't depend on the buyer (RON-405).
   bool get canPreview =>
       // INV-20: a kept recorded draft is previewed only for its group
       // discount, which can still change (as on the web).
       (!_recorded || _groupPayload.isNotEmpty) &&
       !groupWaitingForItems &&
-      _buyer.name.trim().isNotEmpty &&
       _lines.isNotEmpty &&
+      (_recorded || totalsWaitFor == null) &&
       _workspace?.branchId != null;
 
   /// Whether anything has been entered.
   bool get hasInput =>
       _buyer.name.isNotEmpty ||
       _buyer.customer != null ||
-      _lines.isNotEmpty ||
+      _buyer.tin.isNotEmpty ||
+      _buyer.address.isNotEmpty ||
+      _lines.any((line) => !line.isBlank) ||
       _notes.trim().isNotEmpty ||
       _withholding.trim().isNotEmpty ||
       _benefit.selected ||
+      _applyBenefits ||
       _saleType != SaleType.cash ||
       _dueDate.isNotEmpty ||
       _terms.trim().isNotEmpty ||
@@ -605,8 +765,75 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  void _addBlankLine() {
+    _lines.add(
+      LinePick.blank(
+        taxConfigId: _invoiceTax.isEmpty ? null : _invoiceTax,
+        vatInclusive: priceIncludesVat ?? true,
+      ),
+    );
+    _lineKeys.add(_nextLineKey++);
+  }
+
+  /// RON-419: "Add line item": an empty line with the invoice's treatment
+  /// and price basis.
+  void addBlankLine() {
+    if (locked || _recorded) return;
+    _addBlankLine();
+    _changed();
+  }
+
+  /// RON-419: links line [index] to [item] ([taxConfigId] is the treatment
+  /// its tax code names), or back to its own description with `null`.
+  void linkItem(int index, CatalogItem? item, {String? taxConfigId}) {
+    if (locked || _recorded) return;
+    final line = _lines[index];
+    if (item == null) {
+      if (line.isFreeText) return;
+      _lines[index] = _asFreeText(line);
+    } else {
+      _lines[index] = line.linkedTo(
+        item,
+        taxConfigId: _invoiceTax.isEmpty ? taxConfigId : _invoiceTax,
+      );
+    }
+    _changed();
+  }
+
+  /// RON-419: gives each linked line its current catalog record ([find] by
+  /// ID), which says its food flag and classification. No entry changes.
+  void refreshItems(CatalogItem? Function(String id) find) {
+    var changed = false;
+    for (var i = 0; i < _lines.length; i++) {
+      final line = _lines[i];
+      if (line.isFreeText) continue;
+      final record = find(line.itemId);
+      if (record == null || identical(record, line.item)) continue;
+      _lines[i] = line.withItem(record);
+      changed = true;
+    }
+    if (changed) _known();
+  }
+
+  /// Something was read about the lines that the user did not enter: a saved
+  /// draft that was not touched stays untouched.
+  void _known() {
+    final pristine = _pristine && _recordId != null;
+    final hadGroup = !_group.isEmpty;
+    _changed();
+    if (pristine && (!hadGroup || !_group.isEmpty)) {
+      _pristine = true;
+      final body = _draftBody();
+      if (body != null) _savedFingerprint = _fingerprint(body);
+      _setDirty(hasUnsavedEdits);
+      notifyListeners();
+    }
+  }
+
   void removeLine(int index) {
     if (locked || _recorded) return;
+    // As on the web, the form keeps its last line.
+    if (form && _lines.length == 1) return;
     _fromOcr.remove('line:${_lineKeys[index]}');
     _lines.removeAt(index);
     _lineKeys.removeAt(index);
@@ -690,6 +917,8 @@ class InvoiceDraftController extends ChangeNotifier {
     if (locked || _recorded) return;
     if (_lines[index].taxConfigId == taxConfigId) return;
     _lines[index] = _lines[index].withTaxConfig(taxConfigId);
+    // RON-419: the other lines keep the invoice-wide one, as their own.
+    _invoiceTax = '';
     _changed();
   }
 
@@ -721,7 +950,9 @@ class InvoiceDraftController extends ChangeNotifier {
   void setBeneficiaryType(String type) {
     if (locked || _recorded || _benefit.type == type) return;
     if (type.isEmpty) {
+      final apply = _applyBenefits;
       _clearBenefit();
+      _applyBenefits = apply;
     } else {
       _benefit = _benefit.withType(type);
     }
@@ -739,6 +970,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void setBeneficiaryName(String name) {
     if (locked || _recorded || _benefit.name == name) return;
     _benefit = _benefit.withName(name);
+    _applyBenefits = true;
     _changed();
   }
 
@@ -746,6 +978,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void setBeneficiaryAddress(String address) {
     if (locked || _recorded || _benefit.address == address) return;
     _benefit = _benefit.withAddress(address);
+    _applyBenefits = true;
     _changed();
   }
 
@@ -754,6 +987,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void setBenefitFlag(String key, bool value) {
     if (locked || _recorded || _benefit.flag(key) == value) return;
     _benefit = _benefit.withFlag(key, value);
+    _applyBenefits = true;
     if (value) {
       _verifiedKey = _benefitContext();
       _verifiedDate = _preview?.transactionDate;
@@ -766,6 +1000,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void setBenefitText(String key, String value) {
     if (locked || _recorded || _benefit.text(key) == value) return;
     _benefit = _benefit.withText(key, value);
+    _applyBenefits = true;
     _changed();
   }
 
@@ -804,6 +1039,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void _clearBenefit() {
     _benefit = const BenefitDraft();
+    _applyBenefits = false;
     _verifiedKey = null;
     _verifiedDate = null;
     _reverify = false;
@@ -878,6 +1114,17 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  /// RON-419: "Clear breakdown".
+  void clearAllocation() {
+    if (locked || _recorded || _allocation.isEmpty) return;
+    _allocation.clear();
+    _changed();
+  }
+
+  /// Whether any class has an amount typed.
+  bool get hasAllocationEntries =>
+      _allocation.values.any((amount) => amount.trim().isNotEmpty);
+
   /// INV-16: starts the review of a recorded benefit, as the web's
   /// "Reverify / Recalculate benefits" ([BenefitReview.apply]) and "Review
   /// without statutory benefits" ([BenefitReview.none]) do: each line gets
@@ -924,8 +1171,16 @@ class InvoiceDraftController extends ChangeNotifier {
         name: saved.name,
         address: saved.address,
       );
+      _applyBenefits = true;
     }
+    _invoiceTax = _sharedTax();
     _changed();
+  }
+
+  /// The treatment all lines share, or empty (the web's loaded draft).
+  String _sharedTax() {
+    final first = _lines.firstOrNull?.taxConfigId ?? '';
+    return _lines.every((line) => line.taxConfigId == first) ? first : '';
   }
 
   static bool _sameRate(String a, String b) {
@@ -994,17 +1249,7 @@ class InvoiceDraftController extends ChangeNotifier {
     final current = _foodIds;
     if (current == null ? ids == null : setEquals(current, ids)) return;
     _foodIds = ids;
-    final pristine = _pristine && _recordId != null;
-    final hadGroup = !_group.isEmpty;
-    _changed();
-    if (pristine && (!hadGroup || !_group.isEmpty)) {
-      // Knowing the food lines changed nothing that was saved.
-      _pristine = true;
-      final body = _draftBody();
-      if (body != null) _savedFingerprint = _fingerprint(body);
-      _setDirty(hasUnsavedEdits);
-      notifyListeners();
-    }
+    _known();
   }
 
   /// The offline form's lines, replaced as one change.
@@ -1015,12 +1260,15 @@ class InvoiceDraftController extends ChangeNotifier {
     _lineKeys
       ..clear()
       ..addAll([for (var i = 0; i < lines.length; i++) _nextLineKey++]);
+    _invoiceTax = _sharedTax();
+    if (form && _lines.isEmpty) _addBlankLine();
     _changed();
   }
 
   /// A benefit copied from an earlier draft is verified again.
   void askReverification() {
     if (!_benefit.selected) return;
+    _applyBenefits = true;
     _requireReverify();
     notifyListeners();
   }
@@ -1062,10 +1310,13 @@ class InvoiceDraftController extends ChangeNotifier {
     _phase = PreviewPhase.idle;
     _resetSubmit();
     _setDirty(false);
+    if (form) _addBlankLine();
     notifyListeners();
   }
 
   void _clearEdit() {
+    _invoiceTax = '';
+    _allowedTaxes = null;
     _group = const GroupDiscountDraft();
     _groupReviewedFor = null;
     _groupReviewKey = null;
@@ -1085,7 +1336,11 @@ class InvoiceDraftController extends ChangeNotifier {
   /// scope is known. Only before anything was entered, so a pick is never
   /// replaced.
   void startWithDocumentType(InvoiceDocumentType type) {
-    if (_recordId != null || _documentTypeChosen || _lines.isNotEmpty) return;
+    if (_recordId != null ||
+        _documentTypeChosen ||
+        _lines.any((line) => !line.isBlank)) {
+      return;
+    }
     _documentType = type;
     _documentTypeChosen = true;
     notifyListeners();
@@ -1142,7 +1397,7 @@ class InvoiceDraftController extends ChangeNotifier {
     final request = ++_request;
     _phase = PreviewPhase.loading;
     notifyListeners();
-    final body = _body(workspace.companyId, branchId);
+    final body = _body(workspace.companyId, branchId, pricing: true);
     bool current() =>
         !_disposed &&
         request == _request &&
@@ -1191,19 +1446,42 @@ class InvoiceDraftController extends ChangeNotifier {
   /// INV-20: with a group discount, the web's group fields, its remarks in
   /// the notes, the date review when one was confirmed, and no single
   /// beneficiary verification while the group is ready.
-  Map<String, Object?> _body(String companyId, int branchId) {
+  ///
+  /// RON-419: without "Apply verified statutory benefits" only the
+  /// beneficiary's identification goes. A request for the totals ([pricing])
+  /// names a line still without its description by its number.
+  Map<String, Object?> _body(
+    String companyId,
+    int branchId, {
+    bool pricing = false,
+  }) {
     final group = _groupPayload;
     final benefit = _recorded
         ? const <String, Object?>{}
-        : benefitPayload(_benefit, lineStatutoryCodes(_lines));
+        : {
+            for (final entry in benefitPayload(
+              _benefit,
+              lineStatutoryCodes(_lines),
+            ).entries)
+              if (_applyBenefits || entry.key != 'statutoryBenefitVerification')
+                entry.key: entry.value,
+          };
     return previewBody(
       companyId: companyId,
       branchId: branchId,
       buyer: _buyer,
-      lines: _lines,
+      lines: form
+          ? [
+              for (final (index, line) in _lines.indexed)
+                (pricing && line.label.trim().isEmpty
+                        ? line.withDescription('Line ${index + 1}')
+                        : line)
+                    .withUnit(line.unit.trim().isEmpty ? 'unit' : line.unit),
+            ]
+          : _lines,
       notes: notesWithGroupRemarks(_notes, groupRemarks),
       now: _clock(),
-      saleType: effectiveSaleType,
+      saleType: _saleType,
       dueDate: _dueDate,
       terms: _terms,
       withholdingTax: _withholding,
@@ -1313,6 +1591,10 @@ class InvoiceDraftController extends ChangeNotifier {
   /// The posted invoice, once the server answered with it.
   PostedInvoice? get posted => _posted;
 
+  /// RON-419: the draft the server saved for this new invoice, or `null`.
+  int? get savedDraftId => _savedDraftId;
+  int? _savedDraftId;
+
   /// The kept operation's UUID (its idempotency key), while one is open.
   String? get operationId => _operation?.operationUuid;
 
@@ -1323,17 +1605,23 @@ class InvoiceDraftController extends ChangeNotifier {
       _submit == SubmitPhase.unknown ||
       _submit == SubmitPhase.posted;
 
-  /// Create & Post needs the server's preview of exactly these entries.
+  /// Saving a new invoice needs the server's totals for exactly these
+  /// entries.
   bool get canCreateAndPost =>
       _recordId == null &&
       _create != null &&
       _records != null &&
       !locked &&
       canPreview &&
+      _saveBlocked == null &&
       _phase == PreviewPhase.ready &&
       _preview != null &&
-      withholdingAllocation.error == null &&
-      groupSaveBlock == null;
+      withholdingAllocation.error == null;
+
+  /// [saveBlock] for the web's form; an editor without it keeps the buyer
+  /// and group rules only.
+  String? get _saveBlocked =>
+      form ? saveBlock : buyerRefusalText ?? groupSaveBlock;
 
   /// Saves the operation (UUID and payload) on the phone, then sends it once
   /// with that UUID as its `Idempotency-Key` (AC1).
@@ -1358,6 +1646,8 @@ class InvoiceDraftController extends ChangeNotifier {
     if (preview.transactionDate.isNotEmpty) {
       body['transactionDate'] = preview.transactionDate;
     }
+    // RON-419: saved as a draft, with no number; posting gives it one.
+    if (form) body['saveAsDraft'] = true;
     final context = CacheContext.of(workspace);
     final OperationRecord operation;
     try {
@@ -1420,6 +1710,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _phase = PreviewPhase.idle;
     _resetSubmit();
     _setDirty(false);
+    if (form) _addBlankLine();
     notifyListeners();
   }
 
@@ -1473,7 +1764,13 @@ class InvoiceDraftController extends ChangeNotifier {
         serverRecordId: '${draft.id}',
       );
       onRegisterStale?.call();
-      if (current()) {
+      if (current() && body['saveAsDraft'] == true) {
+        // RON-419: what was asked for.
+        _savedDraftId = draft.id;
+        _submit = SubmitPhase.posted;
+        _submitErrors = const [];
+        _setDirty(false);
+      } else if (current()) {
         _recordId = draft.id;
         _recovered = true;
         _savedFingerprint = _fingerprint(body);
@@ -1520,6 +1817,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _submit = SubmitPhase.editing;
     _submitErrors = const [];
     _posted = null;
+    _savedDraftId = null;
     _operation = null;
     _operationContext = null;
     _recordId = null;
@@ -1649,9 +1947,13 @@ class InvoiceDraftController extends ChangeNotifier {
       !needsOrdinaryReview &&
       withholdingAllocation.error == null &&
       groupSaveBlock == null &&
+      (_recorded || _saveBlocked == null) &&
       (_recorded
           ? _lines.isNotEmpty && _workspace?.branchId != null
-          : canPreview && _phase == PreviewPhase.ready && _preview != null);
+          : canPreview &&
+                buyerRefusalText == null &&
+                _phase == PreviewPhase.ready &&
+                _preview != null);
 
   /// Save keeps the record ID (AC2); only offered when something changed.
   /// RON-312: an incomplete draft can be saved as it stands, as on the web
@@ -1661,8 +1963,8 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// RON-316: with no connection the server can't price the edits, so the
   /// save is kept on the phone and sent later, as the web queues it. Only
-  /// for edits that need none of the server's figures: a picked customer and
-  /// no CWT.
+  /// for edits that need none of the server's figures: a picked customer, or
+  /// none on a cash sale, and no CWT.
   bool get canSaveOffline =>
       _recordId != null &&
       _update != null &&
@@ -1670,10 +1972,11 @@ class InvoiceDraftController extends ChangeNotifier {
       !locked &&
       !_recorded &&
       !needsOrdinaryReview &&
-      groupSaveBlock == null &&
+      _saveBlocked == null &&
       _phase == PreviewPhase.failed &&
       _unreachable(_failure) &&
-      _buyer.customer != null &&
+      (_buyer.customer != null || _buyer.name.trim().isEmpty) &&
+      buyerRefusalText == null &&
       _lines.isNotEmpty &&
       _workspace?.branchId != null &&
       _withholding.trim().isEmpty &&
@@ -1733,6 +2036,11 @@ class InvoiceDraftController extends ChangeNotifier {
     _recorded = draft.recordedBenefit;
     _clearBenefit();
     _benefit = draft.benefit;
+    _applyBenefits =
+        _benefit.anyVerified ||
+        _benefit.text(BenefitKey.evidenceReference).trim().isNotEmpty;
+    _invoiceTax = _sharedTax();
+    if (form && _lines.isEmpty) _addBlankLine();
     // INV-20: the saved group discount, as the web's form loads it.
     _group = draft.groupDiscount ?? const GroupDiscountDraft();
     if (!_recorded && _benefit.anyVerified) {

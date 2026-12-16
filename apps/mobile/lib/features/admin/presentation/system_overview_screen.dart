@@ -11,6 +11,7 @@ import 'package:mobile/features/admin/data/system_admin.dart';
 import 'package:mobile/features/admin/presentation/system_admin_routes.dart';
 import 'package:mobile/features/admin/presentation/system_admin_widgets.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/admin/presentation/system_invoices_screen.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
@@ -235,7 +236,7 @@ class _RecentInvoice extends StatelessWidget {
     return EntityRowTile(
       title: systemText(invoice, 'companyName'),
       subtitle:
-          '${systemText(invoice, 'number')} · '
+          '${systemInvoiceNumber(invoice)} · '
           '${systemDate(invoice['issueDate'])}',
       subtitleLines: 2,
       amount: invoice['netAmount']! as String,

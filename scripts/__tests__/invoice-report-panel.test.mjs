@@ -7,7 +7,9 @@ import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
-const jsx = (type, props) => ({ type, props })
+// Parts without state are rendered in place, so their figures can be read.
+const stateless = new Set(["PostedInvoiceFigures", "SalesChange", "TopCustomers"])
+const jsx = (type, props) => (stateless.has(type?.name) ? type(props) : { type, props })
 const names = new Proxy({}, { get: (_, key) => key })
 function load(path, imports = {}, globals = {}) {
 	const module = { exports: {} }
@@ -427,16 +429,16 @@ test("initial report loading reserves the shared dashboard layout without displa
 		undefined
 	)
 	assert.ok(page.part("invoice-report-financial-totals"))
-	assert.ok(page.text().includes("BR-000042"))
 })
 
 test("the dashboard loader covers the first report request and keeps later filter loading inline", async () => {
-	const queryState = { isFetching: true, fetchStatus: "fetching" }
+	const queryState = { data: undefined, isFetching: true, fetchStatus: "fetching" }
 	const initialLoadingFallback = jsx("InvoiceLogoLoader", {})
 	const page = await fixture({ queryState, initialLoadingFallback })
 	assert.deepEqual(page.nodes(), [initialLoadingFallback])
 
 	Object.assign(queryState, {
+		data: structuredClone(baseReport),
 		isFetching: false,
 		fetchStatus: "idle",
 		isFetchedAfterMount: true,
@@ -456,14 +458,16 @@ test("the dashboard loader covers the first report request and keeps later filte
 	assert.equal(page.nodes()[0].props.contentOnly, true)
 })
 
-test("background refresh keeps its existing stale-data notice instead of restarting the initial skeleton", async () => {
-	const page = await fixture({ queryState: { isFetching: true, fetchStatus: "fetching" } })
+test("a background refresh keeps the figures on screen instead of reloading the dashboard", async () => {
+	const page = await fixture({
+		queryState: { isFetching: true, fetchStatus: "fetching" },
+		initialLoadingFallback: jsx("InvoiceLogoLoader", {}),
+	})
 	assert.equal(
 		page.nodes().find(node => node.type === "WorkspacePageSkeleton"),
 		undefined
 	)
-	assert.match(page.text(), /Refreshing the applied report/)
-	assert.equal(page.part("invoice-report-financial-totals"), undefined)
+	assert.ok(page.part("invoice-report-financial-totals"))
 	assert.ok(page.part("invoice-report-filters"))
 })
 
@@ -494,74 +498,38 @@ test("report defaults to the Philippine month-to-date and displays server totals
 	assert.equal(page.queries.at(-1).input.from, "2026-12-01")
 	assert.equal(page.queries.at(-1).input.to, "2026-12-02")
 	assert.match(text(page.part("invoice-report-financial-totals")), /9,007,199,254,740,999\.99/)
-	assert.match(text(page.part("invoice-report-financial-totals")), /9,007,199,254,739,999\.98/)
-	for (const [key, label, count] of [
-		["records", "Matching records", 5],
-		["issued", "Issued", 2],
-		["drafts", "Drafts", 1],
-		["voided", "Voided", 1],
-		["cancelled", "Cancelled", 1],
-	]) {
-		const card = page.part(`invoice-dashboard-count-${key}`)
-		assert.equal(text(nodes(card).find(node => node.type === "dt")), label)
-		assert.equal(text(nodes(card).find(node => node.type === "dd")), String(count))
-	}
+	// Net sales of 9,007,199,254,739,999.98 over two posted invoices.
+	assert.match(text(page.part("invoice-report-financial-totals")), /4,503,599,627,369,999\.99/)
 	assert.equal(page.format("9007199254740999.01"), "₱9,007,199,254,740,999.01")
 	assert.equal(page.format("-0.05"), "-₱0.05")
 	assert.equal(page.format("invalid"), "—")
 })
 
-test("dashboard presents distinct financial cards and an open record overview without invented trends", async () => {
-	const page = await fixture()
+test("the sales section shows each posted-invoice figure once, without the removed sections", async () => {
+	const data = structuredClone(baseReport)
+	data.analytics = {
+		appliedPayments: "0.00",
+		fullySettledCount: 0,
+		openBalanceCount: 2,
+		daily: [
+			{ issueDate: "2026-12-01", netInvoiced: "40.00", appliedPayments: "0.00", issuedCount: 1 },
+			{ issueDate: "2026-12-02", netInvoiced: "60.00", appliedPayments: "0.00", issuedCount: 1 },
+		],
+		topCustomers: [{ customerName: "Buyer", netInvoiced: "100.00", issuedCount: 2 }],
+	}
+	const page = await fixture({ data })
 	assert.equal(page.nodes().filter(node => node.type === "h1").length, 0)
-	assert.ok(page.nodes().some(node => node.type === "h2" && text(node) === "Invoice performance"))
-	assert.match(text(page.part("invoice-dashboard-net")), /Net invoiced.*9,007,199,254,739,999\.98/)
-	assert.match(
-		text(page.part("invoice-dashboard-original")),
-		/Original invoiced.*9,007,199,254,740,999\.99/
-	)
+	assert.ok(page.nodes().some(node => node.type === "h2" && text(node) === "Sales movement"))
 	assert.match(text(page.part("invoice-dashboard-credits")), /Posted credits.*1,000\.01/)
-	assert.match(text(page.part("invoice-dashboard-outstanding")), /Outstanding.*90\.00/)
-	assert.match(text(page.part("invoice-dashboard-refunds")), /Recorded tender refunds.*20\.00/)
-	assert.ok(
-		page.nodes().some(node => node.type === "h3" && text(node) === "Matching invoice records")
-	)
-	assert.equal(
-		page.nodes().some(node => node.type === "details"),
-		false
-	)
+	const types = page.nodes().map(node => node.type?.name ?? node.type)
+	assert.ok(types.includes("SalesMovement"))
+	assert.match(page.text(), /Top customers.*Buyer.*100\.00/)
+	assert.match(text(page.part("invoice-dashboard-best")), /Best day.*60\.00.*Dec 2/)
 	assert.doesNotMatch(
 		page.text(),
-		/register below|previous period|growth|trend|conversion|bank balance|cash collected/i
+		/Matching invoice records|Invoice activity|Payment summary|Sales by invoice date/
 	)
 	assert.equal(page.exports.length, 0)
-})
-
-test("dashboard status counts use full server totals rather than counting preview rows", async () => {
-	const data = structuredClone(baseReport)
-	data.truncated = true
-	data.totals.recordCount = 412
-	data.totals.issuedCount = 287
-	data.totals.draftCount = 83
-	data.totals.voidedCount = 28
-	data.totals.cancelledCount = 14
-	const page = await fixture({ data })
-	for (const [key, count] of [
-		["records", 412],
-		["issued", 287],
-		["drafts", 83],
-		["voided", 28],
-		["cancelled", 14],
-	])
-		assert.equal(
-			text(nodes(page.part(`invoice-dashboard-count-${key}`)).find(node => node.type === "dd")),
-			String(count)
-		)
-	assert.equal(
-		page.nodes().filter(node => node.props["data-testid"]?.startsWith("invoice-report-row-"))
-			.length,
-		1
-	)
 })
 
 test("applying all report filters changes the server query and scopes its cache by current user and company", async () => {
@@ -644,7 +612,6 @@ test("only available current-company branch options are offered and unresolved o
 
 for (const queryState of [
 	{ isError: true },
-	{ isFetching: true },
 	{ isPending: true },
 	{ isPlaceholderData: true },
 	{ fetchStatus: "paused" },
@@ -668,21 +635,19 @@ test("offline reports never present cached totals as fresh or export CSV, includ
 	assert.equal(page.part("invoice-report-financial-totals"), undefined)
 	assert.equal(page.part("invoice-report-counts"), undefined)
 	assert.equal(page.part("invoice-report-row-42"), undefined)
-	assert.match(page.text(), /Last-loaded totals and rows are hidden while offline/)
+	assert.match(page.text(), /Last-loaded figures are hidden while offline/)
 	click()
 	await page.flush()
 	assert.equal(page.exports.length, 0)
 	assert.equal(page.queries.at(-1).enabled, false)
 })
 
-test("a truncated preview retains full server totals and permits a complete CSV export", async () => {
+test("a report over the row limit still permits a complete CSV export", async () => {
 	const data = structuredClone(baseReport)
 	data.truncated = true
 	data.rowLimit = 100
 	data.totals.recordCount = 250
 	const page = await fixture({ data, exportResult: { ...csvFile, rowCount: 250 } })
-	assert.match(page.text(), /Preview limited to 100 rows of 250 matching records/)
-	assert.match(page.text(), /Totals cover all matched records/)
 	await page.click("Export applied report CSV")
 	assert.equal(page.downloads.length, 1)
 	assert.match(page.text(), /CSV exported with 250 matching records/)
@@ -699,34 +664,10 @@ test("an over-limit CSV failure leaves no partial download and exposes the serve
 	assert.match(page.text(), /Narrow the report filters before exporting/)
 })
 
-test("recorded refunds stay visible for excluded invoice statuses and SMTP acceptance is never inbox confirmation", async () => {
-	const data = structuredClone(baseReport)
-	data.rows = [
-		baseRow,
-		{ ...baseRow, id: 43, status: "voided", includedInTotals: false, tenderRefunds: "9.99" },
-	]
-	const page = await fixture({ data })
-	assert.match(
-		text(page.part("invoice-report-row-43")),
-		/voided.*9\.99.*Excluded from sales totals/
-	)
-	assert.match(page.text(), /Verified tender refunds are reported across all matching records/)
-	assert.match(
-		text(page.part("invoice-report-counts")).replace(/\s+/g, " "),
-		/not subtracted again/
-	)
-	assert.match(text(page.part("invoice-report-row-42")), /SMTP accepted/)
-	assert.match(page.text(), /SMTP acceptance does not confirm inbox delivery/)
-	assert.doesNotMatch(text(page.part("invoice-report-row-42")), /Delivered|Bounced/)
-	assert.match(page.text(), /Historical source records and manual paper invoices are excluded/)
-})
-
-test("an absent legacy email tracking status is a missing send record rather than proof email was never sent", async () => {
-	const data = structuredClone(baseReport)
-	data.rows[0].deliveryStatus = "not_sent"
-	const page = await fixture({ data })
-	assert.match(text(page.part("invoice-report-row-42")), /No recorded send/)
-	assert.doesNotMatch(text(page.part("invoice-report-row-42")), /Not sent|Never sent/)
+test("the figures name what is left out and where the full list is", async () => {
+	const page = await fixture()
+	assert.match(page.text(), /Historical records and manual paper invoices are not included/)
+	assert.match(page.text(), /The CSV lists every matching invoice/)
 })
 
 test("previous workspace placeholder data cannot appear in the next company's report", async () => {

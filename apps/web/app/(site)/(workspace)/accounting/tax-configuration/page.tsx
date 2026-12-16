@@ -38,6 +38,45 @@ const NON_VAT_PRESET_ROWS = [
 	{ code: "OOS", name: "Out of Scope", detail: "Outside sales tax scope · 0%" },
 ] as const
 
+const VATABLE_RATE = "12"
+
+const PRESET_NAMES = new Set<string>(
+	[...TAX_PRESET_ROWS, ...NON_VAT_PRESET_ROWS].map(row => row.name)
+)
+
+function treatmentHint(treatment: unknown, nonVat: boolean) {
+	switch (treatment) {
+		case "VATable":
+			return "A regular sale with VAT."
+		case "VAT Exempt":
+			return "The law exempts this sale from VAT, so no VAT is charged."
+		case EXEMPT_SALES:
+			return "The law exempts this sale, so no VAT or percentage tax applies."
+		case "Zero Rated":
+			return "VAT applies to this sale at 0%, such as a qualified export sale."
+		case "Non-VAT":
+			return nonVat
+				? "The usual choice for a Non-VAT business. No VAT is charged; any percentage tax is filed separately."
+				: "No VAT is charged on this sale."
+		case "Out of Scope":
+			return "This is outside sales tax, so no tax is charged."
+		default:
+			return "Choose how this sale is taxed."
+	}
+}
+
+/** A name the system wrote. Anything else was typed by someone and is kept as it is. */
+function isStandardTaxName(value: unknown) {
+	const name = String(value ?? "").trim()
+	return !name || PRESET_NAMES.has(name) || /^VAT \d+(\.\d+)?%$/.test(name)
+}
+
+function standardTaxName(treatment: unknown, rate: unknown, nonVat: boolean) {
+	if (treatment === "VATable") return `VAT ${Number(rate)}%`
+	if (treatment === "Non-VAT" && nonVat) return NON_VAT_PRESET_ROWS[0].name
+	return String(treatment ?? "")
+}
+
 async function loadTaxConfigurations(nonVat = false): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=tax-configuration", {
 		cache: "no-store",
@@ -55,7 +94,7 @@ function parseDate(value: unknown): Date | null {
 	return Number.isNaN(d.getTime()) ? null : d
 }
 
-function invoiceTaxDraft(draft: SetupRecord): SetupRecord {
+function invoiceTaxDraft(draft: SetupRecord, changedKey?: string, nonVat = false): SetupRecord {
 	const result = { ...draft }
 	for (const key of [
 		"outputVatAccount",
@@ -64,6 +103,22 @@ function invoiceTaxDraft(draft: SetupRecord): SetupRecord {
 		"birPaymentAtc",
 	])
 		delete result[key]
+
+	// The treatment decides the rate: only a VATable sale carries one.
+	const rate = String(result.rate ?? "").trim()
+	if (NON_VAT_TREATMENTS.has(String(result.taxType))) {
+		if (!rate || Number(rate) !== 0) result.rate = "0"
+	} else if (changedKey === "taxType" && result.taxType === "VATable" && Number(rate) === 0) {
+		result.rate = VATABLE_RATE
+	}
+
+	// The name follows the treatment too. A saved name changes only when its treatment or rate does.
+	const follows =
+		changedKey === "taxType" ||
+		changedKey === "rate" ||
+		(changedKey !== "name" && (!result.id || !String(result.name ?? "").trim()))
+	if (follows && result.taxType && isStandardTaxName(result.name))
+		result.name = standardTaxName(result.taxType, result.rate, nonVat)
 	return result
 }
 
@@ -129,6 +184,7 @@ export default function TaxConfigurationPage() {
 			key={regime}
 			title="Tax Configuration"
 			shortTitle="Tax Code"
+			formDescription="Choose the treatment first. The rate is filled in for you."
 			description={
 				nonVat
 					? "Classify NON-VAT, exempt and out-of-scope invoice sales without charging VAT."
@@ -196,8 +252,6 @@ export default function TaxConfigurationPage() {
 				{ key: "isDefault", label: "Default" },
 			]}
 			fields={[
-				{ key: "code", label: "Tax Code", required: true },
-				{ key: "name", label: "Tax Name", required: true },
 				{
 					key: "taxType",
 					label: "Treatment",
@@ -206,15 +260,32 @@ export default function TaxConfigurationPage() {
 					options: nonVat
 						? ["Non-VAT", EXEMPT_SALES, "Out of Scope"]
 						: ["VATable", "VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"],
+					hint: draft => treatmentHint(draft.taxType, nonVat),
+				},
+				{
+					key: "code",
+					label: "Tax Code",
+					required: true,
+					placeholder: nonVat ? "Example: NONVAT" : "Example: VAT12",
+					hint: () => "A short code to find this tax in your list.",
+				},
+				{
+					// Only a label, and the same as the treatment unless someone wrote their own.
+					key: "name",
+					label: "Tax Name",
+					visibleWhen: (_draft, saved) => Boolean(saved) && !isStandardTaxName(saved?.name),
+					hint: () => "Your own name for this code. Leave it blank to use the standard name.",
 				},
 				{
 					key: "rate",
 					label: nonVat ? "Invoice tax rate (%)" : "Rate (%)",
 					type: "number",
 					required: true,
-					helpText: nonVat
-						? "Use 0. Percentage tax, if applicable, is recorded separately from the invoice."
-						: undefined,
+					lockedWhen: draft => NON_VAT_TREATMENTS.has(String(draft.taxType)),
+					hint: draft =>
+						NON_VAT_TREATMENTS.has(String(draft.taxType))
+							? "Always 0 for this treatment."
+							: "The standard VAT rate is 12%.",
 				},
 				{ key: "effectiveFrom", label: "Effective From", type: "date", required: true },
 				{ key: "effectiveTo", label: "Effective To (expiry)", type: "date" },
@@ -229,7 +300,9 @@ export default function TaxConfigurationPage() {
 					key: "discountVatRule",
 					label: "Discount VAT Rule",
 					type: "textarea",
-					visibleWhen: () => !nonVat,
+					// A note that changes no calculation: shown only where one was already written.
+					visibleWhen: (_draft, saved) =>
+						!nonVat && Boolean(String(saved?.discountVatRule ?? "").trim()),
 				},
 				{ key: "taxNotes", label: "Notes", type: "textarea" },
 			]}
@@ -281,7 +354,7 @@ export default function TaxConfigurationPage() {
 			validationNotes={[
 				"Tax code, treatment, rate, and effective-from date are required.",
 				"NON-VAT sales classifications use zero invoice tax.",
-				"Rate must be numeric and not negative.",
+				"VATable sales need a rate above 0. Every other treatment uses 0.",
 				"Effective-to date, if set, must be after effective-from date.",
 				"Tax code must be unique for the company.",
 			]}
@@ -309,11 +382,12 @@ export default function TaxConfigurationPage() {
 			defaultDraft={{
 				status: "Draft",
 				taxType: nonVat ? "Non-VAT" : "VATable",
-				rate: "0.0000",
+				rate: nonVat ? "0" : VATABLE_RATE,
+				name: standardTaxName(nonVat ? "Non-VAT" : "VATable", VATABLE_RATE, nonVat),
 				isDefault: "No",
 				effectiveFrom: new Date().toISOString().slice(0, 10),
 			}}
-			deriveDraft={invoiceTaxDraft}
+			deriveDraft={(draft, changedKey) => invoiceTaxDraft(draft, changedKey, nonVat)}
 			validateDraft={(draft, rows) => {
 				const code = String(draft.code ?? "").trim()
 				if (code) {
@@ -331,6 +405,11 @@ export default function TaxConfigurationPage() {
 				) {
 					return "NON-VAT companies must use a zero-tax Non-VAT, exempt, or out-of-scope sales classification."
 				}
+
+				if (treatment === "VATable" && rate === 0)
+					return "Enter the VAT rate. A VATable sale cannot use 0%."
+				if (NON_VAT_TREATMENTS.has(treatment) && rate !== 0)
+					return `${treatment} sales must use a 0% rate.`
 
 				const from = parseDate(draft.effectiveFrom)
 				const to = parseDate(draft.effectiveTo)

@@ -1,7 +1,6 @@
 "use client"
 
 import type { ReactNode } from "react"
-import Link from "next/link"
 import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -10,6 +9,8 @@ import type { ApplicantApplication } from "@repo/contracts"
 import { buttonVariants } from "@/core/components/ui/button"
 
 import styles from "./marketing-onboarding-status.module.css"
+
+export const WORKSPACE_PATH = "/dashboard"
 
 const confettiPieces = Array.from({ length: 18 }, (_, index) => index)
 
@@ -98,12 +99,14 @@ export function ApplicationStatus({
 					)}
 				</p>
 				{approved ? (
-					<Link
-						href="/dashboard"
+					// The workspace sends a new company on to setup. Only a full page load follows
+					// that redirect; an in-app link leaves a blank page.
+					<a
+						href={WORKSPACE_PATH}
 						className={buttonVariants({ size: "lg", className: "mt-5 h-11" })}
 					>
 						Open your workspace
-					</Link>
+					</a>
 				) : null}
 			</section>
 

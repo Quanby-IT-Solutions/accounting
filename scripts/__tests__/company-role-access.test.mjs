@@ -38,7 +38,15 @@ test("Accountant retains accounting work capabilities without receiving user adm
 		assert.equal(roles.roleHasCapability("accountant", capability), false, capability)
 	assert.equal(roles.isSuperAdministrator("accountant"), false)
 	assert.equal(roles.toAppRole("accountant"), "accountant")
-	assert.equal(roles.APP_ROLE_LABELS.accountant, "Accountant")
+	assert.equal(roles.APP_ROLE_LABELS.accountant, "Accountant (Cashier)")
+})
+
+test("the shown role follows the account's authority, not only its stored role", () => {
+	const label = roles.accountRoleLabel
+	assert.equal(label({ role: "accountant", isOnboardingAdmin: true }), "Superadmin")
+	assert.equal(label({ role: "super_administrator", isAdmin: true }), "Admin")
+	assert.equal(label({ role: "accountant", isAdmin: true }), "Admin")
+	assert.equal(label({ role: "accountant", isAdmin: false }), "Accountant (Cashier)")
 })
 
 test("company Admin and Accountant grants contain their company pages and exclude platform pages", () => {

@@ -1,6 +1,6 @@
 // PUB-1. Writes the web's public page content into the app, so the app shows
 // the same words as the web's How it works, Pricing, Requirements, FAQ,
-// About and Help Center pages:
+// About and Help Center pages, and its privacy policy:
 //
 //   node apps/mobile/tool/marketing_content.mjs           # write
 //   node apps/mobile/tool/marketing_content.mjs --check   # fail if stale
@@ -41,7 +41,7 @@ async function load(source) {
 const information = await load(sources[0])
 const knowledge = await load(sources[1])
 
-const { howItWorks, pricing, faq, about } = information.informationPageCopy
+const { howItWorks, pricing, faq, about, privacy } = information.informationPageCopy
 const content = {
 	pages: { howItWorks, pricing, faq, about },
 	howItWorksSteps: information.howItWorksSteps,
@@ -51,6 +51,7 @@ const content = {
 	aboutDisclaimer: information.aboutDisclaimer,
 	aboutCards: information.aboutCards,
 	faqTopics: information.faqTopics,
+	privacy: { title: privacy.title, updated: privacy.updated, sections: information.privacySections },
 	articles: knowledge.marketingArticles,
 	helpCenterArticles: knowledge.helpCenterArticles.map(article => article.slug),
 	articleAudiences: knowledge.articleAudiences,

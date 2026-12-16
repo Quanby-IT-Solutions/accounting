@@ -88,7 +88,7 @@
 }
 
 .summary {
-	grid-template-columns: repeat(4, minmax(0, 1fr));
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .summaryCard {
@@ -96,7 +96,7 @@
 
 	display: flex;
 	min-width: 0;
-	min-height: 11rem;
+	min-height: 9.5rem;
 	flex-direction: column;
 	gap: 1rem;
 	border: 1px solid color-mix(in srgb, var(--tone) 20%, var(--workspace-surface));
@@ -104,10 +104,6 @@
 	background: color-mix(in srgb, var(--tone) 8%, var(--workspace-surface));
 	padding: 1.25rem;
 	transition: border-color 150ms ease;
-}
-
-.summaryCard[data-tone="red"] {
-	--tone: #b91c1c;
 }
 
 .summaryCard[data-tone="purple"] {
@@ -120,10 +116,6 @@
 
 :global(.dark) .summaryCard {
 	--tone: #93c5fd;
-}
-
-:global(.dark) .summaryCard[data-tone="red"] {
-	--tone: #fca5a5;
 }
 
 :global(.dark) .summaryCard[data-tone="purple"] {
@@ -213,6 +205,10 @@
 
 .tools {
 	grid-template-columns: minmax(0, 5fr) minmax(0, 8fr) minmax(0, 5fr);
+}
+
+.tools[data-setup="false"] {
+	grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
 }
 
 .card {
@@ -336,15 +332,11 @@
 	white-space: nowrap;
 }
 
+.status[data-status="posted"],
+.status[data-status="partially_paid"],
 .status[data-status="paid"] {
 	background: color-mix(in srgb, var(--brand-verified) 16%, var(--workspace-surface));
 	color: color-mix(in srgb, var(--brand-verified) 45%, var(--foreground));
-}
-
-.status[data-status="posted"],
-.status[data-status="partially_paid"] {
-	background: color-mix(in srgb, var(--brand-gold) 14%, var(--workspace-surface));
-	color: color-mix(in srgb, var(--brand-gold) 70%, var(--foreground));
 }
 
 .empty {
@@ -436,15 +428,11 @@
 }
 
 @container invoice-dashboard (max-width: 66rem) {
-	.summary {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
 	.tools {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
-	.tools > :nth-child(2) {
+	.tools[data-setup="true"] > :nth-child(2) {
 		grid-column: 1 / -1;
 		grid-row: 1;
 	}
@@ -456,11 +444,12 @@
 
 @container invoice-dashboard (max-width: 48rem) {
 	.lists,
-	.tools {
+	.tools,
+	.tools[data-setup="false"] {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.tools > :nth-child(2) {
+	.tools[data-setup="true"] > :nth-child(2) {
 		grid-row: auto;
 	}
 }

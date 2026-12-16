@@ -38,8 +38,7 @@ enum BuyerLinkFailure {
   /// No answer, or the answer was lost: nothing is confirmed. Never resent.
   unconfirmed(
     'No link was confirmed. Check your connection and try again. A try '
-    'shows the invoice’s active link again, or makes a new one that '
-    'expires in 7 days.',
+    'shows the invoice’s active link again, or makes a new one.',
   ),
 
   /// 5xx or an unusable answer.
@@ -281,7 +280,9 @@ class BuyerLinkSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final expires = '${formatManilaInstant(link.expiresAt)}, Philippine time';
+    final expires = buyerLinkExpires(link.expiresAt)
+        ? 'Expires ${formatManilaInstant(link.expiresAt)}, Philippine time'
+        : 'This link does not expire.';
     final sharer = ref.read(buyerLinkSharerProvider);
     final colors = theme.colorScheme;
     return SafeArea(
@@ -306,12 +307,9 @@ class BuyerLinkSheet extends ConsumerWidget {
             const SizedBox(height: AppSpacing.s4),
             Semantics(
               container: true,
-              label: 'Expires $expires',
+              label: expires,
               excludeSemantics: true,
-              child: Text(
-                'Expires $expires',
-                style: AppTypography.helper(theme),
-              ),
+              child: Text(expires, style: AppTypography.helper(theme)),
             ),
             const SizedBox(height: AppSpacing.s16),
             // QR-1: the buyer's QR, as on the web's Share invoice dialog.
@@ -345,10 +343,12 @@ class BuyerLinkSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.s12),
-            const ActionNote(
-              'Anyone with this link or QR code can view this invoice until '
-              'it expires. '
-              'It does not give permanent access.',
+            ActionNote(
+              buyerLinkExpires(link.expiresAt)
+                  ? 'Anyone with this link or QR code can view this invoice '
+                        'until it expires. '
+                        'It does not give permanent access.'
+                  : 'Anyone with this link or QR code can view this invoice.',
             ),
             const SizedBox(height: AppSpacing.s24),
             Builder(

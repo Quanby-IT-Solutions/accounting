@@ -11,8 +11,10 @@ sealed class ScannedCode {
   const ScannedCode();
 }
 
-/// A printed invoice's staff QR (`/accounting/sales-invoice/scan/{id}` on an
-/// approved host). The ID grants nothing: the server decides.
+/// A printed invoice's QR on an approved host: the signed public code
+/// (`/buyer-invoice/p1_{id}_{signature}`) or the older staff path
+/// (`/accounting/sales-invoice/scan/{id}`). The ID grants nothing: the server
+/// decides.
 class StaffInvoiceCode extends ScannedCode {
   const StaffInvoiceCode(this.invoiceId);
   final int invoiceId;
@@ -29,6 +31,11 @@ class UnsupportedCode extends ScannedCode {
   const UnsupportedCode();
 }
 
+/// The signed code the server prints on an issued invoice.
+final _printedInvoicePath = RegExp(
+  '^${buyerInvoiceLinkPrefix}p1_([1-9][0-9]{0,9})_[A-Za-z0-9_-]{22}\$',
+);
+
 ScannedCode classifyScannedCode(String raw, Set<String> hosts) {
   final uri = Uri.tryParse(raw.trim());
   if (uri == null || !isExternalLink(uri)) return const UnsupportedCode();
@@ -39,6 +46,8 @@ ScannedCode classifyScannedCode(String raw, Set<String> hosts) {
       int.parse(location.substring(scanLinkPrefix.length)),
     );
   }
+  final printed = _printedInvoicePath.firstMatch(location);
+  if (printed != null) return StaffInvoiceCode(int.parse(printed.group(1)!));
   if (location.startsWith(buyerInvoiceLinkPrefix)) {
     return BuyerLinkCode(location);
   }

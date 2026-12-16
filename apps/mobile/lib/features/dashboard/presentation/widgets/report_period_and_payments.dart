@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
-import 'package:mobile/shared/widgets/lists/fact_row.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
 /// The quick periods (DSH-4, RON-376), in one row that scrolls sideways on a
 /// phone and wraps on a wider window, then Custom, which opens the date picker. A tap applies a period at once; the
@@ -114,88 +110,6 @@ class OwnBillingRefusedNotice extends StatelessWidget {
         onPressed: onClear,
         child: const Text('Clear ESP own-billing filter'),
       ),
-    );
-  }
-}
-
-/// The payment summary (DSH-4): for invoices dated in the period, the
-/// share of net invoiced the payments applied to them are, and how many have
-/// no balance due or an open balance. The amount itself is the Collected
-/// card's (RON-376). Every figure is the server's
-/// (`analytics`); the share is the only thing worked out here, in whole
-/// numbers on the cents. Nothing shows without `analytics`.
-class PaymentSummaryCard extends StatelessWidget {
-  const PaymentSummaryCard({super.key, required this.report});
-
-  final DashboardReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final payment = report.payment;
-    if (payment == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final net = report.totals.netInvoiced;
-    final share = net == '0.00'
-        ? null
-        : appliedShare(payment.appliedPayments, net);
-    Widget row(Widget child) => Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.s16,
-        vertical: AppSpacing.s12,
-      ),
-      child: child,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const AppGroupLabel('Payment summary'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s4,
-            0,
-            AppSpacing.s4,
-            AppSpacing.s12,
-          ),
-          child: Text(
-            'For invoices dated in this period',
-            style: AppTypography.helper(theme),
-          ),
-        ),
-        GroupedListCard(
-          children: [
-            row(
-              Text(
-                share == null
-                    ? 'No net invoiced amount in this selection.'
-                    : '$share% of net invoiced applied',
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-            row(
-              FactRow('No balance due', formatCount(payment.fullySettledCount)),
-            ),
-            row(
-              FactRow(
-                'With an open balance',
-                formatCount(payment.openBalanceCount),
-              ),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s4,
-            AppSpacing.s8,
-            AppSpacing.s4,
-            0,
-          ),
-          child: Text(
-            'Payments applied include recorded withholding.',
-            style: AppTypography.helper(theme),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -223,7 +223,7 @@ void main() {
       final router = GoRouter.of(tester.element(find.byType(NavigationBar)));
 
       router.go('/invoices/$_invoiceId');
-      await until(tester, find.textContaining('Saved PDF versions'));
+      await until(tester, find.text('View PDF') /* RON-420 */);
       // Below the PDFs and facts, in a lazily built list: scroll to it.
       await tester.scrollUntilVisible(
         find.widgetWithText(TextButton, 'Payments and receipts'),

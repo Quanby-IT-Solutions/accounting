@@ -158,7 +158,6 @@ async function fixture({
 	const endpoints = [
 		"listCreditMemos",
 		"listRefunds",
-		"requestCreditMemo",
 		"requestRefund",
 		"approveCreditMemo",
 		"rejectCreditMemo",
@@ -220,11 +219,6 @@ async function fixture({
 						async mutateAsync(body) {
 							writes.push({ action: value.action, body: structuredClone(body) })
 							if (onMutation) return onMutation(value.action, body)
-							if (value.action === "requestCreditMemo") {
-								const row = memo({ ...body, id: 7 })
-								memos.push(row)
-								return row
-							}
 							if (value.action === "requestRefund") {
 								const row = refund(body)
 								refunds.push(row)
@@ -280,7 +274,7 @@ async function fixture({
 	).InvoiceCreditPanel
 	function render() {
 		stateIndex = effectIndex = 0
-		tree = Component({ invoice: source, userId, online, readOnly })
+		tree = Component({ invoice: source, userId, online, readOnly, onNewCreditMemo() {} })
 		for (const callback of effects.splice(0)) callback()
 		return tree
 	}
@@ -326,13 +320,13 @@ async function fixture({
 			button.props.onClick()
 			await flush()
 		},
-		async submit(kind = "credit") {
+		async submit(kind = "refund") {
 			const form = nodes(tree).find(node => node.props["data-testid"] === `${kind}-request-form`)
 			assert.ok(form)
 			form.props.onSubmit({ preventDefault() {} })
 			await flush()
 		},
-		form(kind = "credit") {
+		form(kind = "refund") {
 			return nodes(tree).find(node => node.props["data-testid"] === `${kind}-request-form`)
 		},
 		row(id) {
@@ -341,111 +335,7 @@ async function fixture({
 	}
 }
 
-test("a quantity credit uses saved line gross and VAT estimates without mutating invoice financial facts", async () => {
-	const page = await fixture()
-	const saved = JSON.stringify(page.source)
-	await page.click("Request credit memo")
-	page.input("credit-reason", "One item returned")
-	assert.equal(page.nodes().find(node => node.props.id === "credit-amount").props.value, "112.00")
-	assert.match(text(page.form()), /Estimated saved VAT allocation:.*12\.00/)
-	await page.submit()
-	const [request] = page.writes
-	assert.equal(request.action, "requestCreditMemo")
-	assert.equal(request.body.salesInvoiceId, 42)
-	assert.equal(request.body.salesInvoiceLineId, 9)
-	assert.equal(request.body.memoKind, "quantity_return")
-	assert.equal(request.body.quantityReturned, 1)
-	assert.equal(request.body.returnAmount, 112)
-	assert.equal(request.body.restock, false)
-	assert.equal(
-		Object.hasOwn(request.body, "outputVatAmount"),
-		false,
-		"server derives the authoritative saved VAT"
-	)
-	assert.match(request.body.requestId, /^[0-9a-f-]{36}$/)
-	assert.equal(JSON.stringify(page.source), saved)
-	assert.equal(page.storage.size, 0)
-	assert.ok(page.invalidations.some(key => key[0] === "invoiceList"))
-	assert.ok(page.options.every(option => option.retry === false && option.networkMode === "always"))
-})
-
-test("a price reduction has explicit zero quantity, never restores stock and uses the original line", async () => {
-	const page = await fixture()
-	page.input("credit-restock", true)
-	page.input("credit-kind", "price_reduction")
-	page.input("credit-amount", "28")
-	page.input("credit-reason", "Agreed price reduction")
-	assert.equal(
-		page.nodes().find(node => node.props.id === "credit-restock"),
-		undefined
-	)
-	assert.match(text(page.form()), /Returned quantity is zero/)
-	await page.submit()
-	assert.equal(page.writes[0].body.memoKind, "price_reduction")
-	assert.equal(page.writes[0].body.quantityReturned, 0)
-	assert.equal(page.writes[0].body.restock, false)
-	assert.equal(page.writes[0].body.returnAmount, 28)
-})
-
-test("remaining quantity and value include pending credits while price reductions consume only value", async () => {
-	const page = await fixture({
-		memos: [
-			memo({
-				memoKind: "price_reduction",
-				quantityReturned: "0",
-				returnAmount: "56.00",
-				outputVatAmount: "6.00",
-			}),
-		],
-	})
-	assert.equal(page.nodes().find(node => node.props.id === "credit-quantity").props.max, 2)
-	assert.equal(page.nodes().find(node => node.props.id === "credit-amount").props.value, "84.00")
-	assert.match(text(page.form()), /Estimated saved VAT allocation:.*9\.00/)
-	page.input("credit-quantity", "3")
-	page.input("credit-reason", "Too many goods")
-	await page.submit()
-	assert.equal(page.writes.length, 0)
-	assert.match(page.text(), /positive returned quantity within.*remaining quantity/)
-	page.input("credit-quantity", "1")
-	page.input("credit-amount", "90")
-	await page.submit()
-	assert.equal(page.writes.length, 0)
-	assert.match(page.text(), /within this line's remaining value/)
-})
-
-test("VAT-exclusive saved lines add recorded VAT when calculating gross credit", async () => {
-	const source = structuredClone(invoice)
-	source.lineItems[0] = {
-		...source.lineItems[0],
-		netAmount: "200",
-		vatAmount: "24",
-		vatInclusive: false,
-	}
-	const page = await fixture({ source })
-	assert.equal(page.nodes().find(node => node.props.id === "credit-amount").props.value, "112.00")
-})
-
-test("rapid repeated submission remains one submitted intent until its response settles", async () => {
-	let complete
-	const response = new Promise(resolve => {
-		complete = resolve
-	})
-	const page = await fixture({ onMutation: () => response })
-	page.input("credit-reason", "One deliberate request")
-	const form = page.form()
-	form.props.onSubmit({ preventDefault() {} })
-	form.props.onSubmit({ preventDefault() {} })
-	await page.flush()
-	assert.equal(page.writes.length, 1)
-	assert.equal(page.storage.size, 1)
-	assert.equal(page.button("Submitting…", page.form()).props.disabled, true)
-	complete(memo())
-	await page.flush()
-	assert.equal(page.storage.size, 0)
-	assert.equal(page.writes.length, 1)
-})
-
-for (const kind of ["credit", "refund"]) {
+for (const kind of ["refund"]) {
 	test(`an unknown ${kind} request outcome survives reload and retries the identical UUID and payload`, async () => {
 		const storage = new Map()
 		const posted = [memo({ approvalStatus: "posted", postingStatus: "posted" })]
@@ -456,13 +346,9 @@ for (const kind of ["credit", "refund"]) {
 				throw new Error("Connection lost; review history before retrying")
 			},
 		})
-		if (kind === "credit") {
-			page.input("credit-reason", "Keep exact credit intent")
-		} else {
-			page.input("refund-memo", "CM-000007")
-			page.input("refund-amount", "50")
-			page.input("refund-reason", "Keep exact refund intent")
-		}
+		page.input("refund-memo", "CM-000007")
+		page.input("refund-amount", "50")
+		page.input("refund-reason", "Keep exact refund intent")
 		await page.submit(kind)
 		assert.equal(page.writes.length, 1)
 		assert.equal(storage.size, 1)
@@ -557,15 +443,14 @@ test("existing active refund and over-credit amount cannot create another refund
 	assert.match(another.text(), /no greater than the posted credit memo/)
 })
 
-test("approve and post remain separate actions and do not change the paid invoice status", async () => {
+test("an earlier unposted memo posts in one action, refunds keep their steps, and neither changes the paid invoice status", async () => {
 	const page = await fixture({ memos: [memo()], refunds: [refund()] })
-	await page.click("Approve", page.row("credit-memo-7"))
+	assert.doesNotMatch(text(page.row("credit-memo-7")), /Approve/)
+	await page.click("Post credit memo", page.row("credit-memo-7"))
 	assert.deepEqual(
 		page.writes.map(row => row.action),
-		["approveCreditMemo"]
+		["approveCreditMemo", "postCreditMemo"]
 	)
-	assert.equal(page.button("Post credit memo", page.row("credit-memo-7")).props.disabled, false)
-	await page.click("Post credit memo", page.row("credit-memo-7"))
 	assert.equal(page.memos[0].postingStatus, "posted")
 	assert.match(text(page.row("credit-memo-7")), /Posted credit/)
 	await page.click("Approve", page.row("refund-8"))
@@ -609,17 +494,19 @@ test("restock posting failure preserves the actionable evidence error and invoic
 
 for (const restriction of [{ online: false }, { readOnly: true }]) {
 	test(`${JSON.stringify(restriction)} prevents request and approval mutations even if a handler is invoked`, async () => {
-		const page = await fixture({ ...restriction, memos: [memo()] })
-		await page.submit()
+		const page = await fixture({ ...restriction, memos: [memo()], refunds: [refund()] })
 		await page.submit("refund")
 		assert.equal(page.writes.length, 0)
 		if (restriction.readOnly)
 			assert.equal(
-				page.nodes().some(node => node.type === "Button" && text(node) === "Approve"),
+				page
+					.nodes()
+					.some(node => node.type === "Button" && /^(Approve|Post|New credit)/.test(text(node))),
 				false
 			)
 		else {
-			page.button("Approve", page.row("credit-memo-7")).props.onClick()
+			page.button("Post credit memo", page.row("credit-memo-7")).props.onClick()
+			page.button("Approve", page.row("refund-8")).props.onClick()
 			await page.flush()
 			assert.equal(page.writes.length, 0)
 		}
@@ -633,12 +520,15 @@ test("history failure blocks new requests until a read refresh succeeds", async 
 			state.isError = false
 		},
 	}
-	const page = await fixture({ queryState: { listCreditMemos: state } })
-	assert.equal(page.button("Request credit memo").props.disabled, true)
+	const page = await fixture({
+		memos: [memo({ approvalStatus: "posted", postingStatus: "posted" })],
+		queryState: { listCreditMemos: state },
+	})
+	assert.equal(page.button("New credit memo").props.disabled, true)
 	await page.submit()
 	assert.equal(page.writes.length, 0)
 	await page.click("Refresh credit history")
-	assert.equal(page.button("Request credit memo").props.disabled, false)
+	assert.equal(page.button("New credit memo").props.disabled, false)
 })
 
 for (const history of ["listCreditMemos", "listRefunds"]) {
@@ -651,7 +541,7 @@ for (const history of ["listCreditMemos", "listRefunds"]) {
 			refunds: [refund()],
 			queryState: { [history]: { isFetching: true } },
 		})
-		assert.equal(page.button("Request credit memo").props.disabled, true)
+		assert.equal(page.button("New credit memo").props.disabled, true)
 		assert.equal(page.button("Record refund").props.disabled, true)
 		const post = page.button("Post credit memo", page.row("credit-memo-7"))
 		const approve = page.button("Approve", page.row("refund-8"))
@@ -659,7 +549,6 @@ for (const history of ["listCreditMemos", "listRefunds"]) {
 		assert.equal(approve.props.disabled, true)
 		await post.props.onClick()
 		await approve.props.onClick()
-		await page.submit()
 		await page.submit("refund")
 		await page.flush()
 		assert.equal(page.writes.length, 0)

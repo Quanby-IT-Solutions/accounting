@@ -98,8 +98,8 @@ export function BranchRequestForm() {
 		const open = requests.data.find(item => branchId && item.branchId === branchId)
 		const blocked = !directory.data.canWrite
 			? "Only a company administrator can request a branch."
-			: requestId && request?.status !== "changes_requested"
-				? "This request was already sent or decided."
+			: requestId && !request
+				? "This request was already decided or cancelled."
 				: branchId && !branch
 					? "That branch was not found in this company."
 					: open
@@ -132,12 +132,15 @@ export function BranchRequestForm() {
 	}
 
 	const isChange = Boolean(branchId)
+	const opened = requests.data?.find(item => item.id === requestId)
 	return (
 		<main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6">
 			<header className="space-y-1">
 				<h1 className="text-2xl font-semibold tracking-tight">
 					{requestId
-						? "Correct your branch request"
+						? opened?.status === "submitted"
+							? "Edit your branch request"
+							: "Correct your branch request"
 						: isChange
 							? "Request a branch change"
 							: "Request a new branch"}
@@ -171,6 +174,8 @@ function RequestForm({
 	const [formError, setFormError] = useState("")
 	const [sending, setSending] = useState(false)
 	const inFlight = useRef(false)
+	// Waiting for review: earlier corrections, if any, were already answered.
+	const editing = request?.status === "submitted"
 	const keepsCode = Boolean(branch) || request?.type === "change"
 	const suffix =
 		details.tinBranchSuffix ?? (/^\d{3}$/.test(details.code ?? "") ? `00${details.code}` : "")
@@ -243,7 +248,7 @@ function RequestForm({
 	}
 
 	const correction = (item: BranchRequestItem) =>
-		request?.corrections.find(entry => entry.item === item)
+		editing ? undefined : request?.corrections.find(entry => entry.item === item)
 	const notes = (item: BranchRequestItem) => {
 		const asked = correction(item)
 		return (
@@ -264,10 +269,10 @@ function RequestForm({
 
 	return (
 		<form noValidate className="space-y-8" onSubmit={event => void send(event)}>
-			{request?.reviewNote ? (
+			{request?.reviewNote && !editing ? (
 				<div className="rounded-xl border border-amber-600/30 bg-amber-500/10 p-4 text-sm">
 					<p className="font-semibold">Note from our team</p>
-					<p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{request.reviewNote}</p>
+					<p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-line">{request.reviewNote}</p>
 				</div>
 			) : null}
 
@@ -302,7 +307,7 @@ function RequestForm({
 
 			<fieldset disabled={sending} className="min-w-0" style={documentTheme}>
 				<legend className="mb-4 text-base font-semibold">Documents</legend>
-				<div className="[&_ul]:justify-start! space-y-6">
+				<div className="space-y-6 [&_ul]:justify-start!">
 					{BranchDocumentKindSchema.options.map(kind => {
 						const title = BRANCH_DOCUMENT_LABELS[kind]
 						const required = BRANCH_REQUIRED_DOCUMENTS.some(item => item === kind)
@@ -373,7 +378,15 @@ function RequestForm({
 					Back
 				</LinkButton>
 				<Button type="submit" className="h-11 px-5" disabled={sending}>
-					{sending ? "Sending…" : request ? "Send again" : "Send for approval"}
+					{sending
+						? editing
+							? "Saving…"
+							: "Sending…"
+						: editing
+							? "Save changes"
+							: request
+								? "Send again"
+								: "Send for approval"}
 				</Button>
 			</div>
 		</form>

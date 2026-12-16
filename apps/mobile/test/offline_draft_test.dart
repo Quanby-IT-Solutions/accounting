@@ -14,6 +14,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
@@ -326,26 +327,27 @@ void main() {
       return c;
     }
 
+    // RON-419: the entries are the online form's own fields.
     Future<void> fillLine(
       WidgetTester tester, {
       String description = 'Coffee',
     }) async {
       await tester.enterText(
-        find.widgetWithText(TextField, 'Description, line 1'),
+        find.byKey(const ValueKey('line-0-description')),
         description,
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Quantity, line 1'),
+        find.byKey(const ValueKey('line-0-quantity')),
         '2',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Unit price, line 1'),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '150.00',
       );
     }
 
     Finder saveButton() =>
-        find.widgetWithText(FilledButton, 'Save offline draft');
+        find.widgetWithText(FilledButton, 'Save on this device');
 
     testWidgets('AC1: with a valid lease, saving writes the offline_draft '
         'row (UUID, OFF reference, payload hash, capture time) to the '
@@ -365,7 +367,11 @@ void main() {
         formatOfflineReference(row.createdAt, row.operationUuid),
       );
       expect(row.payloadHash, OperationRecordStore.hashOf(row.payloadJson));
-      expect(jsonDecode(row.payloadJson), containsPair('customerId', 7));
+      // RON-405: nobody is picked for the user.
+      expect(
+        (jsonDecode(row.payloadJson) as Map).containsKey('customerId'),
+        isFalse,
+      );
       expect(find.text('Saved offline'), findsOneWidget);
       expect(find.textContaining(row.offReference), findsOneWidget);
       expect(server.requests, isEmpty);
@@ -465,34 +471,35 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    testWidgets('an invalid line or no saved customers is refused with the '
-        'reason', (tester) async {
+    // RON-405: no saved customers no longer stops a cash sale.
+    testWidgets('an invalid line is refused with the reason; no buyer is '
+        'needed', (tester) async {
       await pump(tester);
       await tester.ensureVisible(saveButton());
       await tester.tap(saveButton());
       await tester.pumpAndSettle();
-      expect(find.text(OfflineDraftProblem.lines.message), findsOneWidget);
+      // RON-419: in the online form's words.
+      expect(find.text(noLinesText), findsWidgets);
       await tester.pumpWidget(const SizedBox());
       await pump(tester, customers: const []);
-      expect(
-        find.text(OfflineDraftProblem.noCustomers.message),
-        findsOneWidget,
-      );
       await fillLine(tester);
       await tester.ensureVisible(saveButton());
       await tester.tap(saveButton());
       await tester.pumpAndSettle();
-      expect(find.text(OfflineDraftProblem.noCustomers.message), findsWidgets);
-      expect(await db.select(db.offlineDrafts).get(), isEmpty);
+      final saved = (await db.select(db.offlineDrafts).get()).single;
+      final payload = jsonDecode(saved.payloadJson) as Map;
+      expect(payload.containsKey('customerId'), isFalse);
+      expect(payload.containsKey('offlineBuyer'), isFalse);
+      expect(payload['salesType'], 'cash');
     });
 
     testWidgets('a2y: 320 px at 200 % text has no overflow, fields are '
         'labelled, Tab reaches Save, tap targets pass', (tester) async {
       await pump(tester, size: const Size(320, 4000), textScale: 2);
       expect(tester.takeException(), isNull);
-      expect(find.widgetWithText(TextField, 'Description, line 1'), findsOne);
+      expect(find.byKey(const ValueKey('line-0-description')), findsOne);
       var reached = false;
-      for (var i = 0; i < 30 && !reached; i++) {
+      for (var i = 0; i < 80 && !reached; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         final focused = FocusManager.instance.primaryFocus?.context;
@@ -521,51 +528,48 @@ void main() {
     });
   });
 
-  test(
-    'opening the Offline Queue online with a live lease saves the '
-    'customers the editor offers (walk-in first) until the lease ends',
-    () async {
-      final root = await Directory.systemTemp.createTemp('off2-queue-');
-      addTearDown(() => root.delete(recursive: true));
-      FlutterSecureStorage.setMockInitialValues({});
-      final cache = WorkspaceCacheStore(
-        root: () async => root,
-        keys: SecureStorageService(),
-        currentGeneration: () => 0,
-        requireCipher: false,
-        // The test's clock, not the wall clock: the lease ends at `_lease`
-        // (2026-12-12), so with the real date the saved list read as expired.
-        clock: () => _now,
-      );
-      addTearDown(cache.close);
-      final context = CacheContext.of(_workspace());
-      await _prepare(
-        await cache.databaseFor(context.env, context.userId),
-        context,
-      );
-      final server = _CustomersServer();
-      final c = ProviderContainer(
-        overrides: [
-          dioProvider.overrideWithValue(
-            Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
-              ..httpClientAdapter = server,
-          ),
-          accessProvider.overrideWith((ref) async => _access()),
-          currentWorkspaceProvider.overrideWithValue(_workspace()),
-          authStateProvider.overrideWith(_Auth.new),
-          offlineClockProvider.overrideWithValue(() => _now),
-          workspaceCacheStoreProvider.overrideWithValue(cache),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(accessProvider.future);
-      await c.read(offlineCustomersRefreshProvider.future);
-      expect(server.paths, contains('/api/v1/workspace-data/customers'));
-      final saved = await c.read(offlineCustomersProvider.future);
-      expect(saved.map((x) => x.name), ['Walk-in Customer', 'ACME Trading']);
-      expect(saved.first.walkIn, isTrue);
-    },
-  );
+  test('opening the Offline Queue online with a live lease saves the '
+      'customers the editor offers until the lease ends', () async {
+    final root = await Directory.systemTemp.createTemp('off2-queue-');
+    addTearDown(() => root.delete(recursive: true));
+    FlutterSecureStorage.setMockInitialValues({});
+    final cache = WorkspaceCacheStore(
+      root: () async => root,
+      keys: SecureStorageService(),
+      currentGeneration: () => 0,
+      requireCipher: false,
+      // The test's clock, not the wall clock: the lease ends at `_lease`
+      // (2026-12-12), so with the real date the saved list read as expired.
+      clock: () => _now,
+    );
+    addTearDown(cache.close);
+    final context = CacheContext.of(_workspace());
+    await _prepare(
+      await cache.databaseFor(context.env, context.userId),
+      context,
+    );
+    final server = _CustomersServer();
+    final c = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(
+          Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
+            ..httpClientAdapter = server,
+        ),
+        accessProvider.overrideWith((ref) async => _access()),
+        currentWorkspaceProvider.overrideWithValue(_workspace()),
+        authStateProvider.overrideWith(_Auth.new),
+        offlineClockProvider.overrideWithValue(() => _now),
+        workspaceCacheStoreProvider.overrideWithValue(cache),
+      ],
+    );
+    addTearDown(c.dispose);
+    await c.read(accessProvider.future);
+    await c.read(offlineCustomersRefreshProvider.future);
+    expect(server.paths, contains('/api/v1/workspace-data/customers'));
+    final saved = await c.read(offlineCustomersProvider.future);
+    // RON-405: without the walk-in record.
+    expect(saved.map((x) => x.name), ['ACME Trading']);
+  });
 }
 
 /// Fails the test's expectations if the capture ever calls the server.

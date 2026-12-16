@@ -105,6 +105,7 @@ test("dashboard analytics use every admitted invoice and retain exact cents", as
 				issuedCount: 101,
 			},
 		],
+		topCustomers: [{ customerName: null, netInvoiced: "90071992548445.15", issuedCount: 102 }],
 	})
 	const noAdmittedInvoices = await reportForRange("2026-12-03", "2026-12-03")
 	assert.equal(noAdmittedInvoices.rows.length, 2)
@@ -113,5 +114,6 @@ test("dashboard analytics use every admitted invoice and retain exact cents", as
 		fullySettledCount: 0,
 		openBalanceCount: 0,
 		daily: [],
+		topCustomers: [],
 	})
 })

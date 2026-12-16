@@ -53,6 +53,10 @@ class BusinessDate implements Comparable<BusinessDate> {
   /// The first day of this date's month.
   BusinessDate get startOfMonth => BusinessDate._(year, month, 1);
 
+  /// The calendar date [days] before this one.
+  BusinessDate daysBefore(int days) =>
+      BusinessDate.fromPicked(toUtcMidnight().subtract(Duration(days: days)));
+
   /// `YYYY-MM-DD`, as the API takes it.
   String toIso() =>
       '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-'
@@ -115,9 +119,35 @@ String? reportPeriodError(BusinessDate from, BusinessDate to) {
 /// An instant (`generatedAt`) as Manila wall time: `Dec 10, 2026, 7:47 AM`.
 String formatManilaInstant(DateTime instant) {
   final manila = instant.toUtc().add(_manilaOffset);
+  return '${_months[manila.month - 1]} ${manila.day}, ${manila.year}, '
+      '${_clock(manila)}';
+}
+
+/// The web's long form (`dateStyle: "long"`), `December 17, 2026 at 9:05 AM`
+/// (RON-398).
+String formatManilaInstantLong(DateTime instant) {
+  final manila = instant.toUtc().add(_manilaOffset);
+  return '${_longMonths[manila.month - 1]} ${manila.day}, ${manila.year} at '
+      '${_clock(manila)}';
+}
+
+String _clock(DateTime manila) {
   final hour12 = manila.hour % 12 == 0 ? 12 : manila.hour % 12;
   final minute = manila.minute.toString().padLeft(2, '0');
-  final period = manila.hour < 12 ? 'AM' : 'PM';
-  return '${_months[manila.month - 1]} ${manila.day}, ${manila.year}, '
-      '$hour12:$minute $period';
+  return '$hour12:$minute ${manila.hour < 12 ? 'AM' : 'PM'}';
 }
+
+const _longMonths = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];

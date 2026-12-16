@@ -189,9 +189,9 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 	{
 		id: "customers",
 		label: "Customers",
-		description: "At least one active customer (walk-in customer counts).",
+		description: "Customers you bill often. A cash sale can be issued without one.",
 		href: "/accounting/customers",
-		isRequired: true,
+		isRequired: false,
 	},
 	{
 		id: "users-roles",

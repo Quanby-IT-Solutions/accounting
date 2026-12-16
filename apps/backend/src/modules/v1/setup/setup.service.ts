@@ -34,7 +34,6 @@ import {
 	companyDetailsFromApplication,
 	tinWithBranchCode,
 } from "../applicant-onboarding/applicant-company-details"
-import { ensureWalkInCustomer } from "../workspace-data/walk-in-customer"
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
 
@@ -365,6 +364,17 @@ function taxDraftValues(draft: SetupDraft) {
 	}
 }
 
+/**
+ * An exempt, zero-rated or out-of-scope sale carries no VAT, and a VATable one
+ * always does, so a tax code cannot be saved with a rate that says otherwise.
+ */
+function assertRateFitsTreatment(type: string, rate: string) {
+	if (type === "vatable" && Number(rate) === 0)
+		invalidTaxField("rate", "Enter the VAT rate. A VATable sale cannot use 0%.")
+	if (["vat_exempt", "zero_rated", "out_of_scope"].includes(type) && Number(rate) !== 0)
+		invalidTaxField("rate", "This treatment must use a 0% rate.")
+}
+
 function quotedColumn(column: string) {
 	return sql.raw(`"${column}"`)
 }
@@ -450,12 +460,6 @@ export class SetupService {
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
-		// SET-7: a set-up company has its walk-in customer. The customer list
-		// adds it too, so a failure here never fails the save.
-		if (step === "company")
-			await ensureWalkInCustomer(this.db, companyId, userId).catch(error =>
-				console.error("[setup walk-in]", error)
-			)
 
 		return { ok: true, companyId, step }
 	}
@@ -479,6 +483,7 @@ export class SetupService {
 		try {
 			const values = taxDraftValues(draft)
 			await this.validateTaxRegistration(companyId, values.type, values.rate)
+			assertRateFitsTreatment(values.type, values.rate)
 			await this.assertSingleDefaultTax(companyId, values, { id })
 			const accountCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
 			const [account] = accountCode
@@ -1712,6 +1717,7 @@ export class SetupService {
 
 		if (draftCode && draftName && values) {
 			await this.validateTaxRegistration(companyId, values.type, values.rate)
+			assertRateFitsTreatment(values.type, values.rate)
 			await this.assertSingleDefaultTax(companyId, values, { code: draftCode })
 			const [outputAccount] = outputCode
 				? rowsFromExecuteResult<{ id: number }>(

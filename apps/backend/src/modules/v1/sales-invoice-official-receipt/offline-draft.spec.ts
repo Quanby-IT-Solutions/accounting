@@ -122,12 +122,12 @@ describe("offline sales drafts", () => {
 		expect(writeOfflineReceipt).toHaveBeenCalledWith(
 			tx,
 			identity,
-			expect.objectContaining({ kind: "sales-draft", recordId: "71", referenceNo: "000100" })
+			expect.objectContaining({ kind: "sales-draft", recordId: "71", referenceNo: "Draft #71" })
 		)
 		expect(post).not.toHaveBeenCalled()
 	})
 
-	it("persists device capture provenance with its server-assigned number and acknowledgement atomically", async () => {
+	it("persists device capture provenance without an invoice number, with its acknowledgement, atomically", async () => {
 		const { service, input, tx, values, inTransaction, post } = fixture()
 		const offlineCreatedAt = "2026-11-28T07:30:45.123Z"
 		const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
@@ -159,14 +159,14 @@ describe("offline sales drafts", () => {
 			expect.objectContaining({
 				offlineReference,
 				offlineCreatedAt: new Date(offlineCreatedAt),
-				invoiceNo: "000100",
+				invoiceNo: null,
 				status: "draft",
 			})
 		)
 		expect(writeOfflineReceipt).toHaveBeenCalledWith(
 			tx,
 			identity,
-			expect.objectContaining({ referenceNo: "000100", offlineReference, offlineCreatedAt })
+			expect.objectContaining({ referenceNo: "Draft #71", offlineReference, offlineCreatedAt })
 		)
 		expect(post).not.toHaveBeenCalled()
 	})

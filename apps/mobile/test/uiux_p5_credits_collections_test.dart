@@ -264,6 +264,7 @@ void main() {
         operationRecordStoreProvider.overrideWithValue(
           OperationRecordStore(database: (_) async => db),
         ),
+        creditMemoRegisterProvider.overrideWith((ref) async => memos),
         invoiceCreditMemosProvider(7).overrideWith((ref) async => memos),
         invoiceRefundsProvider(7).overrideWith((ref) async => refunds),
         creditRequestSourceProvider(
@@ -375,10 +376,11 @@ void main() {
       tester,
     ) async {
       for (final (screen, label) in [
-        (screens['invoice credits']!, 'Request credit memo'),
-        (screens['pending memo']!, 'Approve'),
+        (screens['invoice credits']!, 'New credit memo'), // RON-415
+        (screens['pending memo']!, 'Post credit memo'), // RON-406
         (screens['approved refund']!, 'Post refund'),
-        (screens['credit request']!, 'Request credit memo'),
+        // RON-406: create and post in one step.
+        (screens['credit request']!, 'Create & Post Credit Memo'),
         (screens['refund request']!, 'Request refund'),
         (screens['collect']!, 'Collect payment'),
       ]) {
@@ -396,22 +398,16 @@ void main() {
     });
   });
 
-  testWidgets('Credit Memos: one group of flat rows; the request is a row, '
-      'not a filled button over the list', (tester) async {
+  // RON-415: the tab is the register, with one main button at the bottom.
+  testWidgets('Credit Memos: one group of flat rows; the main button is in '
+      'the bottom bar, not over the list', (tester) async {
     await pump(tester, const CreditMemosScreen());
-    expect(find.byType(GroupSlice), findsNWidgets(2));
-    expect(find.byType(AppAvatar), findsNWidgets(2));
-    expect(find.text('ACME Trading'), findsOneWidget);
-    expect(find.text('Invoice 000001'), findsOneWidget);
+    expect(find.byType(GroupSlice), findsNWidgets(4));
     expect(find.widgetWithText(StatusPill, 'Posted'), findsOneWidget);
-    expect(find.widgetWithText(StatusPill, 'Paid'), findsOneWidget);
-    expect(find.text('Request credit memo'), findsOneWidget);
-    expect(find.byType(FilledButton), findsNothing);
-    // The buyer leads the row; the number and date sit under it.
-    expect(
-      tester.getTopLeft(find.text('ACME Trading')).dy,
-      lessThan(tester.getTopLeft(find.text('Invoice 000001')).dy),
-    );
+    expect(find.widgetWithText(StatusPill, 'Not posted'), findsNWidgets(2));
+    expect(find.widgetWithText(StatusPill, 'Rejected'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+    expect(inBar(find.text('New credit memo')), findsOneWidget);
   });
 
   testWidgets('invoice credits: the invoice, two groups of rows with status '
@@ -424,7 +420,7 @@ void main() {
     expect(find.text('Credit memos'), findsOneWidget);
     expect(find.text('Refunds'), findsOneWidget);
     expect(find.byType(StatusPill), findsNWidgets(6));
-    expect(inBar(find.text('Request credit memo')), findsOneWidget);
+    expect(inBar(find.text('New credit memo')), findsOneWidget); // RON-415
     await tester.scrollUntilVisible(
       find.text('Record refund'),
       200,
@@ -433,46 +429,37 @@ void main() {
     expect(inBar(find.text('Record refund')), findsNothing);
   });
 
-  testWidgets('a pending memo: summary, steps, facts; Approve filled and '
-      'Reject outlined in the bottom bar', (tester) async {
+  // RON-406: no separate approval, so no step track on a credit memo.
+  testWidgets('an unposted memo: summary, facts; Post filled and Reject '
+      'outlined in the bottom bar', (tester) async {
     await pump(tester, screens['pending memo']!);
     expect(find.byType(SummaryHeader), findsOneWidget);
     expect(find.text('Credit memo SR-000002'), findsOneWidget);
-    final track = tester.widget<StepTrack>(find.byType(StepTrack));
-    expect((track.reached, track.rejected), (1, false));
+    expect(find.byType(StepTrack), findsNothing);
     expect(find.byType(FactGroup), findsNWidgets(2));
-    expect(inBar(find.widgetWithText(FilledButton, 'Approve')), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+    expect(
+      inBar(find.widgetWithText(FilledButton, 'Post credit memo')),
+      findsOneWidget,
+    );
     expect(
       inBar(find.widgetWithText(OutlinedButton, 'Reject')),
       findsOneWidget,
     );
   });
 
-  testWidgets('the step track follows the status; a rejected request ends '
-      'at Rejected, in words', (tester) async {
+  // RON-406: the status word stands in for the memo's step track.
+  testWidgets('a rejected memo says Rejected and offers nothing; a posted '
+      'one opens its PDF', (tester) async {
     final handle = tester.ensureSemantics();
     await pump(tester, const CreditMemoDetailScreen(invoiceId: 7, memoId: 3));
-    expect(
-      find.bySemanticsLabel('Progress: requested, then rejected.'),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(StepTrack),
-        matching: find.text('Rejected'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+    expect(find.bySemanticsLabel('Status, Rejected'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Reject'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await pump(tester, screens['posted memo']!);
-    expect(
-      find.bySemanticsLabel(
-        'Progress: requested done, approved done, posted done.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsLabel('Status, Posted'), findsOneWidget);
     expect(
       inBar(find.widgetWithText(FilledButton, 'Open credit memo PDF')),
       findsOneWidget,
@@ -497,30 +484,38 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
   });
 
-  testWidgets('credit request: lines are rows; the chosen one opens its '
-      'inputs; a fully credited line says so and cannot be chosen', (
-    tester,
-  ) async {
+  // RON-406: the lines are a menu, as on the web.
+  testWidgets('new credit memo: the items are a menu; a fully credited one '
+      'takes nothing and says so', (tester) async {
     await pump(tester, screens['credit request']!);
-    expect(find.text('Line 1: Synthetic item'), findsOneWidget);
-    expect(find.text('Line 2: Second item'), findsOneWidget);
-    expect(find.textContaining('Remaining 2 of 2'), findsOneWidget);
     expect(
-      find.text('Fully credited. Nothing is left to return or reprice.'),
+      find.text('Remaining quantity 2; remaining credit ₱672.00.'),
       findsOneWidget,
     );
-    expect(
-      find.widgetWithText(TextField, 'Credit amount (VAT included)'),
-      findsOneWidget,
+    final submit = find.widgetWithText(
+      FilledButton,
+      'Create & Post Credit Memo',
     );
-    // The spent line stays unchosen: the first line's inputs stay open.
-    await tester.tap(find.text('Line 2: Second item'));
+    expect(inBar(submit), findsOneWidget);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+
+    await tester.tap(find.text('1. Synthetic item').first);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Up to ₱336.00'), findsOneWidget);
+    await tester.tap(find.text('2. Second item').last);
+    await tester.pumpAndSettle();
     expect(
-      inBar(find.widgetWithText(FilledButton, 'Request credit memo')),
+      find.text('Choose an item that still has something to credit.'),
       findsOneWidget,
     );
+    expect(
+      tester
+          .widget<TextField>(
+            find.widgetWithText(TextField, 'Credit amount (including any VAT)'),
+          )
+          .enabled,
+      isFalse,
+    );
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
   });
 
   testWidgets('refund request: the server\'s maximum first, then the '

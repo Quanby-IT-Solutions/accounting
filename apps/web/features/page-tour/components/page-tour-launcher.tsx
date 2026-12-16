@@ -62,7 +62,7 @@ export function tourSteps(allowedRoutes: readonly string[]): TourStep[] {
 		{
 			title: "Choose your branch",
 			body: "“All branches” is for reports. Pick one branch here before you issue an invoice.",
-			targets: ['[data-tour="branch"]'],
+			targets: ['[data-tour="branch"]', MENU_BUTTON],
 		},
 		{
 			title: "Take this tour again",

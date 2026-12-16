@@ -91,7 +91,12 @@ export type SetupFormField = {
 	placeholder?: string
 	helpText?: string
 	fullWidth?: boolean
-	visibleWhen?: (draft: SetupRecord) => boolean
+	/** [saved] is the stored record while one is open, so a field can stay put while it is edited. */
+	visibleWhen?: (draft: SetupRecord, saved?: SetupRecord | null) => boolean
+	/** Shown under the field in the record window; follows what is being entered. */
+	hint?: (draft: SetupRecord) => string | undefined
+	/** The value is worked out from the other fields, so it can be read but not typed. */
+	lockedWhen?: (draft: SetupRecord) => boolean
 	keepVisibleWhileEditing?: boolean
 }
 
@@ -1622,7 +1627,7 @@ export function SetupModulePage({
 							<DialogDescription>
 								{dialogMode === "view"
 									? selectedRecord?.referenceNo
-									: (formDescription ?? "Workspace setup fields are marked by the form labels.")}
+									: (formDescription ?? "Fields marked with * are required.")}
 							</DialogDescription>
 						</>
 					)}
@@ -1678,7 +1683,10 @@ export function SetupModulePage({
 										{section.fields
 											.filter(
 												fieldKey =>
-													(fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true) &&
+													(fieldByKey
+														.get(fieldKey)
+														?.visibleWhen?.(selectedRecord, selectedRecord) ??
+														true) &&
 													(!profileLayout || fieldKey !== "logoUrl")
 											)
 											.map(fieldKey => {
@@ -1713,7 +1721,7 @@ export function SetupModulePage({
 				) : (
 					<div className="grid gap-4 sm:grid-cols-2">
 						{fields
-							.filter(field => field.visibleWhen?.(draft) ?? true)
+							.filter(field => field.visibleWhen?.(draft, selectedRecord) ?? true)
 							.map(field => (
 								<div
 									key={field.key}
@@ -1766,6 +1774,9 @@ export function SetupModulePage({
 										<select
 											id={`${shortTitle}-${field.key}`}
 											value={fieldValue(field.key, draft)}
+											aria-describedby={
+												field.hint?.(draft) ? `${shortTitle}-${field.key}-hint` : undefined
+											}
 											disabled={field.readOnly || isSaving || isCompletingSetup}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
@@ -1784,13 +1795,24 @@ export function SetupModulePage({
 												field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
 											}
 											value={fieldValue(field.key, draft)}
-											readOnly={field.readOnly}
+											aria-describedby={
+												field.hint?.(draft) ? `${shortTitle}-${field.key}-hint` : undefined
+											}
+											readOnly={field.readOnly || field.lockedWhen?.(draft)}
 											disabled={field.readOnly || isSaving || isCompletingSetup}
 											placeholder={field.placeholder}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
-											className="mt-1"
+											className={field.lockedWhen?.(draft) ? "bg-muted mt-1" : "mt-1"}
 										/>
 									)}
+									{field.hint?.(draft) ? (
+										<p
+											id={`${shortTitle}-${field.key}-hint`}
+											className="text-muted-foreground mt-1.5 text-xs leading-5"
+										>
+											{field.hint(draft)}
+										</p>
+									) : null}
 								</div>
 							))}
 						{setupStep !== "company" && !embeddedCreate ? (

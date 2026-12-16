@@ -198,7 +198,6 @@ test("branch options respect the fresh directory's actor restriction", () => {
 })
 
 for (const [label, flags] of [
-	["refreshing", { isFetching: true }],
 	["loading", { isPending: true }],
 	["placeholder", { isPlaceholderData: true }],
 	["paused", { fetchStatus: "paused" }],

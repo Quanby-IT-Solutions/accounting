@@ -36,6 +36,7 @@ import { InvoiceCreditsService } from "./invoice-credits.service"
 const creditAudit: PageDenialAudit = { module: "invoice-credits", entityName: "Credit memo" }
 const auditCreditRead = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditCreditIssue = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
@@ -101,6 +102,24 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditIssue
+	@Implement(v1.invoiceCredits.issueCreditMemo)
+	async issueCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.issueCreditMemo).handler(async ({ input }) =>
+			this.run(() =>
+				this.credits.issue({ ...input, requestedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@auditCreditRead
+	@Implement(v1.invoiceCredits.creditMemoSource)
+	async creditMemoSource(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.creditMemoSource).handler(async ({ input }) =>
+			this.run(() => this.credits.creditMemoSource(input.salesInvoiceId, session.user.id))
+		)
+	}
+
 	@auditCreditDecision
 	@Implement(v1.invoiceCredits.approveCreditMemo)
 	async approveCreditMemo(@Session() session: UserSession) {
@@ -162,7 +181,7 @@ export class InvoiceCreditsController {
 	@auditCreditTemplate
 	async creditMemoTemplatePreview(@Session() session: UserSession | undefined) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return new StreamableFile(await renderCreditMemoTemplatePreview(), {
+		return new StreamableFile(await renderCreditMemoTemplatePreview(session.user.id), {
 			type: "application/pdf",
 			disposition: 'inline; filename="credit-memo-template.pdf"',
 		})

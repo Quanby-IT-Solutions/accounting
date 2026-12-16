@@ -1,4 +1,4 @@
-// INV-2. On-device proof of invoice detail and saved PDF versions against a
+// INV-2, RON-420. On-device proof of invoice detail and its saved PDF against a
 // running sandbox (FND-2). Not part of `flutter test`. Start
 // `pnpm --filter @repo/e2e-web sandbox`, seed it with
 // `node apps/mobile/integration_test/support/documents_seed.mjs` (which also
@@ -11,7 +11,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,10 +35,10 @@ const _baseUrl = String.fromEnvironment('API_BASE_URL');
 const credentialsPath = String.fromEnvironment('SANDBOX_CREDENTIALS');
 const _tag = 'INV1DEV';
 
-// Saved versions from documents_seed.mjs, with their SHA-256.
+// Saved versions from documents_seed.mjs: the issued PDF and its later copy
+// with QR, which is the one the web and the phone open (RON-420).
 const _issued = '6f1b6a8e-1d2c-4a5b-9c3d-000000000001';
-const _issuedSha =
-    'e4a795f136d2d42ff94b45c84adf4ccd793f42b45f48a8f70526e07ae5ec1821';
+const _withQr = '6f1b6a8e-1d2c-4a5b-9c3d-000000000002';
 const _foreign = '6f1b6a8e-1d2c-4a5b-9c3d-000000000005';
 
 typedef _Entry = ({String method, Uri uri, int? status, String outcome});
@@ -323,12 +322,10 @@ void main() {
 
   testWidgets(
     'AC1-AC3: branch staff open an invoice from the register: saved facts '
-    'from salesInvoices.get, versions from the archive with their own '
-    'document status; a ready version shows the exact archived bytes (the '
-    'same as the web gets), every page, with share and print',
+    'from salesInvoices.get; View PDF opens the web’s choice (the copy with '
+    'QR), the exact archived bytes, every page, with share and print',
     (tester) async {
-      final web = await webBytes(_issued);
-      expect(sha256.convert(web).toString(), _issuedSha);
+      final web = await webBytes(_withQr);
       final ids = await seededIds();
 
       await launch(tester);
@@ -342,7 +339,7 @@ void main() {
       await tester.ensureVisible(find.text('0000770001'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('0000770001'));
-      await until(tester, find.text('Issued (original)'));
+      await until(tester, find.text('View PDF'));
 
       final detail = network.entries.firstWhere(
         (e) => e.uri.path.endsWith('/invoices/${ids['E']}'),
@@ -355,14 +352,13 @@ void main() {
       expect(listed.status, 200);
       expect(find.textContaining('0000770001'), findsWidgets);
       expect(find.text('Invoice: Posted'), findsOneWidget);
-      expect(find.text('Updated copy with QR'), findsOneWidget);
-      expect(find.text('Document: PDF ready'), findsNWidgets(2));
+      // RON-420: no internal versions are listed.
+      expect(find.textContaining('Updated copy with QR'), findsNothing);
 
-      await tester.tap(find.text('Issued (original)'));
+      await tester.tap(find.text('View PDF'));
       await until(tester, find.bySemanticsLabel(RegExp(r'^Page 1 of 3$')));
-      final shown = app(tester).read(savedPdfProvider(_issued)).value!;
+      final shown = app(tester).read(savedPdfProvider(_withQr)).value!;
       expect(shown.fromCache, isFalse);
-      expect(sha256.convert(shown.bytes).toString(), _issuedSha);
       expect(shown.bytes, web, reason: 'byte for byte what the web gets');
       expect(network.contents.single.status, 200);
       expect(find.byTooltip('Share or save'), findsOneWidget);
@@ -372,17 +368,20 @@ void main() {
         Directory((await appCacheRoot()).path)
             .listSync(recursive: true)
             .whereType<File>()
-            .any((f) => f.path.endsWith('$_issued.pdf')),
+            .any((f) => f.path.endsWith('$_withQr.pdf')),
         isTrue,
       );
 
       // AC3: a pending and a failed version, each a document status.
       final router = GoRouter.of(tester.element(find.byType(Scaffold).last));
       router.go('/invoices/${ids['M']}');
-      await until(tester, find.text('Document: PDF being prepared'));
+      await until(
+        tester,
+        find.text('The saved invoice PDF is being prepared.'),
+      );
       expect(find.text('Invoice: Posted'), findsOneWidget);
       router.go('/invoices/${ids['H']}');
-      await until(tester, find.text('Document: PDF preparation failed'));
+      await until(tester, find.text('PDF preparation failed'));
       expect(
         find.textContaining('Preparing its PDF failed and will be retried'),
         findsOneWidget,

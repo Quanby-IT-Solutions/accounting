@@ -12,12 +12,14 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
-import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
+import 'package:mobile/features/invoices/data/ocr_upload.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
+
+import 'support/scan_host.dart';
 
 const _advisory =
     '$ocrStandingAdvisoryPrefix Handwriting recognition may be incomplete.';
@@ -218,7 +220,9 @@ void main() {
 
   setUp(() => server = _Server());
 
-  Future<void> pump(WidgetTester tester) async {
+  // RON-419: the sheet and its review are opened by a host; the create form
+  // no longer has a scan.
+  Future<void> pump(WidgetTester tester, {ScanHost? host}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -242,17 +246,16 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: InvoiceDraftScreen())),
+        child: MaterialApp(
+          home: Scaffold(body: host ?? const ScanHost(review: true)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  TextField field(WidgetTester tester, String label) =>
-      tester.widget<TextField>(find.widgetWithText(TextField, label));
-
-  String selection(WidgetTester tester) =>
-      tester.widget<Text>(find.byKey(const ValueKey('buyer-selection'))).data!;
+  ScanHostState host(WidgetTester tester) =>
+      tester.state<ScanHostState>(find.byType(ScanHost));
 
   Future<void> scan(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('invoice-scan')));
@@ -268,33 +271,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('AC1: a strong result fills an empty editor, marked from OCR', (
-    tester,
-  ) async {
-    await pump(tester);
-    await scan(tester);
-    expect(find.byType(OcrReviewSheet), findsNothing);
-    expect(field(tester, 'Buyer name').controller!.text, 'Beta Trading');
+  test('AC1: a strong result fills the buyer name and the notes only', () {
+    final choice = OcrApplyChoice.auto(proposeInvoice(parseOcrResult(_ocr())));
+    expect(choice.buyer!.name, 'Beta Trading');
     // Typed name only: never a customer record (AC5, M08).
-    expect(selection(tester), noCustomerSelected);
+    expect(choice.buyer!.customer, isNull);
     expect(
-      field(tester, 'Notes (optional)').controller!.text,
+      choice.notes,
       'Scanned source document: invoice no. SI-0042, dated 2026-12-01.',
     );
-    expect(find.text(fromOcrText), findsNWidgets(2));
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('invoice-scan-summary')))
-          .data,
-      autoAppliedText,
-    );
-    // Editing the buyer drops its mark.
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Buyer name'),
-      'Beta Trading Co',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text(fromOcrText), findsOneWidget);
+    expect(choice.lines, isEmpty);
   });
 
   testWidgets('AC2: any other result opens the review; nothing is applied '
@@ -312,32 +298,28 @@ void main() {
     expect(find.textContaining('Overall 70% confidence'), findsOneWidget);
     expect(find.textContaining('91% confidence'), findsOneWidget);
     expect(find.text('Invoice number: not found'), findsOneWidget);
-    expect(field(tester, 'Buyer name').controller!.text, isEmpty);
     final apply = find.byKey(const ValueKey('ocr-apply'));
     expect(tester.widget<FilledButton>(apply).onPressed, isNull);
     await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
     await tapInReview(tester, apply);
     expect(find.byType(OcrReviewSheet), findsNothing);
-    expect(field(tester, 'Buyer name').controller!.text, 'Beta Trading');
-    expect(field(tester, 'Notes (optional)').controller!.text, isEmpty);
-    expect(find.text(fromOcrText), findsOneWidget);
-    expect(selection(tester), noCustomerSelected);
+    final choice = host(tester).choice!;
+    expect(choice.buyer!.name, 'Beta Trading');
+    expect(choice.buyer!.customer, isNull);
+    expect(choice.notes, isNull);
   });
 
   testWidgets('AC3: current entries are replaced only after confirmation, '
       'and the rest are kept', (tester) async {
-    await pump(tester);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Buyer name'),
-      'Acme Corp',
+    await pump(
+      tester,
+      host: const ScanHost(
+        review: true,
+        buyer: BuyerPick(name: 'Acme Corp'),
+        notes: 'Deliver Monday',
+      ),
     );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Notes (optional)'),
-      'Deliver Monday',
-    );
-    await tester.pumpAndSettle();
     await scan(tester);
-    // Strong, but the editor is not empty: review, no auto-apply.
     expect(find.byType(OcrReviewSheet), findsOneWidget);
     expect(
       find.text('Replace \u201cAcme Corp\u201d with \u201cBeta Trading\u201d'),
@@ -349,17 +331,14 @@ void main() {
     await tester.tap(find.text(keepCurrentLabel));
     await tester.pumpAndSettle();
     expect(find.byType(OcrReviewSheet), findsOneWidget);
-    expect(field(tester, 'Buyer name').controller!.text, 'Acme Corp');
+    expect(host(tester).choice, isNull);
     await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
     await tester.tap(find.text(replaceConfirmLabel));
     await tester.pumpAndSettle();
     expect(find.byType(OcrReviewSheet), findsNothing);
-    expect(field(tester, 'Buyer name').controller!.text, 'Beta Trading');
+    expect(host(tester).choice!.buyer!.name, 'Beta Trading');
     // The notes were not chosen, so they stay.
-    expect(
-      field(tester, 'Notes (optional)').controller!.text,
-      'Deliver Monday',
-    );
+    expect(host(tester).choice!.notes, isNull);
   });
 
   testWidgets('AC5: a customer is chosen only in the picker, with a TIN cue; '
@@ -380,22 +359,11 @@ void main() {
     expect(find.text('Item: Rice 5kg'), findsOneWidget);
     await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
     expect(find.byType(OcrReviewSheet), findsNothing);
-    expect(selection(tester), 'CUST-0005 · Company');
-    expect(find.byKey(const ValueKey('invoice-line-0')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('invoice-line-0')),
-        matching: find.widgetWithText(TextField, '500.00'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('invoice-line-0')),
-        matching: find.widgetWithText(TextField, '2'),
-      ),
-      findsOneWidget,
-    );
+    final choice = host(tester).choice!;
+    expect(choice.buyer!.label, 'CUST-0005 · Company');
+    expect(choice.lines.single.item.name, 'Rice 5kg');
+    expect(choice.lines.single.unitPrice, '500.00');
+    expect(choice.lines.single.quantity, '2');
   });
 
   testWidgets('RF-2: a workspace switch closes the review and applies '
@@ -407,24 +375,6 @@ void main() {
     container.read(_workspaceState.notifier).set(_workspace(company: 'c2'));
     await tester.pumpAndSettle();
     expect(find.byType(OcrReviewSheet), findsNothing);
-    expect(field(tester, 'Buyer name').controller!.text, isEmpty);
-    expect(find.byKey(const ValueKey('invoice-scan-summary')), findsNothing);
-  });
-
-  testWidgets('Review scan reopens the review of the last scan', (
-    tester,
-  ) async {
-    await pump(tester);
-    await scan(tester);
-    expect(find.byType(OcrReviewSheet), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('invoice-scan-review')));
-    await tester.pumpAndSettle();
-    expect(find.byType(OcrReviewSheet), findsOneWidget);
-    // The buyer is already the scanned name: nothing to replace.
-    expect(
-      find.text('Use \u201cBeta Trading\u201d as the buyer name'),
-      findsOneWidget,
-    );
-    expect(server.ocrCalls.where((c) => c.endsWith('/process')), hasLength(1));
+    expect(host(tester).choice, isNull);
   });
 }

@@ -217,7 +217,7 @@ class _InvoiceDraftPostButtonState
       access,
       Capability.invoicePostWrite,
       revalidation: ref.watch(resumeRevalidationProvider),
-      readiness: issueReadinessOf(ref.watch(setupReadinessProvider)),
+      readiness: watchIssueReadiness(ref, access),
     );
     if (availability == ActionAvailability.hidden) {
       return const SizedBox.shrink();

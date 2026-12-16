@@ -329,7 +329,7 @@ class BuyerEmailAction extends ConsumerWidget {
           scrollable: true,
           title: const Text('Email this invoice to the buyer?'),
           content: const Text(
-            'The invoice PDF and a link that expires in 7 days are emailed to '
+            'The invoice PDF and a link to it are emailed to '
             'the buyer’s address on file, once. The history below shows what '
             'the mail server did with it.',
           ),

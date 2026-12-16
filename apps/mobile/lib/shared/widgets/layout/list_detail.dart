@@ -33,6 +33,9 @@ String? listPaneRoot(String location) {
     ['credit-memos', 'invoices', final id, 'memos', final memo]
         when int.tryParse(id) != null && int.tryParse(memo) != null =>
       '/credit-memos',
+    // RON-407: a memo as its document.
+    ['credit-memos', 'memos', final memo] when int.tryParse(memo) != null =>
+      '/credit-memos',
     // RON-379: their records open as forms, with a FormPaneRoute.
     ['more', 'customers'] => '/more/customers',
     ['more', 'products-services'] => '/more/products-services',
@@ -67,7 +70,7 @@ class _OpenRecord extends InheritedNotifier<ValueNotifier<String?>> {
 /// The page of a list. On an expanded window it takes the left pane, and
 /// [emptyTitle] with [emptyMessage] fill the right one until a record is
 /// open. A tab root fades through from another tab; with [tabRoot] false it
-/// opens like any other sub-screen (a list under More).
+/// opens like any other sub-screen (a list under Setup).
 class ListPanePage extends Page<void> {
   const ListPanePage({
     required this.child,

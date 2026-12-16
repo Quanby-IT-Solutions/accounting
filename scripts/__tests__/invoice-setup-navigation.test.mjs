@@ -121,7 +121,7 @@ const text = value =>
 				? value.map(text).join("")
 				: text(value.props?.children)
 
-test("the account menu offers only Account, theme and Log out, without workspace page links", () => {
+test("the account menu offers only Account and Log out, without workspace page links", () => {
 	const pushed = []
 	const names = new Proxy({}, { get: (_, key) => key })
 	const { NavUser } = load("apps/web/core/components/sidebar/nav-user.tsx", {
@@ -147,7 +147,7 @@ test("the account menu offers only Account, theme and Log out, without workspace
 	const items = nodes(
 		NavUser({ session: { user: { name: "Staff", email: "staff@example.test" } } })
 	).filter(node => node.type === "DropdownMenuItem")
-	assert.deepEqual(items.map(text), ["Account", "Switch to Dark Mode", "Log out"])
+	assert.deepEqual(items.map(text), ["Account", "Log out"])
 	items[0].props.onClick()
 	assert.deepEqual(pushed, ["/account"])
 })

@@ -101,19 +101,20 @@ void main() {
   for (final dark in [false, true]) {
     final mode = dark ? 'dark' : 'light';
     group('draft row at 360x640, 200 % text, $mode', () {
-      testWidgets('synced: OFF reference -> number, leading zeros kept, no '
-          'changed line', (tester) async {
+      // RON-418: a synced draft has no number; a stored one is never shown.
+      testWidgets('synced: the server draft, and no number', (tester) async {
         await _pump(
           tester,
           _draft('synced', record: '41', serial: '0000010'),
           dark: dark,
         );
-        expect(find.text('OFF-20261211-00000001 → 0000010'), findsOneWidget);
+        expect(find.textContaining('Server draft #41'), findsOneWidget);
+        expect(find.textContaining('0000010'), findsNothing);
         expect(find.textContaining('Number changed'), findsNothing);
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('synced and renumbered: the fixed line names both numbers', (
+      testWidgets('synced and renumbered: neither number is shown', (
         tester,
       ) async {
         await _pump(
@@ -126,11 +127,9 @@ void main() {
           ),
           dark: dark,
         );
-        expect(find.text('OFF-20261211-00000001 → 0000011'), findsOneWidget);
-        expect(
-          find.text('Number changed from 0000010 to 0000011'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Server draft #41'), findsOneWidget);
+        expect(find.textContaining('0000011'), findsNothing);
+        expect(find.textContaining('0000010'), findsNothing);
         expect(tester.takeException(), isNull);
       });
 
@@ -212,7 +211,6 @@ void main() {
       final stored = await row();
       expect(stored.serverSerial, '0000010');
       expect(stored.previousServerSerial, isNull);
-      expect(stored.numberChangedLine, isNull);
     });
 
     test(
@@ -236,10 +234,7 @@ void main() {
         final stored = await row();
         expect(stored.serverSerial, '0000011');
         expect(stored.previousServerSerial, '0000010');
-        expect(
-          stored.numberChangedLine,
-          'Number changed from 0000010 to 0000011',
-        );
+        // RON-418: kept for diagnosis; the row no longer shows a number.
       },
     );
 

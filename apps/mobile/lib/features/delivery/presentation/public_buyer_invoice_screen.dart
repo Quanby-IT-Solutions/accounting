@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/delivery/data/buyer_link.dart';
 import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -182,7 +183,10 @@ class _Summary extends StatelessWidget {
               liveRegion: true,
               child: fact(
                 'Link expires',
-                '${formatManilaInstant(invoice.expiresAt)}, Philippine time',
+                buyerLinkExpires(invoice.expiresAt)
+                    ? '${formatManilaInstant(invoice.expiresAt)}, '
+                          'Philippine time'
+                    : 'Never',
               ),
             ),
           ],

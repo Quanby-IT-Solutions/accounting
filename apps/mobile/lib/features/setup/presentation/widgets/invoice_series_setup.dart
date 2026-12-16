@@ -7,6 +7,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
@@ -19,6 +20,14 @@ import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 const _refused =
     'Not saved. The server did not accept this change for your account in '
     'this workspace.';
+
+/// Lets a page's own button save the typed range (RON-403, the web's
+/// `saveRef`). [save] is null while no number form is on the page; it
+/// answers false when the user must fix something, true when the range is
+/// saved or left empty for later.
+class NumberingSaver {
+  Future<bool> Function()? save;
+}
 
 /// SET-18: Invoice Setup's inline series creation, shown where the web's
 /// `InvoiceFooterSettings` shows `InvoiceSeriesSetup`: the title on screen
@@ -35,9 +44,34 @@ class InvoiceSeriesSetup extends StatelessWidget {
     required this.canEdit,
     required this.access,
     required this.onSaved,
+    this.rangeOnly = false,
+    this.digits,
+    this.draft,
+    this.onDraftChange,
+    this.saveDigits,
+    this.saver,
   });
 
   final String documentType;
+
+  /// Numbers typed earlier and not saved yet, and where each change goes.
+  final CompanySeriesDraft? draft;
+  final ValueChanged<CompanySeriesDraft>? onDraftChange;
+
+  /// Saves a newly chosen length first, so the server checks the range
+  /// against it.
+  final Future<bool> Function()? saveDigits;
+
+  /// Given when the page's own button saves the range; the form then has no
+  /// button of its own.
+  final NumberingSaver? saver;
+
+  /// The web's `rangeOnly` (RON-414): the three numbers alone. Prefix, BIR
+  /// references and branch series are entered elsewhere.
+  final bool rangeOnly;
+
+  /// The invoice number length every number is typed at, when known.
+  final int? digits;
 
   /// The saved branch series, read with the footer's series; null when that
   /// read failed ([branchSeriesFailed]).
@@ -67,20 +101,35 @@ class InvoiceSeriesSetup extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.s4),
         Text(
-          'No active numbering series is configured for this invoice type.',
+          rangeOnly
+              ? 'You need a saved number range before you can issue this type '
+                    'of invoice.'
+              : 'No active numbering series is configured for this invoice '
+                    'type.',
           style: AppTypography.helper(theme),
         ),
         const SizedBox(height: AppSpacing.s16),
-        _BranchSeriesSetup(
-          documentType: documentType,
-          initial: branchSeries,
-          initialFailed: branchSeriesFailed,
-          canEdit: canEdit,
-          access: access,
-        ),
-        const SizedBox(height: AppSpacing.s24),
+        if (!rangeOnly) ...[
+          _BranchSeriesSetup(
+            documentType: documentType,
+            initial: branchSeries,
+            initialFailed: branchSeriesFailed,
+            canEdit: canEdit,
+            access: access,
+          ),
+          const SizedBox(height: AppSpacing.s24),
+        ],
         if (canEdit)
-          _CompanySeriesForm(documentType: documentType, onSaved: onSaved)
+          _CompanySeriesForm(
+            documentType: documentType,
+            onSaved: onSaved,
+            rangeOnly: rangeOnly,
+            digits: digits,
+            draft: draft,
+            onDraftChange: onDraftChange,
+            saveDigits: saveDigits,
+            saver: saver,
+          )
         else
           Text(
             'Ask your company administrator to configure invoice numbering '
@@ -356,7 +405,23 @@ class _BranchSeriesSetupState extends ConsumerState<_BranchSeriesSetup> {
 /// The web's `InvoiceSeriesSetupForm`: the company's own range for this
 /// invoice type, created with `POST /workspace-data/document-series`.
 class _CompanySeriesForm extends ConsumerStatefulWidget {
-  const _CompanySeriesForm({required this.documentType, required this.onSaved});
+  const _CompanySeriesForm({
+    required this.documentType,
+    required this.onSaved,
+    required this.rangeOnly,
+    required this.digits,
+    required this.draft,
+    required this.onDraftChange,
+    required this.saveDigits,
+    required this.saver,
+  });
+
+  final bool rangeOnly;
+  final int? digits;
+  final CompanySeriesDraft? draft;
+  final ValueChanged<CompanySeriesDraft>? onDraftChange;
+  final Future<bool> Function()? saveDigits;
+  final NumberingSaver? saver;
 
   final String documentType;
   final VoidCallback onSaved;
@@ -389,8 +454,57 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
   String? _key;
   CompanySeriesDraft? _keyDraft;
 
+  /// Where the reason is shown, to bring it into view.
+  final _places = <String?, GlobalKey>{
+    for (final key in [null, 'startNo', 'nextNo', 'endNo']) key: GlobalKey(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = widget.draft;
+    if (draft != null) {
+      _text['startNo']!.text = _lastStart = draft.startNo;
+      _text['nextNo']!.text = draft.nextNo;
+      _text['endNo']!.text = draft.endNo;
+    }
+    widget.saver?.save = _saveTyped;
+  }
+
+  @override
+  void didUpdateWidget(_CompanySeriesForm old) {
+    super.didUpdateWidget(old);
+    final (previous, digits) = (old.digits, widget.digits);
+    if (previous == null || digits == null || previous == digits) return;
+    for (final key in const ['startNo', 'nextNo', 'endNo']) {
+      final field = _text[key]!;
+      field.text = resizeSerial(field.text, previous, digits);
+    }
+    _lastStart = _text['startNo']!.text;
+    // The page is being built; it hears about the new entries after that.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onDraftChange?.call(_draft);
+    });
+  }
+
+  /// The page's own button: a blank range is set up later, as on the web.
+  Future<bool> _saveTyped() async {
+    if (_text.values.every((c) => c.text.trim().isEmpty)) return true;
+    final saved = await _save();
+    if (!saved && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final place = _places[_error?.$1]?.currentContext;
+        if (place != null && place.mounted) {
+          Scrollable.ensureVisible(place, alignment: 0.5);
+        }
+      });
+    }
+    return saved;
+  }
+
   @override
   void dispose() {
+    if (widget.saver?.save == _saveTyped) widget.saver?.save = null;
     for (final controller in _text.values) {
       controller.dispose();
     }
@@ -411,10 +525,38 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
 
   String get _title => documentTitleForType(widget.documentType);
 
-  Future<void> _save() async {
-    if (_busy) return;
+  /// The web's `serialError` on each number, when the length is known.
+  (String, String)? _lengthError() {
+    final digits = widget.digits;
+    if (digits == null) return null;
+    for (final (key, label) in const [
+      ('startNo', 'Starting number'),
+      ('nextNo', 'Next unused number'),
+      ('endNo', 'Last allowed number'),
+    ]) {
+      final message = serialError(label, _text[key]!.text, digits);
+      if (message != null) return (key, message);
+    }
+    return null;
+  }
+
+  /// What the starting number was before this change.
+  String _lastStart = '';
+
+  /// A new range starts unused, so the next number follows the first while
+  /// the two are equal.
+  void _startChanged() {
+    final start = _text['startNo']!.text;
+    final next = _text['nextNo']!;
+    if (widget.digits != null && next.text == _lastStart) next.text = start;
+    _lastStart = start;
+  }
+
+  /// True once the server has a company series for the type.
+  Future<bool> _save() async {
+    if (_busy) return false;
     final draft = _draft;
-    final invalid = companySeriesError(draft);
+    final invalid = _lengthError() ?? companySeriesError(draft);
     if (invalid != null) {
       setState(() {
         _error = invalid;
@@ -422,7 +564,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
           _referencesOpen = true;
         }
       });
-      return;
+      return false;
     }
     final workspace = ref.read(currentWorkspaceProvider);
     bool stale() => !mounted || ref.read(currentWorkspaceProvider) != workspace;
@@ -436,6 +578,19 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
     });
     final repository = ref.read(invoiceTemplateRepositoryProvider);
     try {
+      if (widget.saveDigits case final saveDigits? when !await saveDigits()) {
+        if (!stale()) {
+          setState(
+            () => _error = (
+              null,
+              'The new invoice number length could not be saved, so the '
+                  'numbers were not saved either. Please try again.',
+            ),
+          );
+        }
+        return false;
+      }
+      if (stale()) return false;
       var complete = false;
       try {
         complete = await repository.createSeries(
@@ -448,7 +603,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
         // web does. Anything else is shown below.
         if (error.response?.statusCode != 409) rethrow;
       }
-      if (stale()) return;
+      if (stale()) return false;
       // The server answered: this intent is settled.
       _keyDraft = null;
       if (!complete) {
@@ -457,7 +612,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
         try {
           verified = await repository.footerSeries(widget.documentType);
         } on MalformedInvoiceTemplate {
-          if (stale()) return;
+          if (stale()) return false;
           setState(
             () => _error = (
               null,
@@ -465,9 +620,9 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
                   'range and try again.',
             ),
           );
-          return;
+          return false;
         }
-        if (stale()) return;
+        if (stale()) return false;
         if (verified is MissingFooterSeries) {
           setState(
             () => _error = (
@@ -475,7 +630,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
               'Unable to verify invoice numbering. Please try again.',
             ),
           );
-          return;
+          return false;
         }
       }
       ref
@@ -483,8 +638,9 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
         // A series can complete a setup step (WSP-3).
         ..invalidate(setupReadinessProvider);
       widget.onSaved();
+      return true;
     } on DioException catch (error) {
-      if (error.error is StaleContextResponse || stale()) return;
+      if (error.error is StaleContextResponse || stale()) return false;
       final refusal = footerRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _keyDraft = null;
@@ -502,6 +658,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
               : 'Unable to save invoice numbering. Please try again.',
         );
       });
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -509,22 +666,36 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
 
   Widget _field(String key, String label, String help, {bool number = false}) {
     final error = _error;
-    return TextFormField(
+    final digits = number ? widget.digits : null;
+    final field = TextFormField(
       key: ValueKey('series-$key'),
       controller: _text[key],
       enabled: !_busy,
       keyboardType: number ? TextInputType.number : null,
-      inputFormatters: [LengthLimitingTextInputFormatter(60)],
-      onChanged: (_) => setState(() => _error = null),
+      inputFormatters: [
+        if (digits != null)
+          SerialInputFormatter(digits)
+        else
+          LengthLimitingTextInputFormatter(60),
+      ],
+      onChanged: (_) => setState(() {
+        if (key == 'startNo') _startChanged();
+        _error = null;
+        widget.onDraftChange?.call(_draft);
+      }),
       decoration: InputDecoration(
         labelText: label,
-        helperText: help,
-        helperMaxLines: 3,
+        helperText: digits == null
+            ? help
+            : '$help ${serialCount(_text[key]!.text, digits)}',
+        helperMaxLines: 4,
         errorText: error?.$1 == key ? error!.$2 : null,
-        errorMaxLines: 3,
+        errorMaxLines: 6,
         border: const OutlineInputBorder(),
       ),
     );
+    final place = _places[key];
+    return place == null ? field : KeyedSubtree(key: place, child: field);
   }
 
   Widget _date(String key, String label, String help) {
@@ -548,6 +719,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
     final theme = Theme.of(context);
     final error = _error;
     const gap = SizedBox(height: AppSpacing.s12);
+    if (widget.rangeOnly) return _rangeOnly(theme, gap);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -671,6 +843,78 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
           onPressed: _busy ? null : _save,
           child: Text(_busy ? 'Saving numbering…' : 'Save invoice numbering'),
         ),
+      ],
+    );
+  }
+
+  /// The web's `rangeOnly` form: the three numbers, their help and the save.
+  Widget _rangeOnly(ThemeData theme, Widget gap) {
+    final digits = widget.digits;
+    final start = _text['startNo']!.text.trim();
+    final end = _text['endNo']!.text.trim();
+    final ready =
+        digits != null &&
+        serialError('Number', start, digits) == null &&
+        serialError('Number', end, digits) == null &&
+        start.compareTo(end) <= 0;
+    final error = _error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Enter the ${_title.toLowerCase()} range registered to your company.'
+          '${digits == null ? '' : ' ${serialGuide(digits)}'}',
+          style: AppTypography.helper(theme),
+        ),
+        gap,
+        _field(
+          'startNo',
+          'Starting number',
+          'First number in your registered range.',
+          number: true,
+        ),
+        gap,
+        _field(
+          'nextNo',
+          'Next unused number',
+          'For a new range, the same as the starting number.',
+          number: true,
+        ),
+        gap,
+        _field(
+          'endNo',
+          'Last allowed number',
+          'The end of the range, not the last invoice issued.',
+          number: true,
+        ),
+        if (ready) ...[
+          gap,
+          Text('Your invoices will be numbered $start to $end.'),
+        ],
+        if (error != null && error.$1 == null) ...[
+          gap,
+          Semantics(
+            key: _places[null],
+            liveRegion: true,
+            child: Text(
+              error.$2,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        ],
+        gap,
+        Text(
+          'Saving these settings does not register the client or grant BIR '
+          'approval.',
+          style: AppTypography.helper(theme),
+        ),
+        if (widget.saver == null) ...[
+          gap,
+          OutlinedButton(
+            onPressed: _busy ? null : _save,
+            child: Text(_busy ? 'Saving numbering…' : 'Save invoice numbering'),
+          ),
+        ],
       ],
     );
   }

@@ -15,8 +15,11 @@ workspace.
 
 The backend applies the web's Google rules, nothing more:
 
-- An account already linked to that Google identity signs in. Accounts are
-  never linked by email.
+- An account already linked to that Google identity signs in. An email
+  that Google reports verified also signs in to the existing account with that
+  address, under the web's rules (`packages/auth/src/google-account-linking.ts`):
+  suspended, locked and two-factor accounts are refused, and an unverified
+  public sign-up loses its old password and sessions first.
 - Where the web allows Google sign-up, a new user with a verified Google email
   becomes a restricted applicant and starts onboarding.
 - An account with two-factor is refused (`PASSWORD_SIGN_IN_REQUIRED`): it signs

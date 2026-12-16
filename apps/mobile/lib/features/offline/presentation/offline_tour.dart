@@ -26,8 +26,8 @@ const offlineTourSteps = <(String, String)>[
   ),
   (
     'Prepare local drafts',
-    'In Offline Queue, New offline draft saves a sales invoice draft on this '
-        'phone with a provisional OFF- reference. It does not post a '
+    'With no connection, New invoice in Invoices saves a sales invoice draft '
+        'on this phone with a provisional OFF- reference. It does not post a '
         'transaction or issue an official invoice. Saved customers are needed '
         'first.',
   ),
@@ -40,8 +40,8 @@ const offlineTourSteps = <(String, String)>[
   ),
   (
     'Keep a copy of unsynced work',
-    'Download unsynced drafts in Offline Queue shares a file of the work that '
-        'is still only on this phone; it does not submit it. Clear this device '
+    'Download unsynced drafts in Invoices shares a file of the work that is'
+        ' still only on this phone; it does not submit it. Clear this device '
         'removes saved copies and, only if you confirm it, unsynced drafts.',
   ),
 ];

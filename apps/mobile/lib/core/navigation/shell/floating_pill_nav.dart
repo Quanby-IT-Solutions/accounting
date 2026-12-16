@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -13,7 +14,9 @@ typedef PillNavItem = ({String path, String label, IconData icon});
 /// [NavigationBar] (icons and labels always shown) inside a rounded pill
 /// 16 dp from the sides and 22 dp above the safe area. The selected tab is
 /// one tinted pill holding its icon and label, both in the accent and
-/// bold; the others are muted. The pill is 80 % surface over a 22 px blur,
+/// bold; the others are muted. A two-word label takes two lines and a label
+/// too wide for its tab is set smaller, so five tabs stay whole on a narrow
+/// phone at large text (RON-416). The pill is 80 % surface over a 22 px blur,
 /// or opaque surfaceContainer when [frosted] is off, [AppLayout.frostedNav]
 /// is off, or high contrast is on.
 class FloatingPillBottomNav extends StatelessWidget {
@@ -35,6 +38,9 @@ class FloatingPillBottomNav extends StatelessWidget {
   /// The gap between the pill's edge and the selected tab's tint.
   static const double _tabInset = 4;
 
+  /// The least room at each side of a label.
+  static const double _labelInset = 4;
+
   /// Whether this context gets the blur, or the opaque fallback.
   static bool useBlur(BuildContext context, {bool? frosted}) =>
       (frosted ?? AppLayout.frostedNav) &&
@@ -55,16 +61,30 @@ class FloatingPillBottomNav extends StatelessWidget {
     // pill behind the whole tab instead of a lozenge behind its icon.
     final tint =
         navigation.indicatorColor ?? colors.primary.withValues(alpha: 0.14);
-    final labels = WidgetStateProperty.resolveWith((states) {
-      final selected = states.contains(WidgetState.selected);
-      // A narrow phone keeps "Credit Memos" on one line.
-      return theme.textTheme.labelMedium?.copyWith(
-        fontSize: media.size.width < 380 ? 11 : 12,
-        letterSpacing: media.size.width < 380 ? -0.2 : null,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        color: selected ? colors.primary : colors.onSurfaceVariant,
-      );
-    });
+    final narrow = media.size.width < 380;
+    TextStyle labelStyle({required bool selected, double? size}) =>
+        (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
+          fontSize: size ?? (narrow ? 11 : 12),
+          letterSpacing: narrow ? -0.2 : null,
+          height: 1.2,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? colors.primary : colors.onSurfaceVariant,
+        );
+    final fit = _LabelFit.of(
+      context,
+      labels: [for (final item in items) item.label],
+      width:
+          (media.size.width - 2 * AppLayout.navSideMargin) / items.length -
+          2 * _labelInset,
+      selectedIndex: selectedIndex,
+      style: labelStyle,
+    );
+    final labels = WidgetStateProperty.resolveWith(
+      (states) => labelStyle(
+        selected: states.contains(WidgetState.selected),
+        size: fit.fontSize,
+      ),
+    );
     Widget bar = MediaQuery.removePadding(
       context: context,
       removeBottom: true,
@@ -84,8 +104,27 @@ class FloatingPillBottomNav extends StatelessWidget {
             onSelected(index);
           },
           destinations: [
-            for (final item in items)
-              NavigationDestination(icon: Icon(item.icon), label: item.label),
+            for (final (index, item) in items.indexed)
+              // Flutter centres each icon and label as one block. The room a
+              // shorter label leaves goes under it, so the icons line up.
+              NavigationBarTheme(
+                data: navigation.copyWith(
+                  labelTextStyle: labels,
+                  labelPadding: EdgeInsets.fromLTRB(
+                    _labelInset,
+                    2,
+                    _labelInset,
+                    fit.roomUnder(index),
+                  ),
+                ),
+                child: DefaultTextStyle.merge(
+                  textAlign: TextAlign.center,
+                  child: NavigationDestination(
+                    icon: Icon(item.icon),
+                    label: item.label,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -189,4 +228,59 @@ class FloatingPillBottomNav extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How the tabs' labels fit their width (RON-416): one size for all, small
+/// enough for the longest word, and the room to leave under each label.
+class _LabelFit {
+  const _LabelFit._(this.fontSize, this._room);
+
+  factory _LabelFit.of(
+    BuildContext context, {
+    required List<String> labels,
+    required double width,
+    required int selectedIndex,
+    required TextStyle Function({required bool selected, double? size}) style,
+  }) {
+    // NavigationDestination's own limit for its label.
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    Size measure(String text, TextStyle style, double maxWidth) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout(maxWidth: maxWidth);
+      final size = painter.size;
+      painter.dispose();
+      return size;
+    }
+
+    // Bold is the widest, so the size and the tallest label never depend on
+    // which tab is selected.
+    final bold = style(selected: true);
+    final longest = [
+      for (final word in labels.expand((label) => label.split(' ')))
+        measure(word, bold, double.infinity).width,
+    ].reduce(math.max);
+    final size = longest > width
+        ? (bold.fontSize! * width / longest * 10).floorToDouble() / 10
+        : bold.fontSize!;
+    double heightOf(String label, {required bool selected}) =>
+        measure(label, style(selected: selected, size: size), width).height;
+    final tallest = [
+      for (final label in labels) heightOf(label, selected: true),
+    ].reduce(math.max);
+    return _LabelFit._(size, [
+      for (final (index, label) in labels.indexed)
+        math.max(
+          0,
+          tallest - heightOf(label, selected: index == selectedIndex),
+        ),
+    ]);
+  }
+
+  final double fontSize;
+  final List<double> _room;
+
+  double roomUnder(int index) => _room[index];
 }

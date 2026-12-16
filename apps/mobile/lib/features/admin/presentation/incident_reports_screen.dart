@@ -13,7 +13,7 @@ import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Incident Reports screen's route (More → Incident Reports).
+/// The Incident Reports screen's route (Setup → Incident Reports).
 const incidentReportsPath = '/more/incident-reports';
 
 const _categories = {

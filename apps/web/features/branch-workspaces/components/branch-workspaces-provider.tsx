@@ -352,7 +352,7 @@ export function BranchWorkspacesProvider({
 export function BranchWorkspaceSwitcher({
 	placement = "header",
 }: {
-	placement?: "header" | "onboarding"
+	placement?: "header" | "onboarding" | "sidebar"
 }) {
 	const workspace = useBranchWorkspaces()
 	const trigger = useRef<HTMLButtonElement>(null)
@@ -374,7 +374,11 @@ export function BranchWorkspaceSwitcher({
 		</>
 	)
 	return (
-		<div className={inHeader ? styles.header : styles.onboarding}>
+		<div
+			className={styles[placement]}
+			// The page tour points here.
+			data-tour={placement === "sidebar" ? "branch" : undefined}
+		>
 			{workspace.isAdmin ? (
 				<Select<number | "all">
 					modal={false}

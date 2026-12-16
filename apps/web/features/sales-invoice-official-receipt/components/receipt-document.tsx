@@ -9,21 +9,27 @@ import {
 	type ReceiptTemplateSettings,
 } from "../lib/receipt-template"
 
+type ReceiptDocumentProps = {
+	className?: string
+	fitToContainer?: boolean
+} & (
+	| { receipt: ReceiptPreviewData; template: ReceiptTemplateSettings; draftMarkup?: undefined }
+	/** Another unissued document drawn with the same form styles, such as a credit memo. */
+	| { draftMarkup: string; receipt?: undefined; template?: undefined }
+)
+
 export function ReceiptDocument({
 	receipt,
 	template,
+	draftMarkup,
 	className = "",
 	fitToContainer = false,
-}: {
-	receipt: ReceiptPreviewData
-	template: ReceiptTemplateSettings
-	className?: string
-	fitToContainer?: boolean
-}) {
+}: ReceiptDocumentProps) {
 	const containerRef = useRef<HTMLDivElement>(null)
 	const canvasRef = useRef<HTMLDivElement>(null)
-	const markup = buildReceiptDocumentMarkup(receipt, template)
-	const showDraftWatermark = receipt.isDraft || receipt.documentStatus === "draft"
+	const markup = draftMarkup ?? buildReceiptDocumentMarkup(receipt, template)
+	const showDraftWatermark =
+		draftMarkup !== undefined || receipt.isDraft || receipt.documentStatus === "draft"
 	const [geometry, setGeometry] = useState({
 		scale: fitToContainer ? 0 : 1,
 		width: 536,

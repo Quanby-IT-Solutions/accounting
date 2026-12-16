@@ -40,7 +40,8 @@ class CompanyField {
     this.key,
     this.label, {
     this.hint,
-    this.hintMaxLines = 2,
+    this.placeholder,
+    this.required = false,
     this.choices,
     this.keyboard = TextInputType.text,
     this.maxLines = 1,
@@ -53,8 +54,11 @@ class CompanyField {
   final String label;
   final String? hint;
 
-  /// The lines [hint] may take before it is cut.
-  final int hintMaxLines;
+  /// An example shown while the field is empty.
+  final String? placeholder;
+
+  /// The server refuses a save without it.
+  final bool required;
 
   /// A `YYYY-MM-DD` date, picked from a calendar.
   bool get isDate => keyboard == TextInputType.datetime;
@@ -66,26 +70,41 @@ class CompanyField {
 
 /// An old reference kept for companies that have one saved (RON-371).
 const _legacyCorKey = 'birCertificateOfRegistrationNo';
+const _rdoKey = 'rdoCode';
+const _reliefKey = 'taxReliefDetails';
 
-/// The single-value fields: identity and registration (SET-1, M16 part 1),
-/// permits and tax relief (SET-2, M16 part 2). Registered taxes and the logo
-/// have their own sections.
+/// The single-value fields, with the web's labels and help (RON-399):
+/// identity and registration (SET-1, M16 part 1), permits and tax relief
+/// (SET-2, M16 part 2). Registered taxes and the logo have their own sections.
 const companySections = <(String, List<CompanyField>)>[
   (
     'Identity',
     [
-      CompanyField('legalName', 'Name of taxpayer (legal name)'),
-      CompanyField('tradeName', 'Trade name'),
+      CompanyField(
+        'legalName',
+        'Name of Taxpayer',
+        required: true,
+        placeholder: 'Name of taxpayer printed on the certificate',
+      ),
+      CompanyField(
+        'tradeName',
+        'Trade / Registered Business Name',
+        required: true,
+        placeholder: 'Enter your trade or registered business name',
+      ),
       CompanyField(
         'tin',
         'TIN',
+        required: true,
         hint: '9 digits, for example 123-456-701.',
         keyboard: TextInputType.number,
       ),
       CompanyField(
         'branchCode',
-        'Branch code',
-        hint: '5 digits (TIN suffix). Use 00000 for the head office.',
+        'Branch Code',
+        required: true,
+        placeholder: '00000',
+        hint: 'Exactly five digits. 00000 is the head office.',
         keyboard: TextInputType.number,
       ),
     ],
@@ -95,19 +114,31 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'businessAddress',
-        'Registered address',
+        'Registered Address',
+        required: true,
+        placeholder: 'Building, street, barangay, city, and province',
         keyboard: TextInputType.streetAddress,
         maxLines: 3,
       ),
-      CompanyField('zipCode', 'ZIP code', keyboard: TextInputType.number),
+      CompanyField(
+        'zipCode',
+        'ZIP Code',
+        required: true,
+        placeholder: 'Enter the registered ZIP code',
+        keyboard: TextInputType.number,
+      ),
       CompanyField(
         'registeredEmail',
-        'Registered email',
+        'Registered Email',
+        required: true,
+        placeholder: 'Email for company correspondence',
         keyboard: TextInputType.emailAddress,
       ),
       CompanyField(
         'registeredPhone',
-        'Registered phone',
+        'Registered Phone',
+        required: true,
+        placeholder: 'Company contact number',
         keyboard: TextInputType.phone,
       ),
     ],
@@ -117,15 +148,25 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'tinIssuanceDate',
-        'TIN issuance date',
+        'TIN Issuance Date',
+        required: true,
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
         'registeringOffice',
-        'Registering office',
+        'Registering Office',
+        required: true,
         choices: [('Head office', 'Head office'), ('Branch', 'Branch')],
       ),
-      CompanyField('rdoCode', 'Revenue district office (RDO) code'),
+      CompanyField(
+        _rdoKey,
+        'RDO Code',
+        placeholder: 'Revenue District Office code',
+        hint:
+            'Required for live use. Required for live invoicing and tax '
+            'finalization. You can save your profile while completing this '
+            'field.',
+      ),
       // RON-371: the web's words. Shown only while one is saved.
       CompanyField(
         _legacyCorKey,
@@ -134,12 +175,22 @@ const companySections = <(String, List<CompanyField>)>[
             'An existing reference saved with this profile. Clear any '
             'placeholder, or keep the actual reference if available. This is '
             'not required from your certificate.',
-        hintMaxLines: 12,
       ),
-      CompanyField('taxpayerType', 'Taxpayer type'),
+      CompanyField(
+        'taxpayerType',
+        'Taxpayer Type (COR)',
+        placeholder: 'Copy the taxpayer type printed on your certificate',
+        hint:
+            'This is separate from the taxpayer size used for tax-return '
+            'preparation.',
+      ),
       CompanyField(
         'vatTaxpayerClassification',
-        'Taxpayer size',
+        'Taxpayer Size Classification',
+        required: true,
+        hint:
+            'Additional tax-return setting; this is not the Taxpayer Type '
+            'printed on the COR.',
         choices: [
           ('micro', 'Micro'),
           ('small', 'Small'),
@@ -149,13 +200,31 @@ const companySections = <(String, List<CompanyField>)>[
       ),
       CompanyField(
         'businessRegistrationDate',
-        'Business registration date',
-        hint: 'Not after today',
+        'Business Registration Date (COR)',
+        hint: 'The registration date under Business Information Details.',
         keyboard: TextInputType.datetime,
       ),
-      CompanyField('psicCode', 'PSIC code'),
-      CompanyField('businessRegistrationCategory', 'Business category'),
-      CompanyField('dtiPsicDescriptor', 'Line of business'),
+      CompanyField(
+        'psicCode',
+        'PSIC Code',
+        placeholder: 'Code printed under PSIC on your COR',
+      ),
+      CompanyField(
+        'businessRegistrationCategory',
+        'Business Category (COR)',
+        placeholder: 'Copy the category printed on your certificate',
+      ),
+      CompanyField(
+        'dtiPsicDescriptor',
+        'Line of Business / Registered Activity',
+        placeholder:
+            'Copy the line of business printed under Business Information '
+            'Details',
+        hint:
+            'Optional reference from your COR. Enter the PSIC code separately '
+            'above if available.',
+        maxLines: 3,
+      ),
     ],
   ),
   (
@@ -163,12 +232,19 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'businessTaxRegime',
-        'VAT status',
+        'Business Tax Registration',
+        required: true,
+        hint:
+            'Controls invoice tax options for your business registration. '
+            'Non-VAT uses the selling price without VAT; keep the applicable '
+            'non-VAT or exempt sales treatment. COR entries do not change '
+            'this setting automatically.',
         choices: [('vat', 'VAT registered'), ('non_vat', 'Non-VAT')],
       ),
       CompanyField(
         'issuingScope',
-        'Issuing scope',
+        'Issuing Scope',
+        required: true,
         choices: [
           ('Goods', 'Goods'),
           ('Service', 'Service'),
@@ -180,20 +256,36 @@ const companySections = <(String, List<CompanyField>)>[
   (
     'Permits',
     [
-      CompanyField('eInvoicePermitNo', 'E-invoice permit number'),
+      CompanyField(
+        'eInvoicePermitNo',
+        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
+        placeholder: 'PTU / e-invoicing permit number',
+        hint:
+            'Printed in the invoice and receipt footer only when this number '
+            'is saved. Leave it blank if it does not apply.',
+      ),
       CompanyField(
         'eInvoicePermitIssuedAt',
-        'Permit date issued',
-        hint: 'Needs the permit number',
+        'E-invoice permit date issued (optional)',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
         'eInvoicePermitValidUntil',
-        'Permit valid until',
-        hint: 'Not before the date issued',
+        'E-invoice permit valid until (optional)',
+        hint:
+            'Printed with the date issued. It cannot be earlier than the '
+            'date issued.',
         keyboard: TextInputType.datetime,
       ),
-      CompanyField('ptuAccreditationNo', 'Permit to use (PTU) number'),
+      CompanyField(
+        'ptuAccreditationNo',
+        'PTU No. (optional)',
+        placeholder: 'Enter your Permit to Use number, if issued',
+        hint:
+            'Record an existing taxpayer PTU reference only when applicable. '
+            'This optional source reference does not establish approval for '
+            'this product.',
+      ),
     ],
   ),
   (
@@ -201,17 +293,69 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'taxRelief',
-        'Availing of tax relief',
+        'Availing of Tax Relief?',
+        required: true,
         choices: [('yes', 'Yes'), ('no', 'No')],
       ),
       CompanyField(
-        'taxReliefDetails',
-        'Tax relief details or legal basis',
-        hint: 'Required when availing of tax relief',
+        _reliefKey,
+        'Tax Relief Details / Legal Basis',
+        hint: 'Required only when you select Yes for tax relief.',
       ),
     ],
   ),
 ];
+
+/// Setup's grouping (RON-399, the web's `COMPANY_ONBOARDING_LAYOUT`): what is
+/// asked, what is usually on file already, the permit, and the rest.
+const _setupNeeded = [
+  'businessTaxRegime',
+  'issuingScope',
+  'tinIssuanceDate',
+  'taxRelief',
+  _reliefKey,
+];
+const _setupOnFile = [
+  'legalName',
+  'tradeName',
+  'tin',
+  'branchCode',
+  'registeringOffice',
+  _rdoKey,
+  'businessAddress',
+  'zipCode',
+  'registeredEmail',
+  'registeredPhone',
+  'vatTaxpayerClassification',
+];
+const _setupPermit = [
+  'eInvoicePermitNo',
+  'eInvoicePermitIssuedAt',
+  'eInvoicePermitValidUntil',
+];
+const _setupOptional = [
+  'taxpayerType',
+  'businessRegistrationDate',
+  'psicCode',
+  'businessRegistrationCategory',
+  'dtiPsicDescriptor',
+  _legacyCorKey,
+  'ptuAccreditationNo',
+];
+
+/// Read-only facts from the platform, with the web's labels.
+const _managedFacts = [
+  (
+    'posSupplierAccreditationNo',
+    'System Supplier Accreditation No. (optional)',
+    'Not configured by the system owner',
+  ),
+  ('softwareName', 'Software Name', 'Not set'),
+  ('softwareVersion', 'Software Version', 'Not set'),
+];
+
+CompanyField _fieldOf(String key) =>
+    _allFields.firstWhere((field) => field.key == key);
 
 /// The fields the server cannot store until its database is updated.
 const _permitColumns = {
@@ -338,6 +482,49 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   String? _logoMessage;
   bool _uploading = false;
 
+  /// RON-399, setup only: the sections opened, and the problems shown on
+  /// their fields.
+  bool _onFileOpen = false;
+  bool _optionalOpen = false;
+  Map<String, String> _issues = const {};
+
+  bool get _inSetup => SetupStepScope.maybeOf(context) != null;
+
+  Map<String, String> _issuesOf(
+    Map<String, String> values,
+    List<RegisteredTax> taxes,
+  ) => companyReadinessIssues(
+    fields: values,
+    tin: composedTin(values['tin'] ?? '', values['branchCode'] ?? ''),
+    status: widget.profile.text('status'),
+    taxes: taxes,
+  );
+
+  /// The details on file: complete in the saved profile, so a field never
+  /// moves while it is typed in.
+  List<String> get _onFile {
+    final issues = _issuesOf(_saved, const []);
+    return [
+      for (final key in _setupOnFile)
+        if ((_saved[key] ?? '').trim().isNotEmpty && !issues.containsKey(key))
+          key,
+    ];
+  }
+
+  /// The fields in the order the screen shows them.
+  List<String> get _order {
+    if (!_inSetup) return [for (final field in _shownFields) field.key];
+    final onFile = _onFile;
+    return [
+      for (final key in _setupOnFile)
+        if (!onFile.contains(key)) key,
+      ..._setupNeeded,
+      ...onFile,
+      ..._setupPermit,
+      ..._setupOptional,
+    ];
+  }
+
   @override
   void initState() {
     super.initState();
@@ -398,10 +585,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// Brings the first field in error into view and focuses it (U3).
   Future<void> _showFirstError() async {
     // The first on screen: the sections' order, top to bottom.
-    final first = _shownFields
-        .map((f) => f.key)
-        .where(_errors.containsKey)
-        .firstOrNull;
+    final first = _order.where(_errors.containsKey).firstOrNull;
     if (first == null || !_scroll.hasClients) return;
     if (_banner case final banner?) {
       // The banner is at the top of the form, maybe out of view.
@@ -418,6 +602,19 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// Brings the field [first] into view and focuses it.
   Future<void> _showField(String first) async {
     if (!_scroll.hasClients) return;
+    if (_inSetup) {
+      // Its section may be closed.
+      final onFile = _onFile.contains(first);
+      final optional = _setupOptional.contains(first);
+      if ((onFile && !_onFileOpen) || (optional && !_optionalOpen)) {
+        setState(() {
+          _onFileOpen |= onFile;
+          _optionalOpen |= optional;
+        });
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+      }
+    }
     var target = _fieldKeys[first]!.currentContext;
     if (target == null) {
       // Not built yet: walk down the list until it is.
@@ -548,7 +745,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       'registeredTaxTypes': encodeRegisteredTaxes(taxes),
       'logoUrl': logo,
     };
-    final problems = companyFieldProblems(fields);
+    final problems = {
+      // In setup the user learns of every missing field at once (RON-399).
+      if (_inSetup) ..._missing(fields),
+      ...companyFieldProblems(fields),
+    };
     if (problems.isNotEmpty) {
       // Caught here, so nothing is sent (R2-F2).
       setState(() {
@@ -651,6 +852,16 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     }
   }
 
+  Map<String, String> _missing(Map<String, String> fields) => {
+    for (final field in _allFields)
+      if (field.required && fields[field.key]!.trim().isEmpty)
+        field.key: '${field.label} is required.',
+    if (fields['taxRelief'] == 'yes' && fields[_reliefKey]!.trim().isEmpty)
+      _reliefKey:
+          'Tax Relief Details / Legal Basis is required when availing of tax '
+          'relief.',
+  };
+
   /// RON-318: how to bring an issue's field into view, or `null` when the
   /// screen has no field for it.
   VoidCallback? _attentionTarget(String key) =>
@@ -663,8 +874,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// is saved or typed, so it stays while it is being cleared and goes once
   /// the cleared profile is saved. Hidden, its blank value is still sent. A
   /// refusal always has its field to show on.
+  ///
+  /// The relief details follow the same rule, and also show with Yes.
   bool _shown(CompanyField field) =>
-      field.key != _legacyCorKey ||
+      (field.key != _legacyCorKey && field.key != _reliefKey) ||
+      (field.key == _reliefKey && _choice['taxRelief'] == 'yes') ||
       (_saved[field.key] ?? '').trim().isNotEmpty ||
       _text[field.key]!.text.trim().isNotEmpty ||
       _errors.containsKey(field.key);
@@ -673,10 +887,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     CompanyField field, {
     required bool canEdit,
     required String databaseNotice,
-    int errorMaxLines = 3,
-    int? helperLines,
   }) {
-    final helperMaxLines = helperLines ?? field.hintMaxLines;
+    // Large text on a small phone wraps a lot; nothing is cut.
+    const helperMaxLines = 24;
+    const errorMaxLines = 12;
+    final error = _errors[field.key] ?? _issues[field.key];
     final enabled =
         canEdit &&
         (databaseNotice.isEmpty || !_permitColumns.contains(field.key));
@@ -689,21 +904,28 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         enabled: enabled,
         helperText: field.hint,
         helperMaxLines: helperMaxLines,
-        errorText: _errors[field.key],
+        errorText: error,
         errorMaxLines: errorMaxLines,
         clearable: true,
+        required: field.required,
       );
     }
     final decoration = InputDecoration(
-      labelText: field.label,
+      labelText: field.required ? null : field.label,
+      label: field.required ? RequiredLabel(field.label) : null,
+      hintText: field.choices == null ? field.placeholder : null,
+      hintMaxLines: 3,
+      floatingLabelBehavior: field.placeholder != null || field.choices != null
+          ? FloatingLabelBehavior.always
+          : null,
       helperText: field.hint,
       helperMaxLines: helperMaxLines,
-      errorText: _errors[field.key],
+      errorText: error,
       errorMaxLines: errorMaxLines,
       border: const OutlineInputBorder(),
     );
     if (field.choices == null) {
-      return TextFormField(
+      final input = TextFormField(
         key: _fieldKeys[field.key],
         focusNode: _focus[field.key],
         controller: _text[field.key],
@@ -714,6 +936,29 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         textInputAction: field.maxLines > 1 ? TextInputAction.next : null,
         decoration: decoration,
       );
+      if (field.key != _rdoKey) return input;
+      // RON-399: an error replaces the help, but this one says the profile
+      // can be saved without the code, so it stays (as on the web).
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          input,
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s4,
+                AppSpacing.s16,
+                0,
+              ),
+              child: Text(
+                field.hint!,
+                style: AppTypography.helper(Theme.of(context)),
+              ),
+            ),
+        ],
+      );
     }
     return DropdownButtonFormField<String>(
       key: _fieldKeys[field.key],
@@ -721,6 +966,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       initialValue: _choice[field.key]!.isEmpty ? null : _choice[field.key],
       isExpanded: true,
       decoration: decoration,
+      hint: Text(
+        'Select ${field.label.toLowerCase().replaceAll('?', '')}',
+        overflow: TextOverflow.ellipsis,
+      ),
       items: [
         for (final (value, label) in field.choices!)
           DropdownMenuItem(value: value, child: Text(label)),
@@ -745,7 +994,21 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     required bool canEdit,
     required String databaseNotice,
   }) {
-    final fields = companySections.firstWhere((s) => s.$1 == title).$2;
+    return _fieldsOf(
+      companySections.firstWhere((s) => s.$1 == title).$2,
+      canEdit: canEdit,
+      databaseNotice: databaseNotice,
+    );
+  }
+
+  List<Widget> _fieldsOf(
+    List<CompanyField> fields, {
+    required bool canEdit,
+    required String databaseNotice,
+  }) {
+    final both =
+        fields.any((f) => f.key == 'tin') &&
+        fields.any((f) => f.key == 'branchCode');
     Widget single(CompanyField field) =>
         _field(field, canEdit: canEdit, databaseNotice: databaseNotice);
     Widget part(String key, int flex) => Expanded(
@@ -754,13 +1017,11 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         fields.firstWhere((f) => f.key == key),
         canEdit: canEdit,
         databaseNotice: databaseNotice,
-        errorMaxLines: 6,
-        helperLines: 6,
       ),
     );
     return [
       for (final field in fields)
-        if (field.key == 'tin')
+        if (both && field.key == 'tin')
           LayoutBuilder(
             builder: (context, box) {
               final paired =
@@ -787,7 +1048,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               );
             },
           )
-        else if (field.key != 'branchCode' && _shown(field))
+        else if (!(both && field.key == 'branchCode') && _shown(field))
           single(field),
     ];
   }
@@ -795,6 +1056,165 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// The room a section needs to hold the TIN and its branch code side by
   /// side: a 390 dp phone has it, a 360 dp one stacks them.
   static const double _pairWidth = 320;
+
+  Widget _managedFact((String, String, String) fact) {
+    final value = widget.profile.managed[fact.$1] ?? '';
+    return FactRow(fact.$2, value.isEmpty ? fact.$3 : value);
+  }
+
+  /// RON-399: setup's four sections, with the progress card above them.
+  List<Widget> _setupSections({
+    required Map<String, String> values,
+    required bool canEdit,
+    required String databaseNotice,
+    required Widget logo,
+    required Widget taxes,
+  }) {
+    final theme = Theme.of(context);
+    final onFile = _onFile;
+    final taxProblem =
+        _issues.containsKey('registeredTaxTypes') ||
+        _errors.keys.any((key) => key.startsWith('registeredTaxTypes'));
+    bool wrong(String key) =>
+        _issues.containsKey(key) || _errors.containsKey(key);
+    int count(List<String> keys) => keys.where(wrong).length;
+    final optionalCount = count(_setupOptional) + (taxProblem ? 1 : 0);
+    // A problem opens its section. It stays open once the problem is fixed,
+    // so nothing closes over the field being typed in.
+    if (count(onFile) > 0) _onFileOpen = true;
+    if (optionalCount > 0) _optionalOpen = true;
+    List<Widget> fields(List<String> keys) => _fieldsOf(
+      [for (final key in keys) _fieldOf(key)],
+      canEdit: canEdit,
+      databaseNotice: databaseNotice,
+    );
+    Widget problems(int count) => Text(
+      '$count to complete or correct',
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.error,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    Widget toggle(String label, bool open, VoidCallback? onPressed) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        expanded: open,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: onPressed,
+          icon: Icon(open ? Icons.expand_less : Icons.expand_more),
+          label: Text(label),
+        ),
+      ),
+    );
+    final needed = [
+      for (final key in _setupOnFile)
+        if (!onFile.contains(key)) key,
+      ..._setupNeeded,
+    ];
+    final asked = [
+      for (final field in _allFields)
+        if (field.required || field.key == _rdoKey) field.key,
+    ];
+    const gap = SizedBox(height: AppSpacing.s24);
+    return [
+      _SetupProgress(
+        done: [
+          for (final key in asked)
+            if (values[key]!.trim().isNotEmpty && !_issues.containsKey(key))
+              key,
+        ].length,
+        total: asked.length,
+      ),
+      gap,
+      FormSection(
+        title: 'Details we still need',
+        description:
+            'Copy these from your BIR Certificate of Registration (Form '
+            '2303).',
+        children: [
+          if (count(needed) case final n when n > 0) problems(n),
+          ...fields(needed),
+        ],
+      ),
+      gap,
+      if (onFile.isNotEmpty) ...[
+        FormSection(
+          title: 'Details already on file',
+          description:
+              'Check that these match your Certificate of Registration.',
+          children: [
+            if (count(onFile) case final n when n > 0) problems(n),
+            for (final key in onFile) FactRow(_fieldOf(key).label, _label(key)),
+            toggle(
+              'Change these details',
+              _onFileOpen,
+              count(onFile) > 0
+                  ? null
+                  : () => setState(() => _onFileOpen = !_onFileOpen),
+            ),
+            if (_onFileOpen) ...fields(onFile),
+          ],
+        ),
+        gap,
+      ],
+      FormSection(
+        title: 'BIR permit to issue e-invoices',
+        description:
+            'Your BIR office (RDO or Large Taxpayers office) issues this '
+            'permit to your business, and it is printed on every invoice. If '
+            'you do not have it yet, leave this blank and add it in Company '
+            'Profile later.',
+        children: [
+          if (count(_setupPermit) case final n when n > 0) problems(n),
+          if (databaseNotice.isNotEmpty) SetupNote(databaseNotice),
+          ...fields(_setupPermit),
+        ],
+      ),
+      gap,
+      FormSection(
+        title: 'Optional details',
+        description:
+            'Your logo, other Certificate of Registration references, and '
+            'system information. You can add these later in Company Profile.',
+        children: [
+          if (optionalCount > 0) problems(optionalCount),
+          toggle(
+            'Show optional details',
+            _optionalOpen,
+            optionalCount > 0
+                ? null
+                : () => setState(() => _optionalOpen = !_optionalOpen),
+          ),
+          if (_optionalOpen) ...[
+            logo,
+            ...fields([
+              for (final key in _setupOptional)
+                if (key != 'ptuAccreditationNo') key,
+            ]),
+            // A filing reference, not an invoice detail: the full Company
+            // Profile has it. Here only a problem brings it up.
+            if (taxProblem) taxes,
+            const FactRow('Default Goods Invoice Title', 'Sales Invoice'),
+            const FactRow('Default Services Invoice Title', 'Service Invoice'),
+            ...fields(const ['ptuAccreditationNo']),
+            for (final fact in _managedFacts) _managedFact(fact),
+          ],
+        ],
+      ),
+    ];
+  }
+
+  /// A field's entry in words.
+  String _label(String key) {
+    final field = _fieldOf(key);
+    final value = _current[key]!;
+    if (value.isEmpty) return 'Not provided';
+    if (field.choices case final choices?) {
+      return choices.firstWhere((choice) => choice.$1 == value).$2;
+    }
+    return value;
+  }
 
   /// A label inside a section, above the fields it names.
   Widget _subheading(String title) => Padding(
@@ -815,7 +1235,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       ref.watch(resumeRevalidationProvider),
     );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
-    final managed = widget.profile.managed;
     final canChange =
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
@@ -830,12 +1249,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     // RON-318: what the web lists as needing attention, for the values now on
     // the screen.
     final values = _current;
-    final issues = companyReadinessIssues(
-      fields: values,
-      tin: composedTin(values['tin'] ?? '', values['branchCode'] ?? ''),
-      status: widget.profile.text('status'),
-      taxes: _taxes,
-    );
+    final issues = _issuesOf(values, _taxes);
+    // In setup each problem is on its own field, as on the web (RON-399).
+    _issues = wizard == null ? const {} : issues;
     final status = dirty
         ? 'Unsaved changes'
         : _justSaved
@@ -844,6 +1260,33 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     List<Widget> group(String title) =>
         _group(title, canEdit: canEdit, databaseNotice: databaseNotice);
     const gap = SizedBox(height: AppSpacing.s24);
+    final logo = CompanyLogoSection(
+      plain: wizard != null,
+      url: _logo,
+      picked: _pickedLogo,
+      enabled: canEdit,
+      canChange: canChange,
+      uploading: _uploading,
+      message: _logoMessage,
+      onChooseFile: () => _uploadLogo((picker) => picker.chooseFile()),
+      onChoosePhoto: () => _uploadLogo((picker) => picker.choosePhoto()),
+      onRemove: () {
+        _logo = '';
+        _pickedLogo = null;
+        _logoMessage = null;
+        _changed();
+      },
+    );
+    final taxes = RegisteredTaxesSection(
+      key: _fieldKeys['registeredTaxTypes'],
+      rows: _taxes,
+      errors: _errors,
+      enabled: canEdit,
+      canChange: canChange,
+      onChanged: _setTaxes,
+      onAdd: () =>
+          _setTaxes([..._taxes, RegisteredTax(id: newIdempotencyKey())]),
+    );
     return UnsavedChangesGuard(
       dirty: canChange && dirty,
       formName: 'company profile',
@@ -877,6 +1320,16 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                 ),
               ),
             ),
+            if (wizard != null) ...[
+              Text(
+                'We kept the details you already gave us. Add the few that '
+                'are missing so your invoices meet BIR requirements.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            Text('* Required information', style: AppTypography.helper(theme)),
+            const SizedBox(height: AppSpacing.s12),
             if (!canChange) ...[
               SetupStatusLine(status: status, dirty: dirty),
               const SizedBox(height: AppSpacing.s8),
@@ -902,86 +1355,115 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               ),
               const SizedBox(height: AppSpacing.s16),
             ],
-            if (issues.isNotEmpty) ...[
-              CompanyAttentionList(issues: issues, onShow: _attentionTarget),
-              const SizedBox(height: AppSpacing.s16),
+            if (wizard != null)
+              ..._setupSections(
+                values: values,
+                canEdit: canEdit,
+                databaseNotice: databaseNotice,
+                logo: logo,
+                taxes: taxes,
+              )
+            else ...[
+              if (issues.isNotEmpty) ...[
+                CompanyAttentionList(issues: issues, onShow: _attentionTarget),
+                const SizedBox(height: AppSpacing.s16),
+              ],
+              // UIUX-P5: the header card, then the profile as sections.
+              logo,
+              gap,
+              FormSection(title: 'Company', children: group('Identity')),
+              gap,
+              FormSection(
+                title: 'Address and contact',
+                children: group('Address and contact'),
+              ),
+              gap,
+              FormSection(
+                title: 'Registration and tax',
+                children: [
+                  ...group('Registration'),
+                  _subheading('Tax status and issuing scope'),
+                  ...group('Tax status and issuing scope'),
+                  _subheading('Tax relief'),
+                  ...group('Tax relief'),
+                  taxes,
+                ],
+              ),
+              gap,
+              FormSection(
+                title: 'Permits',
+                children: [
+                  if (databaseNotice.isNotEmpty) SetupNote(databaseNotice),
+                  ...group('Permits'),
+                ],
+              ),
+              gap,
+              FormSection(
+                title: 'Software and provider',
+                description: 'Managed by the platform. Read-only.',
+                children: [
+                  for (final fact in _managedFacts) _managedFact(fact),
+                ],
+              ),
             ],
-            // UIUX-P5: the header card, then the profile as sections.
-            CompanyLogoSection(
-              url: _logo,
-              picked: _pickedLogo,
-              enabled: canEdit,
-              canChange: canChange,
-              uploading: _uploading,
-              message: _logoMessage,
-              onChooseFile: () => _uploadLogo((picker) => picker.chooseFile()),
-              onChoosePhoto: () =>
-                  _uploadLogo((picker) => picker.choosePhoto()),
-              onRemove: () {
-                _logo = '';
-                _pickedLogo = null;
-                _logoMessage = null;
-                _changed();
-              },
-            ),
-            gap,
-            FormSection(title: 'Company', children: group('Identity')),
-            gap,
-            FormSection(
-              title: 'Address and contact',
-              children: group('Address and contact'),
-            ),
-            gap,
-            FormSection(
-              title: 'Registration and tax',
-              children: [
-                ...group('Registration'),
-                _subheading('Tax status and issuing scope'),
-                ...group('Tax status and issuing scope'),
-                _subheading('Tax relief'),
-                ...group('Tax relief'),
-                RegisteredTaxesSection(
-                  key: _fieldKeys['registeredTaxTypes'],
-                  rows: _taxes,
-                  errors: _errors,
-                  enabled: canEdit,
-                  canChange: canChange,
-                  onChanged: _setTaxes,
-                  onAdd: () => _setTaxes([
-                    ..._taxes,
-                    RegisteredTax(id: newIdempotencyKey()),
-                  ]),
-                ),
-              ],
-            ),
-            gap,
-            FormSection(
-              title: 'Permits',
-              children: [
-                if (databaseNotice.isNotEmpty) SetupNote(databaseNotice),
-                ...group('Permits'),
-              ],
-            ),
-            gap,
-            FormSection(
-              title: 'Software and provider',
-              description: 'Managed by the platform. Read-only.',
-              children: [
-                for (final (key, label) in const [
-                  ('softwareName', 'Software name'),
-                  ('softwareVersion', 'Software version'),
-                  (
-                    'posSupplierAccreditationNo',
-                    'Supplier accreditation number',
-                  ),
-                ])
-                  FactRow(
-                    label,
-                    (managed[key] ?? '').isEmpty ? 'Not set' : managed[key]!,
-                  ),
-              ],
-            ),
             ...inline,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How many of the required details are entered (RON-399).
+class _SetupProgress extends StatelessWidget {
+  const _SetupProgress({required this.done, required this.total});
+
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: AppSurfaces.cardFill(theme.colorScheme),
+      shape: AppSurfaces.cardShape(theme.colorScheme),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Company details',
+                style: AppTypography.sectionTitle(theme).copyWith(fontSize: 17),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s4),
+            Text(
+              'These details are printed on your invoices, as the BIR '
+              'requires.',
+              style: AppTypography.helper(theme),
+            ),
+            const SizedBox(height: AppSpacing.s16),
+            Semantics(
+              container: true,
+              label: 'Required fields, $done of $total entered',
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FactRow('Required fields', '$done / $total', strong: true),
+                  const SizedBox(height: AppSpacing.s8),
+                  LinearProgressIndicator(
+                    value: total == 0 ? 0 : done / total,
+                    minHeight: AppSpacing.s8,
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

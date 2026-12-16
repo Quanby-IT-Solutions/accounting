@@ -71,7 +71,10 @@ List<String> incompleteDraftFields(Map json) {
   final fields = <String>[];
   if (_blank(json['companyId'])) fields.add('Seller');
   if (json['branchId'] == null) fields.add('Issuing branch');
-  if (json['customerId'] == null) fields.add('Customer');
+  // RON-405: only a charge sale needs a customer.
+  if (json['customerId'] == null && json['salesType'] != 'cash') {
+    fields.add('Customer');
+  }
   if (!_isInvoiceDate(json['transactionDate'])) fields.add('Invoice date');
   final raw = json['lineItems'];
   final lines = [

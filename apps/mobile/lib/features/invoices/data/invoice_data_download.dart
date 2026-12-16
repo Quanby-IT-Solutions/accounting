@@ -18,14 +18,6 @@ enum DataDownloadKind {
     post: false,
   ),
 
-  /// The invoice's sales data as JSON (`GET /invoice-json/{id}/sales-data`).
-  salesData(
-    label: 'Download sales data (JSON)',
-    busyLabel: 'Preparing sales data…',
-    prefix: 'sales-data',
-    post: false,
-  ),
-
   /// The invoice's audit history as JSON (`POST /invoice-audit/{id}`): a
   /// read, sent without an `Idempotency-Key` and never resent.
   auditHistory(
@@ -63,7 +55,6 @@ enum DataDownloadKind {
   /// The endpoint for record [id].
   String url(int id) => switch (this) {
     invoiceJson => ApiConstants.invoiceJson(id),
-    salesData => '${ApiConstants.invoiceJson(id)}/sales-data',
     auditHistory => ApiConstants.invoiceAudit(id),
     creditMemoJson => '${ApiConstants.invoiceCredits}/$id/json',
   };

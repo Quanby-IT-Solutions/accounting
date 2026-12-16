@@ -12,39 +12,37 @@ import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
-/// INV-6: Create & Post, its outcomes, and the posted invoice.
+/// RON-419: Save as Draft, its outcomes, and the saved or posted invoice.
+/// A new invoice is saved without a number; posting it gives it one.
 
-const createAndPostLabel = 'Create & Post';
-const postingLabel = 'Posting\u2026';
-const postNotGrantedReason =
-    'Your account can\u2019t post invoices in this workspace.';
-const postNeedsPreviewText =
-    'Create & Post is available once the server preview is ready.';
+const saveAsDraftLabel = 'Save as Draft';
+const savingLabel = 'Saving\u2026';
+const saveNeedsPreviewText =
+    'Save as Draft is available once the server has worked out the totals.';
 const createRefusedText =
-    'The server did not post this invoice. Nothing was saved. Check the '
-    'reasons below.';
+    'The server did not save this invoice. Check the reasons below.';
 const createDeniedText =
-    'The server refused this invoice: your account can\u2019t post invoices '
+    'The server refused this invoice: your account can\u2019t create invoices '
     'here. Nothing was saved.';
 const outcomeUnknownTitle = 'Outcome unknown';
 const outcomeUnknownText =
-    'The answer was lost, so this invoice may or may not have been posted. '
+    'The answer was lost, so this draft may or may not have been saved. '
     'Your entries are kept. Check the invoice register before trying again; '
-    'Try again sends the same request, which the server posts only once.';
+    'Try again sends the same request, which the server saves only once.';
 const tryAgainLabel = 'Try again';
 
 /// Which part of a submit section to build: everything, the actions pinned
 /// in the screen's footer, or what stays in the scrolling form.
 enum SubmitPart { all, footer, body }
 
-/// The editor's last section: the Create & Post button and what happened.
+/// The form's last section: the Save as Draft button and what happened.
 /// UIUX-P5: in the footer the server's amount due sits at the left of the
 /// 56 dp button; the reason it is off stays under it, in words.
 class InvoiceSubmitSection extends StatelessWidget {
   const InvoiceSubmitSection({
     super.key,
     required this.controller,
-    required this.canPost,
+    this.onCancel,
     this.onOpenRegister,
     this.part = SubmitPart.all,
     this.amountDue,
@@ -53,8 +51,8 @@ class InvoiceSubmitSection extends StatelessWidget {
   final SubmitPart part;
   final InvoiceDraftController controller;
 
-  /// Whether the account holds `invoice.post.write`.
-  final bool canPost;
+  /// Leaves the form, asking first while it has entries.
+  final VoidCallback? onCancel;
   final VoidCallback? onOpenRegister;
 
   /// The server's current amount due, shown beside the button; `null`
@@ -65,7 +63,7 @@ class InvoiceSubmitSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final phase = controller.submitPhase;
     final sending = phase == SubmitPhase.sending;
-    final enabled = canPost && controller.canCreateAndPost;
+    final enabled = controller.canCreateAndPost;
     final actions = part != SubmitPart.body;
     final messages = part != SubmitPart.footer;
     // Nothing to say: no empty live region (it breaks the semantics pass
@@ -81,7 +79,7 @@ class InvoiceSubmitSection extends StatelessWidget {
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, AppSizes.control),
       ),
-      key: const ValueKey('invoice-create-post'),
+      key: const ValueKey('invoice-save-as-draft'),
       onPressed: enabled ? controller.createAndPost : null,
       child: sending
           ? const Row(
@@ -92,10 +90,10 @@ class InvoiceSubmitSection extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 SizedBox(width: 8),
-                Text(postingLabel),
+                Text(savingLabel),
               ],
             )
-          : const Text(createAndPostLabel),
+          : const Text(saveAsDraftLabel),
     );
     return Semantics(
       container: true,
@@ -113,12 +111,22 @@ class InvoiceSubmitSection extends StatelessWidget {
             due == null
                 ? button
                 : TotalBesideAction(amount: due, action: button),
-          if (actions && !canPost)
-            _FooterReason(postNotGrantedReason)
-          else if (actions &&
+          if (actions &&
               phase == SubmitPhase.editing &&
               !controller.canCreateAndPost)
-            _FooterReason(controller.groupSaveBlock ?? postNeedsPreviewText),
+            _FooterReason(controller.saveBlock ?? saveNeedsPreviewText),
+          if (actions && phase != SubmitPhase.unknown)
+            if (onCancel case final cancel?)
+              HiddenWithKeyboard(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s4),
+                  child: TextButton(
+                    key: const ValueKey('invoice-cancel'),
+                    onPressed: sending ? null : cancel,
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ),
           if (messages && phase == SubmitPhase.refused)
             EditorCallout(
               children: [
@@ -192,7 +200,7 @@ class TotalBesideAction extends StatelessWidget {
   );
 }
 
-/// Why Create & Post is off; put away while the keyboard is up (UX-001).
+/// Why Save as Draft is off; put away while the keyboard is up (UX-001).
 class _FooterReason extends StatelessWidget {
   const _FooterReason(this.text);
 
@@ -283,7 +291,70 @@ class OutcomeUnknownCard extends StatelessWidget {
   }
 }
 
-/// The success screen after Create & Post (UIUX-P5: a result, centred):
+/// RON-419: after Save as Draft: the saved draft, which has no number yet.
+class InvoiceSavedDraftView extends StatelessWidget {
+  const InvoiceSavedDraftView({
+    super.key,
+    required this.id,
+    required this.onOpen,
+    required this.onNew,
+  });
+
+  final int id;
+  final VoidCallback onOpen;
+  final VoidCallback onNew;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ActionFooterLayout(
+      actions: [
+        FilledButton(
+          style: primaryActionStyle,
+          onPressed: onOpen,
+          child: const Text('Open draft'),
+        ),
+        const SizedBox(height: AppSpacing.s8),
+        OutlinedButton(onPressed: onNew, child: const Text('New invoice')),
+      ],
+      builder: (context, inline) => ListView(
+        key: const ValueKey('invoice-saved-draft'),
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 24, 16, 32),
+        ),
+        children: [
+          const Center(child: AppAvatar(icon: Icons.check, size: 56)),
+          const SizedBox(height: AppSpacing.s12),
+          Semantics(
+            header: true,
+            liveRegion: true,
+            child: Text(
+              'Saved as draft $id',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            savedDraftHelpText,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          ...inline,
+        ],
+      ),
+    );
+  }
+}
+
+const savedDraftHelpText =
+    'It has no invoice number yet. The next invoice number is given when you '
+    'post it.';
+
+/// The success screen after Save & Post (UIUX-P5: a result, centred):
 /// the server's official number, the total it posted, then the facts, with
 /// the way to the invoice (INV-2) pinned at the bottom.
 class InvoicePostedView extends StatelessWidget {
