@@ -23,6 +23,7 @@ import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/features/search/presentation/global_search_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/branch_request_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
@@ -47,6 +48,7 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
 import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
+import 'package:mobile/features/admin/presentation/branch_review_screens.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
 import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
 import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
@@ -712,6 +714,19 @@ GoRouter appRouter(Ref ref) {
                                 : null,
                           ),
                         ),
+                      // The branch request form (RON-366), with the web's
+                      // `id` and `branch`.
+                      if (destination.path == '/more/branch-numbering')
+                        GoRoute(
+                          path: 'request',
+                          builder: (context, state) => BranchRequestScreen(
+                            key: ValueKey(state.uri.query),
+                            requestId: state.uri.queryParameters['id'],
+                            branchId: int.tryParse(
+                              state.uri.queryParameters['branch'] ?? '',
+                            ),
+                          ),
+                        ),
                       // A client's staff access (RON-320).
                       if (destination.path == clientWorkspacesPath)
                         GoRoute(
@@ -949,6 +964,40 @@ List<RouteBase> onboardingReviewRoutes(
   String basePath, {
   Widget Function(String title, Widget body)? wrap,
 }) => [
+  // RON-367: the branch requests, before `:applicant` takes the segment.
+  GoRoute(
+    path: 'branches',
+    builder: (context, state) {
+      final screen = BranchReviewScreen(basePath: basePath);
+      return wrap?.call('Branch requests', screen) ?? screen;
+    },
+    routes: [
+      GoRoute(
+        path: ':request',
+        builder: (context, state) {
+          final id = state.pathParameters['request']!;
+          final screen = BranchRequestReviewScreen(
+            key: ValueKey(id),
+            requestId: id,
+            basePath: basePath,
+          );
+          return wrap?.call('Branch request', screen) ?? screen;
+        },
+        routes: [
+          GoRoute(
+            path: 'documents/:document',
+            builder: (context, state) {
+              final screen = BranchReviewDocumentScreen(
+                requestId: state.pathParameters['request']!,
+                documentId: state.pathParameters['document']!,
+              );
+              return wrap?.call('Branch document', screen) ?? screen;
+            },
+          ),
+        ],
+      ),
+    ],
+  ),
   GoRoute(
     path: ':applicant',
     builder: (context, state) {

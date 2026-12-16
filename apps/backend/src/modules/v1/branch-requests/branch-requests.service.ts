@@ -40,6 +40,7 @@ import { detectUploadType, validateUpload } from "../../upload/upload-policy"
 import { EmailService } from "../users/email.service"
 import { emailLinkUrl } from "../users/email/link-url"
 import { buildBranchRequestEmailTemplate } from "../users/email/templates/branch-request-email.template"
+import { branchCodeTaken, branchFieldRefusal } from "./branch-request-refusal"
 
 const snapshot = BranchRequestSchema.pick({ details: true, documents: true })
 const storedRequest = BranchRequestSchema.omit({
@@ -230,12 +231,12 @@ export class BranchRequestsService {
 					AND (series_code = ${code} OR code = ${fiveDigitBranchCode(code)}) LIMIT 1
 			`)
 		)
-		if (taken) throw new ConflictException("That branch code is already used in this company.")
+		if (taken) throw branchCodeTaken("That branch code is already used in this company.")
 		await this.assertNoOpenRequest(
 			db,
 			companyId,
 			sql`${payloadText("type")} = 'new' AND ${gamPageCollections.payload}->'details'->>'code' = ${code}`,
-			"A request for that branch code is already open.",
+			branchCodeTaken("A request for that branch code is already open."),
 			exceptId
 		)
 	}
@@ -244,7 +245,7 @@ export class BranchRequestsService {
 		db: Query,
 		companyId: string,
 		where: SQL,
-		message: string,
+		refusal: ConflictException,
 		exceptId?: string
 	) {
 		const [open] = await db
@@ -260,7 +261,7 @@ export class BranchRequestsService {
 				)
 			)
 			.limit(1)
-		if (open) throw new ConflictException(message)
+		if (open) throw refusal
 	}
 
 	/** Sends a new request, or the corrected one, with its documents in one step. */
@@ -320,7 +321,9 @@ export class BranchRequestsService {
 					this.assertResendable(row, companyId, input.version)
 					const { payload } = row
 					if (payload.type === "change" && payload.details.code !== input.details.code)
-						throw new BadRequestException("An approved branch keeps its branch code.")
+						throw new BadRequestException(
+							branchFieldRefusal("code", "An approved branch keeps its branch code.")
+						)
 					if (payload.type === "new")
 						await this.assertCodeFree(tx, companyId, input.details.code, id)
 					const documents = [...kept(payload.documents), ...added]
@@ -349,12 +352,14 @@ export class BranchRequestsService {
 					: undefined
 				if (current) {
 					if (current.code !== input.details.code)
-						throw new BadRequestException("An approved branch keeps its branch code.")
+						throw new BadRequestException(
+							branchFieldRefusal("code", "An approved branch keeps its branch code.")
+						)
 					await this.assertNoOpenRequest(
 						tx,
 						companyId,
 						sql`${payloadText("branchId")} = ${String(current.id)}`,
-						"A change request for this branch is already open."
+						new ConflictException("A change request for this branch is already open.")
 					)
 				} else await this.assertCodeFree(tx, companyId, input.details.code)
 				const [open] = await tx
@@ -420,7 +425,10 @@ export class BranchRequestsService {
 	private assertDocuments(documents: BranchDocument[]) {
 		if (BRANCH_REQUIRED_DOCUMENTS.some(kind => !documents.some(item => item.kind === kind)))
 			throw new BadRequestException(
-				"Upload the branch's BIR Certificate of Registration (BIR Form 2303)."
+				branchFieldRefusal(
+					"bir-registration",
+					"Upload the branch's BIR Certificate of Registration (BIR Form 2303)."
+				)
 			)
 	}
 

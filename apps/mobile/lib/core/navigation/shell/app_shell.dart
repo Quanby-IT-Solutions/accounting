@@ -582,6 +582,8 @@ bool hidesShellNav(String location) {
     ['credit-memos', 'invoices', _, 'refund'] ||
     ['more', 'offline-queue', 'new'] ||
     ['more', 'offline-queue', 'prepare'] ||
+    // RON-366: the branch request form.
+    ['more', 'branch-numbering', 'request'] ||
     ['more', _, 'record'] => true,
     _ => false,
   };
@@ -1151,6 +1153,12 @@ String? routeTitle(String location) {
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
     ['more', 'about'] => 'About this app',
     ['more', 'account', 'security'] => 'Security',
+    ['more', 'branch-numbering', 'request'] => 'Branch request', // RON-366
+    // RON-367: reviewing branch requests.
+    ['more', 'onboarding-applications', 'branches'] => 'Branch requests',
+    ['more', 'onboarding-applications', 'branches', _] => 'Branch request',
+    ['more', 'onboarding-applications', 'branches', _, 'documents', _] =>
+      'Branch document',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
     ['more', 'offline-queue', 'records'] => 'Saved records',

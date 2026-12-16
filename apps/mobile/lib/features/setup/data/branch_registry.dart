@@ -114,7 +114,17 @@ class BranchRegistry {
     required this.actorBranchId,
     required this.branches,
     required this.series,
+    this.approvalRequired = false,
+    this.changeRequests = const {},
   });
+
+  /// RON-366: a new branch, or a change to one outside the head office, is
+  /// sent as a branch request; the server refuses to save it directly.
+  final bool approvalRequired;
+
+  /// RON-366: the branches with an open change request, each with whether
+  /// corrections were asked for.
+  final Map<int, bool> changeRequests;
 
   /// Whether the database has the branch series columns.
   final bool ready;
@@ -247,7 +257,15 @@ BranchRegistry parseBranchRegistry(Object? directory, Object? series) {
     throw const MalformedBranchRegistry();
   }
   final head = _object(directory);
+  final requests = head['requests'];
   return BranchRegistry(
+    approvalRequired: head['approvalRequired'] == true,
+    changeRequests: {
+      if (requests is List)
+        for (final row in requests)
+          if (row is Map && row['type'] == 'change' && row['branchId'] is int)
+            row['branchId'] as int: row['status'] == 'changes_requested',
+    },
     ready: _required(head, 'ready'),
     canWrite: _required(head, 'canWrite'),
     actorBranchId: (head['actorBranchId'] as num?)?.toInt(),

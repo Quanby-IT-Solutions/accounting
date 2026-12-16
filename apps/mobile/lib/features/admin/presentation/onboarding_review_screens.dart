@@ -24,10 +24,17 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 const onboardingApplicationsPath = '/more/onboarding-applications';
 
 /// The web's rule: a dedicated reviewer, or `canReviewOnboarding`.
-class _ReviewerGate extends ConsumerWidget {
-  const _ReviewerGate({required this.builder});
+class ReviewerGate extends ConsumerWidget {
+  const ReviewerGate({
+    super.key,
+    required this.builder,
+    this.denied = const StateView(ViewState.denied),
+  });
 
   final WidgetBuilder builder;
+
+  /// What any other account sees.
+  final Widget denied;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
@@ -35,6 +42,7 @@ class _ReviewerGate extends ConsumerWidget {
       ? builder(context)
       : AdminGate(
           allowed: (facts) => facts.canReviewOnboarding,
+          denied: denied,
           builder: builder,
         );
 }
@@ -60,7 +68,7 @@ class OnboardingApplicationsScreen extends StatelessWidget {
   final bool signOut;
 
   @override
-  Widget build(BuildContext context) => _ReviewerGate(
+  Widget build(BuildContext context) => ReviewerGate(
     builder: (_) => _Queue(basePath: basePath, signOut: signOut),
   );
 }
@@ -99,15 +107,24 @@ class _QueueState extends ConsumerState<_Queue> {
             style: AppTypography.helper(theme),
           ),
           const SizedBox(height: AppSpacing.s12),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: AdminAction(
-              label: 'Refresh',
-              icon: Icons.refresh,
-              onPressed: queue.isLoading
-                  ? null
-                  : () => ref.invalidate(reviewQueueProvider(cursor)),
-            ),
+          Wrap(
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s8,
+            children: [
+              AdminAction(
+                label: 'Refresh',
+                icon: Icons.refresh,
+                onPressed: queue.isLoading
+                    ? null
+                    : () => ref.invalidate(reviewQueueProvider(cursor)),
+              ),
+              // RON-367: the branch requests, for the same reviewers.
+              AdminAction(
+                label: 'Branch requests',
+                icon: Icons.storefront_outlined,
+                onPressed: () => context.go('${widget.basePath}/branches'),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.s12),
           ...queue.when(
@@ -233,7 +250,7 @@ class ApplicationReviewScreen extends StatelessWidget {
   final String basePath;
 
   @override
-  Widget build(BuildContext context) => _ReviewerGate(
+  Widget build(BuildContext context) => ReviewerGate(
     builder: (_) => _Review(userId: userId, basePath: basePath),
   );
 }
@@ -474,7 +491,7 @@ class ApplicantDocumentScreen extends StatelessWidget {
   final String documentId;
 
   @override
-  Widget build(BuildContext context) => _ReviewerGate(
+  Widget build(BuildContext context) => ReviewerGate(
     builder: (_) => _Document(userId: userId, documentId: documentId),
   );
 }
