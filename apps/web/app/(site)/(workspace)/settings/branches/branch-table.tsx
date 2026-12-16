@@ -45,19 +45,18 @@ function requestStatus(request: BranchRequestRow) {
 }
 
 function requestActions(request: BranchRequestRow) {
+	const returned = request.status === "changes_requested"
 	return (
 		<>
-			{request.status === "changes_requested" ? (
-				<LinkButton
-					href={`/settings/branches/request?id=${request.id}`}
-					variant="ghost"
-					size="sm"
-					aria-label={`Correct the request for ${request.details.name}`}
-				>
-					<HugeiconsIcon icon={Edit02Icon} aria-hidden="true" />
-					Correct and send again
-				</LinkButton>
-			) : null}
+			<LinkButton
+				href={`/settings/branches/request?id=${request.id}`}
+				variant="ghost"
+				size="sm"
+				aria-label={`${returned ? "Correct" : "Edit"} the request for ${request.details.name}`}
+			>
+				<HugeiconsIcon icon={Edit02Icon} aria-hidden="true" />
+				{returned ? "Correct and send again" : "Edit request"}
+			</LinkButton>
 			<LinkButton
 				// The layout asks for confirmation.
 				href={`/settings/branches?cancel=${request.id}`}

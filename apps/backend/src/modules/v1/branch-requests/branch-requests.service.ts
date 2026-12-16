@@ -264,7 +264,7 @@ export class BranchRequestsService {
 		if (open) throw refusal
 	}
 
-	/** Sends a new request, or the corrected one, with its documents in one step. */
+	/** Sends a new request, or an edited or corrected one, with its documents in one step. */
 	async submit(actorId: string, input: BranchRequestInput, files: BranchRequestFiles) {
 		const { companyId } = await this.requireRequester(actorId, true)
 		if (!(await schemaCapability(this.db)).branchSeries)
@@ -332,19 +332,30 @@ export class BranchRequestsService {
 						document => !documents.some(current => current.id === document.id)
 					)
 					const after = { details: input.details, documents }
+					// An edit before the review keeps its place in the queue, and adds to
+					// what the reviewer is told changed since their last corrections.
+					const corrected = payload.status === "changes_requested"
+					const changed = changedItems(payload.beforeCorrections ?? payload, after)
 					const request = await this.commit(
 						tx,
 						row,
 						{
 							...after,
 							status: "submitted",
-							submittedAt,
-							updated: changedItems(payload.beforeCorrections ?? payload, after),
+							submittedAt: corrected ? submittedAt : payload.submittedAt,
+							updated: corrected
+								? changed
+								: payload.updated && [...new Set([...payload.updated, ...changed])],
 							beforeCorrections: undefined,
 						},
 						actorId
 					)
-					await this.audit(tx, request, actorId, "Sent a corrected branch request")
+					await this.audit(
+						tx,
+						request,
+						actorId,
+						corrected ? "Sent a corrected branch request" : "Edited a branch request"
+					)
 					return request
 				}
 				const current = input.branchId
@@ -418,7 +429,11 @@ export class BranchRequestsService {
 	private assertResendable(row: RequestRow, companyId: string, version: number | undefined) {
 		if (row.payload.companyId !== companyId)
 			throw new NotFoundException("Branch request not found.")
-		if (row.payload.version !== version || row.payload.status !== "changes_requested")
+		// The version also stops a reviewer from approving what they have not seen.
+		if (
+			row.payload.version !== version ||
+			!["submitted", "changes_requested"].includes(row.payload.status)
+		)
 			throw new ConflictException("This request changed. Refresh before sending it again.")
 	}
 

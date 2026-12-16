@@ -216,6 +216,57 @@ describe("Branch requests (e2e)", () => {
 		expect((await send(client, { details }, ["bir-registration"])).status).toBe(201)
 	})
 
+	it("lets the administrator edit a request that waits for review", async () => {
+		const details = { ...DETAILS, code: "090", tinBranchSuffix: "00090" }
+		const sent = await send(client, { details }, ["bir-registration"])
+		const { id, submittedAt } = sent.json
+		const edit = (version: number, changes = {}, session = client) =>
+			send(session, {
+				id,
+				version,
+				details: { ...details, name: "Edited Branch", ...changes },
+				keep: ["bir-registration"],
+			})
+		expect((await edit(0, {}, staff)).status).toBe(403)
+		expect((await edit(0, {}, otherClient)).status).toBe(404)
+		// 089 is another open request.
+		expect((await edit(0, { code: "089" })).status).toBe(409)
+
+		const edited = await edit(0)
+		expect(edited.status).toBe(201)
+		expect(edited.json).toMatchObject({
+			id,
+			status: "submitted",
+			version: 1,
+			submittedAt,
+			details: { name: "Edited Branch" },
+			documents: sent.json.documents,
+		})
+		expect(edited.json).not.toHaveProperty("updated")
+		expect((await edit(0)).status).toBe(409)
+
+		// The reviewer cannot decide on the version they saw before the edit.
+		const decision = `/onboarding/branch-requests/${id}/decision`
+		const decide = (version: number, body: object) =>
+			reviewer.call("POST", decision, { version, ...body })
+		expect((await decide(0, { decision: "approve" })).status).toBe(409)
+		expect((await decide(1, { decision: "request_changes", note: "Fix the address" })).status).toBe(
+			200
+		)
+		const address = "3 Osmena Boulevard, Cebu City"
+		expect((await edit(2, { address })).json.updated).toEqual(["address"])
+		// Still lists what answered the corrections after another edit.
+		expect((await edit(3, { address, rdo: "RDO 082" })).json.updated).toEqual(["address", "rdo"])
+		expect((await decide(4, { decision: "approve" })).status).toBe(200)
+		expect(await branch("090")).toMatchObject({ name: "Edited Branch", address })
+		expect((await edit(5)).status).toBe(409)
+		const audits = await db.query(
+			"SELECT activity FROM audit_logs WHERE module = 'branch-requests-v1' AND entity_id = $1 AND activity LIKE 'Edited%'",
+			[id]
+		)
+		expect(audits.rows).toHaveLength(2)
+	})
+
 	it("still saves the head office directly", async () => {
 		const directory = await client.call("GET", "/einvoice/branches")
 		const head = directory.json.branches.find((item: any) => item.isHeadOffice)
