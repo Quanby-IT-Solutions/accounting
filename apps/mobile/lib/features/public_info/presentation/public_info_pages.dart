@@ -375,6 +375,8 @@ class PublicInfoLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
+      // As wide as its words when it shares a line with other links.
+      widthFactor: 1,
       child: TextButton.icon(
         style: TextButton.styleFrom(
           foregroundColor: theme.colorScheme.onSurfaceVariant,

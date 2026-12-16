@@ -143,17 +143,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             children: [
               // BRAND-1: the logo is the heading. Its own clear space keeps the
               // subtitle and any error away from it.
-              // UIUX-P5: logo, then one greeting, from the left (Wise, Revolut).
-              const Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: BrandLogo(header: true),
-              ),
-              const SizedBox(height: AppSpacing.s32),
-              const AuthHeading(
-                'Welcome back',
-                subtitle: 'Sign in with your accounting account',
-              ),
-              const SizedBox(height: AppSpacing.s32),
+              // RON-375 (mockup 01): the logo is centred over one card that
+              // holds the greeting, the fields and both ways to sign in.
+              const Center(child: BrandLogo(header: true)),
+              const SizedBox(height: AppSpacing.s24),
               if (_justRegistered) ...[
                 // A calm notice: an icon and words on a neutral wash.
                 Semantics(
@@ -191,7 +184,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ],
               const AccountDeletionNotice(),
               AuthCard(
+                framed: true,
                 children: [
+                  const AuthHeading(
+                    'Welcome back',
+                    subtitle: 'Sign in with your accounting account',
+                  ),
+                  const SizedBox(height: AppSpacing.s24),
                   AppTextField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
@@ -255,52 +254,53 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: const Text('Forgot password?'),
                     ),
                   ),
-                  // The one setting of the form, as a row in a hairline card.
-                  Material(
-                    color: AppSurfaces.cardFill(theme.colorScheme),
-                    shape: AppSurfaces.cardShape(theme.colorScheme),
-                    clipBehavior: Clip.antiAlias,
-                    child: SwitchListTile.adaptive(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.s16,
-                        vertical: AppSpacing.s4,
-                      ),
-                      title: Text(
-                        'Keep me signed in',
-                        style: AppTypography.rowTitle(theme),
-                      ),
-                      subtitle: Text(
-                        'Turn off on a shared phone: you are signed out when '
-                        'the app closes.',
-                        style: AppTypography.helper(theme),
-                      ),
-                      value: _rememberMe,
-                      onChanged: isLoading
-                          ? null
-                          : (value) => setState(() => _rememberMe = value),
+                  // One node for a screen reader: the switch and what it does.
+                  MergeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(
+                            'Keep me signed in',
+                            style: AppTypography.rowTitle(theme),
+                          ),
+                          value: _rememberMe,
+                          onChanged: isLoading
+                              ? null
+                              : (value) => setState(() => _rememberMe = value),
+                        ),
+                        Text(
+                          'Turn off on a shared phone. You’ll be signed out '
+                          'when the app closes.',
+                          style: AppTypography.helper(theme),
+                        ),
+                      ],
                     ),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: AppSpacing.s16),
                     AuthError(error),
                   ],
+                  const SizedBox(height: AppSpacing.s24),
+                  AppButton(
+                    onPressed: isLoading ? null : _handleSignIn,
+                    isLoading: isLoading && !_googleBusy,
+                    child: const Text('Sign in'),
+                  ),
+                  if (googleAvailable) ...[
+                    const SizedBox(height: AppSpacing.s16),
+                    const OrDivider(),
+                    const SizedBox(height: AppSpacing.s16),
+                    GoogleSignInButton(
+                      onPressed: isLoading ? null : _handleGoogleSignIn,
+                      isLoading: _googleBusy,
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: AppSpacing.s24),
-              AppButton(
-                onPressed: isLoading ? null : _handleSignIn,
-                isLoading: isLoading && !_googleBusy,
-                child: const Text('Sign in'),
-              ),
-              if (googleAvailable) ...[
-                const SizedBox(height: AppSpacing.s16),
-                const OrDivider(),
-                const SizedBox(height: AppSpacing.s16),
-                GoogleSignInButton(
-                  onPressed: isLoading ? null : _handleGoogleSignIn,
-                  isLoading: _googleBusy,
-                ),
-              ],
               const SizedBox(height: AppSpacing.s16),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -321,10 +321,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ],
               ),
-              // PUB-1, PUB-2: the web's public pages and Ask Assistant.
-              const PublicInfoLink(),
-              // STR-3: the privacy policy, reachable before signing in.
-              const Center(child: LegalLink(LegalPage.privacyPolicy)),
+              // One quiet line of links, wrapping at large text.
+              const Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+                  PublicInfoLink(),
+                  // STR-3: the privacy policy, reachable before signing in.
+                  LegalLink(LegalPage.privacyPolicy),
+                ],
+              ),
               // REL-7: the installed build, for a support call before sign-in.
               if (installed != null)
                 Padding(
@@ -345,5 +352,3 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 }
-
-/// "or" between the password sign-in and Google (ACC-8).

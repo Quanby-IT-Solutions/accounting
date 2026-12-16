@@ -42,6 +42,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.refreshing,
     this.toolbarHeight = kToolbarHeight,
   }) : leading = null,
+       leadingWidth = null,
        actions = const [],
        implyLeading = false,
        isSub = false;
@@ -52,6 +53,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.leading,
+    this.leadingWidth,
     this.actions = const [],
     this.implyLeading = true,
   }) : tabRoot = false,
@@ -61,6 +63,9 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
        isSub = true;
 
   final Widget? leading;
+
+  /// For a [leading] wider than an icon (a logo).
+  final double? leadingWidth;
   final List<Widget> actions;
   final bool implyLeading;
 
@@ -103,6 +108,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
               onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
             )
           : leading,
+      leadingWidth: leadingWidth,
       title: tabRoot ? const WorkspacePill() : _BarTitle(title),
       // Online or offline, then light or dark.
       actions: tabRoot

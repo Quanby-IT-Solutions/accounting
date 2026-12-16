@@ -198,6 +198,12 @@ and "Layout, status and motion" differ, this one wins.
   `AuthHeading` (30, Parkinsans Bold) with one sentence under it. Group
   labels are sentence case, 14 / 600, muted (`AppGroupLabel`); upper-case
   kickers are gone.
+- **Sign-in and workspace** (RON-375, mockups 01 and 02): the sign-in
+  heading, fields and both ways to sign in share one hairline card
+  (`AuthCard(framed: true)`) under the centred logo. The workspace steps
+  open on `StepProgressBar`; the firm stands apart from its client
+  companies. A row opens its company; "Continue with" opens the one the
+  session is already in.
 - **Record screens:** `SummaryHeader` (status, the figure, a caption, a
   progress line when part is settled), then round quick actions
   (`QuickActionRow`), then facts, lines and documents as hairline groups.
@@ -293,8 +299,9 @@ name in a typeface as a logo.
   inside the form card, below the subtitle.
 - **Screen readers:** one node, "invoices.ph". Pass `header: true` where
   the logo is the screen's title.
-- **Used on:** the sign-in screen (horizontal, as the heading) and the
-  startup screen (icon).
+- **Used on:** the sign-in screen (horizontal, as the heading), the
+  startup screen, and the bar of the workspace steps (horizontal at its
+  smallest, 120 px; left out above 150 % text).
 
 ## Launcher and launch screen
 

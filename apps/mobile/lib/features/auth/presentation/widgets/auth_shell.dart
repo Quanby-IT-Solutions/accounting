@@ -93,18 +93,33 @@ class AuthHeading extends StatelessWidget {
 }
 
 /// The fields of a signed-out form, straight on the page (UIUX-P5): no
-/// slab behind them.
+/// slab behind them. [framed] puts them, with the heading and the actions,
+/// in one hairline card (RON-375, mockup 01).
 class AuthCard extends StatelessWidget {
-  const AuthCard({super.key, required this.children});
+  const AuthCard({super.key, required this.children, this.framed = false});
 
   final List<Widget> children;
+  final bool framed;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: children,
-  );
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+    if (!framed) return column;
+    final colors = Theme.of(context).colorScheme;
+    // Material, not a plain box: the switch inside paints its ink on it.
+    return Material(
+      color: AppSurfaces.cardFill(colors),
+      shape: AppSurfaces.cardShape(colors),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: column,
+      ),
+    );
+  }
 }
 
 /// A form error, announced when it appears. The words come from the caller.
@@ -154,11 +169,13 @@ final authLinkStyle = TextButton.styleFrom(minimumSize: const Size(48, 48));
 /// quiet text actions. The screen's name is its [AuthHeading], not the bar.
 PreferredSizeWidget authBar({
   Widget? leading,
+  double? leadingWidth,
   List<Widget> actions = const [],
   bool implyLeading = true,
 }) => AppCompactHeader.sub(
   title: '',
   leading: leading,
+  leadingWidth: leadingWidth,
   actions: actions,
   implyLeading: implyLeading,
 );
