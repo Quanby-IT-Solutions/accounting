@@ -31,7 +31,10 @@ import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/worksp
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
-import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
+import {
+	createPostedAdjustmentDocument,
+	readOriginalInvoiceIdentity,
+} from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 import {
 	returnBookTaxTreatment,
 	returnJournalClass,
@@ -77,6 +80,10 @@ const REJECTED_PREFIX = "[REJECTED]"
 function toNumber(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
 	return Number.isFinite(parsed) ? parsed : 0
+}
+
+function textOrNull(value: unknown) {
+	return typeof value === "string" && value.trim() ? value.trim() : null
 }
 
 function toMoney(value: string | number | null | undefined) {
@@ -178,6 +185,85 @@ export class SalesReturnsService {
 
 	async request(input: SalesReturnRequestInput, actorId: string): Promise<SalesReturnOutput> {
 		await this.requireWorkspace(actorId, true)
+		const mode = this.assertCreditRequest(input)
+		const id = await this.db.transaction(tx => this.requestWithin(tx, input, mode, actorId))
+		return this.get(id, actorId)
+	}
+
+	/**
+	 * Creates and posts a credit memo in one step, with no separate approval. Every
+	 * check, reservation, journal, document number and audit row of the request,
+	 * approval and posting still runs, in one transaction: a refused posting leaves
+	 * no memo and uses no number. The same request ID returns the same memo.
+	 */
+	async issue(input: SalesReturnRequestInput, actorId: string): Promise<SalesReturnOutput> {
+		await this.requireWorkspace(actorId, true)
+		const mode = this.assertCreditRequest(input)
+		const id = await this.db.transaction(async tx => {
+			const memoId = await this.requestWithin(tx, input, mode, actorId)
+			const workspace = await this.requireWorkspace(actorId, true, tx)
+			const memo = await this.getReturnRow(memoId, workspace, true)
+			if (memo.returnedAt.getTime() > 0) return memoId
+			if (isRejectedReason(memo.reason))
+				throw new BadRequestException(
+					"This credit memo was rejected. Start a new credit memo instead."
+				)
+			if (memo.originalJournalEntryId === null)
+				await this.approveWithin(tx, { id: memoId }, actorId, true)
+			await this.postWithin(tx, { id: memoId }, actorId)
+			return memoId
+		})
+		return this.get(id, actorId)
+	}
+
+	/**
+	 * What a credit memo for this invoice will print, before it exists: the issued
+	 * seller and buyer, the original reference, and what the balance is worked out
+	 * from. Read-only; posting reads the same facts again.
+	 */
+	async creditMemoSource(salesInvoiceId: number, actorId: string) {
+		const workspace = await this.requireWorkspace(actorId)
+		const invoice = await this.getInvoice(salesInvoiceId, workspace)
+		this.assertInvoiceCanBeReturned(invoice)
+		const [customer] = invoice.customerId
+			? await this.db
+					.select({ name: customers.name, tin: customers.tin, address: customers.address })
+					.from(customers)
+					.where(
+						and(eq(customers.id, invoice.customerId), eq(customers.companyId, workspace.companyId))
+					)
+					.limit(1)
+			: []
+		const identity = await readOriginalInvoiceIdentity(this.db, {
+			companyId: workspace.companyId,
+			branchId: invoice.branchId,
+			originalInvoice: invoice,
+			customer: customer ?? null,
+		})
+		const postedReturns = await this.getPostedReturnTotal(invoice.id, workspace)
+		const postedRefunds = await this.getStandaloneRefundTotal(invoice.id, workspace, true)
+		return {
+			salesInvoiceId: invoice.id,
+			originalDocumentNo: identity.documentNo,
+			transactionNo: invoice.transactionNo,
+			transactionDate: identity.transactionDate,
+			seller: {
+				registeredName: textOrNull(identity.seller?.registeredName),
+				tradeName: textOrNull(identity.seller?.tradeName),
+				tin: textOrNull(identity.seller?.tin),
+				address: textOrNull(identity.seller?.address),
+			},
+			customer: {
+				name: textOrNull(identity.customer.name),
+				tin: textOrNull(identity.customer.tin),
+				address: textOrNull(identity.customer.address),
+			},
+			netAfterCredits: toMoney(toNumber(invoice.netAmount) - postedReturns - postedRefunds),
+			amountPaid: toMoney(invoice.amountPaid),
+		}
+	}
+
+	private assertCreditRequest(input: SalesReturnRequestInput) {
 		if (!input.returnReason.trim()) throw new BadRequestException("Return reason is required.")
 		const memoKind = input.memoKind ?? "quantity_return"
 		const restock =
@@ -187,115 +273,121 @@ export class SalesReturnsService {
 			throw new BadRequestException("Return amount must be positive.")
 		if (input.outputVatAmount !== undefined && creditMoney(input.outputVatAmount) < 0n)
 			throw new BadRequestException("Credit VAT cannot be negative.")
-		const id = await this.db.transaction(async tx => {
-			const workspace = await this.requireWorkspace(actorId, true, tx)
-			const invoice = await this.getInvoice(input.salesInvoiceId, workspace, true)
-			const requestHash = input.requestId
-				? creditRequestHash({
-						protocol: "invoice-credit-request-v1",
-						companyId: workspace.companyId,
-						branchId: invoice.branchId,
-						actorId: workspace.actor.id,
-						payload: {
-							salesInvoiceId: input.salesInvoiceId,
-							salesInvoiceLineId: input.salesInvoiceLineId ?? null,
-							memoKind,
-							quantityReturned: toQuantity(input.quantityReturned),
-							returnAmount: toMoney(input.returnAmount),
-							outputVatAmount:
-								input.outputVatAmount === undefined ? null : toMoney(input.outputVatAmount),
-							restock,
-							itemCondition: input.itemCondition,
-							returnReason: input.returnReason.trim(),
-							linkedRefundId: input.linkedRefundId ?? null,
-							creditMemoRef: input.creditMemoRef?.trim() || null,
-							notes: input.notes?.trim() || null,
-						},
-					})
-				: null
-			if (input.requestId) {
-				const matching = (await this.getInvoiceReturns(invoice.id, workspace)).filter(
-					row => creditMetadata(row.notes).requestId === input.requestId
-				)
-				if (matching.length > 1)
-					throw new BadRequestException(
-						"This credit request ID needs review because multiple saved records match."
-					)
-				if (matching[0]) {
-					assertSameCreditRequest(creditMetadata(matching[0].notes).requestHash, requestHash!)
-					return matching[0].id
-				}
-			}
-			this.assertInvoiceCanBeReturned(invoice)
-			await this.validateInvoiceReferences(invoice, workspace)
-			const line = await this.resolveLine(invoice.id, workspace, input.salesInvoiceLineId)
-			if (input.linkedRefundId)
-				await this.prepareLinkedRefund(
-					input.linkedRefundId,
-					invoice.id,
-					input.returnAmount,
-					workspace
-				)
-			const allocation = await this.assertReturnAllocation(
-				invoice,
-				line,
-				input.quantityReturned,
-				input.returnAmount,
-				input.outputVatAmount,
-				workspace,
-				undefined,
-				input.linkedRefundId,
-				memoKind
-			)
-			const [created] = await tx
-				.insert(salesReturns)
-				.values({
-					salesInvoiceId: invoice.id,
-					salesInvoiceLineId: line.id,
-					returnNo: `RET-REQ-${randomUUID()}`,
-					reason: input.returnReason.trim(),
-					quantitySold: toQuantity(line.quantity),
-					quantityReturned: toQuantity(input.quantityReturned),
-					itemCondition: input.itemCondition,
-					restock,
-					returnAmount: allocation.amount,
-					outputVatAmount: allocation.outputVatAmount,
-					linkedRefundId: input.linkedRefundId ?? null,
-					creditMemoRef: input.creditMemoRef?.trim() || null,
-					notes: encodeCreditMetadata({
-						protocol: "invoice-credit-v1",
-						requestReason: input.returnReason.trim(),
-						memoKind,
-						requestId: input.requestId ?? null,
-						requestHash,
-						humanNotes: input.notes?.trim() || null,
-					}),
-					processedById: workspace.actor.id,
-					approvedById: null,
-					returnedAt: new Date(0),
-					createdAt: new Date(),
-				})
-				.returning()
-			if (!created) throw new BadRequestException("Failed to create sales return request.")
-			await tx
-				.update(salesReturns)
-				.set({ returnNo: returnNo(created.id) })
-				.where(and(eq(salesReturns.id, created.id), this.returnScope(workspace)))
-			await this.writeAudit(
-				{
-					companyId: invoice.companyId,
+		return { memoKind, restock }
+	}
+
+	private async requestWithin(
+		tx: any,
+		input: SalesReturnRequestInput,
+		{ memoKind, restock }: { memoKind: InvoiceMemoKind; restock: boolean },
+		actorId: string
+	): Promise<number> {
+		const workspace = await this.requireWorkspace(actorId, true, tx)
+		const invoice = await this.getInvoice(input.salesInvoiceId, workspace, true)
+		const requestHash = input.requestId
+			? creditRequestHash({
+					protocol: "invoice-credit-request-v1",
+					companyId: workspace.companyId,
 					branchId: invoice.branchId,
-					userId: workspace.actor.id,
-					action: "create",
-					entityId: String(created.id),
-					activity: `Requested sales return ${returnNo(created.id)} for ${invoiceDocumentNo(invoice)}`,
-					note: input.notes,
-				},
-				tx
+					actorId: workspace.actor.id,
+					payload: {
+						salesInvoiceId: input.salesInvoiceId,
+						salesInvoiceLineId: input.salesInvoiceLineId ?? null,
+						memoKind,
+						quantityReturned: toQuantity(input.quantityReturned),
+						returnAmount: toMoney(input.returnAmount),
+						outputVatAmount:
+							input.outputVatAmount === undefined ? null : toMoney(input.outputVatAmount),
+						restock,
+						itemCondition: input.itemCondition,
+						returnReason: input.returnReason.trim(),
+						linkedRefundId: input.linkedRefundId ?? null,
+						creditMemoRef: input.creditMemoRef?.trim() || null,
+						notes: input.notes?.trim() || null,
+					},
+				})
+			: null
+		if (input.requestId) {
+			const matching = (await this.getInvoiceReturns(invoice.id, workspace)).filter(
+				row => creditMetadata(row.notes).requestId === input.requestId
 			)
-			return created.id
-		})
-		return this.get(id, actorId)
+			if (matching.length > 1)
+				throw new BadRequestException(
+					"This credit request ID needs review because multiple saved records match."
+				)
+			if (matching[0]) {
+				assertSameCreditRequest(creditMetadata(matching[0].notes).requestHash, requestHash!)
+				return matching[0].id
+			}
+		}
+		this.assertInvoiceCanBeReturned(invoice)
+		await this.validateInvoiceReferences(invoice, workspace)
+		const line = await this.resolveLine(invoice.id, workspace, input.salesInvoiceLineId)
+		if (input.linkedRefundId)
+			await this.prepareLinkedRefund(
+				input.linkedRefundId,
+				invoice.id,
+				input.returnAmount,
+				workspace
+			)
+		const allocation = await this.assertReturnAllocation(
+			invoice,
+			line,
+			input.quantityReturned,
+			input.returnAmount,
+			input.outputVatAmount,
+			workspace,
+			undefined,
+			input.linkedRefundId,
+			memoKind
+		)
+		const [created] = await tx
+			.insert(salesReturns)
+			.values({
+				salesInvoiceId: invoice.id,
+				salesInvoiceLineId: line.id,
+				returnNo: `RET-REQ-${randomUUID()}`,
+				reason: input.returnReason.trim(),
+				quantitySold: toQuantity(line.quantity),
+				quantityReturned: toQuantity(input.quantityReturned),
+				itemCondition: input.itemCondition,
+				restock,
+				returnAmount: allocation.amount,
+				outputVatAmount: allocation.outputVatAmount,
+				linkedRefundId: input.linkedRefundId ?? null,
+				creditMemoRef: input.creditMemoRef?.trim() || null,
+				notes: encodeCreditMetadata({
+					protocol: "invoice-credit-v1",
+					requestReason: input.returnReason.trim(),
+					memoKind,
+					requestId: input.requestId ?? null,
+					requestHash,
+					humanNotes: input.notes?.trim() || null,
+				}),
+				processedById: workspace.actor.id,
+				approvedById: null,
+				returnedAt: new Date(0),
+				createdAt: new Date(),
+			})
+			.returning()
+		if (!created) throw new BadRequestException("Failed to create sales return request.")
+		await tx
+			.update(salesReturns)
+			.set({ returnNo: returnNo(created.id) })
+			.where(and(eq(salesReturns.id, created.id), this.returnScope(workspace)))
+		await this.writeAudit(
+			{
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				userId: workspace.actor.id,
+				action: "create",
+				entityId: String(created.id),
+				activity: `Requested sales return ${returnNo(created.id)} for ${invoiceDocumentNo(invoice)}`,
+				note: input.notes,
+			},
+			tx
+		)
+		return created.id
 	}
 
 	async update(input: SalesReturnUpdateInput, actorId: string): Promise<SalesReturnOutput> {
@@ -381,57 +473,66 @@ export class SalesReturnsService {
 
 	async approve(input: SalesReturnApproveInput, actorId: string): Promise<SalesReturnOutput> {
 		await this.requireWorkspace(actorId, true)
-		await this.db.transaction(async tx => {
-			const workspace = await this.requireWorkspace(actorId, true, tx)
-			let existing = await this.getReturnRow(input.id, workspace)
-			const invoice = await this.getInvoice(existing.salesInvoiceId, workspace, true)
-			existing = await this.getReturnRow(input.id, workspace, true)
-			if (existing.salesInvoiceId !== invoice.id)
-				throw new BadRequestException("The adjustment invoice changed. Reload before continuing.")
-			await this.validateInvoiceReferences(invoice, workspace)
-			await this.validateReturnReferences(existing, invoice, workspace)
-			if (existing.returnedAt.getTime() > 0)
-				throw new BadRequestException("Sales return is already posted.")
-			if (existing.originalJournalEntryId !== null)
-				throw new BadRequestException("Sales return is already approved.")
-			if (isRejectedReason(existing.reason))
-				throw new BadRequestException("Rejected sales return cannot be approved.")
-			if (!invoice.canonicalJournalEntryId)
-				throw new BadRequestException("The posted sales invoice has no canonical journal entry.")
-			if (existing.salesInvoiceLineId === null)
-				throw new BadRequestException("A returnable invoice line is required.")
-			await this.assertReturnAllocation(
-				invoice,
-				await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace),
-				existing.quantityReturned,
-				existing.returnAmount,
-				existing.outputVatAmount,
-				workspace,
-				existing.id,
-				existing.linkedRefundId,
-				creditMetadata(existing.notes).memoKind
-			)
-			await tx
-				.update(salesReturns)
-				.set({
-					approvedById: workspace.actor.id,
-					originalJournalEntryId: invoice.canonicalJournalEntryId,
-				})
-				.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
-			await this.writeAudit(
-				{
-					companyId: invoice.companyId,
-					branchId: invoice.branchId,
-					userId: workspace.actor.id,
-					action: "update",
-					entityId: String(input.id),
-					activity: `Approved sales return ${existing.returnNo}`,
-					note: input.notes,
-				},
-				tx
-			)
-		})
+		await this.db.transaction(tx => this.approveWithin(tx, input, actorId))
 		return this.get(input.id, actorId)
+	}
+
+	private async approveWithin(
+		tx: any,
+		input: SalesReturnApproveInput,
+		actorId: string,
+		direct = false
+	) {
+		const workspace = await this.requireWorkspace(actorId, true, tx)
+		let existing = await this.getReturnRow(input.id, workspace)
+		const invoice = await this.getInvoice(existing.salesInvoiceId, workspace, true)
+		existing = await this.getReturnRow(input.id, workspace, true)
+		if (existing.salesInvoiceId !== invoice.id)
+			throw new BadRequestException("The adjustment invoice changed. Reload before continuing.")
+		await this.validateInvoiceReferences(invoice, workspace)
+		await this.validateReturnReferences(existing, invoice, workspace)
+		if (existing.returnedAt.getTime() > 0)
+			throw new BadRequestException("Sales return is already posted.")
+		if (existing.originalJournalEntryId !== null)
+			throw new BadRequestException("Sales return is already approved.")
+		if (isRejectedReason(existing.reason))
+			throw new BadRequestException("Rejected sales return cannot be approved.")
+		if (!invoice.canonicalJournalEntryId)
+			throw new BadRequestException("The posted sales invoice has no canonical journal entry.")
+		if (existing.salesInvoiceLineId === null)
+			throw new BadRequestException("A returnable invoice line is required.")
+		await this.assertReturnAllocation(
+			invoice,
+			await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace),
+			existing.quantityReturned,
+			existing.returnAmount,
+			existing.outputVatAmount,
+			workspace,
+			existing.id,
+			existing.linkedRefundId,
+			creditMetadata(existing.notes).memoKind
+		)
+		await tx
+			.update(salesReturns)
+			.set({
+				approvedById: workspace.actor.id,
+				originalJournalEntryId: invoice.canonicalJournalEntryId,
+			})
+			.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
+		await this.writeAudit(
+			{
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				userId: workspace.actor.id,
+				action: "update",
+				entityId: String(input.id),
+				activity: direct
+					? `Created sales return ${existing.returnNo} for direct posting, with no separate approval`
+					: `Approved sales return ${existing.returnNo}`,
+				note: input.notes,
+			},
+			tx
+		)
 	}
 
 	async reject(input: SalesReturnRejectInput, actorId: string): Promise<SalesReturnOutput> {
@@ -483,145 +584,147 @@ export class SalesReturnsService {
 
 	async post(input: SalesReturnPostInput, actorId: string): Promise<SalesReturnOutput> {
 		await this.requireWorkspace(actorId, true)
-		await this.db.transaction(async tx => {
-			const workspace = await this.requireWorkspace(actorId, true, tx)
-			let existing = await this.getReturnRow(input.id, workspace)
-			const invoice = await this.getInvoice(existing.salesInvoiceId, workspace, true)
-			existing = await this.getReturnRow(input.id, workspace, true)
-			if (existing.salesInvoiceId !== invoice.id)
-				throw new BadRequestException("The adjustment invoice changed. Reload before continuing.")
-			await this.validateInvoiceReferences(invoice, workspace)
-			await this.validateReturnReferences(existing, invoice, workspace)
-			if (existing.returnedAt.getTime() > 0) return
-			if (existing.originalJournalEntryId === null)
-				throw new BadRequestException("Approval is required before posting a sales return.")
-			if (isRejectedReason(existing.reason))
-				throw new BadRequestException("Rejected sales returns cannot be posted.")
-			this.assertInvoiceCanBeReturned(invoice)
-			if (existing.salesInvoiceLineId === null)
-				throw new BadRequestException("A returnable invoice line is required.")
-			await this.assertReturnAllocation(
-				invoice,
-				await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace),
-				existing.quantityReturned,
-				existing.returnAmount,
-				existing.outputVatAmount,
-				workspace,
-				existing.id,
-				existing.linkedRefundId,
-				creditMetadata(existing.notes).memoKind
-			)
-			const returnedLine = await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace)
-			const taxSplit = taxSplitForReturnedLine({
-				taxType: returnedLine.taxType,
-				lineOutputVat: returnedLine.outputVatAmount,
-				returnAmount: existing.returnAmount,
-				outputVat: existing.outputVatAmount,
-			})
-			const { entryId, costAllocation } = await this.createReturnReversalEntry(
-				tx,
-				invoice,
-				existing,
-				workspace.actor.id,
-				returnedLine.taxType
-			)
-			await tx
-				.update(salesReturns)
-				.set({ reversalJournalEntryId: entryId, returnedAt: new Date() })
-				.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
-			const postedReturnTotal = await this.getPostedReturnTotal(invoice.id, workspace)
-			const standaloneRefundTotal = await this.getStandaloneRefundTotal(invoice.id, workspace, true)
-			const effectiveTotal = Math.max(
-				round2(toNumber(invoice.netAmount) - postedReturnTotal - standaloneRefundTotal),
-				0
-			)
-			const resultingBalance = Math.max(round2(effectiveTotal - toNumber(invoice.amountPaid)), 0)
-			const status =
-				resultingBalance <= 0.009
-					? toNumber(invoice.amountPaid) > 0.009
-						? "paid"
-						: "posted"
-					: toNumber(invoice.amountPaid) > 0.009
-						? "partially_paid"
-						: "posted"
-			await tx
-				.update(salesInvoices)
-				.set({ balanceDue: toMoney(resultingBalance), status, updatedAt: new Date() })
-				.where(and(eq(salesInvoices.id, invoice.id), this.invoiceScope(workspace)))
-			await createPostedAdjustmentDocument(tx, {
+		await this.db.transaction(tx => this.postWithin(tx, input, actorId))
+		return this.get(input.id, actorId)
+	}
+
+	private async postWithin(tx: any, input: SalesReturnPostInput, actorId: string) {
+		const workspace = await this.requireWorkspace(actorId, true, tx)
+		let existing = await this.getReturnRow(input.id, workspace)
+		const invoice = await this.getInvoice(existing.salesInvoiceId, workspace, true)
+		existing = await this.getReturnRow(input.id, workspace, true)
+		if (existing.salesInvoiceId !== invoice.id)
+			throw new BadRequestException("The adjustment invoice changed. Reload before continuing.")
+		await this.validateInvoiceReferences(invoice, workspace)
+		await this.validateReturnReferences(existing, invoice, workspace)
+		if (existing.returnedAt.getTime() > 0) return
+		if (existing.originalJournalEntryId === null)
+			throw new BadRequestException("Approval is required before posting a sales return.")
+		if (isRejectedReason(existing.reason))
+			throw new BadRequestException("Rejected sales returns cannot be posted.")
+		this.assertInvoiceCanBeReturned(invoice)
+		if (existing.salesInvoiceLineId === null)
+			throw new BadRequestException("A returnable invoice line is required.")
+		await this.assertReturnAllocation(
+			invoice,
+			await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace),
+			existing.quantityReturned,
+			existing.returnAmount,
+			existing.outputVatAmount,
+			workspace,
+			existing.id,
+			existing.linkedRefundId,
+			creditMetadata(existing.notes).memoKind
+		)
+		const returnedLine = await this.getLine(existing.salesInvoiceLineId, invoice.id, workspace)
+		const taxSplit = taxSplitForReturnedLine({
+			taxType: returnedLine.taxType,
+			lineOutputVat: returnedLine.outputVatAmount,
+			returnAmount: existing.returnAmount,
+			outputVat: existing.outputVatAmount,
+		})
+		const { entryId, costAllocation } = await this.createReturnReversalEntry(
+			tx,
+			invoice,
+			existing,
+			workspace.actor.id,
+			returnedLine.taxType
+		)
+		await tx
+			.update(salesReturns)
+			.set({ reversalJournalEntryId: entryId, returnedAt: new Date() })
+			.where(and(eq(salesReturns.id, input.id), this.returnScope(workspace)))
+		const postedReturnTotal = await this.getPostedReturnTotal(invoice.id, workspace)
+		const standaloneRefundTotal = await this.getStandaloneRefundTotal(invoice.id, workspace, true)
+		const effectiveTotal = Math.max(
+			round2(toNumber(invoice.netAmount) - postedReturnTotal - standaloneRefundTotal),
+			0
+		)
+		const resultingBalance = Math.max(round2(effectiveTotal - toNumber(invoice.amountPaid)), 0)
+		const status =
+			resultingBalance <= 0.009
+				? toNumber(invoice.amountPaid) > 0.009
+					? "paid"
+					: "posted"
+				: toNumber(invoice.amountPaid) > 0.009
+					? "partially_paid"
+					: "posted"
+		await tx
+			.update(salesInvoices)
+			.set({ balanceDue: toMoney(resultingBalance), status, updatedAt: new Date() })
+			.where(and(eq(salesInvoices.id, invoice.id), this.invoiceScope(workspace)))
+		await createPostedAdjustmentDocument(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			terminalId: invoice.terminalId,
+			sourceModule: "sales-returns",
+			sourceRecordId: existing.id,
+			documentType: "sales_return",
+			originalInvoice: invoice,
+			journalEntryId: entryId,
+			issuedById: workspace.actor.id,
+			reason: existing.reason,
+			adjustmentAmount: existing.returnAmount,
+			outputVatAmount: existing.outputVatAmount,
+			taxBreakdown: taxSplit,
+			creditedLines: [
+				{
+					lineNo: returnedLine.lineNo,
+					description: returnedLine.description,
+					unit: returnedLine.unit,
+					quantity: String(existing.quantityReturned),
+					unitPrice: String(returnedLine.unitPrice),
+					discountAmount: "0.00",
+					outputVatAmount: String(existing.outputVatAmount),
+					netAmount: String(existing.returnAmount),
+				},
+			],
+			resultingBalance: toMoney(resultingBalance),
+			approvedById: existing.approvedById,
+			quantityAdjusted: existing.quantityReturned,
+			creditMemoRef: existing.creditMemoRef,
+			memoKind: creditMetadata(existing.notes).memoKind,
+			costAllocation,
+			notes: creditMetadata(existing.notes).humanNotes ?? input.notes,
+		})
+		await this.documentArchive.captureInvoice(tx, invoice.id, "sales_return", workspace.actor.id)
+		await this.writeAudit(
+			{
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
 				terminalId: invoice.terminalId,
-				sourceModule: "sales-returns",
-				sourceRecordId: existing.id,
-				documentType: "sales_return",
-				originalInvoice: invoice,
-				journalEntryId: entryId,
-				issuedById: workspace.actor.id,
-				reason: existing.reason,
-				adjustmentAmount: existing.returnAmount,
-				outputVatAmount: existing.outputVatAmount,
-				taxBreakdown: taxSplit,
-				creditedLines: [
-					{
-						lineNo: returnedLine.lineNo,
-						description: returnedLine.description,
-						unit: returnedLine.unit,
-						quantity: String(existing.quantityReturned),
-						unitPrice: String(returnedLine.unitPrice),
-						discountAmount: "0.00",
-						outputVatAmount: String(existing.outputVatAmount),
-						netAmount: String(existing.returnAmount),
-					},
-				],
-				resultingBalance: toMoney(resultingBalance),
-				approvedById: existing.approvedById,
-				quantityAdjusted: existing.quantityReturned,
-				creditMemoRef: existing.creditMemoRef,
-				memoKind: creditMetadata(existing.notes).memoKind,
-				costAllocation,
-				notes: creditMetadata(existing.notes).humanNotes ?? input.notes,
-			})
-			await this.documentArchive.captureInvoice(tx, invoice.id, "sales_return", workspace.actor.id)
-			await this.writeAudit(
-				{
-					companyId: invoice.companyId,
-					branchId: invoice.branchId,
-					terminalId: invoice.terminalId,
-					userId: workspace.actor.id,
-					action: "return",
-					entityId: String(input.id),
-					activity: `Posted sales return ${existing.returnNo} for ${invoiceDocumentNo(invoice)}`,
-					note: input.notes,
-					reference: invoiceDocumentNo(invoice),
-				},
-				tx
-			)
-			if (existing.restock)
-				await this.writeAudit(
-					{
-						companyId: invoice.companyId,
-						branchId: invoice.branchId,
-						userId: workspace.actor.id,
-						action: "update",
-						entityId: String(input.id),
-						activity: `Restored inventory for ${existing.returnNo} (${toQuantity(existing.quantityReturned)} unit/s)`,
-					},
-					tx
-				)
+				userId: workspace.actor.id,
+				action: "return",
+				entityId: String(input.id),
+				activity: `Posted sales return ${existing.returnNo} for ${invoiceDocumentNo(invoice)}`,
+				note: input.notes,
+				reference: invoiceDocumentNo(invoice),
+			},
+			tx
+		)
+		if (existing.restock)
 			await this.writeAudit(
 				{
 					companyId: invoice.companyId,
 					branchId: invoice.branchId,
 					userId: workspace.actor.id,
-					action: "export",
+					action: "update",
 					entityId: String(input.id),
-					activity: `Included sales return ${existing.returnNo} in BIR/sales reports`,
+					activity: `Restored inventory for ${existing.returnNo} (${toQuantity(existing.quantityReturned)} unit/s)`,
 				},
 				tx
 			)
-		})
-		return this.get(input.id, actorId)
+		await this.writeAudit(
+			{
+				companyId: invoice.companyId,
+				branchId: invoice.branchId,
+				userId: workspace.actor.id,
+				action: "export",
+				entityId: String(input.id),
+				activity: `Included sales return ${existing.returnNo} in BIR/sales reports`,
+			},
+			tx
+		)
 	}
 
 	private async hydrate(

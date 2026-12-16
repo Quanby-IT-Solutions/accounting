@@ -36,6 +36,7 @@ import { InvoiceCreditsService } from "./invoice-credits.service"
 const creditAudit: PageDenialAudit = { module: "invoice-credits", entityName: "Credit memo" }
 const auditCreditRead = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+const auditCreditIssue = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
@@ -98,6 +99,24 @@ export class InvoiceCreditsController {
 			this.run(() =>
 				this.credits.request({ ...input, requestedById: session.user.id }, session.user.id)
 			)
+		)
+	}
+
+	@auditCreditIssue
+	@Implement(v1.invoiceCredits.issueCreditMemo)
+	async issueCreditMemo(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.issueCreditMemo).handler(async ({ input }) =>
+			this.run(() =>
+				this.credits.issue({ ...input, requestedById: session.user.id }, session.user.id)
+			)
+		)
+	}
+
+	@auditCreditRead
+	@Implement(v1.invoiceCredits.creditMemoSource)
+	async creditMemoSource(@Session() session: UserSession) {
+		return implement(v1.invoiceCredits.creditMemoSource).handler(async ({ input }) =>
+			this.run(() => this.credits.creditMemoSource(input.salesInvoiceId, session.user.id))
 		)
 	}
 

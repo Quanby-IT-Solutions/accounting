@@ -22,21 +22,10 @@ import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
 import type { SalesInvoice } from "../api/use-sales-invoice-official-receipt"
 
-type CreditRequest = V1Inputs["invoiceCredits"]["requestCreditMemo"]
 type RefundRequest = V1Inputs["invoiceCredits"]["requestRefund"]
 type CreditMemo = V1Outputs["invoiceCredits"]["listCreditMemos"][number]
 type Refund = V1Outputs["invoiceCredits"]["listRefunds"][number]
-type SubmittedIntent =
-	{ kind: "credit"; body: CreditRequest } | { kind: "refund"; body: RefundRequest }
-type CreditForm = {
-	kind: "quantity_return" | "price_reduction"
-	lineId: string
-	quantity: string
-	amount: string
-	reason: string
-	condition: CreditRequest["itemCondition"]
-	restock: boolean
-}
+type SubmittedIntent = { kind: "refund"; body: RefundRequest }
 type RefundForm = {
 	memoRef: string
 	amount: string
@@ -44,12 +33,14 @@ type RefundForm = {
 	method: RefundRequest["refundMethod"]
 }
 
-const money = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0)
-const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
-const currency = (value: unknown) =>
+export const money = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0)
+export const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+export const currency = (value: unknown) =>
 	new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(money(value))
-const selectClass = "border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+export const selectClass =
+	"border-input bg-background h-9 w-full rounded-md border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+export const uuidPattern =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export function isCreditEligibleInvoice(invoice: SalesInvoice & { pendingSync?: boolean }) {
 	return (
@@ -63,24 +54,13 @@ export function isCreditEligibleInvoice(invoice: SalesInvoice & { pendingSync?: 
 	)
 }
 
-function initialCredit(invoice: SalesInvoice): CreditForm {
-	return {
-		kind: "quantity_return",
-		lineId: String(invoice.lineItems[0]?.id ?? ""),
-		quantity: "1",
-		amount: "",
-		reason: "",
-		condition: "good",
-		restock: false,
-	}
-}
 const initialRefund = (): RefundForm => ({ memoRef: "", amount: "", reason: "", method: "cash" })
 
 function readIntent(key: string, invoiceId: number): SubmittedIntent | null {
 	try {
 		const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null") as SubmittedIntent | null
 		return saved &&
-			["credit", "refund"].includes(saved.kind) &&
+			saved.kind === "refund" &&
 			saved.body?.salesInvoiceId === invoiceId &&
 			uuidPattern.test(saved.body.requestId)
 			? saved
@@ -95,17 +75,18 @@ export function InvoiceCreditPanel({
 	userId,
 	online,
 	readOnly = false,
+	onNewCreditMemo,
 }: {
 	invoice: SalesInvoice
 	userId: string
 	online: boolean
 	readOnly?: boolean
+	/** Opens the credit memo window with this invoice selected. */
+	onNewCreditMemo?: () => void
 }) {
 	const queryClient = useQueryClient()
 	const storageKey = `qei.invoice-credit-intent.v1:${userId}:${invoice.companyId}:${invoice.id}`
-	const [creditOpen, setCreditOpen] = useState(false)
 	const [refundOpen, setRefundOpen] = useState(false)
-	const [creditForm, setCreditForm] = useState<CreditForm>(() => initialCredit(invoice))
 	const [refundForm, setRefundForm] = useState<RefundForm>(initialRefund)
 	const [intent, setIntent] = useState<SubmittedIntent | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -126,11 +107,6 @@ export function InvoiceCreditPanel({
 		enabled: eligible,
 		retry: false,
 		refetchOnWindowFocus: false,
-	})
-	const requestCredit = useMutation({
-		...orpc.invoiceCredits.requestCreditMemo.mutationOptions(),
-		retry: false,
-		networkMode: "always",
 	})
 	const requestRefund = useMutation({
 		...orpc.invoiceCredits.requestRefund.mutationOptions(),
@@ -172,70 +148,18 @@ export function InvoiceCreditPanel({
 		const saved = readIntent(storageKey, invoice.id)
 		if (!saved) return
 		setIntent(saved)
-		if (saved.kind === "credit") {
-			const body = saved.body
-			setCreditForm({
-				kind: body.memoKind ?? "quantity_return",
-				lineId: String(body.salesInvoiceLineId),
-				quantity: String(body.quantityReturned),
-				amount: String(body.returnAmount),
-				reason: body.returnReason,
-				condition: body.itemCondition,
-				restock: Boolean(body.restock),
-			})
-			setCreditOpen(true)
-		} else {
-			const body = saved.body
-			setRefundForm({
-				memoRef: body.linkedReturnRef,
-				amount: String(body.refundAmount),
-				reason: body.refundReason,
-				method: body.refundMethod,
-			})
-			setRefundOpen(true)
-		}
+		const body = saved.body
+		setRefundForm({
+			memoRef: body.linkedReturnRef,
+			amount: String(body.refundAmount),
+			reason: body.refundReason,
+			method: body.refundMethod,
+		})
+		setRefundOpen(true)
 	}, [storageKey, invoice.id])
 
 	const memos = credits.data ?? []
 	const refundRows = refunds.data ?? []
-	const selectedLine = invoice.lineItems.find(line => String(line.id) === creditForm.lineId)
-	const lineGross = selectedLine
-		? roundMoney(
-				money(selectedLine.netAmount) +
-					(selectedLine.vatInclusive === false ? money(selectedLine.vatAmount) : 0)
-			)
-		: 0
-	const reserved = memos.filter(
-		row => row.approvalStatus !== "rejected" && row.salesInvoiceLineId === selectedLine?.id
-	)
-	const remainingQuantity = Math.max(
-		0,
-		money(selectedLine?.quantity) -
-			reserved
-				.filter(row => row.memoKind !== "price_reduction")
-				.reduce((sum, row) => sum + money(row.quantityReturned), 0)
-	)
-	const remainingGross = Math.max(
-		0,
-		roundMoney(lineGross - reserved.reduce((sum, row) => sum + money(row.returnAmount), 0))
-	)
-	const remainingVat = Math.max(
-		0,
-		roundMoney(
-			money(selectedLine?.vatAmount) -
-				reserved.reduce((sum, row) => sum + money(row.outputVatAmount), 0)
-		)
-	)
-	const quantity = creditForm.kind === "price_reduction" ? 0 : Number(creditForm.quantity)
-	const amountCap =
-		creditForm.kind === "price_reduction"
-			? remainingGross
-			: remainingQuantity > 0
-				? roundMoney((remainingGross * quantity) / remainingQuantity)
-				: 0
-	const creditAmount = creditForm.amount === "" ? amountCap : Number(creditForm.amount)
-	const estimatedVat =
-		remainingGross > 0 ? roundMoney((remainingVat * creditAmount) / remainingGross) : 0
 	const postedMemos = memos.filter(row => row.postingStatus === "posted")
 	const linkedMemo = postedMemos.find(row => row.returnNo === refundForm.memoRef)
 	const alreadyRequestedRefund = linkedMemo
@@ -251,8 +175,7 @@ export function InvoiceCreditPanel({
 		!credits.isError &&
 		!refunds.isError
 	const blocked = !eligible || readOnly || !userId || !online || busy || !historiesReady
-	const creditLocked = intent?.kind === "credit"
-	const refundLocked = intent?.kind === "refund"
+	const refundLocked = intent !== null
 
 	async function refresh() {
 		await Promise.allSettled([
@@ -313,75 +236,12 @@ export function InvoiceCreditPanel({
 		window.sessionStorage.removeItem(storageKey)
 		setIntent(null)
 	}
-	async function submitCredit() {
-		if (busyRef.current || !canWrite()) return
-		try {
-			if (intent && intent.kind !== "credit")
-				throw new Error("Review the outstanding refund request before starting another request.")
-			if (!historiesReady)
-				throw new Error("Refresh both histories before requesting a credit memo.")
-			let body: CreditRequest
-			if (intent?.kind === "credit") body = intent.body
-			else {
-				if (
-					!selectedLine ||
-					!Number.isFinite(quantity) ||
-					(creditForm.kind === "quantity_return" && (quantity <= 0 || quantity > remainingQuantity))
-				)
-					throw new Error(
-						"Enter a positive returned quantity within the selected line's remaining quantity."
-					)
-				if (!creditForm.reason.trim()) throw new Error("Enter a reason for the credit memo.")
-				if (
-					!Number.isFinite(creditAmount) ||
-					roundMoney(creditAmount) <= 0 ||
-					creditAmount > amountCap + 0.009
-				)
-					throw new Error(
-						"Enter a positive credit amount within this line's remaining value for the selected quantity."
-					)
-				body = {
-					salesInvoiceId: invoice.id,
-					salesInvoiceLineId: selectedLine.id,
-					memoKind: creditForm.kind,
-					quantityReturned: quantity,
-					returnAmount: roundMoney(creditAmount),
-					returnReason: creditForm.reason.trim(),
-					itemCondition: creditForm.condition,
-					restock: creditForm.kind === "quantity_return" && creditForm.restock,
-					requestId: crypto.randomUUID(),
-				}
-				storeIntent({ kind: "credit", body })
-			}
-			if (
-				await perform(
-					() => requestCredit.mutateAsync(body),
-					"Credit memo requested. Approval and posting are separate steps."
-				)
-			) {
-				clearIntent()
-				setCreditOpen(false)
-				setCreditForm(initialCredit(invoice))
-			}
-		} catch (cause) {
-			setError(
-				getApiErrorMessage(
-					cause,
-					"The request could not be prepared. Keep this form open and retry."
-				)
-			)
-		}
-	}
 	async function submitRefund() {
 		if (busyRef.current || !canWrite()) return
 		try {
-			if (intent && intent.kind !== "refund")
-				throw new Error(
-					"Review the outstanding credit memo request before starting another request."
-				)
 			if (!historiesReady) throw new Error("Refresh both histories before requesting a refund.")
 			let body: RefundRequest
-			if (intent?.kind === "refund") body = intent.body
+			if (intent) body = intent.body
 			else {
 				if (!linkedMemo || alreadyRequestedRefund)
 					throw new Error("Choose a posted credit memo without an existing active refund request.")
@@ -490,17 +350,16 @@ export function InvoiceCreditPanel({
 	}
 	function requestActions(kind: "credit" | "refund", row: CreditMemo | Refund) {
 		if (readOnly) return null
-		const approve = () =>
-			kind === "credit"
-				? approveCredit.mutateAsync({ id: row.id })
-				: approveRefund.mutateAsync({ id: row.id })
-		const post = () =>
-			kind === "credit"
-				? postCredit.mutateAsync({ id: row.id })
-				: postRefund.mutateAsync({ id: row.id })
+		const approve = () => approveRefund.mutateAsync({ id: row.id })
+		// A credit memo has no separate approval: posting an older request covers both steps.
+		const post = async () => {
+			if (kind === "refund") return postRefund.mutateAsync({ id: row.id })
+			if (row.approvalStatus === "pending") await approveCredit.mutateAsync({ id: row.id })
+			return postCredit.mutateAsync({ id: row.id })
+		}
 		return (
 			<div className="flex flex-wrap gap-2">
-				{row.approvalStatus === "pending" ? (
+				{kind === "refund" && row.approvalStatus === "pending" ? (
 					<Button
 						size="sm"
 						variant="outline"
@@ -525,7 +384,9 @@ export function InvoiceCreditPanel({
 						Reject
 					</Button>
 				) : null}
-				{row.approvalStatus === "approved" && row.postingStatus !== "posted" ? (
+				{(row.approvalStatus === "approved" ||
+					(kind === "credit" && row.approvalStatus === "pending")) &&
+				row.postingStatus !== "posted" ? (
 					<Button
 						size="sm"
 						disabled={blocked}
@@ -566,8 +427,8 @@ export function InvoiceCreditPanel({
 			</div>
 			{!online ? (
 				<p className="text-muted-foreground text-sm">
-					Connect to the internet to request, approve or post credits and refunds. These requests
-					are never queued offline.
+					Connect to the internet to create or post credit memos and refunds. These actions are
+					never queued offline.
 				</p>
 			) : null}
 			{readOnly ? (
@@ -576,18 +437,15 @@ export function InvoiceCreditPanel({
 				</p>
 			) : (
 				<div className="flex flex-wrap gap-2">
+					{onNewCreditMemo ? (
+						<Button size="sm" variant="outline" disabled={blocked} onClick={onNewCreditMemo}>
+							New credit memo
+						</Button>
+					) : null}
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={blocked || Boolean(intent?.kind === "refund")}
-						onClick={() => setCreditOpen(true)}
-					>
-						{creditLocked ? "Review pending credit request" : "Request credit memo"}
-					</Button>
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={blocked || postedMemos.length === 0 || Boolean(intent?.kind === "credit")}
+						disabled={blocked || postedMemos.length === 0}
 						onClick={() => setRefundOpen(true)}
 					>
 						{refundLocked ? "Review pending refund request" : "Record refund"}
@@ -629,7 +487,11 @@ export function InvoiceCreditPanel({
 									{memo.adjustmentDocumentNo || memo.returnNo}
 								</span>
 								<Badge variant="outline">
-									{memo.postingStatus === "posted" ? "Posted credit" : memo.approvalStatus}
+									{memo.postingStatus === "posted"
+										? "Posted credit"
+										: memo.approvalStatus === "rejected"
+											? "rejected"
+											: "not posted"}
 								</Badge>
 							</div>
 							<p className="text-muted-foreground text-xs">
@@ -707,211 +569,6 @@ export function InvoiceCreditPanel({
 					) : null}
 				</div>
 			</div>
-			<Dialog open={creditOpen} onOpenChange={open => !busy && setCreditOpen(open)}>
-				<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-					<DialogHeader>
-						<DialogTitle>Request credit memo</DialogTitle>
-						<DialogDescription>
-							Request a sales credit for a return or agreed price reduction on the original invoice
-							line. The original invoice stays unchanged; the server confirms the remaining sales
-							credit and applicable VAT.
-						</DialogDescription>
-					</DialogHeader>
-					<p className="text-muted-foreground text-xs">
-						Withholding-tax-only (CWT) corrections need separate handling. Do not enter them as a
-						sales return or price reduction: they must not reduce sales or output VAT.
-					</p>
-					<form
-						className="space-y-4"
-						data-testid="credit-request-form"
-						onSubmit={event => {
-							event.preventDefault()
-							void submitCredit()
-						}}
-					>
-						{creditLocked ? (
-							<p className="rounded-md border p-3 text-xs">
-								This submitted request is preserved on this browser. Refresh history before retrying
-								the same request. Editing it starts a different request.
-							</p>
-						) : null}
-						<fieldset className="space-y-4" disabled={blocked || creditLocked}>
-							<div className="space-y-2">
-								<Label htmlFor="credit-kind">Credit memo type</Label>
-								<select
-									id="credit-kind"
-									className={selectClass}
-									value={creditForm.kind}
-									onChange={event =>
-										setCreditForm(current => ({
-											...current,
-											kind: event.target.value as CreditForm["kind"],
-											amount: "",
-											restock: false,
-										}))
-									}
-								>
-									<option value="quantity_return">Quantity return</option>
-									<option value="price_reduction">Price reduction (no goods returned)</option>
-								</select>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="credit-line">Original invoice line</Label>
-								<select
-									id="credit-line"
-									className={selectClass}
-									value={creditForm.lineId}
-									onChange={event =>
-										setCreditForm(current => ({
-											...current,
-											lineId: event.target.value,
-											amount: "",
-											quantity: "1",
-											restock: false,
-										}))
-									}
-								>
-									{invoice.lineItems.map(line => (
-										<option key={line.id} value={String(line.id)}>
-											{line.lineNo || line.id}. {line.description}
-										</option>
-									))}
-								</select>
-								<p className="text-muted-foreground text-xs">
-									Saved line: {currency(lineGross)} including VAT{" "}
-									{currency(selectedLine?.vatAmount)}. Remaining quantity {remainingQuantity};
-									remaining credit {currency(remainingGross)}.
-								</p>
-							</div>
-							{creditForm.kind === "quantity_return" ? (
-								<>
-									<div className="space-y-2">
-										<Label htmlFor="credit-quantity">Quantity returned</Label>
-										<Input
-											id="credit-quantity"
-											type="number"
-											min="0.000001"
-											max={remainingQuantity}
-											step="any"
-											value={creditForm.quantity}
-											onChange={event =>
-												setCreditForm(current => ({
-													...current,
-													quantity: event.target.value,
-													amount: "",
-												}))
-											}
-										/>
-									</div>
-									<div className="space-y-2">
-										<Label htmlFor="credit-condition">Item condition</Label>
-										<select
-											id="credit-condition"
-											className={selectClass}
-											value={creditForm.condition}
-											onChange={event =>
-												setCreditForm(current => ({
-													...current,
-													condition: event.target.value as CreditForm["condition"],
-												}))
-											}
-										>
-											<option value="good">Good</option>
-											<option value="damaged">Damaged</option>
-											<option value="defective">Defective</option>
-											<option value="expired">Expired</option>
-										</select>
-									</div>
-									<label className="flex items-start gap-2 text-sm">
-										<input
-											id="credit-restock"
-											type="checkbox"
-											checked={creditForm.restock}
-											onChange={event =>
-												setCreditForm(current => ({ ...current, restock: event.target.checked }))
-											}
-										/>
-										<span>
-											Restore returned goods to stock
-											<span className="text-muted-foreground mt-1 block text-xs">
-												Requires original inventory movement and cost evidence. Leave off for a
-												financial credit without stock restoration.
-											</span>
-										</span>
-									</label>
-								</>
-							) : (
-								<p className="text-muted-foreground text-xs">
-									Returned quantity is zero. This amount reduction does not restore stock.
-								</p>
-							)}
-							<div className="space-y-2">
-								<Label htmlFor="credit-amount">Gross sales credit (including any VAT)</Label>
-								<Input
-									id="credit-amount"
-									type="number"
-									min="0.01"
-									step="0.01"
-									max={Math.max(0, amountCap)}
-									value={creditForm.amount || (amountCap > 0 ? amountCap.toFixed(2) : "")}
-									onChange={event =>
-										setCreditForm(current => ({ ...current, amount: event.target.value }))
-									}
-								/>
-								<p className="text-muted-foreground text-xs">
-									Estimated saved VAT allocation: {currency(estimatedVat)}. Final VAT is derived by
-									the server from the original invoice.
-								</p>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="credit-reason">Reason</Label>
-								<Textarea
-									id="credit-reason"
-									value={creditForm.reason}
-									onChange={event =>
-										setCreditForm(current => ({ ...current, reason: event.target.value }))
-									}
-								/>
-							</div>
-						</fieldset>
-						{creditLocked ? (
-							<Button
-								type="button"
-								variant="outline"
-								disabled={blocked}
-								onClick={() => {
-									clearIntent()
-									setNotice("Review history before submitting edited details as a new request.")
-								}}
-							>
-								Edit after reviewing history
-							</Button>
-						) : null}
-						{error ? (
-							<p role="alert" className="text-destructive text-sm">
-								{error}
-							</p>
-						) : null}
-						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={busy}
-								onClick={() => setCreditOpen(false)}
-							>
-								Close
-							</Button>
-							<Button type="submit" disabled={blocked}>
-								{busy
-									? "Submitting…"
-									: creditLocked
-										? "Retry same credit request"
-										: "Submit credit request"}
-							</Button>
-						</DialogFooter>
-					</form>
-				</DialogContent>
-			</Dialog>
 			<Dialog open={refundOpen} onOpenChange={open => !busy && setRefundOpen(open)}>
 				<DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
 					<DialogHeader>

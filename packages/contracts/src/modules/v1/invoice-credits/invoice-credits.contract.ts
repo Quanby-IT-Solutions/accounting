@@ -35,6 +35,11 @@ const requestCredit = RequestSalesReturnSchema.extend({
 	if (value.linkedRefundId)
 		ctx.addIssue({ code: "custom", message: "Record a refund after posting the credit memo." })
 })
+const printedParty = z.object({
+	registeredName: z.string().nullable(),
+	tin: z.string().nullable(),
+	address: z.string().nullable(),
+})
 export const invoiceCreditsContract = {
 	listCreditMemos: oc
 		.route({ method: "GET", path: "/invoice-credits", tags: tag })
@@ -44,6 +49,30 @@ export const invoiceCreditsContract = {
 		.route({ method: "POST", path: "/invoice-credits", tags: tag })
 		.input(requestCredit)
 		.output(SalesReturnSchema),
+	/** Creates and posts a credit memo in one step, with no separate approval. */
+	issueCreditMemo: oc
+		.route({ method: "POST", path: "/invoice-credits/issue", tags: tag })
+		.input(requestCredit)
+		.output(SalesReturnSchema),
+	/** What a credit memo for an invoice will print, before it is created. Read-only. */
+	creditMemoSource: oc
+		.route({ method: "GET", path: "/invoice-credits/source", tags: tag })
+		.input(z.object({ salesInvoiceId: z.number().int().positive() }))
+		.output(
+			z.object({
+				salesInvoiceId: z.number().int().positive(),
+				originalDocumentNo: z.string(),
+				transactionNo: z.string(),
+				transactionDate: z.string(),
+				seller: printedParty.extend({ tradeName: z.string().nullable() }),
+				customer: printedParty.omit({ registeredName: true }).extend({
+					name: z.string().nullable(),
+				}),
+				/** The invoice total less posted credits and refunds. */
+				netAfterCredits: z.string(),
+				amountPaid: z.string(),
+			})
+		),
 	approveCreditMemo: oc
 		.route({ method: "POST", path: "/invoice-credits/{id}/approve", tags: tag })
 		.input(ApproveSalesReturnSchema)

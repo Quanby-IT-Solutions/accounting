@@ -147,6 +147,7 @@ function fixture() {
 		},
 		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
 		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },
+		"./credit-memo-editor": { CreditMemoEditor: "CreditMemoEditor" },
 		"./credit-memo-register": { CreditMemoRegister: "CreditMemoRegister" },
 		"./credit-memo-template-preview": { CreditMemoTemplatePreview: "CreditMemoTemplatePreview" },
 		"./invoice-credit-panel": {
@@ -198,7 +199,16 @@ function fixture() {
 	}
 	state.nodes = () => nodes(tree)
 	state.text = () => text(tree)
-	state.panel = () => state.nodes().find(node => node.type === "InvoiceCreditPanel")
+	// The invoice's credit details: the history panel, or the new memo form once it has an invoice.
+	state.editor = () => state.nodes().find(node => node.type === "CreditMemoEditor")
+	state.panel = () =>
+		state
+			.nodes()
+			.find(
+				node =>
+					node.type === "InvoiceCreditPanel" ||
+					(node.type === "CreditMemoEditor" && node.props.invoice)
+			)
 	state.query = kind => state.queries.filter(query => query.kind === kind).at(-1)
 	state.pick = id => {
 		const select = state.nodes().find(node => node.props.id === "credit-memo-invoice")
@@ -266,7 +276,7 @@ test("register reads are restricted to the live authorized branch and reject off
 	}
 })
 
-test("selecting an issued invoice reuses the existing credit panel after a scoped detail read", () => {
+test("selecting an issued invoice fills the new credit memo form after a scoped detail read", () => {
 	const f = fixture()
 	f.openPicker()
 	assert.match(f.text(), /Credit Memo/)
@@ -278,7 +288,7 @@ test("selecting an issued invoice reuses the existing credit panel after a scope
 	assert.equal(f.panel().props.invoice, f.detail.data)
 	assert.equal(f.panel().props.userId, "user-a")
 	assert.equal(f.panel().props.online, true)
-	assert.equal(f.panel().props.readOnly, false)
+	assert.equal(f.panel().type, "CreditMemoEditor")
 	assert.equal(f.panel().key, "user-a:company-a:42")
 	assert.doesNotMatch(f.text(), /Create invoice|Create sales invoice/i)
 	for (const kind of ["directory", "list", "detail"]) {
@@ -372,7 +382,8 @@ test("viewer and non-accountant access stays read-only while a company admin can
 		f.render()
 		f.openPicker(readOnly ? "Find original invoice" : "New credit memo")
 		f.pick(42)
-		assert.equal(f.panel().props.readOnly, readOnly)
+		assert.equal(f.panel().type, readOnly ? "InvoiceCreditPanel" : "CreditMemoEditor")
+		if (readOnly) assert.equal(f.panel().props.readOnly, true)
 	}
 })
 
@@ -547,4 +558,19 @@ test("a new credit memo opens in a window over the register, and closing it clea
 	f.online = false
 	f.render()
 	assert.equal(dialog().props.open, false)
+})
+
+test("the new credit memo form is open before an invoice is chosen, and posting shows its history", () => {
+	const f = fixture()
+	f.openPicker()
+	assert.equal(f.editor().props.invoice, null)
+	f.pick(42)
+	f.editor().props.onCreated({ salesInvoiceId: 42, adjustmentDocumentNo: "CM-000007" })
+	f.render()
+	assert.equal(f.editor(), undefined)
+	assert.equal(f.panel().type, "InvoiceCreditPanel")
+	assert.match(f.text(), /Credit memo CM-000007 was created and posted/)
+	f.panel().props.onNewCreditMemo()
+	f.render()
+	assert.equal(f.editor().props.invoice.id, 42, "another memo starts on the same invoice")
 })

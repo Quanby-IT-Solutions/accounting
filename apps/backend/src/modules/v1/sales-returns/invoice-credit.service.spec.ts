@@ -369,4 +369,36 @@ describe("invoice credit memo lifecycle", () => {
 		expect(f.invoice.status).toBe("paid")
 		expect(f.invoice.status).not.toBe("refunded")
 	})
+	it("creates and posts in one step, and the same request ID never posts twice", async () => {
+		const f = fixture()
+		const memo = await f.service.issue(request, "actor-a")
+		expect(f.rows).toHaveLength(1)
+		expect(f.rows[0]!.returnedAt.getTime()).toBeGreaterThan(0)
+		expect(f.rows[0]).toMatchObject({ approvedById: "actor-a", returnAmount: "112.00" })
+		await expect(f.service.issue({ ...request }, "actor-a")).resolves.toMatchObject({ id: memo.id })
+		expect(f.rows).toHaveLength(1)
+		expect(f.journal).toHaveBeenCalledTimes(1)
+		expect(createPostedAdjustmentDocument).toHaveBeenCalledTimes(1)
+		await expect(f.service.issue({ ...request, returnAmount: 224 }, "actor-a")).rejects.toThrow(
+			"already bound"
+		)
+	})
+	it("leaves no memo behind when one-step posting is refused", async () => {
+		const f = fixture(true)
+		await expect(f.service.issue(request, "actor-a")).rejects.toThrow("debit-normal contra-income")
+		expect(f.rows).toEqual([])
+		expect(f.books).toEqual([])
+		expect(createPostedAdjustmentDocument).not.toHaveBeenCalled()
+	})
+	it("finishes an earlier unposted request in one step but never revives a rejected one", async () => {
+		const f = fixture()
+		const pending = await f.service.request(request, "actor-a")
+		await expect(f.service.issue(request, "actor-a")).resolves.toMatchObject({ id: pending.id })
+		expect(f.rows[0]!.returnedAt.getTime()).toBeGreaterThan(0)
+		const other = { ...request, requestId: "f58ba45e-4c8b-4ec5-ad87-eac4c1856296" }
+		const rejected = await f.service.request(other, "actor-a")
+		await f.service.reject({ id: rejected.id, reason: "Wrong line" }, "actor-a")
+		await expect(f.service.issue(other, "actor-a")).rejects.toThrow("was rejected")
+		expect(f.journal).toHaveBeenCalledTimes(1)
+	})
 })
