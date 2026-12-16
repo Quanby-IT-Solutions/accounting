@@ -62,6 +62,25 @@ copied from the web and the contract (`applicant_application.dart`):
   for onboarding." The privacy policy link is wired by ACC-10. Without the box
   ticked nothing is sent.
 
+### Layout (RON-374)
+
+- Each step opens at its top, under `StepProgressBar` and its title. The title
+  is the only live region, so a step change is announced once.
+- The details are grouped (`applicantDetailGroups`), in the form and in the
+  review. TIN and branch code, and contact person and position, sit side by
+  side from 600 wide; the review has two columns from 840.
+- The pinned bar holds the main action, **Save draft** or **Back**, and the
+  saved state: "Last saved …" (the server's `updatedAt`, in Manila time),
+  "Changes not saved yet." or "Not saved yet.".
+- Each document category shows Missing (Not added when optional), Uploading,
+  Uploaded, Upload failed with the reason, or Not confirmed after a lost
+  answer.
+- **Edit** on a review group opens its step; the main action (which saves the
+  details) or Back returns to the review. Back does not leave unsaved details,
+  because the review shows, and Submit sends, the saved ones.
+
+`test/ron_374_onboarding_form_test.dart` covers this.
+
 ## Writes
 
 | Operation | Endpoint | Body |

@@ -242,11 +242,7 @@ class _ApplicantOnboardingScreenState
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(bottom: AppSpacing.s16),
           title: const Text('View submitted details and documents'),
-          children: [
-            ApplicantDetailsReview(application: application),
-            const SizedBox(height: AppSpacing.s16),
-            ApplicantDocumentsReview(application: application),
-          ],
+          children: [ApplicantReview(application: application)],
         ),
       ],
     );
