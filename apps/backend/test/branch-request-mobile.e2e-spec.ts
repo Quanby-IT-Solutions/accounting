@@ -1,11 +1,12 @@
 /**
  * RON-366: what the mobile app relies on when it sends and cancels branch
  * requests: a refusal names its field, and the same request sent again never
- * makes a second one.
+ * makes a second one. RON-367: a refused review is audited.
  *
  * Runs only through the harness (`pnpm --filter @repo/e2e-web backend-e2e`).
  */
 import { randomUUID } from "node:crypto"
+import { Client } from "pg"
 
 import {
 	buildBackend,
@@ -24,12 +25,14 @@ const DETAILS = {
 }
 
 describe("Branch requests from the mobile app (e2e)", () => {
+	const db = new Client({ connectionString: process.env.E2E_HARNESS_DATABASE_URL })
 	const backend = new HarnessBackend()
 	let client: Awaited<ReturnType<HarnessBackend["signIn"]>>
 
 	beforeAll(async () => {
 		process.env.E2E_BRANCH_APPROVAL = "true"
 		buildBackend()
+		await db.connect()
 		await backend.start([PLATFORM_DEMO_USER_ID])
 		client = await backend.signIn(demoAccount("admin@north.demo.quanby.example"))
 	}, 600_000)
@@ -37,6 +40,7 @@ describe("Branch requests from the mobile app (e2e)", () => {
 	afterAll(async () => {
 		delete process.env.E2E_BRANCH_APPROVAL
 		await backend.dispose()
+		await db.end()
 	})
 
 	const send = (details: object, key: string, withCertificate = true) => {
@@ -89,5 +93,32 @@ describe("Branch requests from the mobile app (e2e)", () => {
 		expect([200, 409]).toContain((await client.call("POST", path, { version }, key)).status)
 		expect((await client.call("POST", path, { version: version + 1 }, key)).status).toBe(409)
 		expect(await openWithCode()).toEqual([])
+	})
+
+	it("audits an account that may not review, and still answers 403", async () => {
+		const denials = async () =>
+			(
+				await db.query(
+					"SELECT activity, new_values FROM audit_logs WHERE module = 'onboarding' AND user_id = $1 ORDER BY id",
+					[client.user.id]
+				)
+			).rows
+		// Other specs in the same run may have been refused too.
+		const before = (await denials()).length
+		const id = randomUUID()
+		expect((await client.call("GET", "/onboarding/branch-requests?page=1")).status).toBe(403)
+		const decision = { version: 0, decision: "approve" }
+		expect(
+			(await client.call("POST", `/onboarding/branch-requests/${id}/decision`, decision)).status
+		).toBe(403)
+		expect(
+			(await client.call("GET", `/onboarding/branch-requests/${id}/documents/${id}`)).status
+		).toBe(403)
+		const rows = (await denials()).slice(before)
+		expect(rows).toHaveLength(3)
+		expect(rows[0].activity).toBe("Denied branch request review (administrator required)")
+		// An unmarked review route stays as it was.
+		expect((await client.call("GET", "/onboarding/review")).status).toBe(403)
+		expect(await denials()).toHaveLength(before + 3)
 	})
 })
