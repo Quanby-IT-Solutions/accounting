@@ -177,7 +177,11 @@ class OfflinePreparation extends _$OfflinePreparation {
 /// and when the lease ends; after it ends, or when the session ends, capture
 /// is off until prepared again.
 class OfflinePreparationScreen extends ConsumerWidget {
-  const OfflinePreparationScreen({super.key});
+  const OfflinePreparationScreen({super.key, this.onPrepared});
+
+  /// After a preparation asked for here succeeds (RON-417): the router saves
+  /// the customers and items the offline form offers.
+  final VoidCallback? onPrepared;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -233,7 +237,13 @@ class OfflinePreparationScreen extends ConsumerWidget {
             minimumSize: const Size(48, AppSizes.control),
           ),
           onPressed: enabled
-              ? () => ref.read(offlinePreparationProvider.notifier).prepare()
+              ? () async {
+                  await ref.read(offlinePreparationProvider.notifier).prepare();
+                  if (context.mounted &&
+                      ref.read(offlinePreparationProvider).failure == null) {
+                    onPrepared?.call();
+                  }
+                }
               : null,
           icon: state.preparing
               ? const SizedBox.square(

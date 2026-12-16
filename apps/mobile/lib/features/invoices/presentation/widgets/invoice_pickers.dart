@@ -23,13 +23,19 @@ const pickerLimit = 50;
 const pickerNarrowText = 'Showing first $pickerLimit. Type to narrow.';
 
 /// The first [pickerLimit] of [items], built as they scroll into view:
-/// flat rows split by hairlines (UIUX-P5).
-Widget _pickerList<T>(List<T> items, Widget Function(T item) row) {
+/// flat rows split by hairlines (UIUX-P5). [actions] scroll above them.
+Widget _pickerList<T>(
+  List<T> items,
+  Widget Function(T item) row, {
+  List<Widget> actions = const [],
+}) {
   final more = items.length > pickerLimit ? 1 : 0;
   return ListView.builder(
     padding: const EdgeInsets.only(bottom: AppSpacing.s16),
-    itemCount: (more == 1 ? pickerLimit : items.length) + more,
-    itemBuilder: (context, index) {
+    itemCount: actions.length + (more == 1 ? pickerLimit : items.length) + more,
+    itemBuilder: (context, at) {
+      if (at < actions.length) return actions[at];
+      final index = at - actions.length;
       if (index < more) {
         return Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -48,7 +54,8 @@ Widget _pickerList<T>(List<T> items, Widget Function(T item) row) {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (index > more) const EditorDivider(indent: 68),
+          if (index > more || actions.isNotEmpty)
+            const EditorDivider(indent: 68),
           row(items[index - more]),
         ],
       );
@@ -99,9 +106,51 @@ class _PickerScaffold extends StatelessWidget {
 
 /// Opens the customer picker (INV-4). Returns the picked customer, or `null`
 /// when it was dismissed, or when the workspace changed while it was open:
-/// a pick from another company is never returned (P03).
-Future<Customer?> pickCustomer(BuildContext context, WidgetRef ref) =>
-    _pick(context, ref, const CustomerPickerSheet());
+/// a pick from another company is never returned (P03). RON-419: [saved] are
+/// the customers kept on the phone; with them nothing is read online.
+Future<Customer?> pickCustomer(
+  BuildContext context,
+  WidgetRef ref, {
+  List<Customer>? saved,
+}) => _pick(context, ref, CustomerPickerSheet(saved: saved));
+
+/// RON-419: what a line's catalog link was set to. Both empty: "Use invoice
+/// description only".
+typedef LineItemChoice = ({CatalogItem? item, bool create});
+
+/// The web's words for a line with no catalog record.
+const descriptionOnlyText = 'Use invoice description only';
+
+/// RON-419: the item picker of one line, as the web's: the items of
+/// [documentType] that no other line has ([exclude]), the line's own
+/// description, and a new item when [createLabel] is given. [saved] is the
+/// catalog kept on the phone. `null` when it was dismissed.
+Future<LineItemChoice?> pickLineItem(
+  BuildContext context,
+  WidgetRef ref, {
+  InvoiceDocumentType? documentType,
+  required Set<String> exclude,
+  String? createLabel,
+  Catalog? saved,
+}) async {
+  final picked = await _pick<Object>(
+    context,
+    ref,
+    ItemPickerSheet(
+      documentType: documentType,
+      documentTypeChosen: true,
+      exclude: exclude,
+      descriptionOnly: true,
+      createLabel: createLabel,
+      saved: saved,
+    ),
+  );
+  return switch (picked) {
+    final CatalogItem item => (item: item, create: false),
+    final LineItemChoice choice => choice,
+    _ => null,
+  };
+}
 
 /// Opens the item picker (INV-4), with the same rules as [pickCustomer].
 /// INV-17: [documentType] is the invoice's type, and [documentTypeChosen]
@@ -190,10 +239,12 @@ bool _canPick(WidgetRef ref) =>
     ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ?? false;
 
 /// The customer picker: active customers of the current company from
-/// `GET /workspace-data/customers`, with the protected walk-in always first
-/// (INV-4 AC1).
+/// `GET /workspace-data/customers`, without the old walk-in record (RON-405).
 class CustomerPickerSheet extends ConsumerStatefulWidget {
-  const CustomerPickerSheet({super.key});
+  const CustomerPickerSheet({super.key, this.saved});
+
+  /// The customers kept on the phone, or `null` to read them online.
+  final List<Customer>? saved;
 
   @override
   ConsumerState<CustomerPickerSheet> createState() =>
@@ -213,8 +264,13 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
   @override
   Widget build(BuildContext context) {
     _closeOnSwitch(ref, context, _openedIn);
-    if (!_canPick(ref)) return const StateView(ViewState.denied);
-    final customers = ref.watch(customersProvider);
+    final saved = widget.saved;
+    if (saved == null && !_canPick(ref)) {
+      return const StateView(ViewState.denied);
+    }
+    final customers = saved != null
+        ? AsyncData(saved)
+        : ref.watch(customersProvider);
     return _PickerScaffold(
       title: 'Pick a customer',
       search: _SearchField(
@@ -239,24 +295,15 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
       return const _NoMatch('No active customers match.');
     }
     return _pickerList(shown, (customer) {
-      final walkIn = isWalkIn(customer);
       final tin = customer.text('tin');
       return EntityRowTile(
         key: ValueKey('customer-${customer.id}'),
         onTap: () => Navigator.of(context).pop(customer),
-        // The protected walk-in keeps its lock; everyone else their initials.
-        icon: walkIn ? Icons.lock_outline : null,
-        initials: walkIn ? null : AppAvatar.initialsOf(customer.name),
+        initials: AppAvatar.initialsOf(customer.name),
         title: customer.name,
-        subtitle: walkIn
-            ? customer.customerNo
-            : '${customer.customerNo} · ${customer.type}'
-                  '${tin.isEmpty ? '' : ' · TIN $tin'}',
-        // Under the row, where it wraps instead of being cut off.
-        footer: [
-          if (walkIn)
-            const Text('Walk-in · Cash Only · Protected, can\u2019t be edited'),
-        ],
+        subtitle:
+            '${customer.customerNo} · ${customer.type}'
+            '${tin.isEmpty ? '' : ' · TIN $tin'}',
         status: customer.arStatus == 'Blocked' ? 'Blocked' : null,
       );
     });
@@ -272,7 +319,23 @@ class ItemPickerSheet extends ConsumerStatefulWidget {
     this.documentType,
     this.documentTypeChosen = false,
     this.onIssuingScope,
+    this.exclude = const {},
+    this.descriptionOnly = false,
+    this.createLabel,
+    this.saved,
   });
+
+  /// RON-419: the items other lines already have.
+  final Set<String> exclude;
+
+  /// RON-419: offers [descriptionOnlyText] above the items.
+  final bool descriptionOnly;
+
+  /// RON-419: offers a new catalog item under this label.
+  final String? createLabel;
+
+  /// RON-419: the catalog kept on the phone, or `null` to read it online.
+  final Catalog? saved;
 
   /// INV-17: the invoice's type; `null` offers every sellable item.
   final InvoiceDocumentType? documentType;
@@ -298,8 +361,31 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
   @override
   Widget build(BuildContext context) {
     _closeOnSwitch(ref, context, _openedIn);
-    if (!_canPick(ref)) return const StateView(ViewState.denied);
-    final catalog = ref.watch(catalogProvider);
+    final saved = widget.saved;
+    if (saved == null && !_canPick(ref)) {
+      return const StateView(ViewState.denied);
+    }
+    final catalog = saved != null
+        ? AsyncData(saved)
+        : ref.watch(catalogProvider);
+    final create = widget.createLabel;
+    void pop(LineItemChoice choice) => Navigator.of(context).pop(choice);
+    final actions = [
+      if (widget.descriptionOnly)
+        EditorActionRow(
+          key: const ValueKey('item-description-only'),
+          icon: Icons.edit_note,
+          label: descriptionOnlyText,
+          onTap: () => pop((item: null, create: false)),
+        ),
+      if (create != null)
+        EditorActionRow(
+          key: const ValueKey('item-create'),
+          icon: Icons.add,
+          label: create,
+          onTap: () => pop((item: null, create: true)),
+        ),
+    ];
     return _PickerScaffold(
       title: 'Pick an item',
       search: _SearchField(
@@ -308,34 +394,58 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
         onChanged: () => setState(() {}),
       ),
       body: switch (catalog) {
-        AsyncData(:final value) => _results(value),
-        AsyncError(:final error) => StateView(
-          viewStateForError(error),
-          onRetry: () => ref.invalidate(catalogProvider),
+        AsyncData(:final value) => _results(value, actions),
+        AsyncError(:final error) => _under(
+          actions,
+          StateView(
+            viewStateForError(error),
+            onRetry: () => ref.invalidate(catalogProvider),
+          ),
         ),
-        _ => const StateView(ViewState.loading),
+        _ => _under(actions, const StateView(ViewState.loading)),
       },
     );
   }
 
-  Widget _results(Catalog catalog) {
+  /// [state] with the sheet's [actions] above it; they scroll together, so a
+  /// low window still reaches both.
+  Widget _under(List<Widget> actions, Widget state) => actions.isEmpty
+      ? state
+      : CustomScrollView(
+          slivers: [
+            SliverList.list(children: actions),
+            SliverFillRemaining(hasScrollBody: false, child: state),
+          ],
+        );
+
+  Widget _results(Catalog catalog, List<Widget> actions) {
     final type = widget.documentType;
     if (catalog.issuingScope.isNotEmpty) {
       widget.onIssuingScope?.call(catalog.issuingScope);
     }
-    final shown = searchItems(
-      catalog,
-      _search.text,
-      documentType: type == null
-          ? null
-          : pickerDocumentType(
-              catalog,
-              current: type,
-              chosen: widget.documentTypeChosen,
-            ),
-    );
+    final shown = [
+      for (final item in searchItems(
+        catalog,
+        _search.text,
+        documentType: type == null
+            ? null
+            : pickerDocumentType(
+                catalog,
+                current: type,
+                chosen: widget.documentTypeChosen,
+              ),
+      ))
+        if (!widget.exclude.contains(item.id)) item,
+    ];
     if (shown.isEmpty) {
-      return const _NoMatch('No sellable items match.');
+      return _under(
+        actions,
+        _NoMatch(
+          widget.descriptionOnly
+              ? 'No matching products found.'
+              : 'No sellable items match.',
+        ),
+      );
     }
     return _pickerList(
       shown,
@@ -349,6 +459,7 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
         // The server's decimal string, at the right (P05).
         amount: item.unitPrice.trim().isEmpty ? null : item.unitPrice,
       ),
+      actions: actions,
     );
   }
 }

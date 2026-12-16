@@ -66,7 +66,6 @@ const historicalPostRefusedTitle = 'The server did not post this record';
 const historicalPostFailedText =
     'The post could not be confirmed. Open the record to see its status; '
     'posting again uses the same record, so it can\u2019t post twice.';
-const recordHistoricalLinkLabel = 'Record a historical invoice instead';
 
 /// INV-19: the edit form's heading.
 const editHistoricalTitle = 'Edit historical record';

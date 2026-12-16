@@ -1,4 +1,4 @@
-// INV-15 and CRD-7: the invoice JSON, sales-data JSON and audit history,
+// INV-15 and CRD-7: the invoice JSON and audit history (RON-411),
 // and a posted credit memo's JSON, downloaded online and shared unchanged.
 // The BIR preview exports stay gated (REL-1 gate 1).
 import 'dart:convert';
@@ -316,9 +316,10 @@ void main() {
         dataDownloadFileName(DataDownloadKind.invoiceJson, 'INV/0017', 1),
         'invoice-INV-0017.json',
       );
+      // RON-411
       expect(
-        dataDownloadFileName(DataDownloadKind.salesData, '../../x', 1),
-        'sales-data-------x.json',
+        dataDownloadFileName(DataDownloadKind.invoiceJson, '../../x', 1),
+        'invoice-------x.json',
       );
       expect(
         dataDownloadFileName(DataDownloadKind.auditHistory, '0001', 1),
@@ -383,11 +384,6 @@ void main() {
           'GET',
           '/v1/invoice-json/1',
           'invoice-INV-0017.json',
-        ),
-        DataDownloadKind.salesData: (
-          'GET',
-          '/v1/invoice-json/1/sales-data',
-          'sales-data-INV-0017.json',
         ),
         DataDownloadKind.auditHistory: (
           'POST',
@@ -457,7 +453,11 @@ void main() {
         );
       }
       server.status = 409;
-      expect(await run(DataDownloadKind.salesData), DataDownloadOutcome.review);
+      // RON-411
+      expect(
+        await run(DataDownloadKind.invoiceJson),
+        DataDownloadOutcome.review,
+      );
       server.status = 500;
       expect(
         await run(DataDownloadKind.invoiceJson),
@@ -475,7 +475,7 @@ void main() {
       }
       expect(
         dataDownloadMessage(
-          DataDownloadKind.salesData,
+          DataDownloadKind.invoiceJson, // RON-411
           DataDownloadOutcome.review,
         ),
         'This invoice’s saved data needs review before it can be downloaded. '
@@ -675,12 +675,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('INV-15: a posted invoice offers its JSON and sales data; '
+    testWidgets('INV-15: a posted invoice offers its JSON, not its sales data; '
         'the audit history only to an administrator', (tester) async {
       await pump(tester);
       expect(find.text('Data downloads'), findsOneWidget);
       expect(find.text('Download invoice data (JSON)'), findsOneWidget);
-      expect(find.text('Download sales data (JSON)'), findsOneWidget);
+      // RON-411: removed, as on the web.
+      expect(find.textContaining('sales data'), findsNothing);
       expect(find.text('Download audit history (JSON)'), findsNothing);
       expect(server.downloads, isEmpty, reason: 'nothing asked until a tap');
     });
@@ -702,7 +703,7 @@ void main() {
       await tap(tester, 'Download invoice data (JSON)');
       expect(share.shared.single.name, 'invoice-INV-0017.json');
       server.status = 409;
-      await tap(tester, 'Download sales data (JSON)');
+      await tap(tester, 'Download invoice data (JSON)'); // RON-411
       expect(find.textContaining('saved data needs review'), findsOneWidget);
       server.status = 403;
       await tap(tester, 'Download invoice data (JSON)');

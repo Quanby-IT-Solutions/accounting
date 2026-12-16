@@ -12,7 +12,6 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_editor_p
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The title of the editor's disabled state.
@@ -27,11 +26,7 @@ const templateLoadingMessage = 'Loading this company\u2019s invoice template.';
 /// editor can't open, the reason is shown (AC4). When it can, the seller's
 /// template is loaded first, then [InvoiceDraftScreen] shows it.
 class InvoiceEditorScreen extends ConsumerStatefulWidget {
-  const InvoiceEditorScreen({super.key, this.steps = false});
-
-  /// RON-378: Buyer, Items and Review one at a time, as the app's route
-  /// opens it; false keeps every section on one page.
-  final bool steps;
+  const InvoiceEditorScreen({super.key});
 
   @override
   ConsumerState<InvoiceEditorScreen> createState() =>
@@ -63,9 +58,7 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
             (ref.watch(serverUnreachableProvider) &&
                 ref.watch(offlineCaptureReadyProvider)))) {
       _offline = true;
-      // The shell gives the steps a wider page (RON-378); this form keeps
-      // the width every form has.
-      return const ContentWidth(child: OfflineDraftScreen(doneLabel: 'Done'));
+      return const OfflineDraftScreen();
     }
     // Readiness is asked only when the grant is there, as on the shell's
     // New invoice button.
@@ -75,7 +68,7 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
       Capability.invoiceDraftWrite,
       revalidation: ref.watch(resumeRevalidationProvider),
       readiness: granted
-          ? issueReadinessOf(ref.watch(setupReadinessProvider))
+          ? watchIssueReadiness(ref, access)
           : IssueReadiness.notApplicable,
     );
     // No connection in All branches without what capture needs: say so.
@@ -123,7 +116,6 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
               '${workspace.generation}',
             ),
             template: value,
-            steps: widget.steps,
           ),
         ),
       AsyncError(:final error) when !template.isLoading => StateView(

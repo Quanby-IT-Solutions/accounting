@@ -157,11 +157,9 @@ void main() {
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () async => drawn = await Navigator.of(context)
-                .push<PreparedImage>(
-                  MaterialPageRoute(
-                    builder: (_) => const SignaturePadScreen(),
-                  ),
+            onPressed: () async =>
+                drawn = await Navigator.of(context).push<PreparedImage>(
+                  MaterialPageRoute(builder: (_) => const SignaturePadScreen()),
                 ),
             child: const Text('open'),
           ),
@@ -170,9 +168,8 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    FilledButton use() => tester.widget(
-      find.widgetWithText(FilledButton, 'Use signature'),
-    );
+    FilledButton use() =>
+        tester.widget(find.widgetWithText(FilledButton, 'Use signature'));
     final pad = find.byKey(const ValueKey('signature-pad'));
     expect(use().onPressed, isNull);
     await tester.drag(pad, const Offset(80, 20));

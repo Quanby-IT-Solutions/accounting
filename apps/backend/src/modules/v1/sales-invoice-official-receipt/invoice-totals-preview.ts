@@ -1,5 +1,12 @@
 import { BadRequestException } from "@nestjs/common"
 
+import {
+	groupInvoiceFigures,
+	type StoredGroupDiscountAllocation,
+} from "@repo/contracts/bir-functional"
+import { invoiceMoney, parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
+import type { StatutoryDiscountBreakdownRow } from "@repo/contracts/receipt-template"
+
 /**
  * INV-5: the totals preview's pure parts, kept apart from the service so they
  * can be tested without a database. The service prices with `computeTotals`;
@@ -118,6 +125,63 @@ type PricedLine = {
 	grossAmount: string
 }
 
+/**
+ * RON-419: the rows the web's invoice form shows between the sales and the
+ * amount due, summed from the shared calculation's own line results.
+ */
+export type SalesSummary = {
+	totalSalesVatInclusive: string
+	lessVat: string
+	amountNetOfVat: string
+	discountBase: string
+	nonVatSales: string
+	exemptSales: string
+	/** A line has a statutory benefit, not only an ordinary promotion. */
+	statutoryBenefit: boolean
+}
+
+type SummaryLine = {
+	eisNetBase?: string | null
+	eisNetDiscount?: string | null
+	grossAmount: string
+}
+
+/**
+ * [summary] with the food lines of a shared bill ([food], all priced with VAT
+ * included) replaced by the group allocation's figures, as the invoice prints
+ * them. `undefined` when the lines don't carry their base.
+ */
+export function groupSalesSummary(
+	summary: SalesSummary | undefined,
+	food: SummaryLine[],
+	allocation: StoredGroupDiscountAllocation,
+	foodGross: number
+): SalesSummary | undefined {
+	const figures = groupInvoiceFigures(allocation, foodGross)
+	if (!summary || "error" in figures) return undefined
+	let gross = 0n
+	let base = 0n
+	let discount = 0n
+	for (const line of food) {
+		const lineGross = parseInvoiceMoneyCents(line.grossAmount)
+		const lineBase = parseInvoiceMoneyCents(line.eisNetBase ?? "")
+		const lineDiscount = parseInvoiceMoneyCents(line.eisNetDiscount ?? "")
+		if (lineGross === null || lineBase === null || lineDiscount === null) return undefined
+		gross += lineGross
+		base += lineBase
+		discount += lineDiscount
+	}
+	const swap = (total: string, out: bigint, into: string) =>
+		invoiceMoney(parseInvoiceMoneyCents(total)! - out + parseInvoiceMoneyCents(into)!)
+	return {
+		...summary,
+		lessVat: swap(summary.lessVat, gross - base, figures.lessVat),
+		amountNetOfVat: swap(summary.amountNetOfVat, base, figures.amountNetOfVat),
+		discountBase: swap(summary.discountBase, discount, figures.statutoryDiscount),
+		statutoryBenefit: true,
+	}
+}
+
 type PricedTotals = {
 	sellerVatRegistrationType: "vat" | "non_vat" | "unconfigured"
 	grossAmount: string
@@ -128,6 +192,8 @@ type PricedTotals = {
 	outputVatAmount: string
 	netAmount: string
 	statutoryDiscountAmount?: string
+	salesSummary?: SalesSummary
+	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
 	lines: PricedLine[]
 }
 
@@ -142,6 +208,16 @@ export function invoiceTotalsPreview(
 	amountDue: string,
 	transactionDate: string
 ) {
+	const benefits = new Map(
+		(totals.statutoryDiscountBreakdown ?? []).map(row => [
+			row.lineNo,
+			{
+				vatExemptionAmount: row.vatExemptionAmount,
+				discountAmount: row.discountAmount,
+				regularPromotion: row.discountSource === "regular_promotion",
+			},
+		])
+	)
 	return {
 		preview: true as const,
 		transactionDate,
@@ -156,6 +232,19 @@ export function invoiceTotalsPreview(
 		statutoryDiscountAmount: totals.statutoryDiscountAmount ?? "0.00",
 		withholdingTax,
 		amountDue,
+		...(totals.salesSummary
+			? {
+					salesSummary: {
+						...totals.salesSummary,
+						// The total less its VAT and the withholding: the web's "Amount Due".
+						amountDueBeforeVat: invoiceMoney(
+							parseInvoiceMoneyCents(totals.netAmount)! -
+								parseInvoiceMoneyCents(totals.outputVatAmount)! -
+								parseInvoiceMoneyCents(withholdingTax)!
+						),
+					},
+				}
+			: {}),
 		lines: totals.lines.map(line => ({
 			...(line.excludeFromStatutoryBenefit === undefined
 				? {}
@@ -173,6 +262,7 @@ export function invoiceTotalsPreview(
 			vatAmount: line.vatAmount,
 			netAmount: line.netAmount,
 			grossAmount: line.grossAmount,
+			...(benefits.has(line.lineNo) ? { benefit: benefits.get(line.lineNo) } : {}),
 		})),
 	}
 }

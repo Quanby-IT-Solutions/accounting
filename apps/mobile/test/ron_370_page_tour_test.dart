@@ -105,7 +105,7 @@ Access _access({bool admin = false, Set<String>? routes}) {
           '/accounting/credit-memo',
           '/accounting/company-profile',
           '/accounting/customers',
-          if (admin) '/accounting/offline-reconciliation',
+          if (admin) '/accounting/audit-trail', // RON-416: the tab's grant
         },
     isReadOnlyWorkspace: false,
     isFirmAdmin: false,
@@ -204,7 +204,12 @@ void main() {
               AppShell(sideRail: true, child: child),
           routes: [
             GoRoute(path: '/', builder: (_, _) => const ShellHome()),
-            for (final path in ['/dashboard', '/invoices', '/credit-memos'])
+            for (final path in [
+              '/dashboard',
+              '/invoices',
+              '/credit-memos',
+              '/more/accounting-audit', // RON-416
+            ])
               GoRoute(path: path, builder: (_, _) => Text('page $path')),
             GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
           ],

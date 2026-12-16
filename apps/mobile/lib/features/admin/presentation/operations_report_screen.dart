@@ -17,7 +17,7 @@ import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Operations Report screen's route (More → Operations Report).
+/// The Operations Report screen's route (Setup → Operations Report).
 const operationsReportPath = '/more/operations-report';
 
 const _exerciseTypes = {

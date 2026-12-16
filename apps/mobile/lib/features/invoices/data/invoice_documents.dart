@@ -6,6 +6,7 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -31,7 +32,12 @@ class InvoiceLine {
     this.vatAmount,
     this.vatInclusive,
     this.unit = '',
+    this.taxType,
   });
+
+  /// RON-406: the line's tax class (`vatable`, `vat_exempt`, `zero_rated`),
+  /// when the server sends it.
+  final String? taxType;
 
   /// RON-377: the saved unit ("month"), empty when not sent.
   final String unit;
@@ -124,6 +130,9 @@ class InvoiceDetail {
 
   bool get isDraft => status == 'draft';
 
+  /// RON-418: the number, or "draft 123" while there is none.
+  String get reference => invoiceReference(id: id, number: number);
+
   /// INV-16: what the web's draft review says this draft still needs
   /// (`incompleteDraftFields`); empty when nothing is missing.
   final List<String> incompleteFields;
@@ -179,17 +188,18 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
               ? line['vatInclusive'] as bool
               : null,
           unit: line['unit'] is String ? (line['unit'] as String).trim() : '',
+          taxType: line['taxType'] is String ? line['taxType'] as String : null,
         )
       else
         throw const MalformedDocument(),
   ];
   return InvoiceDetail(
     id: id,
-    number:
-        text('invoiceNo') ??
-        text('primaryDocumentNo') ??
-        text('receiptNo') ??
-        '—',
+    number: shownInvoiceNumber(
+      json,
+      historical: source == InvoiceSource.historical,
+      paper: source == InvoiceSource.manual,
+    ),
     documentLabel: text('documentLabel') ?? 'Invoice',
     date: json['transactionDate'] is String
         ? BusinessDate.tryParse(json['transactionDate'] as String)
@@ -203,11 +213,10 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
         : 'unconfirmed',
     source: source,
     // The register's buyer name: the saved customer's name for a picked
-    // customer, the walk-in label, or the historical source name.
+    // customer, the historical source name, or none (RON-405).
     buyer: source == InvoiceSource.historical
         ? text('sourceCustomerName')
-        : text('buyerName') ??
-              (json['customerId'] == null ? 'Walk-in Customer' : null),
+        : recordedBuyerName(json),
     lines: lines,
     gross: money('grossAmount'),
     discount: money('discountAmount'),
@@ -256,24 +265,29 @@ class SavedDocument {
   final DocumentStatus status;
   final String documentNumber;
   final DateTime createdAt;
+}
 
-  /// The web's wording for the event that saved this version.
-  String get eventLabel => switch (event) {
-    'posted' || 'invoice_posted' => 'Issued',
-    'invoice_qr_updated' => 'Updated copy with QR',
-    'created' => 'Created',
-    'draft_created' => 'Draft created',
-    'updated' => 'Edited',
-    'draft_updated' => 'Draft edited',
-    'current_record_preserved' => 'Current record preserved',
-    'payment_recorded' => 'Payment recorded',
-    'payment_reversed' => 'Payment reversed',
-    'discount_updated' => 'Discount updated',
-    'invoice_voided' => 'Voided',
-    'invoice_refunded' => 'Refunded',
-    'sales_return' => 'Sales return',
-    _ => 'Saved snapshot',
-  };
+/// RON-420: the one saved PDF an invoice opens, by the web's rule
+/// (`selected` in `stored-document-viewer.tsx`): the updated copy with QR,
+/// then the issued PDF, then the first version that is not a payment event.
+/// [documents] are in the server's order, newest first.
+SavedDocument? selectInvoicePdf(List<SavedDocument> documents) {
+  for (final event in const [
+    'invoice_qr_updated',
+    'invoice_posted',
+    'posted',
+  ]) {
+    for (final document in documents) {
+      if (document.event == event) return document;
+    }
+  }
+  for (final document in documents) {
+    if (document.event != 'payment_recorded' &&
+        document.event != 'payment_reversed') {
+      return document;
+    }
+  }
+  return documents.firstOrNull;
 }
 
 final _uuid = RegExp(
@@ -285,7 +299,8 @@ final _uuid = RegExp(
 /// attempt failed (an error code) is shown as failed, still awaiting retry.
 ///
 /// [kind] picks the archive's documents of one kind: `invoice` (INV-2) or a
-/// collection's `payment-receipt` (COL-2).
+/// collection's `payment-receipt` (COL-2). The server's order is kept, newest
+/// first (RON-420).
 List<SavedDocument> parseSavedDocuments(
   Object? body, {
   String kind = 'invoice',
@@ -321,8 +336,6 @@ List<SavedDocument> parseSavedDocuments(
       ),
     );
   }
-  // The original first, then later versions, as saved.
-  out.sort((a, b) => a.createdAt.compareTo(b.createdAt));
   return out;
 }
 
@@ -414,14 +427,16 @@ class InvoiceDocumentsRepository {
   }
 
   /// A collection's archived receipts (COL-2): `?paymentId=`, the archive's
-  /// `payment-receipt` documents, each with its own document status.
+  /// `payment-receipt` documents, oldest first, each with its own document
+  /// status.
   Future<List<SavedDocument>> receiptDocuments(int paymentId) async {
     final response = await _dio.get<Object?>(
       ApiConstants.documents,
       queryParameters: {'paymentId': '$paymentId'},
       options: _noStore,
     );
-    return parseSavedDocuments(response.data, kind: 'payment-receipt');
+    return parseSavedDocuments(response.data, kind: 'payment-receipt')
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   /// `GET /accounting/documents/{id}/content`: the archived bytes, as the

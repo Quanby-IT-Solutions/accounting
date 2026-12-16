@@ -13,7 +13,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The screen's own route (More → Audit trail, RON-360).
+/// The screen's own route (Invoices → Offline Audit Trail, RON-360).
 const auditTrailPath = '/more/audit-trail';
 
 /// No automatic retry: a refused or failed read shows its state and Retry.

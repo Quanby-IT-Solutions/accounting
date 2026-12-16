@@ -226,6 +226,119 @@ const marketingContentJson = r'''
    ]
   }
  ],
+ "privacy": {
+  "title": "Privacy Policy",
+  "updated": "Effective date: December 8, 2026 · Last updated: December 13, 2026",
+  "sections": [
+   {
+    "title": "1. Who we are",
+    "paragraphs": [
+     "invoices.ph is operated by Quanby Solutions, Inc. (\"Quanby\", \"we\", \"us\"). We are the personal information controller for the personal data described in this policy. This policy explains what personal data we collect through invoices.ph, the onboarding form, our chat assistant and our support channels, why we collect it, and the choices and rights you have.",
+     "We handle personal data in line with the Data Privacy Act of 2012 (Republic Act No. 10173), its Implementing Rules and Regulations, and relevant issuances of the National Privacy Commission (NPC).",
+     "Contact:"
+    ],
+    "items": [
+     "Email: support@invoices.ph",
+     "Data Protection Officer: Crisma Maxwell (contact via support@invoices.ph)",
+     "Address: 4F DOSC Bldg., Landco Kapantawan, Legazpi City, 4500 Albay, Philippines"
+    ]
+   },
+   {
+    "title": "2. Personal data we collect",
+    "items": [
+     "Onboarding details. When you use the e-invoicing onboarding form, we collect business details (registered name, trade name, TIN and branch code, RDO, registered address, taxpayer size, which BIR e-invoicing categories apply to you, number of branches, and your invoicing system) and contact person details (name, position, email address and phone number).",
+     "Uploaded documents. Documents you upload during onboarding or send us by email, which may include your BIR Certificate of Registration (BIR Form 2303), a valid government ID of your authorized representative, proof of authority (for example a Special Power of Attorney or Secretary's Certificate), business registration documents, permits, and sample invoices. These documents can contain personal data such as names, signatures, ID numbers and addresses.",
+     "Chat and assistant conversations. Messages you send through the chat assistant on invoices.ph, and any details you choose to share in them.",
+     "Support emails and tickets. Emails you send to support@invoices.ph, contact form submissions, and the tickets our support desk creates from them, including attachments and replies.",
+     "Technical data and cookies. Basic technical information such as IP address, browser and device type, and pages visited, plus cookies or similar technologies needed to run the site (for example to keep a chat session or remember that you dismissed a notice)."
+    ]
+   },
+   {
+    "title": "Google sign-in",
+    "paragraphs": [
+     "When you choose Continue with Google, Google shares your name, email address, email verification status, Google account identifier, and profile picture URL if available. We save these details to create your invoices.ph account, recognize you when you sign in again, and display your name and profile picture. Authorized reviewers can see your name and email address when reviewing an onboarding application you submit.",
+     "We record the permissions you grant for your basic Google identity and profile. We use Google's sign-in tokens to complete authentication and discard the tokens afterward. Your account details are stored with our hosting provider and follow the retention rules below.",
+     "You can remove invoices.ph access from your Google Account. To request deletion of Google sign-in data stored by invoices.ph, contact support@invoices.ph."
+    ]
+   },
+   {
+    "title": "3. Why we use your data",
+    "paragraphs": [
+     "We use personal data to:"
+    ],
+    "items": [
+     "Process your onboarding for BIR electronic invoicing, review your documents, and contact you about your submission.",
+     "Provide e-invoicing services to you as your e-invoicing provider, including setting up and supporting your e-invoicing.",
+     "Comply with BIR requirements and other laws, including requirements that apply to e-invoicing and to us as a service provider.",
+     "Provide support, answer your questions, and follow up on tickets and chats.",
+     "Keep the site secure and prevent abuse.",
+     "Improve our services, using aggregated information where possible."
+    ]
+   },
+   {
+    "title": "4. Who we share data with",
+    "paragraphs": [
+     "We share personal data only when needed, and we ask our service providers to protect it:"
+    ],
+    "items": [
+     "Hosting providers that run the invoices.ph website, databases and private file storage.",
+     "Email services used to send and receive email (GoDaddy).",
+     "The AI answers provider that helps power the chat assistant's answers.",
+     "The Bureau of Internal Revenue (BIR) and other government authorities, when you ask us to submit your application or documents, or when the law requires it.",
+     "Professional advisers (for example legal or accounting advisers), when necessary."
+    ]
+   },
+   {
+    "title": "5. Where and how we store your data",
+    "paragraphs": [
+     "Uploaded onboarding documents are kept in private storage and are available to the applicant after sign-in and to authorized reviewers. We use access controls and secure connections to protect data."
+    ]
+   },
+   {
+    "title": "6. How long we keep your data",
+    "paragraphs": [
+     "We keep personal data only as long as needed for the purposes above, or as long as the law requires. Saved onboarding drafts remain available under your account while needed to complete your application."
+    ]
+   },
+   {
+    "title": "7. Your rights",
+    "paragraphs": [
+     "Under the Data Privacy Act, you have the right to:"
+    ],
+    "items": [
+     "be informed about how your personal data is processed;",
+     "access your personal data;",
+     "object to processing, subject to legal limits;",
+     "have inaccurate or incomplete data corrected;",
+     "have your data erased or blocked in certain cases;",
+     "receive your data in a commonly used format (data portability);",
+     "be indemnified for damages from inaccurate, incomplete, outdated, false, unlawfully obtained or unauthorized use of your data;",
+     "file a complaint with the National Privacy Commission."
+    ]
+   },
+   {
+    "title": "8. Complaints to the National Privacy Commission",
+    "paragraphs": [
+     "If you are not satisfied with how we handle your personal data, you may file a complaint with the National Privacy Commission: https://privacy.gov.ph."
+    ]
+   },
+   {
+    "title": "9. Changes to this policy",
+    "paragraphs": [
+     "We may update this policy from time to time. We will post the updated version on this page and change the \"Last updated\" date. If a change is significant, we will take reasonable steps to let you know."
+    ]
+   },
+   {
+    "title": "10. Contact us",
+    "paragraphs": [
+     "Questions about this policy or your personal data: Quanby Solutions, Inc. (operating invoices.ph)",
+     "Email: support@invoices.ph",
+     "Data Protection Officer: Crisma Maxwell (contact via support@invoices.ph)",
+     "Address: 4F DOSC Bldg., Landco Kapantawan, Legazpi City, 4500 Albay, Philippines"
+    ]
+   }
+  ]
+ },
  "articles": [
   {
    "slug": "documents-needed-e-invoicing-onboarding",

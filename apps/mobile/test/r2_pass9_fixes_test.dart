@@ -1,4 +1,4 @@
-// R2 pass 9: the protected walk-in (R2-F4), the inline item's tax treatment
+// R2 pass 9: the walk-in record (R2-F4, RON-405), the inline item's tax treatment
 // and line-level pricing reasons (R2-F5), and Non-VAT tax settings (L3).
 import 'dart:convert';
 
@@ -187,15 +187,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('R2-F4: the picker shows the walk-in as protected, Cash Only', (
+  // RON-405: replaces "the picker shows the walk-in as protected".
+  testWidgets('R2-F4: the picker does not offer the walk-in record', (
     tester,
   ) async {
     await pump(tester, const CustomerPickerSheet());
-    expect(find.text('Walk-in Customer'), findsOneWidget);
-    expect(
-      find.textContaining('Walk-in · Cash Only · Protected'),
-      findsOneWidget,
-    );
+    expect(find.text('Walk-in Customer'), findsNothing);
+    expect(find.text('No active customers match.'), findsOneWidget);
   });
 
   group('R2-F5: the inline item', () {
@@ -221,7 +219,10 @@ void main() {
       tester,
     ) async {
       await pump(tester, const InvoiceDraftScreen());
-      await tester.tap(find.text('New catalog item'));
+      // RON-419: the item is created from the line's catalog picker.
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
       expect(find.text('VATable (12% VAT)'), findsOneWidget);
       await saveInlineItem(tester);
@@ -262,14 +263,19 @@ void main() {
         {'line': 1, 'field': 'taxConfigId', 'message': reason},
       ];
       await pump(tester, const InvoiceDraftScreen());
-      await tester.tap(find.text('Pick customer'));
+      // RON-405: the line is priced with no buyer.
+      // RON-419: the item is created from the line's catalog picker.
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('customer-5')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('New catalog item'));
+      await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
       await saveInlineItem(tester);
       await tester.tap(find.text('Add to invoice'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
+      );
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(
@@ -305,7 +311,7 @@ void main() {
       server.seller = 'non_vat';
       await openAdd(tester);
       expect(find.text('Non-VAT'), findsOneWidget);
-      expect(find.text('0.0000'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget); // RON-409
       await tester.tap(find.text('Non-VAT'));
       await tester.pumpAndSettle();
       expect(find.text('Out of Scope'), findsWidgets);
@@ -316,7 +322,7 @@ void main() {
     testWidgets('a VAT seller still starts on VATable 12%', (tester) async {
       await openAdd(tester);
       expect(find.text('VATable'), findsOneWidget);
-      expect(find.text('12.0000'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget); // RON-409
     });
   });
 }

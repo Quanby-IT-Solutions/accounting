@@ -216,10 +216,11 @@ class _Server implements HttpClientAdapter {
         'records': [
           {
             'id': '7',
-            'name': 'Walk-in Customer',
-            'type': 'Walk-in',
+            // RON-405: the walk-in record is no longer saved on the phone.
+            'name': 'ACME Trading',
+            'type': 'Company',
             'status': 'Active',
-            'isProtected': 'Yes',
+            'isProtected': 'No',
           },
         ],
       });
@@ -421,7 +422,7 @@ void main() {
       );
       expect(
         (await c.read(offlineCustomersProvider.future)).single.name,
-        'Walk-in Customer',
+        'ACME Trading',
       );
       expect(c.read(offlineCapturePreparedProvider), isTrue);
       expect(c.read(offlineCaptureReadyProvider), isFalse);
@@ -481,7 +482,7 @@ void main() {
     }
 
     FilledButton save(WidgetTester tester) => tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Save offline draft'),
+      find.widgetWithText(FilledButton, 'Save on this device'),
     );
 
     testWidgets('New invoice with no connection asks for the branch, saves '
@@ -504,26 +505,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(OfflineDraftScreen), findsOneWidget);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Description, line 1'),
+        find.byKey(const ValueKey('line-0-description')),
         'Coffee',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Unit price, line 1'),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '100.00',
+      );
+      // RON-419: a blank line starts with no quantity.
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
       );
       expect(save(tester).onPressed, isNotNull);
 
       // No branch chosen: nothing is written.
-      await tester.tap(find.text('Save offline draft'));
+      await tester.tap(find.text('Save on this device'));
       await tester.pumpAndSettle();
       expect(find.text(OfflineDraftProblem.branch.message), findsOneWidget);
       expect(await db.select(db.offlineDrafts).get(), isEmpty);
 
-      await tester.tap(find.text('Branch (required)'));
+      await tester.tap(find.text('Issuing branch (required)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('N1 · North').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save offline draft'));
+      await tester.tap(find.text('Save on this device'));
       await tester.pumpAndSettle();
 
       expect(find.text('Saved offline'), findsOneWidget);

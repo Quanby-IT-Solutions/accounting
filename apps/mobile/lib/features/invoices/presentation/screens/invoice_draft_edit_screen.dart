@@ -42,7 +42,7 @@ class InvoiceDraftEditScreen extends ConsumerWidget {
       access,
       Capability.invoicePostWrite,
       revalidation: ref.watch(resumeRevalidationProvider),
-      readiness: issueReadinessOf(ref.watch(setupReadinessProvider)),
+      readiness: watchIssueReadiness(ref, access),
     );
     switch (availability) {
       case ActionAvailability.enabled:

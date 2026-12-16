@@ -25,7 +25,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'downtime_report_screen.g.dart';
 
-/// The report's own route (More → Downtime Report).
+/// The report's own route (Invoices → Downtime Report).
 const downtimeReportPath = '/more/downtime-report';
 
 /// No automatic retry: a refused or failed read shows its state and Retry.

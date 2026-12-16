@@ -281,32 +281,38 @@ void main() {
   }
 
   Future<Map<String, Object?>> save(WidgetTester tester) async {
-    await tap(tester, find.widgetWithText(FilledButton, 'Save offline draft'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Save on this device'));
     final row = (await db.select(db.offlineDrafts).get()).single;
     return (jsonDecode(row.payloadJson) as Map).cast<String, Object?>();
   }
 
   Future<void> typeLine(WidgetTester tester) async {
     await tester.enterText(
-      find.widgetWithText(TextField, 'Description, line 1'),
+      find.byKey(const ValueKey('line-0-description')),
       'Coffee',
     );
     await tester.enterText(
-      find.widgetWithText(TextField, 'Unit price, line 1'),
+      find.byKey(const ValueKey('line-0-unit-price')),
       '112',
     );
+    // RON-419: a blank line starts with no quantity.
+    await tester.enterText(find.byKey(const ValueKey('line-0-quantity')), '1');
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the estimate follows the entries and warns about a line with '
+  // RON-419: the estimate is the form's own totals, and a line with no tax
+  // treatment waits for one instead of counting as VAT-exempt.
+  testWidgets('the estimate follows the entries and waits for a line with '
       'no tax treatment', (tester) async {
     await pump(tester);
-    expect(find.byType(OfflineEstimateCard), findsNothing);
     await typeLine(tester);
-    expect(find.byType(OfflineEstimateCard), findsOneWidget);
-    expect(find.text(untaxedLineText(1, nonVatSeller: false)), findsOneWidget);
+    expect(find.text('Select a tax treatment on line 1.'), findsOneWidget);
+    expect(find.textContaining('₱112.00'), findsNothing);
+    await tap(tester, find.byKey(const ValueKey('invoice-tax')));
+    await tester.tap(find.text('VATable (12% VAT)').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Select a tax treatment on line 1.'), findsNothing);
     expect(find.text(estimateConfirmedText), findsOneWidget);
-    expect(find.text('Estimated amount due: ₱112.00'), findsNothing);
     expect(find.textContaining('₱112.00'), findsWidgets);
   });
 
@@ -321,11 +327,11 @@ void main() {
   testWidgets('CWT is split by tax class, checked and saved', (tester) async {
     await pump(tester, prefill: _twoClasses);
     await tester.enterText(
-      find.byKey(const ValueKey('offline-withholding-vatable')),
+      find.byKey(const ValueKey('invoice-withholding-vatable')),
       '20',
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.widgetWithText(FilledButton, 'Save offline draft'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Save on this device'));
     expect(
       find.text(
         'Withholding by tax class must add up to the total '
@@ -334,10 +340,10 @@ void main() {
       findsWidgets,
     );
     await tester.ensureVisible(
-      find.byKey(const ValueKey('offline-withholding-vat_exempt')),
+      find.byKey(const ValueKey('invoice-withholding-vat_exempt')),
     );
     await tester.enterText(
-      find.byKey(const ValueKey('offline-withholding-vat_exempt')),
+      find.byKey(const ValueKey('invoice-withholding-vat_exempt')),
       '10',
     );
     await tester.pumpAndSettle();
@@ -436,7 +442,7 @@ void main() {
     final scrollable = find.byType(Scrollable).first;
     for (final finder in [
       find.byKey(const ValueKey('offline-new-item-0')),
-      find.byKey(const ValueKey('offline-withholding-vatable')),
+      find.byKey(const ValueKey('invoice-withholding-vatable')),
       find.text(estimateConfirmedText),
       find.text(showDraftLayoutLabel),
     ]) {

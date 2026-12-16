@@ -25,7 +25,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'offline_reconciliation_screen.g.dart';
 
-/// The screen's own route (More → Reconciliation).
+/// The screen's own route (Invoices → Reconciliation).
 const reconciliationPath = '/more/reconciliation';
 
 /// What the screen says about itself: history only, nothing to act on.

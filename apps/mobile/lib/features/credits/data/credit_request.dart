@@ -57,10 +57,10 @@ BigInt _ratio(BigInt amount, BigInt numerator, BigInt denominator) =>
     ? (amount * numerator + denominator ~/ BigInt.two) ~/ denominator
     : BigInt.zero;
 
-/// Return items or reduce the price (`memoKind`).
+/// What the credit is for (`memoKind`), in the web's words (RON-406).
 enum CreditKind {
-  quantityReturn('quantity_return', 'Return items'),
-  priceReduction('price_reduction', 'Reduce price');
+  quantityReturn('quantity_return', 'Quantity return'),
+  priceReduction('price_reduction', 'Price reduction (no goods returned)');
 
   const CreditKind(this.wire, this.label);
   final String wire;
@@ -160,12 +160,12 @@ LineRemaining? remainingFor(InvoiceLine line, List<CreditMemo> memos) {
 /// Why the form can't be sent yet; each message is fixed.
 enum CreditDraftProblem {
   quantity(
-    "Enter a returned quantity above zero and within the line's "
-    'remaining quantity (up to 4 decimal places).',
+    "Enter a positive returned quantity within the selected line's remaining "
+    'quantity.',
   ),
   amount(
-    "Enter a credit amount above zero and within this line's "
-    'remaining value for that quantity (up to 2 decimal places).',
+    "Enter a positive credit amount within this line's remaining value for "
+    'the selected quantity.',
   ),
   reason('Enter a reason for the credit memo.'),
   exhausted('Nothing remains to credit on this line.');
@@ -198,10 +198,10 @@ class CreditDraft {
   final ItemCondition condition;
   final bool restock;
 
-  /// Only a returned item in good condition may go back to stock; a price
-  /// reduction never restocks.
-  static bool restockOffered(CreditKind kind, ItemCondition condition) =>
-      kind == CreditKind.quantityReturn && condition == ItemCondition.good;
+  /// Only returned goods may go back to stock, in any condition, as on the
+  /// web (RON-406); a price reduction never restocks.
+  static bool restockOffered(CreditKind kind) =>
+      kind == CreditKind.quantityReturn;
 
   /// Returned quantity, scaled; zero for a price reduction.
   BigInt? get returned => kind == CreditKind.priceReduction
@@ -254,7 +254,7 @@ class CreditDraft {
     return out;
   }
 
-  /// The exact body of `invoiceCredits.requestCreditMemo`, with [requestId]
+  /// The exact body of `invoiceCredits.issueCreditMemo`, with [requestId]
   /// (the `operation_record` UUID). VAT is left to the server, which
   /// allocates it from the saved line ("VAT follows the saved allocation").
   /// Call only when [problems] is empty.
@@ -267,22 +267,23 @@ class CreditDraft {
     'returnAmount': jsonNumber(creditAmount!, moneyPlaces),
     'returnReason': reason.trim(),
     'itemCondition': condition.wire,
-    'restock': restock && restockOffered(kind, condition),
+    'restock': restock && restockOffered(kind),
   };
 }
 
-/// `invoiceCredits.requestCreditMemo` (`POST /invoice-credits`), sent as the
-/// registered write `credit.request` with its `Idempotency-Key`.
+/// `invoiceCredits.issueCreditMemo` (`POST /invoice-credits/issue`): creates
+/// and posts the memo in one step, sent as the registered write
+/// `credit.issue` with its `Idempotency-Key` (RON-406).
 class CreditRequestRepository {
   CreditRequestRepository(this._dio);
 
   final Dio _dio;
 
-  Future<CreditMemo> request(Map<String, Object?> payload, String key) async {
+  Future<CreditMemo> issue(Map<String, Object?> payload, String key) async {
     final response = await sendWrite(
-      WriteOperation.creditMemoRequest,
+      WriteOperation.creditMemoIssue,
       (options) => _dio.post<Object?>(
-        ApiConstants.invoiceCredits,
+        '${ApiConstants.invoiceCredits}/issue',
         data: payload,
         options: options,
       ),
@@ -295,3 +296,20 @@ class CreditRequestRepository {
 @riverpod
 CreditRequestRepository creditRequestRepository(Ref ref) =>
     CreditRequestRepository(ref.watch(dioProvider));
+
+/// The server's own reason for refusing a credit memo, as the web shows it:
+/// the message only, and never one that is long or carries an address
+/// (P14). Null means show the app's own words.
+String? creditRefusalReason(Object? body) {
+  if (body is! Map) return null;
+  final nested = body['error'];
+  final message = body['message'] ?? (nested is Map ? nested['message'] : null);
+  if (message is! String) return null;
+  final text = message.trim();
+  final unusable =
+      text.isEmpty ||
+      text.length > 300 ||
+      text == 'Input validation failed' ||
+      RegExp(r'://|www\.', caseSensitive: false).hasMatch(text);
+  return unusable ? null : text;
+}

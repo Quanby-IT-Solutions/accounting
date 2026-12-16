@@ -320,32 +320,36 @@ void main() {
           ))
             (chip.label as Text).data,
         ],
-        ['All', 'Unpaid', 'Partially paid', 'Paid'],
+        ['All', 'Posted', 'Draft', 'Incomplete drafts'], // RON-418
       );
       expect(chosen(tester, 'All'), isTrue);
 
-      await tester.tap(quick('Partially paid'));
+      // RON-418: the web's filters.
+      await tester.tap(quick('Draft'));
       await tester.pumpAndSettle();
-      expect(server.lists.last['status'], 'partially_paid');
-      expect(chosen(tester, 'Partially paid'), isTrue);
+      expect(server.lists.last['status'], 'draft');
+      expect(chosen(tester, 'Draft'), isTrue);
       expect(chosen(tester, 'All'), isFalse);
       expect(find.textContaining('Status:'), findsNothing);
       expect(find.text('Clear filters'), findsOneWidget);
 
-      await tester.ensureVisible(quick('Paid'));
-      await tester.tap(quick('Paid'));
+      await tester.ensureVisible(quick('Incomplete drafts'));
+      await tester.tap(quick('Incomplete drafts'));
       await tester.pumpAndSettle();
-      expect(server.lists.last['status'], 'paid');
+      expect(
+        container.read(invoiceRegisterFiltersProvider).view,
+        RegisterView.incompleteDrafts,
+      );
 
-      await tester.ensureVisible(quick('Unpaid'));
-      await tester.tap(quick('Unpaid'));
+      await tester.ensureVisible(quick('Posted'));
+      await tester.tap(quick('Posted'));
       await tester.pumpAndSettle();
-      // The web's own rule for an unpaid invoice.
+      // The web's own rule: every issued invoice, whatever was paid.
       expect(
         container.read(invoiceRegisterFiltersProvider).view,
         RegisterView.submitted,
       );
-      expect(server.lists.last['status'], 'posted');
+      expect(server.lists.last.containsKey('status'), isFalse);
 
       await tester.ensureVisible(quick('All'));
       await tester.tap(quick('All'));
@@ -361,7 +365,8 @@ void main() {
           .read(invoiceRegisterFiltersProvider.notifier)
           .set(const RegisterFilters(status: ReportStatus.voided));
       await tester.pumpAndSettle();
-      for (final label in ['All', 'Unpaid', 'Partially paid', 'Paid']) {
+      // RON-418
+      for (final label in ['All', 'Posted', 'Draft', 'Incomplete drafts']) {
         expect(chosen(tester, label), isFalse, reason: label);
       }
       expect(find.text('Status: Voided'), findsOneWidget);
@@ -482,7 +487,10 @@ void main() {
         }
         final status = find.descendant(
           of: header,
-          matching: find.widgetWithText(StatusPill, 'Invoice: Partially paid'),
+          matching: find.widgetWithText(
+            StatusPill,
+            'Invoice: Posted',
+          ), // RON-418
         );
         expect(
           find.descendant(of: status, matching: find.byType(Icon)),

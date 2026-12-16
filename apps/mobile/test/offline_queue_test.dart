@@ -656,14 +656,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(OfflineDraftScreen), findsOneWidget);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Description, line 1'),
+        find.byKey(const ValueKey('line-0-description')),
         'Coffee',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Unit price, line 1'),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '100.00',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Save offline draft'));
+      // RON-419: a blank line starts with no quantity.
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
+      );
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Save on this device'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Saved offline'), findsOneWidget);
       final draft = (await db.select(db.offlineDrafts).get()).single;

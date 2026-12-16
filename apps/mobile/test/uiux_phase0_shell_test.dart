@@ -189,14 +189,16 @@ void main() {
       ),
       findsOneWidget,
     );
-    for (final label in ['Dashboard', 'Invoices', 'Credit Memos', 'More']) {
+    // RON-416
+    for (final label in ['Dashboard', 'Invoices', 'Credit Memos', 'Setup']) {
       expect(inNav(find.text(label)), findsOneWidget, reason: label);
     }
     expect(inNav(find.byType(Icon)), findsNWidgets(4));
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
     expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysShow);
     // Each tab keeps a 48 dp target.
-    for (final label in ['Dashboard', 'More']) {
+    // RON-416
+    for (final label in ['Dashboard', 'Setup']) {
       final tab = find.ancestor(
         of: inNav(find.text(label)),
         matching: find.byType(NavigationDestination),

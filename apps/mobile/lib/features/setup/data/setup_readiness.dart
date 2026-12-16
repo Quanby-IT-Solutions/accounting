@@ -36,55 +36,26 @@ enum StepStatus {
   final String label;
 }
 
-/// What the server requires before a seller may issue
-/// (`INVOICE_SETUP_REQUIREMENTS`), with the screen that provides it.
-enum SetupRequirement {
-  companyProfile('companyProfile', 'Company profile', '/more/company-profile'),
-  taxConfiguration('taxConfiguration', 'Tax settings', '/more/tax-settings'),
-  documentSeries(
-    'documentSeries',
-    'Branch and numbering (document series)',
-    '/more/branch-numbering',
-  ),
-  productsServices(
-    'productsServices',
-    'Products and services',
-    '/more/products-services',
-  ),
-  customers('customers', 'Customers', '/more/customers'),
-  usersRoles('usersRoles', 'Users and roles', '/more/user-management');
-
-  const SetupRequirement(this.key, this.label, this.route);
-
-  final String key;
-  final String label;
-  final String route;
-}
-
-/// `GET /setup/state`. Onboarding (the three steps) and operational readiness
-/// ([ready]: every requirement the server checks before issuing) are separate:
-/// skipping a step never makes a seller ready (F1 step 5, F2).
+/// `GET /setup/state`. Only onboarding (the three steps) is a gate, as on the
+/// web: once it is finished, what else the server lists in `requirements`
+/// never blocks an invoice (RON-414).
 class SetupReadiness {
   const SetupReadiness({
     required this.ready,
     required this.onboardingFinished,
     required this.steps,
-    required this.missing,
     this.companyId,
   });
 
   /// The company the server answered for (RON-369).
   final String? companyId;
 
-  /// The server's `isComplete`: the seller may issue.
+  /// The server's `isComplete`. It gates nothing.
   final bool ready;
 
   /// Onboarding was finished (or the seller is already complete).
   final bool onboardingFinished;
   final Map<OnboardingStep, StepStatus> steps;
-
-  /// The requirements the server still reports as missing.
-  final List<SetupRequirement> missing;
 
   /// Every step is saved or skipped, and onboarding is not yet finished.
   bool get canFinishOnboarding =>
@@ -117,10 +88,6 @@ SetupReadiness parseSetupReadiness(Object? json) {
             ? StepStatus.skipped
             : StepStatus.needed,
     },
-    missing: [
-      for (final requirement in SetupRequirement.values)
-        if (requirements[requirement.key] != true) requirement,
-    ],
   );
 }
 

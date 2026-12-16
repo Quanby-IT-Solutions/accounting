@@ -449,7 +449,8 @@ void main() {
       expect(
         find.bySemanticsLabel(
           RegExp(
-            '^$draftNotIssued\\. OFF-.*Synced: server draft #$record, reference R-$record',
+            // RON-418: saved as a draft; no number is named.
+            '^$draftNotIssued\\. OFF-.*Synced: server draft #$record\\. Saved as a draft',
           ),
         ),
         findsOneWidget,

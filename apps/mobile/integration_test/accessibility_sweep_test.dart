@@ -715,11 +715,12 @@ void main() {
         '/credit-memos',
         '/credit-memos/invoices/$_refundInvoice',
         '/credit-memos/invoices/$_refundInvoice/memos/$memo',
+        '/credit-memos/memos/$memo', // RON-407
         '/credit-memos/memos/$memo/pdf',
         '/credit-memos/invoices/$_refundInvoice/request',
+        '/credit-memos/new', // RON-406
         '/credit-memos/invoices/$_refundInvoice/refund?memo=$memo',
         '/credit-memos/invoices/$_refundInvoice/refunds/$_refund',
-        '/credit-memos/register', // CRD-8
         '/credit-memos/template', // CRD-9
         '/more/offline-queue',
         '/more/offline-queue/prepare',

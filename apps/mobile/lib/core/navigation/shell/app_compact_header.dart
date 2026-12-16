@@ -15,7 +15,13 @@ import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// The tab roots, where the header shows the workspace pill and the page
 /// shows one large [AppScreenTitle] (spec 2.2, C3).
-const tabRootPaths = {'/dashboard', '/invoices', '/credit-memos', '/more'};
+const tabRootPaths = {
+  '/dashboard',
+  '/invoices',
+  '/credit-memos',
+  '/more/accounting-audit', // RON-416
+  '/more',
+};
 
 bool isTabRoot(String location) => tabRootPaths.contains(location);
 
@@ -26,7 +32,8 @@ bool isTabRoot(String location) => tabRootPaths.contains(location);
       '/dashboard' => (lead: 'Invoice ', emphasis: 'dashboard'),
       '/invoices' => (lead: '', emphasis: 'Invoices'),
       '/credit-memos' => (lead: '', emphasis: 'Credit Memos'),
-      '/more' => (lead: '', emphasis: 'More'),
+      '/more/accounting-audit' => (lead: '', emphasis: 'Audit Trail'),
+      '/more' => (lead: '', emphasis: 'Setup'),
       _ => null,
     };
 

@@ -8,14 +8,14 @@ part of 'credit_request_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// The invoice a credit is requested from: its saved lines, fresh from
+/// The invoice a credit is created from: its saved lines, fresh from
 /// `salesInvoices.get` for the current workspace (AC1). Never cached.
 /// Throws [CreditsNotGranted] without `credit.memo.request`.
 
 @ProviderFor(creditRequestSource)
 const creditRequestSourceProvider = CreditRequestSourceFamily._();
 
-/// The invoice a credit is requested from: its saved lines, fresh from
+/// The invoice a credit is created from: its saved lines, fresh from
 /// `salesInvoices.get` for the current workspace (AC1). Never cached.
 /// Throws [CreditsNotGranted] without `credit.memo.request`.
 
@@ -27,7 +27,7 @@ final class CreditRequestSourceProvider
           FutureOr<InvoiceDetail>
         >
     with $FutureModifier<InvoiceDetail>, $FutureProvider<InvoiceDetail> {
-  /// The invoice a credit is requested from: its saved lines, fresh from
+  /// The invoice a credit is created from: its saved lines, fresh from
   /// `salesInvoices.get` for the current workspace (AC1). Never cached.
   /// Throws [CreditsNotGranted] without `credit.memo.request`.
   const CreditRequestSourceProvider._({
@@ -77,7 +77,7 @@ final class CreditRequestSourceProvider
 String _$creditRequestSourceHash() =>
     r'83f5de47dc5f5862633ae50e505daad652474aec';
 
-/// The invoice a credit is requested from: its saved lines, fresh from
+/// The invoice a credit is created from: its saved lines, fresh from
 /// `salesInvoices.get` for the current workspace (AC1). Never cached.
 /// Throws [CreditsNotGranted] without `credit.memo.request`.
 
@@ -92,7 +92,7 @@ final class CreditRequestSourceFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// The invoice a credit is requested from: its saved lines, fresh from
+  /// The invoice a credit is created from: its saved lines, fresh from
   /// `salesInvoices.get` for the current workspace (AC1). Never cached.
   /// Throws [CreditsNotGranted] without `credit.memo.request`.
 
@@ -103,24 +103,27 @@ final class CreditRequestSourceFamily extends $Family
   String toString() => r'creditRequestSourceProvider';
 }
 
-/// Sends one credit memo request for [invoiceId] (AC3): the
+/// Creates and posts one credit memo on [invoiceId] (RON-406): the
 /// `operation_record` (UUID and the exact payload) is saved first, then
-/// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-/// and `Idempotency-Key`. Starts over for every workspace (P03).
+/// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+/// and `Idempotency-Key`. One left without an answer is picked up again when
+/// the form reopens. Starts over for every workspace (P03).
 
 @ProviderFor(CreditRequest)
 const creditRequestProvider = CreditRequestFamily._();
 
-/// Sends one credit memo request for [invoiceId] (AC3): the
+/// Creates and posts one credit memo on [invoiceId] (RON-406): the
 /// `operation_record` (UUID and the exact payload) is saved first, then
-/// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-/// and `Idempotency-Key`. Starts over for every workspace (P03).
+/// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+/// and `Idempotency-Key`. One left without an answer is picked up again when
+/// the form reopens. Starts over for every workspace (P03).
 final class CreditRequestProvider
     extends $NotifierProvider<CreditRequest, CreditRequestState> {
-  /// Sends one credit memo request for [invoiceId] (AC3): the
+  /// Creates and posts one credit memo on [invoiceId] (RON-406): the
   /// `operation_record` (UUID and the exact payload) is saved first, then
-  /// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-  /// and `Idempotency-Key`. Starts over for every workspace (P03).
+  /// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+  /// and `Idempotency-Key`. One left without an answer is picked up again when
+  /// the form reopens. Starts over for every workspace (P03).
   const CreditRequestProvider._({
     required CreditRequestFamily super.from,
     required int super.argument,
@@ -165,12 +168,13 @@ final class CreditRequestProvider
   }
 }
 
-String _$creditRequestHash() => r'673b3880cc039dd1b8d5305cca85b30c1a9e4e7c';
+String _$creditRequestHash() => r'c455a3a20e314c16f827e887e842acaf42859cd6';
 
-/// Sends one credit memo request for [invoiceId] (AC3): the
+/// Creates and posts one credit memo on [invoiceId] (RON-406): the
 /// `operation_record` (UUID and the exact payload) is saved first, then
-/// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-/// and `Idempotency-Key`. Starts over for every workspace (P03).
+/// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+/// and `Idempotency-Key`. One left without an answer is picked up again when
+/// the form reopens. Starts over for every workspace (P03).
 
 final class CreditRequestFamily extends $Family
     with
@@ -190,10 +194,11 @@ final class CreditRequestFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// Sends one credit memo request for [invoiceId] (AC3): the
+  /// Creates and posts one credit memo on [invoiceId] (RON-406): the
   /// `operation_record` (UUID and the exact payload) is saved first, then
-  /// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-  /// and `Idempotency-Key`. Starts over for every workspace (P03).
+  /// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+  /// and `Idempotency-Key`. One left without an answer is picked up again when
+  /// the form reopens. Starts over for every workspace (P03).
 
   CreditRequestProvider call(int invoiceId) =>
       CreditRequestProvider._(argument: invoiceId, from: this);
@@ -202,10 +207,11 @@ final class CreditRequestFamily extends $Family
   String toString() => r'creditRequestProvider';
 }
 
-/// Sends one credit memo request for [invoiceId] (AC3): the
+/// Creates and posts one credit memo on [invoiceId] (RON-406): the
 /// `operation_record` (UUID and the exact payload) is saved first, then
-/// `invoiceCredits.requestCreditMemo` is sent with that UUID as `requestId`
-/// and `Idempotency-Key`. Starts over for every workspace (P03).
+/// `invoiceCredits.issueCreditMemo` is sent with that UUID as `requestId`
+/// and `Idempotency-Key`. One left without an answer is picked up again when
+/// the form reopens. Starts over for every workspace (P03).
 
 abstract class _$CreditRequest extends $Notifier<CreditRequestState> {
   late final _$args = ref.$arg as int;

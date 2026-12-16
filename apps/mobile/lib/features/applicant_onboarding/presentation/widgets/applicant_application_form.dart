@@ -1,5 +1,3 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile/core/legal/legal_links.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +8,8 @@ import 'package:mobile/features/applicant_onboarding/data/applicant_application.
 import 'package:mobile/features/applicant_onboarding/data/applicant_document_picker.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_onboarding_repository.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_application_parts.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_corrections.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_privacy_consent.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -108,10 +108,19 @@ class _ApplicantApplicationFormState
   };
   final _consentKey = GlobalKey();
 
+  /// What a correction can be about besides a field.
+  final _categoriesKey = GlobalKey();
+  final Map<ApplicantDocumentKind, GlobalKey> _documentKeys = {
+    for (final kind in ApplicantDocumentKind.values) kind: GlobalKey(),
+  };
+
   int _step = 0;
   bool _busy = false;
   bool _conflict = false;
   bool _consent = false;
+
+  /// The privacy policy was scrolled to its end (RON-397).
+  bool _policyRead = false;
   String? _notice;
   String? _error;
   Map<String, String> _fieldErrors = const {};
@@ -130,6 +139,51 @@ class _ApplicantApplicationFormState
   /// The re-read found the application as it was: Try again may resend.
   bool _canResend = false;
   bool _checking = false;
+
+  List<ApplicantCorrection> get _corrections =>
+      applicantCorrectionsInOrder(_current);
+
+  ApplicantCorrection? _correctionOf(String item) => _current.corrections
+      .where((correction) => correction.item == item)
+      .firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_current.status == ApplicantStatus.changesRequested &&
+        (_current.corrections.isNotEmpty || _current.reviewNote != null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showCorrections());
+    }
+  }
+
+  /// The web's message over a returned application, then the first thing to
+  /// correct (RON-395).
+  Future<void> _showCorrections() async {
+    if (!mounted) return;
+    final corrections = _corrections;
+    final started = await showApplicantCorrections(
+      context,
+      corrections: corrections,
+      note: _current.reviewNote,
+    );
+    if (!started || !mounted) return;
+    final first = corrections.firstOrNull;
+    if (first == null) return _showTop();
+    if (isApplicantDetailCorrection(first)) {
+      await _reveal(
+        _fieldKeys[first.item] ?? _categoriesKey,
+        focus: _focus[first.item],
+      );
+      return;
+    }
+    _changeStep(1);
+    await WidgetsBinding.instance.endOfFrame;
+    final kind = ApplicantDocumentKind.parse(first.item);
+    // A kind the form no longer asks for has no row without a file.
+    if (mounted && _current.shownDocumentKinds.contains(kind)) {
+      await _reveal(_documentKeys[kind]!);
+    }
+  }
 
   @override
   void dispose() {
@@ -206,10 +260,14 @@ class _ApplicantApplicationFormState
     _changeStep(2);
   }
 
-  /// Scrolls to the field and focuses it. The list builds only what is near
-  /// the screen, so it walks down from the top until the field exists.
-  Future<void> _revealField(String id) async {
-    BuildContext? target() => _fieldKeys[id]?.currentContext;
+  Future<void> _revealField(String id) =>
+      _reveal(_fieldKeys[id]!, focus: _focus[id]);
+
+  /// Scrolls to the part under [key] and focuses it. The list builds only
+  /// what is near the screen, so it walks down from the top until the part
+  /// exists.
+  Future<void> _reveal(GlobalKey key, {FocusNode? focus}) async {
+    BuildContext? target() => key.currentContext;
     if (target() == null && _scroll.hasClients) {
       _scroll.jumpTo(0);
       await WidgetsBinding.instance.endOfFrame;
@@ -223,7 +281,7 @@ class _ApplicantApplicationFormState
     }
     final field = target();
     if (!mounted || field == null || !field.mounted) return;
-    await revealFirstError(field, focus: _focus[id]);
+    await revealFirstError(field, focus: focus);
   }
 
   /// A refused write, in the app's words: on its own row for an upload, else
@@ -632,6 +690,7 @@ class _ApplicantApplicationFormState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final note = _current.reviewNote;
+    final corrections = _corrections;
     final notice = _notice;
     final error = _error;
     final invalid = _fieldErrors.keys.firstOrNull;
@@ -672,9 +731,9 @@ class _ApplicantApplicationFormState
             ),
             const SizedBox(height: AppSpacing.s16),
             ApplicantStatusLine(status: _current.status),
-            if (note != null) ...[
+            if (note != null || corrections.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.s16),
-              ApplicantReviewNote(note: note),
+              ApplicantReviewNote(note: note, corrections: corrections),
             ],
             if (notice != null) ...[
               const SizedBox(height: AppSpacing.s12),
@@ -750,10 +809,16 @@ class _ApplicantApplicationFormState
         ..._fields(group.fields),
       ]),
     ApplicantGroup(
-      title: 'Which of these apply to your business?',
+      key: _categoriesKey,
+      title: applicantCategoriesLabel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_correctionOf(applicantCategoriesItem) case final correction?)
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.s12),
+              child: ApplicantCorrectionMark(correction),
+            ),
           for (final (index, category) in applicantCategories.indexed) ...[
             if (index > 0) const Divider(indent: AppSpacing.s16),
             _CheckRow(
@@ -823,8 +888,21 @@ class _ApplicantApplicationFormState
     return rows;
   }
 
-  Widget _field(ApplicantField field) =>
-      KeyedSubtree(key: _fieldKeys[field.id], child: _input(field));
+  Widget _field(ApplicantField field) {
+    final correction = _correctionOf(field.id);
+    return Column(
+      key: _fieldKeys[field.id],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _input(field),
+        if (correction != null) ...[
+          const SizedBox(height: AppSpacing.s8),
+          ApplicantCorrectionMark(correction),
+        ],
+      ],
+    );
+  }
 
   Widget _input(ApplicantField field) {
     final label = field.optional ? '${field.label} (optional)' : field.label;
@@ -898,12 +976,15 @@ class _ApplicantApplicationFormState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, kind)
-                in ApplicantDocumentKind.values
+                in _current.shownDocumentKinds
                     .where((kind) => kind.required == required)
                     .indexed) ...[
               if (index > 0) const Divider(indent: AppSpacing.s16),
               ApplicantDocumentRow(
+                key: _documentKeys[kind],
+                userId: _current.userId,
                 kind: kind,
+                correction: _correctionOf(kind.wire),
                 state: _documentState(kind),
                 documents: _current.documentsOf(kind),
                 error: _documentErrors[kind],
@@ -935,11 +1016,13 @@ class _ApplicantApplicationFormState
       onEditDocuments: _locked ? null : () => _edit(1),
       twoColumns: AppWidthClass.of(context) == AppWidthClass.expanded,
     ),
-    _ConsentTile(
+    ApplicantPrivacyConsent(
       key: _consentKey,
-      value: _consent,
+      agreed: _consent,
+      read: _policyRead,
       error: _consentError,
-      onChanged: _locked
+      onRead: () => setState(() => _policyRead = true),
+      onAgreedChange: _locked
           ? null
           : (value) => setState(() {
               _consent = value;
@@ -990,53 +1073,6 @@ class _CheckRow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The web's consent checkbox, required before submitting. Its "privacy
-/// policy" opens the web's page (ACC-10) through a separate 48 dp link under
-/// the box, so tapping the words never also ticks it. Without an app link
-/// host the words stay plain and no link is offered.
-class _ConsentTile extends ConsumerWidget {
-  const _ConsentTile({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.error,
-  });
-
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  final String? error;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final change = onChanged;
-    final problem = error;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: value,
-          onChanged: change == null
-              ? null
-              : (checked) => change(checked == true),
-          title: const Text(
-            '$applicantConsentBefore$applicantConsentLink'
-            '$applicantConsentAfter',
-          ),
-        ),
-        if (problem != null) AuthError(problem),
-        TextButton.icon(
-          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: () => openLegalPage(context, ref, LegalPage.privacyPolicy),
-          icon: const Icon(LucideIcons.externalLink, size: 18),
-          label: const Text('Read the privacy policy'),
-        ),
-      ],
     );
   }
 }

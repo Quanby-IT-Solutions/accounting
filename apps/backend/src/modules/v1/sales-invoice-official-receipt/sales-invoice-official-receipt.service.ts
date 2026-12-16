@@ -136,6 +136,15 @@ import {
 	printedInvoiceTokenId,
 	verifyPrintedInvoiceToken,
 } from "@/modules/document-archive/invoice-printed-qr"
+import {
+	approvedSeriesRange,
+	invoiceSeriesCode,
+	loadBranchSeries,
+	printedSeriesPrefix,
+	selectIssuingSeries,
+	storedSeriesFacts,
+	type SeriesFacts,
+} from "@/modules/document-archive/issuing-series"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import {
 	assertNoPrintedSeriesCollision,
@@ -178,10 +187,12 @@ import {
 } from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 import {
+	groupSalesSummary,
 	InvoicePreviewRefused,
 	invoiceTotalsPreview,
 	lineRefusals,
 	previewInvoiceError,
+	type SalesSummary,
 } from "./invoice-totals-preview"
 import {
 	recordOfflineNumberChange,
@@ -270,6 +281,7 @@ type ComputedTotals = {
 	netAmount: string
 	statutoryDiscountAmount?: string
 	groupDiscountAllocation?: StoredGroupDiscountAllocation | null
+	salesSummary?: SalesSummary
 	lines: ComputedLine[]
 }
 
@@ -537,6 +549,29 @@ function normalizedInvoiceDocumentType(documentType: string | null | undefined) 
 	if (documentType === "service_invoice" || documentType === "commercial_invoice")
 		return documentType
 	return "sales_invoice"
+}
+
+/** The series facts an invoice footer prints. A branch row has no id here: its permits have no dates. */
+type InvoiceFooterSeries = SeriesFacts & { printedPrefix?: string } & Partial<
+		Pick<
+			typeof documentSeries.$inferSelect,
+			| "id"
+			| "atpNo"
+			| "atpIssuedAt"
+			| "looseLeafPermitNo"
+			| "looseLeafPermitIssuedAt"
+			| "ptuNo"
+			| "dateIssued"
+		>
+	>
+
+function branchFooterSeries(row: Record<string, any>): InvoiceFooterSeries {
+	return {
+		...storedSeriesFacts(row),
+		printedPrefix: printedSeriesPrefix(row),
+		atpNo: row.atp_no,
+		ptuNo: row.ptu_no,
+	}
 }
 
 function formatNewInvoiceNumber(serial: number, digits: number) {
@@ -3003,28 +3038,34 @@ export class SalesInvoiceOfficialReceiptService {
 					inArray(documentSeries.documentType, [documentType, "invoice"])
 				)
 			)
-		const issuedNumber = /^\d+$/.test(primaryDocumentNoValue) ? Number(primaryDocumentNoValue) : NaN
-		const matchingSequences = invoiceSequences.filter(
-			sequence =>
-				Number.isSafeInteger(issuedNumber) &&
-				issuedNumber > 0 &&
-				issuedNumber >= sequence.startNo &&
-				issuedNumber <= sequence.endNo
-		)
-		const exactMatches = matchingSequences.filter(
-			sequence => sequence.documentType === documentType
-		)
-		const candidates = exactMatches.length
-			? exactMatches
-			: matchingSequences.filter(sequence => sequence.documentType === "invoice")
+		const numbering = await this.invoiceNumberingBranch(invoice, branch)
+		const seriesCode = invoiceSeriesCode({ ...numbering, number: primaryDocumentNoValue })
 		// Rollover retires old rows; their ranges still identify previously issued
-		// numeric invoices. Never borrow the current range when the match is absent
-		// or ambiguous, and never infer a match from prefixes that are not printed.
-		const selectedSequence = candidates.length === 1 ? candidates[0] : undefined
-		// A saved number keeps its issued width even after the company changes its setting.
-		const issuedDigits = Math.max(6, primaryDocumentNoValue.length)
+		// numeric invoices. Never borrow the current range, or the head office's for
+		// a branch, when the match is absent or ambiguous (RON-421).
+		const selectedSequence =
+			!primaryDocumentNoValue && invoice.status !== "draft"
+				? undefined
+				: selectIssuingSeries<InvoiceFooterSeries>(
+						seriesCode === HEAD_OFFICE_SERIES_CODE
+							? invoiceSequences
+							: (
+									await loadBranchSeries(this.db, {
+										companyId: invoice.companyId,
+										code: seriesCode,
+										branch: numbering.branch,
+										documentType,
+									})
+								).map(branchFooterSeries),
+						sequence => sequence,
+						{ documentType, number: primaryDocumentNoValue }
+					)
 		const approvedInclusiveSeries = selectedSequence
-			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
+			? approvedSeriesRange(selectedSequence, {
+					number: primaryDocumentNoValue,
+					digits: company.invoiceNumberDigits,
+					prefix: selectedSequence.printedPrefix,
+				})
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
 		const sellerVatRegistrationType =
@@ -3162,6 +3203,33 @@ export class SalesInvoiceOfficialReceiptService {
 			})),
 			footerNote:
 				"This invoice is system-generated and recorded in the accounting ledger. Keep this for audit and BIR compliance.",
+		}
+	}
+
+	/** The branch facts that decide which series numbers this invoice, read as stored. */
+	private async invoiceNumberingBranch(
+		invoice: SalesInvoiceOutput,
+		branch: typeof branches.$inferSelect | null
+	): Promise<{ savedCode: string | null; branch: Record<string, unknown> | null }> {
+		const [stored] =
+			typeof this.db.execute === "function"
+				? rowsFromExecuteResult<{
+						savedCode: string | null
+						branch: Record<string, unknown> | null
+					}>(
+						await this.db.execute(sql`
+							SELECT to_jsonb(i)->>'series_branch_code' AS "savedCode", to_jsonb(b) AS branch
+							FROM sales_invoice i
+							LEFT JOIN branches b ON b.id = i.branch_id AND b.company_id = i.company_id
+							WHERE i.id = ${invoice.id} AND i.company_id = ${invoice.companyId} LIMIT 1
+						`)
+					)
+				: []
+		return {
+			savedCode: stored?.savedCode ?? null,
+			branch:
+				stored?.branch ??
+				(branch ? { code: branch.code, is_head_office: branch.isHeadOffice } : null),
 		}
 	}
 
@@ -4127,6 +4195,15 @@ export class SalesInvoiceOfficialReceiptService {
 		let outputVatAmount = 0n
 		let netAmount = 0n
 		let statutoryDiscountAmount = 0n
+		// RON-419: the calculation's own summary rows, for the preview only.
+		const sales = {
+			totalSalesVatInclusive: 0n,
+			lessVat: 0n,
+			amountNetOfVat: 0n,
+			discountBase: 0n,
+			nonVatSales: 0n,
+			exemptSales: 0n,
+		}
 		const statutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] = []
 		const benefitState = benefitContext
 			? createStatutoryBenefitState({
@@ -4323,6 +4400,8 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount += parseInvoiceMoneyCents(result.vatAmount)!
 			netAmount += parseInvoiceMoneyCents(calculated.netAmount)!
 			statutoryDiscountAmount += parseInvoiceMoneyCents(calculated.scPwdDiscount)!
+			for (const key of Object.keys(sales) as Array<keyof typeof sales>)
+				sales[key] += parseInvoiceMoneyCents(calculated[key])!
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -4426,6 +4505,17 @@ export class SalesInvoiceOfficialReceiptService {
 			zeroRatedAmount: invoiceMoney(zeroRatedAmount),
 			outputVatAmount: invoiceMoney(outputVatAmount),
 			netAmount: invoiceMoney(netAmount),
+			salesSummary: {
+				totalSalesVatInclusive: invoiceMoney(sales.totalSalesVatInclusive),
+				lessVat: invoiceMoney(sales.lessVat),
+				amountNetOfVat: invoiceMoney(sales.amountNetOfVat),
+				discountBase: invoiceMoney(sales.discountBase),
+				nonVatSales: invoiceMoney(sales.nonVatSales),
+				exemptSales: invoiceMoney(sales.exemptSales),
+				statutoryBenefit: statutoryDiscountBreakdown.some(
+					row => row.discountSource !== "regular_promotion"
+				),
+			},
 			lines,
 		}
 	}
@@ -5103,6 +5193,12 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount: (toNumber(applied.amounts.outputVatAmount) + nonFoodVat).toFixed(2),
 			netAmount: (toNumber(applied.amounts.netAmount) + nonFoodNet).toFixed(2),
 			lines: totals.lines.map(line => adjustedFood.get(line.lineNo) ?? line),
+			salesSummary: groupSalesSummary(
+				totals.salesSummary,
+				totals.lines.filter(line => adjustedFood.has(line.lineNo)),
+				allocated.allocation,
+				foodBase.foodGross
+			),
 			groupDiscountAllocation: allocated.allocation,
 		}
 	}

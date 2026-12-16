@@ -10,7 +10,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'credit_decision_provider.g.dart';
 
-/// Approve or reject a pending credit memo (CRD-3).
+/// Reject an unposted credit memo, or approve a pending one as the first
+/// half of posting it: the web has no separate approval (CRD-3, RON-406).
 enum CreditDecisionAction {
   approve(WriteOperation.creditMemoApprove, 'approve', 'Credit memo approved.'),
   reject(
@@ -25,8 +26,7 @@ enum CreditDecisionAction {
   final String doneMessage;
 }
 
-/// `invoiceCredits.approveCreditMemo` (`{id, notes}`: the server keeps the
-/// approval reason in its audit entry) and `rejectCreditMemo` (`{id,
+/// `invoiceCredits.approveCreditMemo` (`{id}`) and `rejectCreditMemo` (`{id,
 /// reason}`: stored on the memo). Each is a registered write with its key.
 class CreditDecisionRepository {
   CreditDecisionRepository(this._dio);
@@ -36,7 +36,7 @@ class CreditDecisionRepository {
   Future<CreditMemo> decide(
     CreditDecisionAction action,
     int memoId,
-    String reason,
+    String? reason,
     String key,
   ) async {
     final response = await sendWrite(
@@ -45,7 +45,6 @@ class CreditDecisionRepository {
         '${ApiConstants.invoiceCredits}/$memoId/${action.path}',
         data: {
           'id': memoId,
-          if (action == CreditDecisionAction.approve) 'notes': reason,
           if (action == CreditDecisionAction.reject) 'reason': reason,
         },
         options: options,
@@ -65,8 +64,8 @@ enum CreditDecisionPhase { idle, sending, done, unknown, refused }
 /// Why a decision did not go through, by status and type only.
 enum CreditDecisionFailure {
   denied(
-    'Your account can’t approve or reject credit memos for this invoice in '
-    'this workspace.',
+    'Your account can’t reject credit memos for this invoice in this '
+    'workspace.',
   ),
   refused(
     'The server refused this: the memo is already decided or posted, or its '

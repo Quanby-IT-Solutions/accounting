@@ -226,6 +226,10 @@ void main() {
               builder: (context, state) => const Text('Dashboard page'),
             ),
             GoRoute(
+              path: '/credit-memos',
+              builder: (context, state) => const Text('Credit memo list'),
+            ),
+            GoRoute(
               path: '/credit-memos/invoices/:id',
               builder: (context, state) => Center(
                 child: TextButton(
@@ -259,12 +263,26 @@ void main() {
     expect(find.byType(CreditRequestScreen), findsOneWidget);
   }
 
-  Finder quantity() => find.widgetWithText(TextField, 'Returned quantity');
+  Finder quantity() => find.widgetWithText(TextField, 'Quantity returned');
   Finder amount() =>
-      find.widgetWithText(TextField, 'Credit amount (VAT included)');
+      find.widgetWithText(TextField, 'Credit amount (including any VAT)');
   Finder reason() => find.widgetWithText(TextField, 'Reason');
-  Finder upTo() => find.textContaining('Up to');
-  Finder vatLine() => find.textContaining('VAT follows the saved allocation');
+  // RON-406: the most allowed is the amount itself until one is typed.
+  Finder prefilled(String text) =>
+      find.descendant(of: amount(), matching: find.text(text));
+  Finder vatLine() => find.textContaining('VAT in this credit');
+
+  // RON-406: the type and the item are menus, as on the web. The preview
+  // may say the same words below the form.
+  Future<void> choose(WidgetTester tester, String from, String to) async {
+    await tester.tap(find.text(from).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(to).last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> priceReduction(WidgetTester tester) =>
+      choose(tester, 'Quantity return', 'Price reduction (no goods returned)');
 
   Future<void> type(WidgetTester tester, Finder field, String text) async {
     await tester.enterText(field, text);
@@ -274,7 +292,7 @@ void main() {
   group('P6-N1 the cap and VAT hints follow a valid quantity', () {
     testWidgets('a valid quantity shows the cap and its VAT', (tester) async {
       await openForm(tester);
-      expect(find.textContaining('Up to ₱448.00'), findsOneWidget);
+      expect(prefilled('448.00'), findsOneWidget); // RON-406
       await type(tester, amount(), '224.00');
       expect(vatLine(), findsOneWidget);
       expect(find.textContaining('₱24.00'), findsOneWidget);
@@ -286,19 +304,22 @@ void main() {
       ) async {
         await openForm(tester);
         await type(tester, quantity(), bad);
-        expect(upTo(), findsNothing);
+        expect(prefilled('448.00'), findsNothing); // RON-406
         expect(vatLine(), findsNothing);
-        expect(find.textContaining('₱896'), findsNothing);
+        expect(find.textContaining('896'), findsNothing);
         // Correcting the quantity brings the real cap back.
         await type(tester, quantity(), '1');
-        expect(find.textContaining('Up to ₱448.00'), findsOneWidget);
+        expect(prefilled('448.00'), findsOneWidget); // RON-406
       });
     }
 
     testWidgets('an amount over the cap shows no VAT figure', (tester) async {
       await openForm(tester);
       await type(tester, amount(), '500.00');
-      expect(find.textContaining('Up to ₱448.00'), findsOneWidget);
+      expect(
+        find.text('Remaining quantity 1; remaining credit ₱448.00.'),
+        findsOneWidget, // RON-406
+      );
       expect(vatLine(), findsNothing);
     });
 
@@ -307,10 +328,9 @@ void main() {
     ) async {
       await openForm(tester);
       await type(tester, quantity(), '5');
-      expect(upTo(), findsNothing);
-      await tester.tap(find.text('Reduce price'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Up to ₱448.00'), findsOneWidget);
+      expect(prefilled('448.00'), findsNothing); // RON-406
+      await priceReduction(tester);
+      expect(prefilled('448.00'), findsOneWidget); // RON-406
     });
   });
 
@@ -371,28 +391,26 @@ void main() {
       await expectKeepThenDiscard(tester);
     });
 
-    testWidgets('switching off Return items to stock asks on Back and ←', (
-      tester,
-    ) async {
+    testWidgets('switching on the restock asks on Back and ←', (tester) async {
       await openForm(tester);
-      await tester.tap(find.text('Return items to stock'));
+      await tester.tap(
+        find.text('Restore returned goods to stock'), // RON-406
+      );
       await tester.pumpAndSettle();
       await expectKeepThenDiscard(tester);
     });
 
-    testWidgets('choosing Reduce price asks on Back and ←', (tester) async {
+    testWidgets('choosing a price reduction asks on Back and ←', (
+      tester,
+    ) async {
       await openForm(tester);
-      await tester.tap(find.text('Reduce price'));
-      await tester.pumpAndSettle();
+      await priceReduction(tester); // RON-406
       await expectKeepThenDiscard(tester);
     });
 
     testWidgets('choosing the other line asks on Back and ←', (tester) async {
       await openForm(tester);
-      await tester.tap(find.text('Line 1: Synthetic item'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Line 2: Second item').last);
-      await tester.pumpAndSettle();
+      await choose(tester, '1. Synthetic item', '2. Second item'); // RON-406
       await expectKeepThenDiscard(tester);
     });
 
@@ -412,13 +430,20 @@ void main() {
       await type(tester, amount(), '224.00');
       await type(tester, reason(), 'Item returned');
       await tester.tap(
-        find.widgetWithText(FilledButton, 'Request credit memo'),
+        find.widgetWithText(
+          FilledButton,
+          'Create & Post Credit Memo',
+        ), // RON-406
       );
       await tester.pumpAndSettle();
       expect(find.text(discardChangesTitle), findsNothing);
       expect(find.byType(CreditRequestScreen), findsNothing);
-      expect(find.text('History'), findsOneWidget);
-      expect(find.text(requestedMessage), findsOneWidget);
+      // RON-406: posted in one step, back on the list.
+      expect(find.text('Credit memo list'), findsOneWidget);
+      expect(
+        find.text('Credit memo CM-000009 was created and posted.'),
+        findsOneWidget,
+      );
     });
   });
 }
@@ -464,7 +489,7 @@ class _Server implements HttpClientAdapter {
     if (path.endsWith('/invoice-credits') && options.method == 'GET') {
       return _json(_history);
     }
-    if (path.endsWith('/invoice-credits') && options.method == 'POST') {
+    if (path.endsWith('/invoice-credits/issue') && options.method == 'POST') {
       final key = options.headers['Idempotency-Key'] as String;
       recordAtPost ??= await records.find(CacheContext.of(_workspace()), key);
       final status = postStatus.isEmpty ? 200 : postStatus.removeAt(0);
@@ -477,8 +502,9 @@ class _Server implements HttpClientAdapter {
       if (status != 200) return _json(refused, status: status);
       final body = options.data as Map;
       return _json({
-        ..._memo(9, approval: 'pending', amount: '224.00', vat: '24.00'),
+        ..._memo(9, amount: '224.00', vat: '24.00'), // RON-406: posted
         'memoKind': body['memoKind'],
+        'adjustmentDocumentNo': 'CM-000009',
       });
     }
     return _json({'message': 'not found'}, status: 404);

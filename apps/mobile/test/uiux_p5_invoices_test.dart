@@ -13,6 +13,8 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart'
+    show offlineDraftsProvider;
 import 'package:mobile/features/collections/presentation/widgets/collect_payment_button.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
@@ -256,6 +258,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     final container = ProviderContainer(
       overrides: [
+        // RON-417: nothing waits on this phone.
+        offlineDraftsProvider.overrideWith((ref) async => const []),
         dioProvider.overrideWithValue(
           Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
             ..httpClientAdapter = server,
@@ -341,11 +345,15 @@ void main() {
         greaterThan(tester.getBottomLeft(total).dy),
       );
       expect(
-        tester.getTopLeft(find.widgetWithText(StatusPill, 'Partially paid')).dy,
+        // RON-418: every issued invoice reads Posted.
+        tester.getTopLeft(find.widgetWithText(StatusPill, 'Posted').first).dy,
         greaterThan(tester.getBottomLeft(number).dy),
       );
       // Status, source and balance are words, never colour alone.
-      expect(find.widgetWithText(StatusPill, 'Partially paid'), findsOneWidget);
+      expect(
+        find.widgetWithText(StatusPill, 'Posted'),
+        findsWidgets,
+      ); // RON-418
       expect(find.widgetWithText(StatusPill, 'Electronic'), findsNWidgets(2));
       expect(find.widgetWithText(StatusPill, 'Paper (manual)'), findsOneWidget);
       expect(find.text('Balance ₱720.00'), findsOneWidget);
@@ -418,7 +426,7 @@ void main() {
       await tester.tap(find.byTooltip('Actions for invoice 000002'));
       await tester.pumpAndSettle();
       for (final action in [
-        'Request credit memo',
+        'New credit memo', // RON-415
         'Share buyer link',
         'Email to buyer',
       ]) {
@@ -506,7 +514,13 @@ void main() {
       expect(tester.getSize(apply).height, greaterThanOrEqualTo(56));
       await tester.tap(apply);
       await tester.pumpAndSettle();
-      expect(find.text('Status: Posted'), findsOneWidget);
+      // RON-418: Posted has its own quick chip, so it is not repeated.
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Posted'))
+            .selected,
+        isTrue,
+      );
       handle.dispose();
     });
 
@@ -544,7 +558,7 @@ void main() {
       final header = find.byType(SummaryHeader);
       expect(header, findsOneWidget);
       Finder inHeader(Finder f) => find.descendant(of: header, matching: f);
-      expect(inHeader(find.text('Invoice: Partially paid')), findsOneWidget);
+      expect(inHeader(find.text('Invoice: Posted')), findsOneWidget); // RON-418
       expect(inHeader(find.text('Sales Invoice')), findsOneWidget);
       expect(inHeader(find.text('Electronic')), findsOneWidget);
       expect(inHeader(find.text('Total due')), findsOneWidget);
@@ -598,7 +612,6 @@ void main() {
       final order = [
         top(strip),
         top(note),
-        top(find.text('Saved PDF versions')),
         top(find.text('Buyer')),
         top(find.text('Details')),
         top(find.text('Lines (2)')),
@@ -606,19 +619,13 @@ void main() {
         top(find.text('Email history')),
       ];
       expect(order, [...order]..sort());
-      expect(find.byType(GroupedListCard), findsNWidgets(5));
+      expect(find.byType(GroupedListCard), findsNWidgets(5)); // RON-413
       expect(find.text('NB'), findsOneWidget, reason: 'the buyer avatar');
       expect(find.text('North Trading Demo Sample Buyer'), findsOneWidget);
 
-      // A document's status is its own pill, apart from the invoice's.
-      expect(
-        find.widgetWithText(StatusPill, 'Document: PDF ready'),
-        findsOneWidget,
-      );
-      expect(
-        find.widgetWithText(StatusPill, 'Document: PDF being prepared'),
-        findsOneWidget,
-      );
+      // RON-420: the issued PDF is ready, so no document status shows.
+      expect(find.textContaining('PDF being prepared'), findsNothing);
+      expect(find.text('Saved PDF versions'), findsNothing);
       // A line: its name, "quantity × price" under it, the amount.
       expect(find.text('1 × ₱500.00'), findsNWidgets(2));
       expect(find.text('₱500.00'), findsNWidgets(2));
@@ -643,6 +650,7 @@ void main() {
         const InvoiceDetailScreen(id: 1),
         size: const Size(390, 3200),
       );
+      // RON-413: the first card is the invoice QR row.
       final totals = find.byType(GroupedListCard).at(3);
       Finder inTotals(String text) =>
           find.descendant(of: totals, matching: find.text(text));

@@ -7,24 +7,20 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_draft_co
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 
-/// Explains the section under its heading.
-const benefitHelpText =
-    'Only reviewed eligible items get a benefit, and only after the '
-    'beneficiary is verified. The server decides each line and prices it.';
-
-/// INV-10 (M09, guide §6): the beneficiary and the verification its
-/// programme needs (AC1). The server applies the benefit or says why not
-/// (AC2); a change after verification asks for it again (AC3).
-class InvoiceBenefitSection extends StatefulWidget {
-  const InvoiceBenefitSection({super.key, required this.controller});
+/// INV-10 (M09, guide §6): the verification the beneficiary's programme
+/// needs (AC1), shown once "Apply verified statutory benefits" is ticked
+/// (RON-419). The server applies the benefit or says why not (AC2); a change
+/// after verification asks for it again (AC3).
+class InvoiceBenefitFields extends StatefulWidget {
+  const InvoiceBenefitFields({super.key, required this.controller});
 
   final InvoiceDraftController controller;
 
   @override
-  State<InvoiceBenefitSection> createState() => _InvoiceBenefitSectionState();
+  State<InvoiceBenefitFields> createState() => _InvoiceBenefitFieldsState();
 }
 
-class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
+class _InvoiceBenefitFieldsState extends State<InvoiceBenefitFields> {
   final _texts = <String, TextEditingController>{};
 
   /// The field's controller; cleared when the draft's value is cleared
@@ -57,47 +53,20 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
     final helper = AppTypography.helper(theme);
     const gap = SizedBox(height: AppSpacing.s12);
     String? group;
-    // UIUX-P5: one hairline group. With no beneficiary it is a single
-    // choice; picking one opens the verification under it.
-    return EditorGroup(
-      title: 'Statutory benefit',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(benefitHelpText, style: helper),
-        gap,
-        DropdownButtonFormField<String>(
-          key: ValueKey('benefit-type-${benefit.type}'),
-          initialValue: benefit.type,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Beneficiary type'),
-          items: [
-            const DropdownMenuItem(
-              value: '',
-              child: Text('No statutory benefit'),
-            ),
-            for (final (code, label) in beneficiaryTypes)
-              DropdownMenuItem(value: code, child: Text(label)),
-          ],
-          onChanged: locked
-              ? null
-              : (value) => draft.setBeneficiaryType(value ?? ''),
-        ),
-        if (benefit.selected) ...[
+        if (!benefit.selected) ...[
           gap,
-          TextField(
-            key: const ValueKey('benefit-id'),
-            controller: _text('idNo', benefit.idNo),
-            readOnly: locked,
-            decoration: InputDecoration(
-              labelText: beneficiaryIdLabel(benefit.type),
-            ),
-            onChanged: draft.setBeneficiaryIdNo,
-          ),
+          Text(benefitNeedsTypeText, style: helper),
+        ] else ...[
           gap,
           TextField(
             key: const ValueKey('benefit-name'),
             controller: _text('name', benefit.name),
             readOnly: locked,
-            decoration: const InputDecoration(labelText: 'Beneficiary name'),
+            decoration: const InputDecoration(labelText: 'Beneficiary Name'),
             onChanged: draft.setBeneficiaryName,
           ),
           gap,
@@ -105,7 +74,7 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
             key: const ValueKey('benefit-address'),
             controller: _text('address', benefit.address),
             readOnly: locked,
-            decoration: const InputDecoration(labelText: 'Beneficiary address'),
+            decoration: const InputDecoration(labelText: 'Beneficiary Address'),
             onChanged: draft.setBeneficiaryAddress,
           ),
           for (final field in benefitFields(benefit, codes)) ...[
@@ -168,26 +137,6 @@ class _InvoiceBenefitSectionState extends State<InvoiceBenefitSection> {
               ),
             ],
           ],
-          if (draft.lines.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.s16),
-            Semantics(
-              header: true,
-              child: Text(
-                'Line classification',
-                style: AppTypography.groupLabel(theme),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s4),
-          ],
-          for (final (index, line) in draft.lines.indexed)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.s4),
-              child: Text(
-                'Line ${index + 1}, ${line.label}: ${line.item.statutoryLabel}',
-                key: ValueKey('benefit-line-$index'),
-                style: helper,
-              ),
-            ),
           if (draft.reverificationRequired) ...[
             gap,
             Semantics(

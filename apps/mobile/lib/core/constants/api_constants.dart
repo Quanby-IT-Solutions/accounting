@@ -143,9 +143,9 @@ class ApiConstants {
   /// its JSON (`/{id}/json`, CRD-7).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
 
-  /// One issued invoice as JSON (`GET /invoice-json/{id}`), and its sales
-  /// data (`/sales-data`) (INV-15). Read-only; the BIR preview exports under
-  /// the same path stay gated (REL-1) and are never asked for.
+  /// One issued invoice as JSON (`GET /invoice-json/{id}`, INV-15).
+  /// Read-only; the BIR preview exports under the same path stay gated
+  /// (REL-1) and are never asked for.
   static String invoiceJson(int id) => '$versionedUrl/invoice-json/$id';
 
   /// One invoice's audit history as JSON (`POST /invoice-audit/{id}`,
@@ -230,6 +230,11 @@ class ApiConstants {
   /// (`einvoiceFunctional.getBuyerShare`, `{invoiceId}/{shareId}`, DLV-5).
   /// The answer holds a bearer link: never cached or logged (P14).
   static String get buyerShares => '$versionedUrl/einvoice/buyer-shares';
+
+  /// The public address printed on an issued invoice
+  /// (`einvoiceFunctional.printedInvoiceQr`, `{invoiceId}`, RON-413). The
+  /// answer holds a signed public code: never cached or logged (P14).
+  static String get printedInvoiceQr => '$versionedUrl/einvoice/printed-qr';
 
   /// The credit memo layout with example data (`GET /adjustment-documents/
   /// credit-memo-template.pdf`, CRD-9). Not a real document.

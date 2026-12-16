@@ -13,6 +13,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
@@ -278,7 +279,9 @@ final searchRecordsProvider = FutureProvider.autoDispose<SearchRecords>((
       );
       return [
         for (final customer in customers)
-          recordEntry('Customers', '/more/customers', customer.record),
+          // RON-405: not in the list this opens.
+          if (!isWalkIn(customer))
+            recordEntry('Customers', '/more/customers', customer.record),
       ];
     }),
     source(GrantRoutes.productsServices, () async {

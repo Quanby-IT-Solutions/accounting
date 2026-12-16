@@ -53,29 +53,6 @@ bool parseOwnBillingAvailable(Object? value) {
   throw const MalformedReport();
 }
 
-/// [part] as a percentage of [whole], both decimal strings with two places,
-/// cut (not rounded) to two decimals and written as the web writes it
-/// (`12.5`, `100`, `0.01`). Whole-number arithmetic on the cents, never a
-/// `double` (P05). Null when [whole] is not above zero or either is not a
-/// decimal string.
-String? appliedShare(String part, String whole) {
-  BigInt? cents(String value) {
-    final match = RegExp(r'^(\d+)\.(\d{2})$').firstMatch(value.trim());
-    if (match == null) return null;
-    return BigInt.parse('${match.group(1)}${match.group(2)}');
-  }
-
-  final paid = cents(part);
-  final total = cents(whole);
-  if (paid == null || total == null || total <= BigInt.zero) return null;
-  final hundredths = paid * BigInt.from(10000) ~/ total;
-  final integer = hundredths ~/ BigInt.from(100);
-  final fraction = (hundredths % BigInt.from(100)).toInt();
-  if (fraction == 0) return '$integer';
-  final digits = fraction.toString().padLeft(2, '0');
-  return '$integer.${digits.endsWith('0') ? digits[0] : digits}';
-}
-
 /// One of the dashboard's quick periods (DSH-4), as the web offers them.
 class ReportPreset {
   const ReportPreset(this.label, this.from, this.to);
@@ -88,20 +65,16 @@ class ReportPreset {
       filters.from == from && filters.to == to;
 }
 
-BusinessDate _daysBefore(BusinessDate date, int days) =>
-    BusinessDate.fromPicked(
-      date.toUtcMidnight().subtract(Duration(days: days)),
-    );
-
-/// Month to date, last month and the last 90 days (today included), each
-/// in Philippine dates from [today] (`BusinessDate.todayInManila`).
+/// Month to date, last month, the last 90 days and the last 12 months (365
+/// days, RON-412), today included, as the web offers them, each in Philippine dates from [today] (`BusinessDate.todayInManila`).
 List<ReportPreset> reportPresets(BusinessDate today) {
   final monthStart = today.startOfMonth;
-  final lastMonthEnd = _daysBefore(monthStart, 1);
+  final lastMonthEnd = monthStart.daysBefore(1);
   return [
     ReportPreset('Month to date', monthStart, today),
     ReportPreset('Last month', lastMonthEnd.startOfMonth, lastMonthEnd),
-    ReportPreset('Last 90 days', _daysBefore(today, 89), today),
+    ReportPreset('Last 90 days', today.daysBefore(89), today),
+    ReportPreset('Last 12 months', today.daysBefore(364), today),
   ];
 }
 
@@ -113,7 +86,7 @@ List<ReportPreset> periodChips(BusinessDate today) {
   return [
     month,
     ReportPreset('Today', today, today),
-    ReportPreset('This week', _daysBefore(today, weekday - 1), today),
+    ReportPreset('This week', today.daysBefore(weekday - 1), today),
     ...earlier,
   ];
 }

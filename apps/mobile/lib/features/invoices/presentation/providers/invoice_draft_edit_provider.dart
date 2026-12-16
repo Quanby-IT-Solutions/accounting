@@ -48,11 +48,5 @@ Future<DraftEditLoad> editableDraft(Ref ref, int id) async {
       // The record's ID is kept either way; only the shown name differs.
     }
   }
-  // RON-312: a draft missing its customer opens with an empty buyer, as on
-  // the web, so no walk-in is assumed for it.
-  final buyer =
-      draft.customerId == null && draft.incompleteFields.contains('Customer')
-      ? BuyerPick(name: draft.buyerName ?? '')
-      : buyerOf(draft, customers);
-  return DraftEditLoad.editable(draft, buyer);
+  return DraftEditLoad.editable(draft, buyerOf(draft, customers));
 }

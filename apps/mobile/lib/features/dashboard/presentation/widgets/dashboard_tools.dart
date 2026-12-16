@@ -192,7 +192,7 @@ class _QuickActions extends ConsumerWidget {
         access,
         Capability.invoiceDraftWrite,
         revalidation: ref.watch(resumeRevalidationProvider),
-        readiness: issueReadinessOf(ref.watch(setupReadinessProvider)),
+        readiness: watchIssueReadiness(ref, access),
       ),
     );
     final audience = access.facts.administrator

@@ -1,6 +1,7 @@
 import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { ReceiptPreviewData, ReceiptTemplateSettings } from "@repo/contracts/receipt-template"
 
+import type { ArchiveFailure } from "./archive-failure"
 import type { ArchiveRetentionMetadata } from "./archive-retention"
 
 export type DocumentKind = "invoice" | "payment-receipt" | "refund-receipt"
@@ -111,6 +112,8 @@ export interface DocumentSnapshot {
 	}
 }
 export interface ArchiveJob {
+	/** Why the last try stopped, in fixed words. Set before `fail`. */
+	failure?: ArchiveFailure
 	id: string
 	companyId: string
 	invoiceId: number
@@ -127,7 +130,7 @@ export interface ArchiveJob {
 	byteSize: number | null
 }
 export interface ArchiveRepository {
-	claim(companyId?: string, id?: string): Promise<ArchiveJob | null>
+	claim(companyId?: string, id?: string, immediate?: boolean): Promise<ArchiveJob | null>
 	checkpoint(job: ArchiveJob, bytes: Buffer, sha256: string): Promise<boolean>
 	complete(job: ArchiveJob): Promise<boolean>
 	fail(job: ArchiveJob): Promise<void>

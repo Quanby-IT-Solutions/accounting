@@ -22,7 +22,7 @@ import 'package:mobile/shared/widgets/lists/status_pill.dart';
 const publicInfoTitle = 'Help and information';
 
 /// Help and information: the web's menu and footer pages, and Ask
-/// Assistant. Reached from sign-in and from More → About.
+/// Assistant. Reached from sign-in and from Setup → About.
 class PublicInfoHubScreen extends StatelessWidget {
   const PublicInfoHubScreen({super.key});
 

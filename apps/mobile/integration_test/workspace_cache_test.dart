@@ -231,10 +231,10 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.text('More'),
+          matching: find.text('Setup'), // RON-416
         ),
       );
-      // Sign out sits at the end of More, below the setup destinations.
+      // Sign out sits at the end of Setup, below the setup destinations.
       await until(find.byType(ListView));
       await tester.scrollUntilVisible(
         find.text('Sign out'),

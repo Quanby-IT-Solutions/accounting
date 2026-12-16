@@ -311,7 +311,12 @@ void main() {
               vatAmount: '1.00',
             ),
           ],
-          extra: {'customerId': null, 'transactionDate': null},
+          // RON-405: only a charge sale needs a customer.
+          extra: {
+            'customerId': null,
+            'salesType': 'credit',
+            'transactionDate': null,
+          },
         );
         expect(incompleteDraftFields(missing), [
           'Customer',
@@ -380,7 +385,8 @@ void main() {
       expect(canPostDraft(detail, _access()), isTrue);
       expect(canPostDraft(detail, _access(post: false)), isFalse);
       final incomplete = parseInvoiceDetail(
-        _draftJson(extra: {'customerId': null}),
+        // RON-405
+        _draftJson(extra: {'customerId': null, 'salesType': 'credit'}),
       );
       expect(incomplete.incompleteFields, ['Customer']);
       expect(canPostDraft(incomplete, _access()), isFalse);
@@ -454,7 +460,7 @@ void main() {
       );
       await settle();
       expect(draft.phase, PreviewPhase.ready);
-      expect(draft.effectiveSaleType, SaleType.charge);
+      expect(draft.saleType, SaleType.charge); // RON-405
       expect(draft.documentType, InvoiceDocumentType.serviceInvoice);
       expect(draft.withholdingTax, '2.00');
       expect(draft.canSaveDraft, isFalse);
@@ -582,16 +588,17 @@ void main() {
       ...extra,
     });
 
-    test('Submitted asks for posted and keeps unpaid rows', () {
+    // RON-418: "Posted" is the web's one filter for every issued invoice.
+    test('Posted asks for every status and keeps the issued rows', () {
       const filters = RegisterFilters(view: RegisterView.submitted);
-      expect(filters.toQuery(limit: 25, offset: 0)['status'], 'posted');
+      expect(filters.toQuery(limit: 25, offset: 0)['status'], isNull);
       expect(filters.cacheKey, contains('view=submitted'));
       expect(filters.isDefault, isFalse);
       final rows = filters.narrow([
         row({}),
         row({'id': 2, 'paymentStatus': 'partially_paid'}),
       ]);
-      expect(rows.map((r) => r.id), [1]);
+      expect(rows.map((r) => r.id), [1, 2]);
     });
 
     test('Incomplete drafts asks for drafts and keeps those the review '
@@ -600,7 +607,8 @@ void main() {
       expect(filters.toQuery(limit: 25, offset: 0)['status'], 'draft');
       final complete = row({..._draftJson(), 'source': 'draft'});
       final incomplete = row({
-        ..._draftJson(extra: {'customerId': null}),
+        // RON-405
+        ..._draftJson(extra: {'customerId': null, 'salesType': 'credit'}),
         'id': 2,
         'source': 'draft',
       });

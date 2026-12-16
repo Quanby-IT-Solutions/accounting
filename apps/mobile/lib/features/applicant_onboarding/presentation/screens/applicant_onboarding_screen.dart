@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_onboarding_repository.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_application_form.dart';
-import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_application_parts.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_status.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
@@ -14,15 +15,16 @@ import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// How often a submitted application is read again (the web's 30 s).
-const applicantStatusPollInterval = Duration(seconds: 30);
+/// How soon a submitted application is read again after the last answer (the
+/// web's 4 s, RON-398).
+const applicantStatusPollInterval = Duration(seconds: 4);
 
 /// The applicant's onboarding application (ACC-9, the web's `/onboarding`).
 ///
 /// The router keeps an applicant here until the server gives the account a
 /// company. A draft or returned application is the three-step form; a
-/// submitted one shows "Under review" and is read again every 30 seconds;
-/// an approved one offers "Open your workspace", which reads the session
+/// submitted one shows what happens next and is read again every 4 seconds
+/// while the page is open and the app is in use; an approved one offers "Open your workspace", which reads the session
 /// again so the router can open workspace selection.
 class ApplicantOnboardingScreen extends ConsumerStatefulWidget {
   const ApplicantOnboardingScreen({super.key});
@@ -42,7 +44,9 @@ class _ApplicantOnboardingScreenState
   /// Bumped on a reload, so the form starts again from the saved version.
   int _revision = 0;
   Timer? _poll;
-  bool _refreshing = false;
+
+  /// A quiet read is on its way: no second one beside it.
+  bool _checking = false;
   bool _opening = false;
   String? _openError;
 
@@ -59,7 +63,7 @@ class _ApplicantOnboardingScreenState
   }
 
   /// Reads the application. [quiet] keeps the current view while it loads
-  /// (the poll and Refresh status) and ignores a failure.
+  /// (the poll) and ignores a failure.
   Future<void> _load({bool quiet = false}) async {
     if (!quiet) {
       setState(() {
@@ -93,20 +97,28 @@ class _ApplicantOnboardingScreenState
   void _schedulePoll() {
     _poll?.cancel();
     _poll = null;
-    if (!mounted || _application?.status != ApplicantStatus.submitted) return;
-    _poll = Timer.periodic(
-      applicantStatusPollInterval,
-      (_) => _load(quiet: true),
-    );
+    if (!mounted ||
+        _application?.status != ApplicantStatus.submitted ||
+        !ref.read(appForegroundProvider)) {
+      return;
+    }
+    _poll = Timer(applicantStatusPollInterval, _check);
   }
 
-  Future<void> _refreshStatus() async {
-    if (_refreshing) return;
-    setState(() => _refreshing = true);
+  /// Asks again, unless another page (a file, Contact support) covers this
+  /// one.
+  Future<void> _check() async {
+    if (!mounted ||
+        _checking ||
+        _application?.status != ApplicantStatus.submitted) {
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent == false) return _schedulePoll();
+    _checking = true;
     try {
       await _load(quiet: true);
     } finally {
-      if (mounted) setState(() => _refreshing = false);
+      _checking = false;
     }
   }
 
@@ -146,6 +158,14 @@ class _ApplicantOnboardingScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Back in the app: ask at once (the web does on focus). Away: stop.
+    ref.listen(appForegroundProvider, (_, foreground) {
+      if (foreground) {
+        _check();
+      } else {
+        _poll?.cancel();
+      }
+    });
     final application = _application;
     final Widget body;
     if (_loading && !_loaded) {
@@ -210,43 +230,19 @@ class _ApplicantOnboardingScreenState
     ),
   ];
 
-  Widget _statusPage(ApplicantApplication application) {
-    final approved = application.status == ApplicantStatus.approved;
-    return _Page(
-      children: [
-        const AuthHeading('Your onboarding application'),
-        const SizedBox(height: AppSpacing.s16),
-        ApplicantStatusLine(status: application.status),
-        const SizedBox(height: AppSpacing.s16),
-        AuthStatus(
-          icon: approved ? Icons.verified_outlined : Icons.hourglass_top,
-          title: application.status.label,
-          message: approved
-              ? 'Your application was approved. Your accounting workspace is '
-                    'ready.'
-              : 'Our team is reviewing your application. Check this page for '
-                    'approval or a request for changes.',
-        ),
-        const SizedBox(height: AppSpacing.s24),
-        if (approved)
-          ..._openActions('Open your workspace')
-        else
-          AppButton(
-            isSecondary: true,
-            onPressed: _refreshing ? null : _refreshStatus,
-            isLoading: _refreshing,
-            child: const Text('Refresh status'),
-          ),
-        const SizedBox(height: AppSpacing.s24),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: AppSpacing.s16),
-          title: const Text('View submitted details and documents'),
-          children: [ApplicantReview(application: application)],
-        ),
-      ],
-    );
-  }
+  Widget _statusPage(ApplicantApplication application) => _Page(
+    children: [
+      const AuthHeading(
+        'Your onboarding application',
+        subtitle: applicantStatusSubtitle,
+      ),
+      const SizedBox(height: AppSpacing.s16),
+      ApplicantStatusView(
+        application: application,
+        openActions: _openActions('Open your workspace'),
+      ),
+    ],
+  );
 }
 
 /// A scrolling page in the entry screens' column (UIUX-P5).

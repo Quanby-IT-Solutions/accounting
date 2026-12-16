@@ -141,7 +141,8 @@ void main() {
       Future<void>.delayed(const Duration(milliseconds: 40));
 
   Future<void> opened() async {
-    draft.loadDraft(_draft(), const BuyerPick(name: 'Walk-in Customer'));
+    // RON-405: a draft with no customer has no buyer name.
+    draft.loadDraft(_draft(), BuyerPick.empty);
     await settle();
     expect(draft.phase, PreviewPhase.ready);
   }

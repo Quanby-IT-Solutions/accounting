@@ -304,6 +304,15 @@ String branchFieldRefusal(String field, int? status) =>
       _ => 'This was not accepted. Check it.',
     };
 
+/// RON-410: the request is no longer open, so it cannot be edited (web words).
+const branchRequestClosedMessage =
+    'This request was already decided or cancelled.';
+
+/// RON-410: the server has a newer version than the one that was edited.
+const branchRequestMovedOnMessage =
+    'This request changed while you were editing it, so your changes were '
+    'not saved. Its latest details are below.';
+
 /// The fixed sentence for a refused request that names no field.
 String branchRequestRefusal(int? status) => switch (status) {
   400 =>

@@ -22,7 +22,10 @@ enum InvoiceFormat {
     'vat_zero_rated_invoice',
     'VAT Invoice - Zero-Rated Sale (0% VAT)',
   ),
-  nonVatMixed('non_vat_mixed_invoice', 'Non-VAT Invoice - Mixed Sales');
+  nonVatMixed(
+    'non_vat_mixed_invoice',
+    'Non-VAT Invoice - Mixed Sales Transaction',
+  );
 
   const InvoiceFormat(this.key, this.label);
 
@@ -541,10 +544,13 @@ sealed class FooterSeries {
 
 /// A company series: its permit can be edited here.
 class CompanyFooterSeries extends FooterSeries {
-  const CompanyFooterSeries(this.id, this.fields);
+  const CompanyFooterSeries(this.id, this.fields, {this.range});
 
   final int id;
   final FooterFields fields;
+
+  /// The saved numbers, when the answer carried all three (RON-403).
+  final ({int start, int next, int end})? range;
 }
 
 /// The branch's own series supplies the permit; it is edited in Branch &
@@ -582,6 +588,11 @@ CompanyFooterSeries parseFooterSeries(
     throw const MalformedInvoiceTemplate();
   }
   final permit = series['looseLeafPermitNo'];
+  final (start, next, end) = (
+    series['startNo'],
+    series['nextNo'],
+    series['endNo'],
+  );
   return CompanyFooterSeries(
     id,
     FooterFields(
@@ -591,6 +602,9 @@ CompanyFooterSeries parseFooterSeries(
           ? _dayOf(series['looseLeafPermitValidUntil'])
           : sentValidUntil,
     ),
+    range: start is int && next is int && end is int
+        ? (start: start, next: next, end: end)
+        : null,
   );
 }
 
@@ -681,6 +695,9 @@ class CompanySeriesDraft {
   final String permitValidUntil;
   final String ptuNo;
   final String dateIssued;
+
+  /// No number is typed yet (RON-403).
+  bool get numbersBlank => '$startNo$nextNo$endNo'.trim().isEmpty;
 
   /// The `POST /workspace-data/document-series` body, as the web sends it
   /// (blank references are left out). Call only after
@@ -848,6 +865,19 @@ Future<bool> createCompanySeries(
   return isCompanySeriesOf(response.data, documentType);
 }, key: key);
 
+/// The example sale's item (the web's `sampleReceiptForTitle`).
+String sampleItemName(InvoiceFormat format, String documentTitle) =>
+    switch (format) {
+      InvoiceFormat.vatExempt => 'VAT-Exempt Retail Item',
+      InvoiceFormat.vatZeroRated => 'Zero-Rated Retail Item',
+      InvoiceFormat.nonVatMixed => 'Mixed Sales Transaction',
+      _ => switch (documentTitle) {
+        'Service Invoice' => 'Professional Service Fee',
+        'Commercial Invoice' => 'Commercial goods',
+        _ => 'Product / Service Line',
+      },
+    };
+
 /// The example sale the preview prints (the web editor's example). These are
 /// fixed sample figures, not a calculation. The server replaces the seller
 /// details with the saved template's.
@@ -862,13 +892,10 @@ Map<String, Object?> sampleReceipt({
   final vat = format == InvoiceFormat.vat;
   final exempt = format == InvoiceFormat.vatExempt;
   final zeroRated = format == InvoiceFormat.vatZeroRated;
+  final item = sampleItemName(format, documentTitle);
   final lines = [
     {
-      'description': exempt
-          ? 'VAT-Exempt Retail Item'
-          : zeroRated
-          ? 'Zero-Rated Retail Item'
-          : 'Sample item',
+      'description': item,
       'quantity': 1,
       'unitPrice': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
       'amount': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
@@ -882,7 +909,7 @@ Map<String, Object?> sampleReceipt({
     },
     if (format == InvoiceFormat.nonVatMixed)
       {
-        'description': 'Sample exempt item',
+        'description': '$item (exempt)',
         'quantity': 1,
         'unitPrice': 800,
         'amount': 800,
@@ -897,10 +924,10 @@ Map<String, Object?> sampleReceipt({
     'customerName': 'Customer name',
     'customerAddress': 'Customer address',
     'transactionDate': today,
-    'salesType': 'cash',
+    'salesType': 'credit',
     'documentLabel': documentTitle,
     'isDraft': true,
-    'description': 'Sample item',
+    'description': item,
     'quantity': 1,
     'unitPrice': 1600,
     'grossAmount': 1600,

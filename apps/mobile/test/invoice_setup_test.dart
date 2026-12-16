@@ -294,13 +294,13 @@ void main() {
       expect(find.text('Head Office'), findsOneWidget);
       expect(find.text('Next unused number: 000042'), findsOneWidget);
       expect(find.textContaining('000900'), findsNothing);
-      expect(textOf(tester, 'Brand name'), 'Example Trading');
+      expect(textOf(tester, 'Brand Name'), 'Example Trading');
       expect(textOf(tester, 'VAT REG TIN'), '123-456-789');
       expect(find.text('All changes saved'), findsOneWidget);
       expect(button(tester, 'Save Template').onPressed, isNull);
       // SET-12 (owner decision 2026-12-14): every seller picks from the
       // web's five layouts.
-      expect(find.text('Layout'), findsOneWidget);
+      expect(find.text('Invoice Format'), findsOneWidget); // RON-404
     },
   );
 
@@ -315,7 +315,7 @@ void main() {
     expect(find.textContaining('Checking the seller'), findsOneWidget);
     server.sellerGate!.complete();
     await tester.pumpAndSettle();
-    expect(field('Brand name'), findsOneWidget);
+    expect(field('Brand Name'), findsOneWidget);
   });
 
   testWidgets('AC1: another company’s seller is never shown or editable', (
@@ -355,7 +355,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tester.enterText(field('Registered name'), 'New Name Corp.');
+    await tester.enterText(field('Registered Name'), 'New Name Corp.');
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsOneWidget);
     expect(container.read(unsavedChangesProvider), isNotEmpty);
@@ -385,19 +385,19 @@ void main() {
       ),
       isEmpty,
     );
-    expect(find.text('Saved'), findsOneWidget);
-    expect(textOf(tester, 'Registered name'), 'New Name Corp.');
+    expect(find.text('Saved'), findsNWidgets(2)); // RON-404: the badge too
+    expect(textOf(tester, 'Registered Name'), 'New Name Corp.');
     expect(container.read(unsavedChangesProvider), isEmpty);
   });
 
   testWidgets('AC3: Discard brings back the loaded settings', (tester) async {
     await pump(tester);
-    await tester.enterText(field('Brand name'), 'Changed');
-    await tester.enterText(field('Registered address'), 'Elsewhere');
+    await tester.enterText(field('Brand Name'), 'Changed');
+    await tester.enterText(field('Registered Address'), 'Elsewhere');
     await tester.pumpAndSettle();
     await tap(tester, 'Discard');
-    expect(textOf(tester, 'Brand name'), 'Example Trading');
-    expect(textOf(tester, 'Registered address'), '1 Example St');
+    expect(textOf(tester, 'Brand Name'), 'Example Trading');
+    expect(textOf(tester, 'Registered Address'), '1 Example St');
     expect(find.text('All changes saved'), findsOneWidget);
     expect(server.saves, isEmpty);
   });
@@ -405,9 +405,9 @@ void main() {
   testWidgets('number digits are saved and shown in the series overview', (
     tester,
   ) async {
-    await pump(tester);
-    await tap(tester, '6 digits');
-    await tap(tester, '8 digits');
+    await pump(tester, size: const Size(800, 4400)); // RON-404: longer form
+    await tap(tester, '6 digits (000001)'); // RON-404
+    await tap(tester, '8 digits (00000001)'); // RON-404
     await tap(tester, 'Save Template');
     await tap(tester, 'Save');
     expect((server.saves.single.data as Map)['invoiceNumberDigits'], 8);
@@ -457,37 +457,37 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tester.enterText(field('Brand name'), 'Changed');
+    await tester.enterText(field('Brand Name'), 'Changed');
     await tester.pumpAndSettle();
     server.saveAnswer = (403, {'message': 'Forbidden'});
     await tap(tester, 'Save Template');
     await tap(tester, 'Save');
     expect(find.textContaining('did not accept this change'), findsOneWidget);
-    expect(textOf(tester, 'Brand name'), 'Changed');
+    expect(textOf(tester, 'Brand Name'), 'Changed');
     expect(server.saves, hasLength(1));
   });
 
   testWidgets('a cancelled layout switch keeps the edits', (tester) async {
     server.registration = 'non_vat';
     await pump(tester);
-    await tester.enterText(field('Brand name'), 'Changed');
+    await tester.enterText(field('Brand Name'), 'Changed');
     await tester.pumpAndSettle();
     await tap(tester, 'Non-VAT Invoice');
-    await tap(tester, 'Non-VAT Invoice - Mixed Sales');
+    await tap(tester, 'Non-VAT Invoice - Mixed Sales Transaction'); // RON-404
     await tap(tester, 'Cancel');
     expect(find.text('Non-VAT Invoice'), findsOneWidget);
-    expect(textOf(tester, 'Brand name'), 'Changed');
+    expect(textOf(tester, 'Brand Name'), 'Changed');
 
     await tap(tester, 'Non-VAT Invoice');
-    await tap(tester, 'Non-VAT Invoice - Mixed Sales');
+    await tap(tester, 'Non-VAT Invoice - Mixed Sales Transaction'); // RON-404
     await tap(tester, 'Discard');
-    expect(textOf(tester, 'Brand name'), 'Example Trading');
+    expect(textOf(tester, 'Brand Name'), 'Example Trading');
     expect(container.read(unsavedChangesProvider), isEmpty);
   });
 
   testWidgets('an empty brand name is not sent', (tester) async {
     await pump(tester);
-    await tester.enterText(field('Brand name'), '  ');
+    await tester.enterText(field('Brand Name'), '  ');
     await tester.pumpAndSettle();
     await tap(tester, 'Save Template');
     expect(find.text('Enter the company or brand name.'), findsOneWidget);
@@ -498,7 +498,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, facts: _facts(readOnly: true));
-    expect(tester.widget<TextFormField>(field('Brand name')).enabled, isFalse);
+    expect(tester.widget<TextFormField>(field('Brand Name')).enabled, isFalse);
     expect(find.text('Save Template'), findsNothing);
     expect(button(tester, 'Preview PDF').onPressed, isNull);
   });
@@ -507,7 +507,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, facts: _facts(routes: {'/accounting/invoice-setup'}));
-    expect(tester.widget<TextFormField>(field('Brand name')).enabled, isFalse);
+    expect(tester.widget<TextFormField>(field('Brand Name')).enabled, isFalse);
     expect(find.text('Save Template'), findsNothing);
   });
 

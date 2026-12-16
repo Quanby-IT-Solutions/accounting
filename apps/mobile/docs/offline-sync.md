@@ -7,7 +7,10 @@ only; there is no OS background sync.
 
 ## When it runs (AC1, AC3)
 
-- **On opening** More → Offline Queue, and with **"Sync now (N)"** there.
+- **By itself** when the connection returns (`OfflineSyncHost`), and with
+  **"Sync now (N)"** in Invoices → "Waiting to sync" (RON-417).
+- **After it:** a synced draft leaves the group, and the invoice list is read
+  again once to show the server's draft.
 - **Who and what:** only the signed-in user's drafts of the current company
   and branch (`OfflineDraftStore.toSync`, status `captured`, `pending` or
   `unconfirmed`). Other users', companies' or branches' drafts on the device

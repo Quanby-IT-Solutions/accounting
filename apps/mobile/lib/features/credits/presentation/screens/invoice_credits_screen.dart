@@ -41,7 +41,7 @@ const _refusedMessage =
 /// each. An enabled one not built yet only says when it arrives.
 const _creditWrites = [
   GatedActionSpec(
-    'Request credit memo',
+    'New credit memo',
     Capability.creditMemoRequest,
     Icons.add,
     ticket: 'CRD-2',
@@ -357,7 +357,7 @@ class _MemoTile extends StatelessWidget {
           : Icons.assignment_return_outlined,
       // The status stays in the title for the finders that read it there;
       // the pill under the amount says it again with its icon.
-      title: '${memo.displayNo} · ${memo.status.label}',
+      title: '${memo.displayNo} · ${memo.statusLabel}',
       // UIUX-P5: the numbers are whole; the pill and amount sit under.
       identifier: true,
       wholeThirdLine: true,
@@ -366,9 +366,10 @@ class _MemoTile extends StatelessWidget {
           : '${memo.kindLabel} · ${memo.reason}',
       thirdLine: 'Source invoice ${memo.sourceInvoiceNo}',
       amount: memo.amount,
-      status: memo.status.label,
+      status: memo.statusLabel,
+      statusTone: creditMemoTone(memo),
       semanticsLabel:
-          'Credit memo ${memo.displayNo}, ${memo.status.label}, '
+          'Credit memo ${memo.displayNo}, ${memo.statusLabel}, '
           '${memo.kindLabel}, $amount, source invoice '
           '${memo.sourceInvoiceNo}. $pdf. Open for details.',
     );
@@ -480,7 +481,7 @@ class CreditFacts extends StatelessWidget {
       FactGroup([for (final (label, value) in rows) Fact(label, value)]);
 }
 
-/// Where a memo or refund stands, from its own status only.
+/// Where a refund stands, from its own status only.
 StepTrack creditStepTrack(CreditStatus status, {required bool posted}) =>
     StepTrack(
       rejected: status == CreditStatus.rejected,
@@ -517,15 +518,16 @@ class _MemoDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
+    // RON-406: an older unposted memo is posted or rejected, whatever its
+    // approval record says; there is no separate approval, as on the web.
+    final unposted = !memo.posted && memo.status != CreditStatus.rejected;
     final canPost =
-        memo.status == CreditStatus.approved &&
-        !memo.posted &&
+        unposted &&
         access != null &&
         actionAvailability(access, Capability.creditMemoPost) !=
             ActionAvailability.hidden;
-    final canDecide =
-        memo.status == CreditStatus.pending &&
-        !memo.posted &&
+    final canReject =
+        unposted &&
         access != null &&
         actionAvailability(access, Capability.creditMemoApprove) !=
             ActionAvailability.hidden;
@@ -537,8 +539,7 @@ class _MemoDetail extends ConsumerWidget {
           memo,
         );
     final record = <(String, String)>[
-      ('Status', memo.status.label),
-      ('Posting', memo.posted ? 'Posted' : 'Not posted'),
+      ('Status', memo.statusLabel),
       ('Type', memo.kindLabel),
       ('Source invoice', memo.sourceInvoiceNo),
       if (memo.customerName != null) ('Customer', memo.customerName!),
@@ -560,18 +561,19 @@ class _MemoDetail extends ConsumerWidget {
       ('Amount', formatMoney(memo.amount)),
       ('Output VAT', formatMoney(memo.vat)),
     ];
-    // UIUX-P5: status and figure first, where the request stands, then the
-    // facts; the one decision this memo can take sits in the bottom bar.
+    // UIUX-P5: status and figure first, then the facts; what this memo can
+    // take sits in the bottom bar.
     return ActionFooterLayout(
       actions: [
-        if (canDecide)
-          CreditMemoDecisions(
+        if (canPost)
+          CreditMemoPostAction(
             invoiceId: invoiceId,
             memo: memo,
             history: history,
           ),
-        if (canPost)
-          CreditMemoPostAction(
+        if (canPost && canReject) const SizedBox(height: AppSpacing.s8),
+        if (canReject)
+          CreditMemoDecisions(
             invoiceId: invoiceId,
             memo: memo,
             history: history,
@@ -597,15 +599,14 @@ class _MemoDetail extends ConsumerWidget {
           SummaryHeader(
             label: 'Credit memo ${memo.displayNo}',
             amount: memo.amount,
-            status: memo.status.label,
+            status: memo.statusLabel,
+            statusTone: creditMemoTone(memo),
             caption: [
               memo.kindLabel,
               'Invoice ${memo.sourceInvoiceNo}',
               ?memo.customerName,
             ].join(' · '),
           ),
-          const SizedBox(height: AppSpacing.s16),
-          creditStepTrack(memo.status, posted: memo.posted),
           const SizedBox(height: AppSpacing.s16),
           const AppGroupLabel('Credit memo'),
           CreditFacts(record),
@@ -791,10 +792,11 @@ class CreditMemoPdfScreen extends ConsumerWidget {
   }
 }
 
-/// Approve or reject a pending memo (CRD-3), each with a reason. Both take
-/// their availability from `credit.memo.approve` and both histories, so
-/// they are disabled, with the reason, while either refreshes or failed
-/// (AC3, P11, RF-7).
+/// Reject an unposted memo (CRD-3), with a reason. Its availability comes
+/// from `credit.memo.approve` and both histories, as posting's does, so it
+/// is disabled while either refreshes or failed (AC3, P11, RF-7); the words
+/// stand once, above [CreditMemoPostAction]. It waits while a post is on its
+/// way or unanswered.
 class CreditMemoDecisions extends ConsumerWidget {
   const CreditMemoDecisions({
     super.key,
@@ -833,28 +835,28 @@ class CreditMemoDecisions extends ConsumerWidget {
         );
       }
     });
-    final theme = Theme.of(context);
+    final post = ref.watch(creditPostProvider(invoiceId, memo.id));
+    final unknown = state.phase == CreditDecisionPhase.unknown;
     final enabled =
-        availability == ActionAvailability.enabled && !state.sending;
+        availability == ActionAvailability.enabled &&
+        !state.sending &&
+        !post.sending &&
+        post.phase != CreditPostPhase.unknown;
 
-    Future<void> run(CreditDecisionAction action) async {
+    Future<void> reject() async {
       final notifier = ref.read(provider.notifier);
-      // Try again after an unknown outcome sends the same decision.
-      if (state.phase == CreditDecisionPhase.unknown &&
-          state.action == action &&
-          state.reason != null) {
-        return notifier.decide(action, state.reason!);
+      // Try again after an unknown outcome sends the same rejection.
+      final reason = unknown && state.reason != null
+          ? state.reason
+          : await showDialog<String>(
+              context: context,
+              builder: (_) => _RejectDialog(memo: memo),
+            );
+      if (reason != null) {
+        await notifier.decide(CreditDecisionAction.reject, reason);
       }
-      final reason = await showDialog<String>(
-        context: context,
-        builder: (_) => _DecisionDialog(action: action, memo: memo),
-      );
-      if (reason != null) await notifier.decide(action, reason);
     }
 
-    final unknown = state.phase == CreditDecisionPhase.unknown;
-    // UIUX-P5: the bottom bar's pair, Approve filled and Reject outlined;
-    // why either is off, or what went wrong, in words above them.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -864,11 +866,6 @@ class CreditMemoDecisions extends ConsumerWidget {
             padding: EdgeInsets.only(bottom: AppSpacing.s8),
             child: LinearProgressIndicator(),
           ),
-        if (disabledReason(availability) case final reason?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.s8),
-            child: ReasonLine(reason),
-          ),
         if (state.failure case final failure?)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.s8),
@@ -877,35 +874,13 @@ class CreditMemoDecisions extends ConsumerWidget {
                 ? ReasonLine(failure.message, icon: Icons.help_outline)
                 : ErrorLine(failure.message),
           ),
-        ActionPair(
-          primary: FilledButton.icon(
-            style: primaryActionStyle(),
-            onPressed:
-                enabled &&
-                    (!unknown || state.action == CreditDecisionAction.approve)
-                ? () => run(CreditDecisionAction.approve)
-                : null,
-            icon: const Icon(Icons.check),
-            label: Text(
-              unknown && state.action == CreditDecisionAction.approve
-                  ? 'Try again: approve'
-                  : 'Approve',
-            ),
+        OutlinedButton.icon(
+          style: outlinedActionStyle(
+            foreground: Theme.of(context).colorScheme.error,
           ),
-          other: OutlinedButton.icon(
-            style: outlinedActionStyle(foreground: theme.colorScheme.error),
-            onPressed:
-                enabled &&
-                    (!unknown || state.action == CreditDecisionAction.reject)
-                ? () => run(CreditDecisionAction.reject)
-                : null,
-            icon: const Icon(Icons.block),
-            label: Text(
-              unknown && state.action == CreditDecisionAction.reject
-                  ? 'Try again: reject'
-                  : 'Reject',
-            ),
-          ),
+          onPressed: enabled ? reject : null,
+          icon: const Icon(Icons.block),
+          label: Text(unknown ? 'Try again: reject' : 'Reject'),
         ),
       ],
     );
@@ -913,17 +888,16 @@ class CreditMemoDecisions extends ConsumerWidget {
 }
 
 /// Asks for the reason; rejection is confirmed here and says what it does.
-class _DecisionDialog extends StatefulWidget {
-  const _DecisionDialog({required this.action, required this.memo});
+class _RejectDialog extends StatefulWidget {
+  const _RejectDialog({required this.memo});
 
-  final CreditDecisionAction action;
   final CreditMemo memo;
 
   @override
-  State<_DecisionDialog> createState() => _DecisionDialogState();
+  State<_RejectDialog> createState() => _RejectDialogState();
 }
 
-class _DecisionDialogState extends State<_DecisionDialog> {
+class _RejectDialogState extends State<_RejectDialog> {
   final _reason = TextEditingController();
   bool _tried = false;
 
@@ -936,7 +910,6 @@ class _DecisionDialogState extends State<_DecisionDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final approve = widget.action == CreditDecisionAction.approve;
     final missing = _tried && _reason.text.trim().isEmpty;
     void confirm() {
       if (_reason.text.trim().isEmpty) {
@@ -948,21 +921,14 @@ class _DecisionDialogState extends State<_DecisionDialog> {
 
     return AlertDialog(
       scrollable: true,
-      title: Text(
-        approve
-            ? 'Approve ${widget.memo.displayNo}?'
-            : 'Reject ${widget.memo.displayNo}?',
-      ),
+      title: Text('Reject ${widget.memo.displayNo}?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            approve
-                ? 'Approval lets this credit memo be posted later; posting '
-                      'is a separate step.'
-                : 'Rejection ends this request and releases the value it '
-                      'reserved. It cannot be approved afterwards.',
+          const Text(
+            'Rejection ends this credit memo and releases the value it '
+            'reserved. It cannot be posted afterwards.',
           ),
           const SizedBox(height: 12),
           TextField(
@@ -971,7 +937,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
             maxLines: 2,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: approve ? 'Approval reason' : 'Rejection reason',
+              labelText: 'Rejection reason',
               errorText: missing ? 'Enter a reason.' : null,
             ),
           ),
@@ -983,21 +949,19 @@ class _DecisionDialogState extends State<_DecisionDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          style: approve
-              ? null
-              : FilledButton.styleFrom(
-                  backgroundColor: theme.colorScheme.error,
-                  foregroundColor: theme.colorScheme.onError,
-                ),
+          style: FilledButton.styleFrom(
+            backgroundColor: theme.colorScheme.error,
+            foregroundColor: theme.colorScheme.onError,
+          ),
           onPressed: confirm,
-          child: Text(approve ? 'Approve' : 'Reject'),
+          child: const Text('Reject'),
         ),
       ],
     );
   }
 }
 
-/// Post an approved memo (CRD-4): confirmed first, sent once with its
+/// Post an unposted memo (CRD-4, RON-406): confirmed first, sent once with its
 /// `operation_record` UUID, then the memo's PDF opens. Disabled, with the
 /// reason, while either history refreshes or failed (P11, RF-7).
 class CreditMemoPostAction extends ConsumerWidget {
@@ -1047,8 +1011,13 @@ class CreditMemoPostAction extends ConsumerWidget {
       }
     });
     final unknown = state.phase == CreditPostPhase.unknown;
+    // A rejection on its way, or unanswered, is settled first.
+    final rejecting = ref.watch(creditDecisionProvider(invoiceId, memo.id));
     final enabled =
-        availability == ActionAvailability.enabled && !state.sending;
+        availability == ActionAvailability.enabled &&
+        !state.sending &&
+        !rejecting.sending &&
+        rejecting.phase != CreditDecisionPhase.unknown;
 
     Future<void> confirmAndPost() async {
       final notifier = ref.read(provider.notifier);

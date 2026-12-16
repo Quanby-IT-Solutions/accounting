@@ -24,8 +24,8 @@ import {
 	MAX_UPLOAD_BYTES,
 } from "@/modules/upload/upload-policy"
 
-import { printedInvoiceQrUrl } from "../../document-archive/invoice-printed-qr"
-import { runInvoicePdfJob } from "./invoice-pdf-job"
+import { printedInvoiceQrUrlOrWarn } from "../../document-archive/invoice-printed-qr"
+import { markInvoicePdfFailure, runInvoicePdfJob } from "./invoice-pdf-job"
 
 type Invoice = V1Outputs["salesInvoices"]["get"]
 type Preview = V1Outputs["salesInvoices"]["preview"]
@@ -77,7 +77,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		isDraft: invoice.status === "draft",
 		isElectronicInvoice,
 		...(isElectronicInvoice && invoice.status !== "draft"
-			? { invoiceQrUrl: printedInvoiceQrUrl(invoice.companyId, invoice.id) ?? undefined }
+			? { invoiceQrUrl: printedInvoiceQrUrlOrWarn(invoice.companyId, invoice.id) ?? undefined }
 			: {}),
 		...(isElectronicInvoice ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
 		documentStatus: invoice.status,
@@ -200,16 +200,20 @@ export async function buildInvoicePdfHtml(
 	}
 	let protectedLogo: string | undefined
 	if (settings.logoUrl.startsWith("/upload/file?")) {
-		const key = new URL(settings.logoUrl, "https://local.invalid").searchParams.get("key") ?? ""
-		assertCompanyStorageKey(key, receipt.companyId)
-		const storage = new S3Service(new ConfigService())
-		const bytes = await (signal
-			? storage.getFile(key, MAX_UPLOAD_BYTES, signal)
-			: storage.getFile(key, MAX_UPLOAD_BYTES))
-		signal?.throwIfAborted()
-		const type = detectUploadType(bytes)
-		if (!type || !type.mime.startsWith("image/")) throw new Error("Invoice logo must be an image")
-		protectedLogo = `data:${type.mime};base64,${bytes.toString("base64")}`
+		try {
+			const key = new URL(settings.logoUrl, "https://local.invalid").searchParams.get("key") ?? ""
+			assertCompanyStorageKey(key, receipt.companyId)
+			const storage = new S3Service(new ConfigService())
+			const bytes = await (signal
+				? storage.getFile(key, MAX_UPLOAD_BYTES, signal)
+				: storage.getFile(key, MAX_UPLOAD_BYTES))
+			signal?.throwIfAborted()
+			const type = detectUploadType(bytes)
+			if (!type || !type.mime.startsWith("image/")) throw new Error("Invoice logo must be an image")
+			protectedLogo = `data:${type.mime};base64,${bytes.toString("base64")}`
+		} catch (error) {
+			throw signal?.aborted ? error : markInvoicePdfFailure(error, "PDF_LOGO_UNREADABLE")
+		}
 		settings.logoUrl = "/protected-company-logo"
 	}
 	// Embed after template sanitization: the UI intentionally limits saved URLs
@@ -312,9 +316,12 @@ export async function renderInvoicePdf(
 				"Invoice PDF browser could not start. Run pnpm --filter @repo/backend exec playwright install chromium, or configure INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH.",
 				cause instanceof Error ? cause.stack : String(cause)
 			)
-			throw new ServiceUnavailableException(
-				"Invoice PDF generation is temporarily unavailable. Please contact your administrator.",
-				{ cause }
+			throw markInvoicePdfFailure(
+				new ServiceUnavailableException(
+					"Invoice PDF generation is temporarily unavailable. Please contact your administrator.",
+					{ cause }
+				),
+				"PDF_BROWSER_UNAVAILABLE"
 			)
 		}
 		let closing: Promise<void> | undefined
@@ -360,10 +367,13 @@ export async function renderInvoicePdf(
 				.locator("img")
 				.evaluateAll("images => images.some(image => !image.complete || image.naturalWidth === 0)")
 			if (missingImages)
-				throw new Error(
-					process.env.DEPLOYMENT_MODE === "onpremise"
-						? "Invoice logo could not load. Upload the company logo to this local installation."
-						: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
+				throw markInvoicePdfFailure(
+					new Error(
+						process.env.DEPLOYMENT_MODE === "onpremise"
+							? "Invoice logo could not load. Upload the company logo to this local installation."
+							: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
+					),
+					"PDF_LOGO_BLOCKED"
 				)
 			return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
 		} finally {

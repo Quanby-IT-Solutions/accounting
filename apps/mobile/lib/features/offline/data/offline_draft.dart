@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
@@ -102,9 +103,8 @@ String canonicalJson(Object? value) {
   return jsonEncode(sorted(value));
 }
 
-/// A customer the offline editor may pick: cached while online (walk-in
-/// first, then active customers), with what the online form shows of a
-/// picked buyer. Kept only in the encrypted cache.
+/// A customer the offline editor may pick: cached while online, with what the
+/// online form shows of a picked buyer. Kept only in the encrypted cache.
 class OfflineCustomer {
   const OfflineCustomer({
     required this.id,
@@ -299,18 +299,13 @@ enum OfflineDraftProblem {
     'Offline capture is off: prepare this phone for this workspace while '
     'online first.',
   ),
-  noCustomers(
-    'No customers are saved on this phone. Open the Offline Queue once while '
-    'online to save them.',
-  ),
-  customer('Choose the customer.'),
   branch('Choose the branch this draft is for.'),
   notReadyAllBranches(offlineGoOnlineOnce),
   lines(
     'Add at least one line with a description, a quantity above zero and a '
     'unit price (up to 2 decimal places).',
   ),
-  buyerName('Enter the new buyer\u2019s name.'),
+  buyerName(buyerNameMissingText),
   amounts(
     'Enter the withholding tax as an amount with up to 2 decimal places.',
   ),
@@ -381,8 +376,8 @@ Object? offlineServerPayload(Object? payload) => payload is! Map
       };
 
 /// The `offline/sync` payload of one draft (`CreateSalesInvoiceSchema`):
-/// the prepared company and branch, the picked customer (none yet for a
-/// typed buyer), the capture's Philippine date as the preview date (the
+/// the prepared company and branch, the picked customer (none for a typed
+/// buyer, or for a cash sale without one), the capture's Philippine date as the preview date (the
 /// server sets the issuance day, P06), the sale type, the lines and, when
 /// entered, the document type, due date and notes. [extras] is the rest of
 /// the online save's body for what was entered (buyer email, terms, CWT,
@@ -438,24 +433,11 @@ Map<String, Object?> offlinePayload({
   ...extras,
 };
 
-/// RON-359: what a synced draft row says about its official number.
-extension OfflineDraftNumber on OfflineDraft {
-  /// The server's number, as sent (leading zeros kept), only once synced.
-  String? get officialNumber {
-    final serial = serverSerial;
-    return status == 'synced' && serial != null && serial.isNotEmpty
-        ? serial
-        : null;
-  }
-
-  /// The fixed-words line when a later sync returned a different number.
-  String? get numberChangedLine {
-    final previous = previousServerSerial;
-    final now = officialNumber;
-    if (now == null || previous == null || previous == now) return null;
-    return 'Number changed from $previous to $now';
-  }
-}
+/// RON-418: what a synced row says (the web's words). The stored server
+/// serial is never shown: a draft has no number, and one saved by an older
+/// version may since have gone to another invoice.
+const offlineSavedAsDraftText =
+    'Saved as a draft. Posting gives its invoice number.';
 
 /// The device capture instant of [draft], in UTC with its milliseconds.
 extension OfflineDraftCapture on OfflineDraft {
@@ -700,8 +682,8 @@ OfflineDraftStore offlineDraftStore(Ref ref) {
 /// The cache resource holding the customers the offline editor offers.
 const offlineCustomersResource = 'offline.customers';
 
-/// The customers the offline editor offers, from [all] (walk-in first, then
-/// active customers; INV-4's rule).
+/// The customers the offline editor offers, from [all] (the active ones;
+/// INV-4's rule).
 List<OfflineCustomer> offlineCustomersOf(List<Customer> all) => [
   for (final customer in pickableCustomers(all))
     // As the web's offline form: never a blocked customer.

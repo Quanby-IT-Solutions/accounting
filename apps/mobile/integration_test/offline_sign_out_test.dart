@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -258,7 +259,7 @@ void main() {
     );
     await until(tester, find.text('Offline capture is ready.'));
     router.go('/more/offline-queue');
-    await until(tester, find.byType(OfflineQueueScreen));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     final container = app(tester);
     for (var i = 0; i < 40; i++) {
       if ((await container.read(offlineCustomersProvider.future)).isNotEmpty) {
@@ -285,27 +286,32 @@ void main() {
     _airplane.blocked = true;
     // From the queue: going to the same location again would do nothing.
     router.go('/more/offline-queue');
-    await until(tester, find.text('Prepare for offline'));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     router.go('/more/offline-queue/new');
-    await until(tester, find.widgetWithText(TextField, 'Description, line 1'));
+    await until(tester, find.byKey(const ValueKey('line-0-description')));
     await tester.enterText(
-      find.widgetWithText(TextField, 'Description, line 1'),
+      find.byKey(const ValueKey('line-0-description')),
       text,
     );
+    await tester.enterText(find.byKey(const ValueKey('line-0-quantity')), '1');
     await tester.enterText(
-      find.widgetWithText(TextField, 'Quantity, line 1'),
-      '1',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Unit price, line 1'),
+      find.byKey(const ValueKey('line-0-unit-price')),
       '100.00',
     );
+    // RON-419: every line needs a tax treatment, chosen once here.
+    final tax = find.byKey(const ValueKey('invoice-tax'));
+    await tester.ensureVisible(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('VATable').last);
+    await tester.pumpAndSettle();
     // The editor is a lazy list: on the iPhone simulator the real keyboard
     // resizes it, so the keyboard goes first, then the button is scrolled
     // to and tapped while it is built (REL-4).
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    final save = find.text('Save offline draft');
+    final save = find.text('Save on this device');
     await tester.scrollUntilVisible(
       save,
       200,
@@ -377,7 +383,7 @@ void main() {
       _airplane.blocked = false;
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final container = app(tester);
       final userA = container.read(currentWorkspaceProvider)!.userId;
@@ -421,7 +427,7 @@ void main() {
       final userB = app(tester).read(currentWorkspaceProvider)!.userId;
       expect(userB, isNot(userA));
       routerOf(tester).go('/more/offline-queue');
-      await until(tester, find.text('No offline drafts for this workspace.'));
+      await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
       await tester.pumpAndSettle();
       expect(find.text(draftNotIssued), findsNothing);
       expect(find.textContaining('OFF-4 kept'), findsNothing);
@@ -447,10 +453,11 @@ void main() {
       await until(tester, find.byType(NavigationBar));
       await tester.pumpAndSettle();
       routerOf(tester).go('/more/offline-queue');
-      await until(
-        tester,
-        find.bySemanticsLabel(RegExp('Synced: server draft #')),
-      );
+      // RON-417: in the Invoices tab a synced draft leaves the group.
+      await until(tester, find.byType(InvoiceRegisterScreen));
+      for (var i = 0; i < 80 && syncs().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
       expect(network.syncIds, [kept.operationUuid]);
       expect(syncs().map((e) => e.status), [200]);
 

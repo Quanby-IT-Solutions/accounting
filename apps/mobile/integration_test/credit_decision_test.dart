@@ -317,8 +317,9 @@ void main() {
   }
 
   testWidgets(
-    'AC1-AC3: branch staff approve one pending memo and reject another, '
-    'each with a reason and its own key, and each shows its new status',
+    // RON-406: no separate approval.
+    'AC1-AC3: branch staff post one pending memo and reject another with a '
+    'reason, each with its own key, and each shows its new status',
     (tester) async {
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
@@ -326,10 +327,17 @@ void main() {
       final router = GoRouter.of(tester.element(find.byType(NavigationBar)));
 
       router.go('/credit-memos/invoices/$_invoiceId/memos/$_approveId');
-      await decide(tester, 'Approve', 'CRD-3 device approval');
-      await until(tester, find.text('Credit memo approved.'));
-      await until(tester, find.bySemanticsLabel('Status, Approved'));
-      expect((await memo(client, _approveId))['approvalStatus'], 'approved');
+      await until(tester, find.text('Post credit memo'));
+      await tester.tap(find.text('Post credit memo'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Post'),
+        ),
+      );
+      await until(tester, find.byTooltip('Share or save'));
+      expect((await memo(client, _approveId))['approvalStatus'], 'posted');
 
       router.go('/credit-memos/invoices/$_invoiceId/memos/$_rejectId');
       await decide(tester, 'Reject', 'CRD-3 device rejection');
@@ -340,9 +348,10 @@ void main() {
 
       expect(decisionPosts().map((e) => '${e.uri.path} ${e.status}'), [
         '/api/v1/invoice-credits/$_approveId/approve 200',
+        '/api/v1/invoice-credits/$_approveId/post 200',
         '/api/v1/invoice-credits/$_rejectId/reject 200',
       ]);
-      expect(network.creditKeys.toSet(), hasLength(2));
+      expect(network.creditKeys.toSet(), hasLength(3));
       expectCleanNetwork();
     },
     skip: skip,
@@ -366,7 +375,7 @@ void main() {
             tester.element(find.byType(NavigationBar)),
           ).go('/credit-memos/invoices/$_invoiceId/memos/$_deniedId');
           await until(tester, find.text('You don’t have access'));
-          expect(find.text('Approve'), findsNothing);
+          expect(find.text('Post credit memo'), findsNothing);
           for (final (action, body) in [
             ('approve', {'id': _deniedId, 'notes': 'forced'}),
             ('reject', {'id': _deniedId, 'reason': 'forced'}),
