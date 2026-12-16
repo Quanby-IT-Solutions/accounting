@@ -323,7 +323,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// INV-15: the invoice's JSON and sales data (either invoice grant, the
+/// INV-15: the invoice's JSON (either invoice grant, the
 /// server's rule) and, for a company administrator with write authority,
 /// its audit history. Each waits while access is being checked again
 /// (WSP-4). The BIR preview exports stay gated (REL-1) and are not offered.
@@ -352,10 +352,8 @@ class _DataDownloads extends ConsumerWidget {
     return DataDownloadsGroup(
       record: 'invoice-${invoice.id}',
       items: [
-        if (read != ActionAvailability.hidden) ...[
+        if (read != ActionAvailability.hidden)
           (request(DataDownloadKind.invoiceJson), read),
-          (request(DataDownloadKind.salesData), read),
-        ],
         if (audit != ActionAvailability.hidden)
           (request(DataDownloadKind.auditHistory), audit),
       ],

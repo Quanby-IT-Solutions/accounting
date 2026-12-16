@@ -30,7 +30,6 @@ class DataDownloadsGroup extends ConsumerWidget {
 
   static IconData _icon(DataDownloadKind kind) => switch (kind) {
     DataDownloadKind.invoiceJson => Icons.data_object,
-    DataDownloadKind.salesData => Icons.table_chart_outlined,
     DataDownloadKind.auditHistory => Icons.history,
     DataDownloadKind.creditMemoJson => Icons.data_object,
   };

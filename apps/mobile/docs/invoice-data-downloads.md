@@ -2,7 +2,8 @@
 
 Owner decision (2026-12-14): the app gets parity with the web, only for
 features the web has. The web's sales invoice page offers an issued invoice's
-JSON, its sales-data JSON and, to an administrator, its audit history; its
+JSON and, to an administrator, its audit history (the web removed the
+sales-data JSON, and so did the app: RON-411); its
 credit panel offers a posted memo's JSON. The app offers the same files from
 the invoice detail and the credit memo detail. BIR gate 1 stays closed: the
 web's "BIR JSON preview" and "BIR JSON files" downloads
@@ -14,7 +15,6 @@ are never asked for and have no action (REL-1, `gated-features.md`).
 | Action | Endpoint | Shown on | When | Capability |
 | --- | --- | --- | --- | --- |
 | Download invoice data (JSON) | `GET /invoice-json/{id}` | invoice detail, "Data downloads" | `canDownloadInvoiceData`: status `posted`, `paid`, `partially_paid` or `refunded`, not a historical record, and `postingStatus` absent or `posted` (the web's `canExportJson`) | `invoice.register.view` (the server accepts either invoice grant) |
-| Download sales data (JSON) | `GET /invoice-json/{id}/sales-data` | the same | the same | the same |
 | Download audit history (JSON) | `POST /invoice-audit/{id}` | the same | the same | `invoice.audit.download`: write on `/accounting/sales-invoice` and administrator authority (the server requires a company administrator who is not a viewer; the web shows it to administrators outside a read-only workspace) |
 | Download credit memo data (JSON) | `GET /invoice-credits/{id}/json` | credit memo detail, "Data downloads" | the memo is posted (`postingStatus == posted`, the web's rule) | `credit.memo.view` |
 
@@ -34,8 +34,8 @@ one request per tap, one download at a time per record:
 4. Writes the bytes unchanged to the workspace's export folder
    (`csvExportDirectoryProvider`, WSP-2), clearing any file left from an
    interrupted download, under a name the app builds:
-   `invoice-<number>.json`, `sales-data-<number>.json`,
-   `invoice-audit-<number>.json`, `credit-memo-<number>.json`. The number
+   `invoice-<number>.json`, `invoice-audit-<number>.json`,
+   `credit-memo-<number>.json`. The number
    keeps letters, digits, `_` and `-`; anything else becomes `-`. A server
    `Content-Disposition` name is never used.
 5. Opens the share sheet (`JsonSharePlatform`, `application/json`; tests use
@@ -74,7 +74,8 @@ The handlers are marked with the opt-in page-denial audit
 (`SetMetadata(AUDIT_PAGE_DENIAL, …)`):
 
 - `GET /invoice-json/{id}` and `/sales-data`: `module document-archive`,
-  entity "Invoice data download". The BIR preview routes stay unmarked.
+  entity "Invoice data download". The app no longer asks for `/sales-data`
+  (RON-411). The BIR preview routes stay unmarked.
 - `POST /invoice-audit/{id}`: `module sales-invoice`, entity "Invoice audit
   history".
 - `GET /invoice-credits/{id}/json`: `module invoice-credits`, entity "Credit

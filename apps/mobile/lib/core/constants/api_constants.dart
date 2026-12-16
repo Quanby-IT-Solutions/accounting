@@ -143,9 +143,9 @@ class ApiConstants {
   /// its JSON (`/{id}/json`, CRD-7).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
 
-  /// One issued invoice as JSON (`GET /invoice-json/{id}`), and its sales
-  /// data (`/sales-data`) (INV-15). Read-only; the BIR preview exports under
-  /// the same path stay gated (REL-1) and are never asked for.
+  /// One issued invoice as JSON (`GET /invoice-json/{id}`, INV-15).
+  /// Read-only; the BIR preview exports under the same path stay gated
+  /// (REL-1) and are never asked for.
   static String invoiceJson(int id) => '$versionedUrl/invoice-json/$id';
 
   /// One invoice's audit history as JSON (`POST /invoice-audit/{id}`,

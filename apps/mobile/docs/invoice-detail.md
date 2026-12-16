@@ -88,8 +88,7 @@ When the chosen PDF is `failed` (still pending, with an error code), its notice 
 ## Data downloads (INV-15)
 
 An issued invoice (the web's `canExportJson`) shows a "Data downloads" group
-after the totals: its JSON and sales data, and for an administrator its audit
-history. See [`invoice-data-downloads.md`](invoice-data-downloads.md).
+after the totals: its JSON, and for an administrator its audit history. See [`invoice-data-downloads.md`](invoice-data-downloads.md).
 
 ## Logs (P14)
 
