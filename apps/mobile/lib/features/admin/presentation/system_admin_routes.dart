@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/admin/presentation/system_audit_trail_screen.dart';
 import 'package:mobile/features/admin/presentation/system_companies_screen.dart';
 import 'package:mobile/features/admin/presentation/system_customers_screen.dart';
 import 'package:mobile/features/admin/presentation/system_invoices_screen.dart';
@@ -47,6 +48,13 @@ final systemPages = <SystemPage>[
     title: 'Users',
     icon: Icons.group_outlined,
     screen: (company) => SystemUsersScreen(companyId: company),
+  ),
+  // Not the company's own audit trail (RON-360, RON-364).
+  (
+    segment: 'activity',
+    title: 'System audit trail',
+    icon: Icons.history,
+    screen: (company) => SystemAuditTrailScreen(companyId: company),
   ),
 ];
 

@@ -205,6 +205,7 @@ class _OverviewState extends ConsumerState<_Overview> {
       const SizedBox(height: AppSpacing.s24),
       GroupedListCard(
         title: 'Latest activity',
+        trailing: const _ViewAll('activity', 'activity'),
         children: [
           if (activity.isEmpty) const _Nothing('No activity yet.'),
           for (final event in activity)
