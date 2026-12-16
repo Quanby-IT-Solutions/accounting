@@ -222,6 +222,22 @@ and "Layout, status and motion" differ, this one wins.
 `test/uiux_p5_*_test.dart` cover each area's layouts at 360x640 with
 200 % text, in light and dark.
 
+### The invoice screens (RON-377)
+
+Pieces other screens may use:
+
+- **`SummaryHeader(hero: true)`**: the record's card in the brand's deep
+  forest (`BrandColors.hero`) with light ink; the pills keep their own
+  tints. `progressNote` ("Paid ₱400.00") and `caption` share the line under
+  the bar. Without `hero` the card keeps the status's wash.
+- **`QuickFilterRow`**: one sideways row of quick choices above a list. The
+  chosen one is filled and has a check. Give a chip a count only when the
+  server sends it for the whole filtered list, never from a loaded page.
+- **The round "+"** over a list: only while the action can be used. When it
+  can't, the labelled button stays in the page with its reason.
+- **The open row** beside its record has a bar at its start as well as the
+  tint and the `selected` semantics.
+
 ## Tablets and wide windows (RON-382)
 
 Only the window's width counts, never the device, so split screen and
@@ -255,7 +271,7 @@ How a screen adopts it:
      keyed by the record's ID. Both pages take `key: state.pageKey`;
    - add the two paths to `listPaneRoot`;
    - rows open the record with `context.go`, and mark the open one with
-     `isOpenBeside(context, path)` (a tint and `selected` semantics);
+     `isOpenBeside(context, path)` (a bar, a tint and `selected` semantics);
    - the record's title is a `ShellHeading`: the bar shows it on a phone,
      the pane itself beside the list.
 

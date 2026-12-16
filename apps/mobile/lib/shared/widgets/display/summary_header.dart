@@ -19,6 +19,8 @@ class SummaryHeader extends StatelessWidget {
     this.progress,
     this.semanticsLabel,
     this.centered = false,
+    this.hero = false,
+    this.progressNote,
   });
 
   /// What the figure is ("Total due").
@@ -42,6 +44,14 @@ class SummaryHeader extends StatelessWidget {
   /// Centres the figure (a receipt or a result); left-aligned otherwise.
   final bool centered;
 
+  /// Draws the card in the brand's deep forest instead of the status's wash
+  /// (RON-377). The pills keep their own tints.
+  final bool hero;
+
+  /// What [progress] stands for ("Paid ₱400.00"), at the start of the line
+  /// under the bar; [caption] then ends it.
+  final String? progressNote;
+
   static StatusHue _hue(StatusTone tone) => switch (tone) {
     StatusTone.neutral || StatusTone.tag => StatusHue.neutral,
     StatusTone.info => StatusHue.info,
@@ -53,6 +63,26 @@ class SummaryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!hero) return _card(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (fill, ink) = BrandColors.hero(colors);
+    // Everything inside reads its ink from the theme, so the text, the tags
+    // and the figure turn light together on the dark card.
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: colors.copyWith(
+          surface: fill,
+          onSurface: ink,
+          onSurfaceVariant: Color.lerp(fill, ink, 0.82),
+          outline: Color.lerp(fill, ink, 0.5),
+        ),
+      ),
+      child: Builder(builder: _card),
+    );
+  }
+
+  Widget _card(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final state = status;
@@ -63,13 +93,18 @@ class SummaryHeader extends StatelessWidget {
     );
     final note = caption;
     final done = progress;
+    final paid = progressNote;
+    final noteStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     final cross = centered
         ? CrossAxisAlignment.center
         : CrossAxisAlignment.start;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s20),
       decoration: BoxDecoration(
-        color: wash.withValues(alpha: 0.55),
+        color: hero ? colors.surface : wash.withValues(alpha: 0.55),
         borderRadius: AppRadii.heroRadius,
       ),
       child: Column(
@@ -115,20 +150,42 @@ class SummaryHeader extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: done.clamp(0, 1).toDouble(),
                 minHeight: 6,
-                color: ink,
-                backgroundColor: colors.surface,
+                color: !hero
+                    ? ink
+                    : colors.brightness == Brightness.dark
+                    ? colors.primary
+                    : colors.inversePrimary,
+                backgroundColor: hero ? colors.outline : colors.surface,
               ),
             ),
           ],
           if (note != null) ...[
             const SizedBox(height: AppSpacing.s8),
-            Text(
-              note,
-              textAlign: centered ? TextAlign.center : TextAlign.start,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
+            if (paid == null)
+              Text(
+                note,
+                textAlign: centered ? TextAlign.center : TextAlign.start,
+                style: noteStyle,
+              )
+            else
+              // On one line while both fit, else one under the other.
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: AppSpacing.s12,
+                  children: [
+                    Text(paid, style: noteStyle),
+                    Text(
+                      note,
+                      style: noteStyle?.copyWith(
+                        color: colors.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ],
       ),
