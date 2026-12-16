@@ -306,31 +306,13 @@ type BackendInvoiceStatus = Exclude<InvoiceListInput["status"], undefined>
 type StatusFilter = (typeof statusFilters)[number]
 type DisplayInvoiceStatus = BackendInvoiceStatus | "submitted"
 const invoiceJsonExports = {
-	"invoice": {
+	invoice: {
 		path: (id: number) => `/api/v1/invoice-json/${id}`,
 		method: "GET",
 		filenamePrefix: "invoice",
 		error: "Unable to download this invoice as JSON.",
 	},
-	"sales-data": {
-		path: (id: number) => `/api/v1/invoice-json/${id}/sales-data`,
-		method: "GET",
-		filenamePrefix: "sales-data",
-		error: "Unable to download this invoice's sales data as JSON.",
-	},
-	"eis-preview": {
-		path: (id: number) => `/api/v1/invoice-json/${id}/eis-preview`,
-		method: "GET",
-		filenamePrefix: "bir-json-preview",
-		error: "Unable to download the BIR JSON preview for this invoice.",
-	},
-	"eis-files": {
-		path: (id: number) => `/api/v1/invoice-json/${id}/eis-preview/files`,
-		method: "GET",
-		filenamePrefix: "bir-cas-preview",
-		error: "Unable to download the BIR JSON files for this invoice.",
-	},
-	"audit": {
+	audit: {
 		path: (id: number) => `/api/v1/invoice-audit/${id}`,
 		method: "POST",
 		filenamePrefix: "invoice-audit",
@@ -1512,21 +1494,15 @@ export default function SalesInvoicePage() {
 				throw new Error(getApiErrorMessage(body, errorMessage))
 			}
 			const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
-			const archive = kind === "eis-files" && mediaType === "application/zip"
-			if (mediaType !== "application/json" && !archive) {
-				throw new Error(
-					kind === "eis-files"
-						? "The server did not return BIR JSON files."
-						: "The server did not return an invoice JSON file."
-				)
-			}
+			if (mediaType !== "application/json")
+				throw new Error("The server did not return an invoice JSON file.")
 			const file = await response.blob()
 			if (request.signal.aborted) return
 			const url = URL.createObjectURL(file)
 			const link = document.createElement("a")
 			link.href = url
 			const safeNumber = invoiceNumber(invoice).replace(/[^a-zA-Z0-9_-]/g, "-")
-			link.download = `${filenamePrefix}-${safeNumber}.${archive ? "zip" : "json"}`
+			link.download = `${filenamePrefix}-${safeNumber}.json`
 			try {
 				link.click()
 			} finally {
@@ -4425,66 +4401,6 @@ export default function SalesInvoicePage() {
 																				exportingJson.kind === "invoice"
 																					? "Downloading JSON…"
 																					: "Download JSON"}
-																			</Button>
-																		) : null}
-																		{canExportJson ? (
-																			<Button
-																				type="button"
-																				size="sm"
-																				variant="ghost"
-																				disabled={
-																					!deviceOnline ||
-																					!workspaceUserId ||
-																					exportingJson !== null
-																				}
-																				onClick={() =>
-																					void downloadInvoiceJson(invoice, "sales-data")
-																				}
-																			>
-																				{exportingJson?.invoiceId === invoice.id &&
-																				exportingJson.kind === "sales-data"
-																					? "Downloading sales data JSON…"
-																					: "Download sales data JSON"}
-																			</Button>
-																		) : null}
-																		{canExportJson ? (
-																			<Button
-																				type="button"
-																				size="sm"
-																				variant="ghost"
-																				disabled={
-																					!deviceOnline ||
-																					!workspaceUserId ||
-																					exportingJson !== null
-																				}
-																				onClick={() =>
-																					void downloadInvoiceJson(invoice, "eis-preview")
-																				}
-																			>
-																				{exportingJson?.invoiceId === invoice.id &&
-																				exportingJson.kind === "eis-preview"
-																					? "Downloading BIR JSON preview…"
-																					: "Download BIR JSON preview"}
-																			</Button>
-																		) : null}
-																		{canExportJson ? (
-																			<Button
-																				type="button"
-																				size="sm"
-																				variant="ghost"
-																				disabled={
-																					!deviceOnline ||
-																					!workspaceUserId ||
-																					exportingJson !== null
-																				}
-																				onClick={() =>
-																					void downloadInvoiceJson(invoice, "eis-files")
-																				}
-																			>
-																				{exportingJson?.invoiceId === invoice.id &&
-																				exportingJson.kind === "eis-files"
-																					? "Downloading BIR JSON files…"
-																					: "Download BIR JSON files (preview)"}
 																			</Button>
 																		) : null}
 																		{canExportJson &&
