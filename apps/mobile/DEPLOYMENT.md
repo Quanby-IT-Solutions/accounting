@@ -25,8 +25,8 @@ unconfirmed value without the owner's check.
 | D-4 | Deleting the sole administrator | Refused (409) only when the company has other active users and no other active administrator; the company's only active user may close their account (ACC-5B) | Decided 2026-12-14 |
 | D-5 | Personal data on deletion | Login suspended, sessions ended, optional profile data cleared (phone, address, nationality, birthdate, gender, photo, signature); name, email, company and invoice records kept for BIR retention (ACC-5B) | Decided 2026-12-14. The privacy policy must state the retention. |
 | D-6 | Telemetry in store builds | Off: leave `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` unset | Decided 2026-12-14 |
-| D-7 | `API_BASE_URL` | **TO CONFIRM** (suggested in the ticket: `https://qcas-be.quanbyit.com/api`). Set as the `API_BASE_URL` variable. | Open |
-| D-7 | `APP_LINK_HOSTS` | **TO CONFIRM** (suggested: `qcas.quanbyit.com,qaccounting.quanbyit.com`). Set as the `APP_LINK_HOSTS` variable. | Open |
+| D-7 | `API_BASE_URL` | `https://invoices.ph/api`. Set as the `API_BASE_URL` variable. | Decided 2026-12-16 |
+| D-7 | `APP_LINK_HOSTS` | `invoices.ph`. Set as the `APP_LINK_HOSTS` variable. | Decided 2026-12-16 |
 | D-7 | Privacy policy URL | **TO CONFIRM** that the page covers invoices.ph. The app and `privacy_url.txt` use `https://quanbyit.com/privacy-policy` (answers 200, checked 2026-12-14). | Open |
 | D-7 | Terms URL | **TO CONFIRM**. The app uses `https://quanbyit.com/terms-of-service` (answers 200, checked 2026-12-14). | Open |
 | D-7 | Support URL and email | **TO CONFIRM**. `support_url.txt` uses `https://quanbyit.com` until a support page is named. | Open |

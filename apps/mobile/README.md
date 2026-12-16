@@ -29,7 +29,7 @@ flutter run
 flutter run --dart-define=API_BASE_URL=http://192.168.1.20:3000/api
 
 # Release: API_BASE_URL is required and must be https://
-flutter build apk --release --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api
+flutter build apk --release --dart-define=API_BASE_URL=https://invoices.ph/api
 ```
 
 A release build without `API_BASE_URL`, or with a non-`https://` one, refuses to start.
@@ -84,7 +84,7 @@ Sentry and PostHog are compiled in but start only when their `--dart-define` key
 
 ```bash
 flutter build apk --release \
-  --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api \
+  --dart-define=API_BASE_URL=https://invoices.ph/api \
   --dart-define=SENTRY_DSN=https://<key>@<org>.ingest.sentry.io/<project> \
   --dart-define=POSTHOG_TOKEN=phc_<project token> \
   --dart-define=POSTHOG_HOST=https://us.i.posthog.com
@@ -101,7 +101,7 @@ Store releases (fastlane, the Play and TestFlight workflows, secrets, checklists
 ```bash
 flutter build apk --release \
   --obfuscate --split-debug-info=build/debug-info \
-  --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api
+  --dart-define=API_BASE_URL=https://invoices.ph/api
 bash ../../scripts/check-apk-assets.sh build/app/outputs/flutter-apk/app-release.apk
 ```
 
