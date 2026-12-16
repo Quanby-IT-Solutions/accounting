@@ -54,7 +54,9 @@ export function useReceiptTemplateQuery(
 	return useQuery({
 		...orpc.salesInvoices.getTemplate.queryOptions({ input: { companyId, templateType } }),
 		enabled: enabled && companyId.trim().length > 0,
-		staleTime: 30 * 1000,
+		// It carries the company's VAT registration and seller details, which change in Company
+		// Profile, so an earlier answer is never trusted when a page opens or a format is chosen.
+		staleTime: 0,
 	})
 }
 

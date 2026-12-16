@@ -281,6 +281,7 @@ async function templateFixture(
 		readOnlyWorkspace = false,
 		companyId: scopedCompanyId,
 		templateResponsesByType = {},
+		typed,
 	} = {}
 ) {
 	const runtime = hooks(),
@@ -432,6 +433,8 @@ async function templateFixture(
 				useSetupProgress: () => ({
 					state: clone(progress.EMPTY_SETUP_PROGRESS),
 					drafts: companyDraft ? { company: companyDraft } : {},
+					typed,
+					keepTyped() {},
 					skipStep: async step => {
 						skipped.push(step)
 						return { companyId: "new-company" }
@@ -508,6 +511,34 @@ async function templateFixture(
 		button: label => nodes(tree).find(node => node.type === "Button" && text(node) === label),
 	}
 }
+
+test("the registration label follows the saved company profile and keeps unsaved design edits", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Saved brand",
+		sellerVatRegistrationType: "vat",
+	})
+	assert.match(text(fixture.render()), /Your company is VAT registered/)
+	fixture.editor().props.onTemplateChange({ brandName: "Edited brand" })
+	const tree = await fixture.reloadTemplate({ sellerVatRegistrationType: "non_vat" })
+	assert.match(text(tree), /Your company is Non-VAT/)
+	assert.doesNotMatch(text(tree), /Your company is VAT registered/)
+	assert.equal(fixture.editor().props.template.brandName, "Edited brand")
+	assert.equal(fixture.editor().props.hasUnsavedChanges, true)
+	fixture.editor().props.onReset()
+	fixture.render()
+	assert.equal(fixture.editor().props.template.sellerVatRegistrationType, "non_vat")
+	assert.equal(fixture.editor().props.hasUnsavedChanges, false)
+})
+
+test("a registration chosen but not saved in Company Profile is explained, not contradicted", async () => {
+	const stored = { brandName: "Saved brand", sellerVatRegistrationType: "vat" }
+	const label = async typed => text((await templateFixture(undefined, stored, { typed })).render())
+	const unsaved = await label({ company: { businessTaxRegime: "Non-VAT" } })
+	assert.match(unsaved, /You chose Non-VAT in Company Profile, but it is not saved yet/)
+	assert.doesNotMatch(unsaved, /Your company is VAT registered/)
+	const same = await label({ company: { businessTaxRegime: "VAT registered" } })
+	assert.match(same, /Your company is VAT registered/)
+})
 
 test("Invoice Setup starts read-only and reuses the existing editor without company-wide footer controls", async () => {
 	const fixture = await templateFixture(

@@ -359,12 +359,22 @@ export default function ReceiptTemplatePage() {
 	useEffect(() => {
 		if (!templateQuery.data || companyLoading || templateQuery.isFetching || templateQuery.isError)
 			return
-		if (hydratedTemplateKey === `${companyId}:${templateType}` && hasUnsavedChanges) return
 		if (
 			templateQuery.data.companyId !== companyId ||
 			templateQuery.data.templateType !== templateType
 		)
 			return
+		if (hydratedTemplateKey === `${companyId}:${templateType}` && hasUnsavedChanges) {
+			// Design edits are kept, but the VAT registration always follows the saved company profile.
+			const { sellerVatRegistrationType } = templateQuery.data
+			if (template.sellerVatRegistrationType !== sellerVatRegistrationType) {
+				setTemplate(prev => ({ ...prev, sellerVatRegistrationType }))
+				setSavedSnapshot(current =>
+					templateSnapshot({ ...JSON.parse(current), sellerVatRegistrationType })
+				)
+			}
+			return
+		}
 		if (isInvoiceSetupView && defaultFormatCompanyId !== companyId) {
 			const defaultType =
 				templateQuery.data.sellerVatRegistrationType === "non_vat"
@@ -424,6 +434,7 @@ export default function ReceiptTemplatePage() {
 		templateQuery.isError,
 		hydratedTemplateKey,
 		hasUnsavedChanges,
+		template.sellerVatRegistrationType,
 	])
 
 	useEffect(() => {
@@ -752,6 +763,16 @@ export default function ReceiptTemplatePage() {
 	const numberingForm = `numbering:${numberingType}`
 	const typedNumbering = isOnboarding ? setupProgress.typed?.[numberingForm] : undefined
 
+	// Company Profile entries are kept while typing, so one can differ from what is saved.
+	const typedRegistration = isOnboarding
+		? setupProgress.typed?.company?.businessTaxRegime
+		: undefined
+	const unsavedRegistration =
+		(typedRegistration === "Non-VAT" && template.sellerVatRegistrationType !== "non_vat") ||
+		(typedRegistration === "VAT registered" && template.sellerVatRegistrationType !== "vat")
+			? typedRegistration
+			: null
+
 	const templateBody = (
 		<>
 			{isInvoiceSetupView && matchesWorkspace && !readOnlySession && access.isError ? (
@@ -797,6 +818,7 @@ export default function ReceiptTemplatePage() {
 				readOnly={templateReadOnly}
 				saveIsSecondary={isOnboarding}
 				draftKept={Boolean(typedTemplate)}
+				unsavedRegistration={unsavedRegistration}
 				numberLengthNote={numberLengthNote}
 				isUploadingLogo={isUploadingLogo}
 				logoUploadError={logoUploadError}

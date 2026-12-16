@@ -104,6 +104,8 @@ export type ReceiptTemplateEditorProps = {
 	numberLengthNote?: string | null
 	/** Unsaved edits are kept in this browser. */
 	draftKept?: boolean
+	/** The VAT registration chosen in Company Profile but not saved there yet. */
+	unsavedRegistration?: string | null
 	onTemplateChange?: (patch: Partial<ReceiptTemplateSettings>) => void
 	onDocumentTitleChange?: (title: string) => void
 	onTemplateTypeChange?: (type: ReceiptTemplateType | null) => void
@@ -135,6 +137,7 @@ export function ReceiptTemplateEditor({
 	readOnly = false,
 	saveIsSecondary = false,
 	draftKept = false,
+	unsavedRegistration = null,
 	onTemplateChange,
 	onDocumentTitleChange,
 	onTemplateTypeChange,
@@ -222,11 +225,13 @@ export function ReceiptTemplateEditor({
 							<p className={fieldHelpClass}>
 								{mode === "payment"
 									? "This title is the default for invoice payments. The sales invoice is the primary document. Use Collection Receipt for payments on charge sales, and Official Receipt when a cash-sale invoice is already the proof of payment. Acknowledgement Receipt is for money that is not tied to an invoice. Receipts cannot support an input-tax claim."
-									: template.sellerVatRegistrationType === "non_vat"
-										? "Your company is Non-VAT, so use Non-VAT Invoice or Mixed Sales. The VAT formats are for preview."
-										: template.sellerVatRegistrationType === "vat"
-											? "Your company is VAT registered, so use VAT Invoice, VAT-exempt, or Zero-rated. The Non-VAT formats are for preview."
-											: "VAT registration is not confirmed. All five invoice formats stay available to preview."}
+									: unsavedRegistration
+										? `You chose ${unsavedRegistration} in Company Profile, but it is not saved yet. Go back to Company Profile and press Save and Continue, so your invoices use it.`
+										: template.sellerVatRegistrationType === "non_vat"
+											? "Your company is Non-VAT, so use Non-VAT Invoice or Mixed Sales. The VAT formats are for preview."
+											: template.sellerVatRegistrationType === "vat"
+												? "Your company is VAT registered, so use VAT Invoice, VAT-exempt, or Zero-rated. The Non-VAT formats are for preview."
+												: "VAT registration is not confirmed. All five invoice formats stay available to preview."}
 							</p>
 						</div>
 						{mode === "invoice" ? (
