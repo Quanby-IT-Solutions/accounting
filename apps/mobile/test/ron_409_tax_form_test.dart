@@ -49,8 +49,20 @@ Future<SetupServer> _open(
     size: size,
     scale: scale,
     dark: dark,
-    screen: TaxFormScreen(tax: tax, sellerVatRegistrationType: seller),
+    // Pushed, as the list does, so a save has a page to go back to.
+    screen: Builder(
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<String>(
+            builder: (_) =>
+                TaxFormScreen(tax: tax, sellerVatRegistrationType: seller),
+          ),
+        ),
+        child: const Text('open'),
+      ),
+    ),
   );
+  await tapText(tester, 'open');
   return server;
 }
 
@@ -59,6 +71,12 @@ Future<void> _choose(WidgetTester tester, String treatment) async {
   await tester.tap(_select('Treatment'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(treatment).last);
+  await tester.pumpAndSettle();
+}
+
+/// The button; the page's title can have the same words.
+Future<void> _submit(WidgetTester tester, String label) async {
+  await tester.tap(find.widgetWithText(FilledButton, label));
   await tester.pumpAndSettle();
 }
 
@@ -143,7 +161,7 @@ void main() {
     expect(_widget(tester, 'Rate (%)').enabled, isTrue);
     await _choose(tester, 'Zero Rated');
     await tester.enterText(_field('Tax Code'), 'ZR');
-    await tapText(tester, 'Add tax code');
+    await _submit(tester, 'Add tax code');
     final draft = _created(server);
     expect(draft['taxType'], 'Zero Rated');
     expect(draft['rate'], '0');
@@ -154,7 +172,7 @@ void main() {
     final server = await _open(tester);
     await tester.enterText(_field('Tax Code'), 'VAT10');
     await tester.enterText(_field('Rate (%)'), '10');
-    await tapText(tester, 'Add tax code');
+    await _submit(tester, 'Add tax code');
     expect(_created(server)['name'], 'VAT 10%');
   });
 
@@ -162,7 +180,7 @@ void main() {
     final server = await _open(tester);
     await tester.enterText(_field('Tax Code'), 'VAT0');
     await tester.enterText(_field('Rate (%)'), '0');
-    await tapText(tester, 'Add tax code');
+    await _submit(tester, 'Add tax code');
     expect(
       find.text('Enter the VAT rate. A VATable sale cannot use 0%.'),
       findsOneWidget,
@@ -189,7 +207,7 @@ void main() {
     await _choose(tester, 'Out of Scope');
     expect(_text(tester, 'Tax Name'), 'House VAT');
     server.next['/setup/records/tax/1'] = (200, {'ok': true});
-    await tapText(tester, 'Save tax code');
+    await _submit(tester, 'Save tax code');
     final body = server.of('PATCH', '/records/tax/1').single.data as Map;
     expect(body['name'], 'House VAT');
     expect(body['discountVatRule'], 'Net of discount');
@@ -205,7 +223,7 @@ void main() {
     // It stays in place while it is edited.
     expect(_field('Tax Name'), findsOneWidget);
     server.next['/setup/records/tax/1'] = (200, {'ok': true});
-    await tapText(tester, 'Save tax code');
+    await _submit(tester, 'Save tax code');
     final body = server.of('PATCH', '/records/tax/1').single.data as Map;
     expect(body['name'], 'VAT 12%');
   });
@@ -223,7 +241,7 @@ void main() {
     );
     expect(_text(tester, 'Rate (%)'), '0');
     server.next['/setup/records/tax/1'] = (200, {'ok': true});
-    await tapText(tester, 'Save tax code');
+    await _submit(tester, 'Save tax code');
     final body = server.of('PATCH', '/records/tax/1').single.data as Map;
     expect(body['rate'], '0');
     expect(body['name'], 'VAT Exempt');
@@ -242,7 +260,7 @@ void main() {
     await tester.tap(find.text(_exempt).last);
     await tester.pumpAndSettle();
     await tester.enterText(_field('Tax Code'), 'VATEX');
-    await tapText(tester, 'Add tax code');
+    await _submit(tester, 'Add tax code');
     final draft = _created(server);
     expect(draft['taxType'], 'VAT Exempt');
     expect(draft['name'], _exempt);

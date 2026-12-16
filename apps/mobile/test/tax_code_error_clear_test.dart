@@ -115,7 +115,8 @@ void main() {
     expect(find.text(_dup), findsOneWidget);
 
     await tester.enterText(code, 'QAT1');
-    await tester.pump();
+    // RON-409: the help text fades back in where the error was.
+    await tester.pumpAndSettle();
     expect(find.text(_dup), findsNothing);
   });
 }
