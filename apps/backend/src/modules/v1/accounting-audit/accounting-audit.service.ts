@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm"
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
@@ -39,8 +39,17 @@ import { accountingSourceHref } from "./accounting-audit.rules"
 import { resolveAuditBranchScope, seesEntireWorkspaceAudit } from "./accounting-audit.scope"
 
 type ListInput = NonNullable<V1Inputs["accountingAudit"]["list"]>
+/** The parsed query: the contract coerces and defaults both values. */
+type PageInput = { limit: number; offset: number }
 type ExportInput = V1Inputs["accountingAudit"]["export"]
 type EventOutput = ListedAuditEvent
+
+/**
+ * RON-364: every page is cut from this one window, the CSV export's size, so
+ * pages never overlap and match the export. Equals the contract's
+ * ACCOUNTING_AUDIT_PAGE_WINDOW (a spec pins it).
+ */
+export const AUDIT_PAGE_WINDOW = 2_000
 
 const ACTIONS = new Set([
 	"create",
@@ -66,12 +75,36 @@ function endOfManilaDate(value: string) {
 	return new Date(`${value}T23:59:59.999+08:00`)
 }
 
+/** A positive database ID, or null for anything else (a UUID, a blank, zero). */
+function wholeId(value: unknown) {
+	const text = typeof value === "number" || typeof value === "string" ? String(value) : ""
+	const id = /^[1-9]\d{0,9}$/.test(text) ? Number(text) : 0
+	return id > 0 && id <= 2_147_483_647 ? id : null
+}
+
 @Injectable()
 export class AccountingAuditService {
 	private readonly db = createDBClient()
 
 	async list(input: ListInput, actorId: string): Promise<EventOutput[]> {
 		return this.query(input, actorId)
+	}
+
+	async page(input: PageInput, actorId: string) {
+		const branchId = getWorkspaceActor(actorId)?.workspaceBranchId ?? undefined
+		const events = await this.query({ limit: AUDIT_PAGE_WINDOW, branchId }, actorId)
+		const offset = input.offset
+		const limit = input.limit
+		const rows = events.slice(offset, offset + limit)
+		const { companyId } = await this.workspace(actorId)
+		const invoiceIds = await this.sourceInvoiceIds(rows, companyId)
+		return {
+			rows: rows.map((row, index) => ({ ...row, sourceInvoiceId: invoiceIds[index] ?? null })),
+			total: events.length,
+			truncated: events.length >= AUDIT_PAGE_WINDOW,
+			limit,
+			offset,
+		}
 	}
 
 	async get(id: number, actorId: string): Promise<EventOutput> {
@@ -143,6 +176,49 @@ export class AccountingAuditService {
 			.returning({ id: auditLogs.id })
 		if (!record) throw new BadRequestException("Unable to record audit output evidence.")
 		return record
+	}
+
+	/** The invoice behind each event's record, so a client can open the record itself. */
+	private async sourceInvoiceIds(rows: EventOutput[], companyId: string) {
+		const lookup = async (
+			entityName: string,
+			table: typeof salesPayments | typeof salesReturns | typeof refundTransactions
+		) => {
+			const ids = new Set<number>()
+			for (const row of rows) {
+				const id = row.entityName === entityName ? wholeId(row.entityId) : null
+				if (id) ids.add(id)
+			}
+			if (ids.size === 0) return new Map<number, number>()
+			const found = await this.db
+				.select({ id: table.id, invoiceId: salesInvoices.id })
+				.from(table)
+				.innerJoin(salesInvoices, eq(table.salesInvoiceId, salesInvoices.id))
+				.where(and(inArray(table.id, [...ids]), eq(salesInvoices.companyId, companyId)))
+			return new Map(found.map(row => [row.id, row.invoiceId]))
+		}
+		const [payments, returns, refunds] = await Promise.all([
+			lookup("sales_payment", salesPayments),
+			lookup("sales_return", salesReturns),
+			lookup("refund_transaction", refundTransactions),
+		])
+		return rows.map(row => {
+			const id = wholeId(row.entityId)
+			switch (row.entityName) {
+				case "sales_invoice":
+					return id
+				case "transaction_documents":
+					return wholeId(row.newValues?.invoiceId)
+				case "sales_payment":
+					return id ? (payments.get(id) ?? null) : null
+				case "sales_return":
+					return id ? (returns.get(id) ?? null) : null
+				case "refund_transaction":
+					return id ? (refunds.get(id) ?? null) : null
+				default:
+					return null
+			}
+		})
 	}
 
 	private async query(
