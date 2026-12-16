@@ -1,5 +1,6 @@
 // CRD-8: the credit memo register with search. CRD-9: the credit memo
-// template preview. Both as on the web's Credit Memo page.
+// template preview. Both as on the web's Credit Memo page. RON-415: the
+// register is the Credit Memos tab itself.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -14,7 +15,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
-import 'package:mobile/features/credits/presentation/screens/credit_memo_register_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_template_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -234,23 +235,16 @@ void main() {
     });
 
     test('the status reads as on the web', () {
-      expect(registerStatusLabel(parseCreditMemo(_memo(1))), 'Posted');
+      expect(parseCreditMemo(_memo(1)).statusLabel, 'Posted');
       for (final (approval, label) in [
-        ('pending', 'Pending approval'),
-        ('approved', 'Approved'),
+        ('pending', 'Not posted'), // RON-415
+        ('approved', 'Not posted'), // RON-415
         ('rejected', 'Rejected'),
       ]) {
         expect(
-          registerStatusLabel(
-            parseCreditMemo(
-              _memo(
-                1,
-                approval: approval,
-                posting: 'unposted',
-                document: false,
-              ),
-            ),
-          ),
+          parseCreditMemo(
+            _memo(1, approval: approval, posting: 'unposted', document: false),
+          ).statusLabel,
           label,
         );
       }
@@ -280,7 +274,7 @@ void main() {
 
     Future<GoRouter> pump(
       WidgetTester tester, {
-      String location = '/credit-memos/register',
+      String location = '/credit-memos',
       Access? access,
       Workspace? workspace,
       Size size = const Size(800, 3000),
@@ -310,9 +304,13 @@ void main() {
                 const Scaffold(body: CreditMemosScreen()),
           ),
           GoRoute(
-            path: '/credit-memos/register',
-            builder: (context, state) =>
-                const Scaffold(body: CreditMemoRegisterScreen()),
+            path: '/credit-memos/invoices/:id/memos/:memo',
+            builder: (context, state) => Scaffold(
+              body: Text(
+                'Memo ${state.pathParameters['memo']} of invoice '
+                '${state.pathParameters['id']}',
+              ),
+            ),
           ),
           GoRoute(
             path: '/credit-memos/template',
@@ -357,7 +355,7 @@ void main() {
       expect(find.text('SR-000002'), findsOneWidget);
       expect(find.text('Other Branch Co'), findsNothing);
       expect(find.text('Invoice 0000770007 · Dec 3, 2026'), findsOneWidget);
-      expect(find.text('Pending approval'), findsOneWidget);
+      expect(find.text('Not posted'), findsOneWidget); // RON-415
       expect(find.text('Posted'), findsOneWidget);
       expect(find.text('Price reduction'), findsOneWidget);
       expect(find.text('Quantity return'), findsOneWidget);
@@ -372,7 +370,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('SR-000002'), findsOneWidget);
       expect(find.text('CM-0001'), findsNothing);
-      expect(find.text('1 match of 2'), findsOneWidget);
+      expect(find.text('1 credit memo'), findsOneWidget); // RON-415
       await tester.enterText(find.byType(TextField), 'zzz');
       await tester.pumpAndSettle();
       expect(find.text('No credit memos match your search.'), findsOneWidget);
@@ -380,13 +378,63 @@ void main() {
       expect(server.requests, hasLength(1));
     });
 
-    testWidgets('AC3: a row opens its original invoice\'s credits', (
-      tester,
-    ) async {
-      await pump(tester);
+    testWidgets('RON-415: a row opens its memo; its menu also opens the '
+        'original invoice\'s credits and refunds', (tester) async {
+      final router = await pump(tester);
       await tester.tap(find.text('SR-000002'));
       await tester.pumpAndSettle();
+      expect(find.text('Memo 2 of invoice 8'), findsOneWidget);
+      router.go('/credit-memos');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for credit memo SR-000002'));
+      await tester.pumpAndSettle();
+      expect(find.text('View'), findsOneWidget);
+      await tester.tap(find.text('Credits and refunds'));
+      await tester.pumpAndSettle();
       expect(find.text('Credits of invoice 8 0000770008'), findsOneWidget);
+    });
+
+    testWidgets('RON-415: the tab is the register, with the web\'s words and '
+        'none of the old parts', (tester) async {
+      await pump(tester);
+      expect(
+        find.text(
+          'Create and post credit memos against issued invoices. The '
+          'original invoice never changes.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Withholding-tax-only (CWT) corrections require separate handling '
+          'and must not reduce sales or output VAT.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(FilledButton, 'New credit memo'),
+        findsOneWidget,
+      );
+      for (final gone in [
+        'By invoice',
+        'All memos',
+        'Issued invoices',
+        'Credit memo register',
+        'Awaiting approval',
+        'December 2026',
+      ]) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      expect(find.byType(ChoiceChip), findsNothing);
+    });
+
+    testWidgets('RON-415: a posted memo shows the date it was posted, in '
+        'Manila', (tester) async {
+      server.memos = [
+        {..._memo(1), 'returnedAt': '2026-12-04T17:00:00.000Z'},
+      ];
+      await pump(tester);
+      expect(find.text('Invoice 0000770007 · Dec 5, 2026'), findsOneWidget);
     });
 
     testWidgets('AC4: pull to refresh reads the register again', (
@@ -422,16 +470,8 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    testWidgets('the Credit Memos tab opens the register and the template', (
-      tester,
-    ) async {
-      final router = await pump(tester, location: '/credit-memos');
-      expect(find.text('Credit memo register'), findsOneWidget);
-      await tester.tap(find.text('Credit memo register'));
-      await tester.pumpAndSettle();
-      expect(find.text('CM-0001'), findsOneWidget);
-      router.go('/credit-memos');
-      await tester.pumpAndSettle();
+    testWidgets('the Credit Memos tab opens the template', (tester) async {
+      await pump(tester, location: '/credit-memos');
       await tester.tap(find.text('View template'));
       await tester.pumpAndSettle();
       expect(find.text('Credit memo template'), findsOneWidget);
@@ -474,17 +514,14 @@ void main() {
       expect(platform.rendered.single, _pdf);
     });
 
-    testWidgets('320 px wide at 200 % text: tab, register and template do '
-        'not overflow', (tester) async {
+    testWidgets('320 px wide at 200 % text: tab and template do not '
+        'overflow', (tester) async {
       final router = await pump(
         tester,
         location: '/credit-memos',
         size: const Size(320, 4000),
         textScale: 2,
       );
-      expect(tester.takeException(), isNull);
-      router.go('/credit-memos/register');
-      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       router.go('/credit-memos/template');
       await tester.pumpAndSettle();
@@ -499,8 +536,8 @@ void main() {
         find.bySemanticsLabel(
           RegExp(
             r'^Credit memo CM-0001, ACME Trading, original invoice '
-            r'0000770007, requested Dec 3, 2026, Price reduction, credit '
-            r'₱112\.00, Posted\. Open the original invoice\.$',
+            r'0000770007, Dec 3, 2026, Price reduction, total '
+            r'₱112\.00, Posted\.$', // RON-415
           ),
         ),
         findsOneWidget,

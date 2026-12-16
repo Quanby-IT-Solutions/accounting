@@ -117,7 +117,7 @@ const shellDestinations = <Destination>[
     ticket: 'CRD-1',
     actions: [
       GatedActionSpec(
-        'Request credit memo',
+        'New credit memo',
         Capability.creditMemoRequest,
         Icons.add,
       ),

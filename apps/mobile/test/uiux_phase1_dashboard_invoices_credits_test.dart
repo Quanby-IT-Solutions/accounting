@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
+import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -87,6 +89,29 @@ class _Invoices implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+CreditMemo _memo(int id) => CreditMemo(
+  id: id,
+  returnNo: 'SR-00000$id',
+  priceReduction: true,
+  salesInvoiceId: 7,
+  sourceInvoiceNo: '000001',
+  customerName: 'ACME Trading',
+  itemName: 'Example item',
+  quantityReturned: '0.0000',
+  itemCondition: 'good',
+  restock: false,
+  reason: 'Price corrected',
+  amount: '112.00',
+  vat: '12.00',
+  status: CreditStatus.posted,
+  posted: true,
+  documentNo: 'CM-000$id',
+  hasDocument: true,
+  linkedRefundRef: null,
+  requestedAt: DateTime.utc(2026, 12, 1, 1),
+  postedAt: DateTime.utc(2026, 12, 1, 1),
+);
+
 class _SlowReports extends ReportServer {
   _SlowReports(this.gate);
 
@@ -123,6 +148,10 @@ Future<ProviderContainer> _pumpList(
       accessProvider.overrideWith((ref) async => testAccess()),
       currentWorkspaceProvider.overrideWithValue(testWorkspace()),
       cachedRegisterPageProvider.overrideWith((ref) async => null),
+      // RON-415: the Credit Memos tab lists the memos.
+      creditMemoRegisterProvider.overrideWith(
+        (ref) async => [_memo(1), _memo(2)],
+      ),
     ],
   );
   addTearDown(c.dispose);
@@ -391,10 +420,10 @@ void main() {
   group('Credit Memos', () {
     testWidgets('rows and footer', (tester) async {
       await _pumpList(tester, _Invoices(), const CreditMemosScreen());
-      expect(find.text('Invoice 000001'), findsOneWidget);
-      // UX-002: the buyer and the date have their own lines.
+      // RON-415: credit memos, not their source invoices.
+      expect(find.text('CM-0001'), findsOneWidget);
       expect(find.text('ACME Trading'), findsNWidgets(2));
-      expect(find.text('Dec 1, 2026'), findsNWidgets(2));
+      expect(find.text('Invoice 000001 · Dec 1, 2026'), findsNWidgets(2));
       expect(find.text('All 2 shown'), findsOneWidget);
       expect(find.byTooltip('Filters'), findsNothing);
     });

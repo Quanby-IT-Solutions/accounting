@@ -102,7 +102,16 @@ class CreditMemo {
   /// Only a posted memo with its issued document has a PDF (AC3).
   bool get hasPdf => posted && hasDocument;
 
-  String get kindLabel => priceReduction ? 'Price reduction' : 'Return';
+  String get kindLabel =>
+      priceReduction ? 'Price reduction' : 'Quantity return';
+
+  /// The memo's status in the web's words (RON-415): a memo waiting for
+  /// posting is "Not posted", whatever its approval record says.
+  String get statusLabel => posted
+      ? 'Posted'
+      : status == CreditStatus.rejected
+      ? 'Rejected'
+      : 'Not posted';
 }
 
 /// One refund from `invoiceCredits.listRefunds`.

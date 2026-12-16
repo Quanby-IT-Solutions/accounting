@@ -61,7 +61,7 @@ import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
-import 'package:mobile/features/credits/presentation/screens/credit_memo_register_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_template_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
@@ -1127,13 +1127,11 @@ final invoiceChildRoutes = <RouteBase>[
   ),
 ];
 
-/// The workspace's credit memo register, with search (CRD-8): a child of
-/// /credit-memos beside the per-invoice screens.
+/// Screens opened from the credit memo register, which is the tab itself
+/// (RON-415).
 final creditMemoRegisterRoutes = <RouteBase>[
-  GoRoute(
-    path: 'register',
-    builder: (context, state) => const CreditMemoRegisterScreen(),
-  ),
+  // The register's old address (CRD-8).
+  GoRoute(path: 'register', redirect: (_, _) => '/credit-memos'),
   // RON-379: a memo opened from the list of every memo is a child of that
   // list, so it shows beside it and Back returns to it. Registered before
   // the same path under invoices/:id, which it answers for.
@@ -1227,10 +1225,7 @@ final creditMemoChildRoutes = <RouteBase>[
 /// the words of their empty right pane (RON-382, RON-379).
 const _listPaneWords = {
   '/invoices': ('No invoice open', 'Choose an invoice to see it here.'),
-  '/credit-memos': (
-    'Nothing open',
-    'Choose an invoice or a credit memo to see it here.',
-  ),
+  '/credit-memos': ('Nothing open', 'Choose a credit memo to see it here.'),
   '/more/customers': ('No customer open', 'Choose a customer to see it here.'),
   '/more/products-services': ('No item open', 'Choose an item to see it here.'),
 };

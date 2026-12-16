@@ -53,9 +53,7 @@ class _Server implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) async => ResponseBody.fromString(
-    jsonEncode(
-      _report([_row('paper:7', 'paper', paperRecordId: 7)]),
-    ),
+    jsonEncode(_report([_row('paper:7', 'paper', paperRecordId: 7)])),
     200,
     headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],

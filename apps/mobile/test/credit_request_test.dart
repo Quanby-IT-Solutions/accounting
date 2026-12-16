@@ -383,7 +383,8 @@ void main() {
       await tester.pump();
     }
 
-    Finder submit() => find.widgetWithText(FilledButton, 'Request credit memo');
+    Finder submit() =>
+        find.widgetWithText(FilledButton, 'New credit memo'); // RON-415
     List<RequestOptions> posts() =>
         server.requests.where((r) => r.method == 'POST').toList();
 

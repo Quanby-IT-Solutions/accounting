@@ -355,9 +355,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.send),
-              label: Text(
-                request.sending ? 'Requesting…' : 'Request credit memo',
-              ),
+              label: Text(request.sending ? 'Requesting…' : 'New credit memo'),
             ),
         ],
         builder: (context, inline) => ListView(
@@ -373,7 +371,7 @@ class _CreditRequestFormState extends ConsumerState<_CreditRequestForm> {
                 child: Semantics(
                   header: true,
                   child: Text(
-                    'Request credit memo',
+                    'New credit memo',
                     style: AppTypography.subScreenTitle(theme),
                   ),
                 ),

@@ -412,7 +412,7 @@ void main() {
       await type(tester, amount(), '224.00');
       await type(tester, reason(), 'Item returned');
       await tester.tap(
-        find.widgetWithText(FilledButton, 'Request credit memo'),
+        find.widgetWithText(FilledButton, 'New credit memo'), // RON-415
       );
       await tester.pumpAndSettle();
       expect(find.text(discardChangesTitle), findsNothing);

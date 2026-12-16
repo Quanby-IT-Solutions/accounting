@@ -418,6 +418,10 @@ void main() {
             ),
           ),
           GoRoute(
+            path: '/credit-memos/invoices/:id/request',
+            builder: (context, state) => const Scaffold(body: Text('Form')),
+          ),
+          GoRoute(
             path: '/credit-memos/memos/:memo/pdf',
             builder: (context, state) => CreditMemoPdfScreen(
               memoId: int.parse(state.pathParameters['memo']!),
@@ -467,20 +471,32 @@ void main() {
       expect(find.textContaining('₱112.00'), findsWidgets);
     });
 
-    testWidgets('the tab lists source invoices and opens one', (tester) async {
-      await pump(tester, location: '/credit-memos');
+    Future<void> openPicker(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(FilledButton, 'New credit memo'));
+      await tester.pumpAndSettle();
+    }
+
+    // RON-415: the source invoices moved from the tab to the picker.
+    testWidgets('the picker lists issued invoices and opens the form', (
+      tester,
+    ) async {
+      final router = await pump(tester, location: '/credit-memos');
+      await openPicker(tester);
       expect(find.text('Invoice 0000770007'), findsOneWidget);
       expect(find.text('Invoice 0000770008'), findsNothing);
       await tester.tap(find.text('Invoice 0000770007'));
       await tester.pumpAndSettle();
-      expect(server.requests.last.uri.queryParameters['salesInvoiceId'], '7');
-      expect(find.text('CM-0001 · Posted'), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '/credit-memos/invoices/7/request',
+      );
     });
 
-    testWidgets('a search on the tab is sent to the server', (tester) async {
+    testWidgets('a search in the picker is sent to the server', (tester) async {
       await pump(tester, location: '/credit-memos');
+      await openPicker(tester);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search invoices'),
+        find.widgetWithText(TextField, 'Find an invoice'),
         ' 0000770007 ',
       );
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -499,13 +515,15 @@ void main() {
       await pump(tester, settle: false);
       await tester.pump();
       await tester.pump();
-      for (final label in ['Request credit memo', 'Record refund']) {
+      for (final label in ['New credit memo', 'Record refund']) {
+        // RON-415
         expect(button(tester, label).onPressed, isNull, reason: label);
       }
       expect(find.text(historyLoadingReason), findsNWidgets(2));
       server.hold!.complete();
       await tester.pumpAndSettle();
-      for (final label in ['Request credit memo', 'Record refund']) {
+      for (final label in ['New credit memo', 'Record refund']) {
+        // RON-415
         expect(button(tester, label).onPressed, isNotNull, reason: label);
       }
       expect(find.text(historyLoadingReason), findsNothing);
@@ -515,7 +533,8 @@ void main() {
         'and the failure is shown with Retry', (tester) async {
       server.refundStatus = 500;
       await pump(tester);
-      for (final label in ['Request credit memo', 'Record refund']) {
+      for (final label in ['New credit memo', 'Record refund']) {
+        // RON-415
         expect(button(tester, label).onPressed, isNull, reason: label);
       }
       expect(find.text(historyFailedReason), findsNWidgets(2));
@@ -562,7 +581,7 @@ void main() {
       await pump(tester);
       expect(find.text('You don’t have access'), findsOneWidget);
       expect(find.text('RF-000001 · Pending'), findsNothing);
-      expect(find.text('Request credit memo'), findsNothing);
+      expect(find.text('New credit memo'), findsNothing); // RON-415
     });
 
     testWidgets('AC4: without credit.memo.view the tab is denied and asks '
@@ -585,7 +604,10 @@ void main() {
         textScale: 2,
       );
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Invoice 0000770007'));
+      // RON-415: from the memo's menu on the register.
+      await tester.tap(find.byTooltip('Actions for credit memo CM-0001'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Credits and refunds'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('CM-0001 · Posted'));
@@ -617,7 +639,7 @@ void main() {
     ) async {
       await pump(tester);
       expect(
-        await tabReaches(tester, find.text('Request credit memo')),
+        await tabReaches(tester, find.text('New credit memo')), // RON-415
         isTrue,
       );
       expect(await tabReaches(tester, find.text('CM-0001 · Posted')), isTrue);

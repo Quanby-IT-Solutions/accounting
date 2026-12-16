@@ -41,7 +41,7 @@ const _refusedMessage =
 /// each. An enabled one not built yet only says when it arrives.
 const _creditWrites = [
   GatedActionSpec(
-    'Request credit memo',
+    'New credit memo',
     Capability.creditMemoRequest,
     Icons.add,
     ticket: 'CRD-2',

@@ -48,7 +48,7 @@ class RowAction {
 
 const _issuedElectronicActions = [
   RowAction(
-    'Request credit memo',
+    'New credit memo',
     Capability.creditMemoRequest,
     'CRD-2',
     Icons.assignment_return_outlined,

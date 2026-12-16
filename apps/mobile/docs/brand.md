@@ -453,6 +453,8 @@ Things to know:
   is a one-of-several filter whose choices stay in view.
 - `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
   record is open beside the list.
+- RON-415: Credit Memos has no figures, segments or chips. Its one list is the
+  web's register, with "New credit memo" in the bottom bar.
 
 ## Collect payment and Account (RON-381)
 

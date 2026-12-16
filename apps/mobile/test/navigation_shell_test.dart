@@ -455,7 +455,7 @@ void main() {
         '/credit-memos',
       );
       expect(find.text('You don’t have access'), findsOneWidget);
-      expect(find.text('Request credit memo'), findsNothing);
+      expect(find.text('New credit memo'), findsNothing); // RON-415
     });
 
     testWidgets('a read-only workspace disables actions and says why', (
@@ -629,7 +629,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, _access(_facts()), '/credit-memos');
-      expect(find.text('Request credit memo'), findsOneWidget);
+      expect(find.text('New credit memo'), findsOneWidget); // RON-415
 
       // CRD-1: Credit Memos follows the invoice grants.
       current = _access(_facts(routes: {'/dashboard'}));

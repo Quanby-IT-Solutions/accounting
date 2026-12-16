@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
-import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/navigation/shell/app_navigation_rail.dart';
@@ -20,11 +19,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
-import 'package:mobile/features/credits/data/credit_history.dart';
-import 'package:mobile/features/credits/data/credit_memo_summary.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
-import 'package:mobile/features/credits/presentation/widgets/all_credit_memos.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/products_services_screen.dart';
@@ -377,11 +373,6 @@ void main() {
   String location(GoRouter router) =>
       router.routerDelegate.currentConfiguration.uri.path;
 
-  Future<void> openAllMemos(WidgetTester tester) async {
-    await tester.tap(find.text('All memos'));
-    await tester.pumpAndSettle();
-  }
-
   Future<void> reveal(WidgetTester tester, Finder row) =>
       tester.scrollUntilVisible(
         row,
@@ -401,64 +392,14 @@ void main() {
       row.title,
   ];
 
-  Finder card(String label) => find.descendant(
-    of: find.byType(CountCardRow),
-    matching: find.bySemanticsLabel(RegExp('^$label, ')),
-  );
-
-  group('credit memo summary', () {
-    final memos = [for (final json in memosJson) parseCreditMemo(json)];
-
-    test('adds exact cents over this Manila month only', () {
-      final summary = CreditMemoSummary.of(
-        memos,
-        BusinessDate.todayInManila(DateTime.utc(2026, 12, 16)),
-      );
-      expect(summary.postedCount, 2);
-      expect(summary.postedTotal, '0.30');
-      expect(summary.awaitingCount, 1);
-      expect(summary.awaitingTotal, '250.50');
-    });
-
-    test('groups by the Manila month, keeping the order', () {
-      final groups = memosByMonth(memos);
-      expect(
-        [for (final g in groups) g.$1],
-        ['December 2026', 'November 2026'],
-      );
-      expect([for (final m in groups.first.$2) m.id], [6, 5, 4, 3, 2]);
-      expect([for (final m in groups.last.$2) m.id], [1]);
-    });
-  });
-
+  // RON-415: the tab is the register; the By invoice view, the figures, the
+  // chips and the month groups are gone.
   group('Credit Memos', () {
-    testWidgets('By invoice first; every memo is read only when asked for', (
-      tester,
-    ) async {
+    testWidgets('the register, newest first as the server sends it, with '
+        'nothing of the old views', (tester) async {
       await pumpApp(tester, server, '/credit-memos', size: tablet);
-      expect(find.textContaining('Example Buyer 7'), findsOneWidget);
-      expect(server.count('/invoice-credits'), 0);
-      // The server has no list of every refund, so no such view.
-      expect(find.text('Refunds'), findsNothing);
-      await openAllMemos(tester);
       expect(server.count('/invoice-credits'), 1);
-      expect(find.byType(AllCreditMemos), findsOneWidget);
-    });
-
-    testWidgets('All memos: the figures, the chips, and the memos by month', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await pumpApp(tester, server, '/credit-memos', size: tablet);
-      await openAllMemos(tester);
-      expect(
-        find.bySemanticsLabel('Posted credits · Dec, ₱0.30, 2 credit memos'),
-        findsOneWidget,
-      );
-      expect(
-        find.bySemanticsLabel('Awaiting approval, 1, ₱250.50 requested'),
-        findsOneWidget,
-      );
+      expect(server.count('/invoices'), 0);
       expect(titles(tester), [
         'SR-000006',
         'SR-000005',
@@ -467,40 +408,29 @@ void main() {
         'SR-000002',
         'CM-0001',
       ]);
-      expect(find.widgetWithText(AppGroupLabel, 'December 2026'), findsOne);
-      expect(find.widgetWithText(AppGroupLabel, 'November 2026'), findsOne);
-      expect(find.text('For 0000770008'), findsOneWidget);
-      expect(find.textContaining('−₱250.50'), findsOneWidget);
-      expect(find.widgetWithText(StatusPill, 'Requested'), findsOneWidget);
-
-      for (final (chip, shown) in [
-        ('Requested', ['SR-000006']),
-        ('Approved', ['SR-000005']),
-        ('Posted', ['CM-0004', 'CM-0003', 'CM-0001']),
-      ]) {
-        await tester.tap(find.widgetWithText(ChoiceChip, chip));
-        await tester.pumpAndSettle();
-        expect(titles(tester), shown, reason: chip);
-        // The figures stay those of the whole list.
-        expect(card('Awaiting approval'), findsOneWidget);
-        expect(
-          find.bySemanticsLabel('Awaiting approval, 1, ₱250.50 requested'),
-          findsOneWidget,
-        );
+      expect(find.widgetWithText(StatusPill, 'Not posted'), findsNWidgets(2));
+      for (final type in [CountCardRow, ChoiceChip, AppGroupLabel]) {
+        expect(find.byType(type), findsNothing, reason: '$type');
       }
-      semantics.dispose();
+      expect(find.text('By invoice'), findsNothing);
+      expect(find.text('All memos'), findsNothing);
+    });
+
+    testWidgets("the register's old address opens the tab", (tester) async {
+      final router = await pumpApp(tester, server, '/credit-memos/register');
+      expect(location(router), '/credit-memos');
+      expect(find.byType(CreditMemosScreen), findsOneWidget);
     });
 
     testWidgets('a search with no match clears; a refusal and a failure are '
-        'told apart and show no figures', (tester) async {
+        'told apart and show no rows', (tester) async {
       await pumpApp(tester, server, '/credit-memos', size: tablet);
-      await openAllMemos(tester);
       await tester.enterText(
         find.widgetWithText(TextField, 'Search credit memos'),
         'nothing like it',
       );
       await tester.pumpAndSettle();
-      expect(find.text('No credit memos match.'), findsOneWidget);
+      expect(find.text('No credit memos match your search.'), findsOneWidget);
       await tester.tap(find.text('Clear filters'));
       await tester.pumpAndSettle();
       expect(titles(tester), hasLength(6));
@@ -508,8 +438,6 @@ void main() {
       for (final status in [403, 500]) {
         final failing = ListServer()..status = status;
         await pumpApp(tester, failing, '/credit-memos', size: tablet);
-        await openAllMemos(tester);
-        expect(find.byType(CountCardRow), findsNothing);
         expect(find.byType(EntityRowTile), findsNothing);
         expect(
           find.text('Retry'),
@@ -519,7 +447,7 @@ void main() {
       }
     });
 
-    testWidgets('the request button is pinned, and only with the grant', (
+    testWidgets('the main button is pinned, and only with the grant', (
       tester,
     ) async {
       await pumpApp(
@@ -528,35 +456,32 @@ void main() {
         '/credit-memos',
         size: const Size(390, 844),
       );
-      await openAllMemos(tester);
       expect(
         find.descendant(
           of: find.byType(StickyActionBar),
-          matching: find.widgetWithText(FilledButton, 'Request credit memo'),
+          matching: find.widgetWithText(FilledButton, 'New credit memo'),
         ),
         findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());
       await pumpApp(tester, server, '/credit-memos', readOnly: true);
-      await openAllMemos(tester);
-      final request = find.widgetWithText(FilledButton, 'Request credit memo');
+      final create = find.widgetWithText(FilledButton, 'New credit memo');
       expect(
-        request.evaluate().isEmpty ||
-            tester.widget<FilledButton>(request).onPressed == null,
+        create.evaluate().isEmpty ||
+            tester.widget<FilledButton>(create).onPressed == null,
         isTrue,
       );
     });
 
     for (final size in [phone, medium, tablet]) {
       testWidgets('a memo is its own screen at ${size.width.toInt()}, and '
-          'Back returns to All memos', (tester) async {
+          'Back returns to the register', (tester) async {
         final router = await pumpApp(
           tester,
           server,
           '/credit-memos',
           size: size,
         );
-        await openAllMemos(tester);
         await reveal(tester, find.text('SR-000005'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('SR-000005'));
@@ -567,7 +492,7 @@ void main() {
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(location(router), '/credit-memos');
-        expect(find.byType(AllCreditMemos), findsOneWidget);
+        expect(find.byType(CreditMemosScreen), findsOneWidget);
       });
     }
 
@@ -577,7 +502,6 @@ void main() {
       final semantics = tester.ensureSemantics();
       final router = await pumpApp(tester, server, '/credit-memos', size: wide);
       expect(find.text('Nothing open'), findsOneWidget);
-      await openAllMemos(tester);
       for (final id in [5, 2]) {
         await reveal(tester, find.text('SR-00000$id').first);
         await tester.pumpAndSettle();
@@ -600,13 +524,15 @@ void main() {
         );
       }
       expect(find.byType(BackButton), findsNothing);
-      await tester.tap(find.text('By invoice'));
+      // RON-415: an invoice's credits open from a memo's menu.
+      final menu = find.byTooltip('Actions for credit memo SR-000002');
+      await tester.ensureVisible(menu);
       await tester.pumpAndSettle();
-      await reveal(tester, find.textContaining('Example Buyer 8'));
+      await tester.tap(menu);
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Example Buyer 8'));
+      await tester.tap(find.text('Credits and refunds'));
       await tester.pumpAndSettle();
-      expect(location(router), '/credit-memos/invoices/8');
+      expect(location(router), '/credit-memos/invoices/7'); // RON-415
       expect(find.byType(InvoiceCreditsScreen), findsOneWidget);
       expect(find.byType(CreditMemosScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -845,7 +771,7 @@ void main() {
           tester,
         ) async {
           for (final (path, tap) in [
-            ('/credit-memos', 'All memos'),
+            ('/credit-memos', null), // RON-415
             ('/more/customers', null),
             ('/more/products-services', 'All'),
           ]) {

@@ -376,14 +376,20 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Invoice $_invoiceNo'));
           await until(tester, find.text(historyLoadingReason));
-          expect(button(tester, 'Request credit memo').onPressed, isNull);
+          expect(
+            button(tester, 'New credit memo').onPressed,
+            isNull,
+          ); // RON-415
           expect(button(tester, 'Record refund').onPressed, isNull);
           expect(find.text(historyLoadingReason), findsNWidgets(2));
           // ... then failed → still paused, with the failure shown.
           gate.fail = true;
           gate.hold!.complete();
           await until(tester, find.text(historyFailedReason));
-          expect(button(tester, 'Request credit memo').onPressed, isNull);
+          expect(
+            button(tester, 'New credit memo').onPressed,
+            isNull,
+          ); // RON-415
           expect(button(tester, 'Record refund').onPressed, isNull);
           // ... and once both load, the writes are available.
           gate
@@ -395,7 +401,10 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Retry'));
           await until(tester, find.textContaining('$_refund · '));
-          expect(button(tester, 'Request credit memo').onPressed, isNotNull);
+          expect(
+            button(tester, 'New credit memo').onPressed,
+            isNotNull,
+          ); // RON-415
           expect(button(tester, 'Record refund').onPressed, isNotNull);
 
           // AC1: both histories from the server, for this invoice.

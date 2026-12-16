@@ -418,7 +418,7 @@ void main() {
       await tester.tap(find.byTooltip('Actions for invoice 000002'));
       await tester.pumpAndSettle();
       for (final action in [
-        'Request credit memo',
+        'New credit memo', // RON-415
         'Share buyer link',
         'Email to buyer',
       ]) {

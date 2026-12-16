@@ -357,7 +357,10 @@ void main() {
         'CRD-2 device return',
       );
       await tester.pump();
-      final request = find.widgetWithText(FilledButton, 'Request credit memo');
+      final request = find.widgetWithText(
+        FilledButton,
+        'New credit memo',
+      ); // RON-415
       // The form is a lazy list: scroll the button into being first.
       await tester.scrollUntilVisible(
         request,

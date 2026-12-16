@@ -264,6 +264,7 @@ void main() {
         operationRecordStoreProvider.overrideWithValue(
           OperationRecordStore(database: (_) async => db),
         ),
+        creditMemoRegisterProvider.overrideWith((ref) async => memos),
         invoiceCreditMemosProvider(7).overrideWith((ref) async => memos),
         invoiceRefundsProvider(7).overrideWith((ref) async => refunds),
         creditRequestSourceProvider(
@@ -375,10 +376,10 @@ void main() {
       tester,
     ) async {
       for (final (screen, label) in [
-        (screens['invoice credits']!, 'Request credit memo'),
+        (screens['invoice credits']!, 'New credit memo'), // RON-415
         (screens['pending memo']!, 'Approve'),
         (screens['approved refund']!, 'Post refund'),
-        (screens['credit request']!, 'Request credit memo'),
+        (screens['credit request']!, 'New credit memo'), // RON-415
         (screens['refund request']!, 'Request refund'),
         (screens['collect']!, 'Collect payment'),
       ]) {
@@ -396,22 +397,16 @@ void main() {
     });
   });
 
-  testWidgets('Credit Memos: one group of flat rows; the request is a row, '
-      'not a filled button over the list', (tester) async {
+  // RON-415: the tab is the register, with one main button at the bottom.
+  testWidgets('Credit Memos: one group of flat rows; the main button is in '
+      'the bottom bar, not over the list', (tester) async {
     await pump(tester, const CreditMemosScreen());
-    expect(find.byType(GroupSlice), findsNWidgets(2));
-    expect(find.byType(AppAvatar), findsNWidgets(2));
-    expect(find.text('ACME Trading'), findsOneWidget);
-    expect(find.text('Invoice 000001'), findsOneWidget);
+    expect(find.byType(GroupSlice), findsNWidgets(4));
     expect(find.widgetWithText(StatusPill, 'Posted'), findsOneWidget);
-    expect(find.widgetWithText(StatusPill, 'Paid'), findsOneWidget);
-    expect(find.text('Request credit memo'), findsOneWidget);
-    expect(find.byType(FilledButton), findsNothing);
-    // The buyer leads the row; the number and date sit under it.
-    expect(
-      tester.getTopLeft(find.text('ACME Trading')).dy,
-      lessThan(tester.getTopLeft(find.text('Invoice 000001')).dy),
-    );
+    expect(find.widgetWithText(StatusPill, 'Not posted'), findsNWidgets(2));
+    expect(find.widgetWithText(StatusPill, 'Rejected'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+    expect(inBar(find.text('New credit memo')), findsOneWidget);
   });
 
   testWidgets('invoice credits: the invoice, two groups of rows with status '
@@ -424,7 +419,7 @@ void main() {
     expect(find.text('Credit memos'), findsOneWidget);
     expect(find.text('Refunds'), findsOneWidget);
     expect(find.byType(StatusPill), findsNWidgets(6));
-    expect(inBar(find.text('Request credit memo')), findsOneWidget);
+    expect(inBar(find.text('New credit memo')), findsOneWidget); // RON-415
     await tester.scrollUntilVisible(
       find.text('Record refund'),
       200,
@@ -518,7 +513,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Up to ₱336.00'), findsOneWidget);
     expect(
-      inBar(find.widgetWithText(FilledButton, 'Request credit memo')),
+      inBar(find.widgetWithText(FilledButton, 'New credit memo')), // RON-415
       findsOneWidget,
     );
   });
