@@ -35,6 +35,8 @@ it:
 
 - A Non-VAT seller with active or default VAT codes sees the web's warning
   listing them; applying never changes them.
+- The card has a "Preview preset" button, and what applying did stays in the
+  card until the screen is left or the workspace changes (RON-400).
 - The preview lists each code as "Will add" or "Already saved · <status>".
 - Apply sends `POST /setup/initialize-records` `{module: "tax"}`
   (`tax.preset`). The server adds only the missing codes (existing names,
@@ -42,6 +44,15 @@ it:
 - After the answer the codes are re-read and every preset code must be there;
   the preview then closes with the web's message. A failed re-read or a
   missing code offers "Retry saved records", which only re-reads.
+
+## In workspace setup (RON-400)
+
+As step 2 of the wizard the screen is laid out as the web's: title, preset
+card, "Current Tax Code Records" with a small "Add Tax Code" beside it (below
+it without room), then every saved code with its status. There is no filter
+line and no bar of its own. The wizard's bar is the only one: Previous, Skip
+and the one filled save button, in one row where the labels fit. Outside setup
+the page keeps its filters and its pinned "Add tax code".
 
 ## Delete during onboarding (SET-16)
 
