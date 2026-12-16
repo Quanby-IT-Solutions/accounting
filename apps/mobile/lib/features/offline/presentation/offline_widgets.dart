@@ -207,6 +207,8 @@ class OfflineStatusCard extends StatelessWidget {
     this.action,
     this.footer,
     this.live = false,
+    this.tinted = false,
+    this.link,
   });
 
   final IconData icon;
@@ -214,6 +216,12 @@ class OfflineStatusCard extends StatelessWidget {
   final OfflineTone tone;
   final List<String> lines;
   final Widget? action;
+
+  /// Fills the card with the tone's wash (RON-380).
+  final bool tinted;
+
+  /// A quiet link beside the words, or under them at large text.
+  final Widget? link;
 
   /// Under the action: quick actions and their shared reason.
   final Widget? footer;
@@ -234,12 +242,17 @@ class OfflineStatusCard extends StatelessWidget {
             title,
             style: AppTypography.rowTitle(
               theme,
-            ).copyWith(fontWeight: FontWeight.w700),
+            ).copyWith(fontWeight: FontWeight.w700, color: tinted ? ink : null),
           ),
         ),
         for (final line in lines) ...[
           const SizedBox(height: AppSpacing.s4),
-          Text(line, style: AppTypography.helper(theme)),
+          Text(
+            line,
+            style: tinted
+                ? AppTypography.helper(theme).copyWith(color: ink)
+                : AppTypography.helper(theme),
+          ),
         ],
       ],
     );
@@ -247,12 +260,15 @@ class OfflineStatusCard extends StatelessWidget {
       child: Container(
         width: AppSizes.avatar + AppSpacing.s8,
         height: AppSizes.avatar + AppSpacing.s8,
-        decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
-        child: Icon(icon, size: 24, color: ink),
+        decoration: BoxDecoration(
+          color: tinted ? ink : fill,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 24, color: tinted ? fill : ink),
       ),
     );
     return Material(
-      color: AppSurfaces.cardFill(theme.colorScheme),
+      color: tinted ? fill : AppSurfaces.cardFill(theme.colorScheme),
       shape: AppSurfaces.cardShape(theme.colorScheme),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.s16),
@@ -264,12 +280,14 @@ class OfflineStatusCard extends StatelessWidget {
               badge.alignedStart,
               const SizedBox(height: AppSpacing.s12),
               words,
+              if (link != null) link!.alignedStart,
             ] else
               Row(
                 children: [
                   badge,
                   const SizedBox(width: AppSpacing.s16),
                   Expanded(child: words),
+                  ?link,
                 ],
               ),
             if (action != null) ...[
@@ -296,6 +314,70 @@ class OfflineStatusCard extends StatelessWidget {
 extension on Widget {
   Widget get alignedStart =>
       Align(alignment: AlignmentDirectional.centerStart, child: this);
+}
+
+/// Counts side by side, one small card each (RON-380); one row each at large
+/// text. Each reads as "Waiting, 3": the colour never says it alone.
+class OfflineCountCards extends StatelessWidget {
+  const OfflineCountCards(this.counts, {super.key});
+
+  final List<({String label, int count, OfflineTone tone})> counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    Widget card(({String label, int count, OfflineTone tone}) entry) {
+      final plain = entry.count == 0 || entry.tone == OfflineTone.neutral;
+      final figure = Text(
+        '${entry.count}',
+        style: AppTypography.moneyKpi(theme).copyWith(
+          color: plain
+              ? null
+              : BrandColors.status(theme.colorScheme, _hueOf(entry.tone)).$2,
+        ),
+      );
+      final label = Text(entry.label, style: AppTypography.helper(theme));
+      return Semantics(
+        container: true,
+        label: '${entry.label}, ${entry.count}',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: AppSpacing.s8,
+          ),
+          decoration: AppSurfaces.card(theme.colorScheme),
+          child: stacked
+              ? Row(
+                  children: [
+                    Expanded(child: label),
+                    figure,
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [figure, label],
+                ),
+        ),
+      );
+    }
+
+    const gap = SizedBox.square(dimension: AppSpacing.s8);
+    return Flex(
+      direction: stacked ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: stacked
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
+      mainAxisSize: stacked ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        for (final (index, entry) in counts.indexed) ...[
+          if (index > 0) gap,
+          if (stacked) card(entry) else Expanded(child: card(entry)),
+        ],
+      ],
+    );
+  }
 }
 
 /// One figure of an [OfflineMetricGrid]: the server's decimal string.

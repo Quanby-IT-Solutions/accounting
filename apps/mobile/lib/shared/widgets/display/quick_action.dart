@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 
+/// How a [QuickAction] is drawn (RON-380).
+enum QuickActionShape {
+  /// A round icon with its label under it, in a [QuickActionRow].
+  round,
+
+  /// The screen's main action: a filled pill, 56 dp high, as wide as the
+  /// page.
+  bar,
+
+  /// A filled pill as wide as its label, for the corner of a page.
+  floating,
+}
+
 /// One round action with its label under it (UIUX-P5; the row under the
 /// balance in Wise, Revolut and Zoho Invoice). A disabled one stays
 /// visible; give the reason elsewhere on the screen or in [tooltip].
@@ -12,8 +25,10 @@ class QuickAction extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.tooltip,
+    this.shape = QuickActionShape.round,
   });
 
+  final QuickActionShape shape;
   final IconData icon;
   final String label;
 
@@ -29,6 +44,22 @@ class QuickAction extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final enabled = onPressed != null;
+    if (shape != QuickActionShape.round) {
+      final wide = shape == QuickActionShape.bar;
+      return FilledButton.icon(
+        style: FilledButton.styleFrom(
+          minimumSize: wide
+              ? const Size.fromHeight(AppSizes.control)
+              : const Size(AppSizes.control, AppSizes.control),
+          // Opaque when disabled too: a floating one lies over the page.
+          disabledBackgroundColor: colors.surfaceContainerHigh,
+          disabledForegroundColor: colors.onSurfaceVariant,
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label, textAlign: TextAlign.center),
+      );
+    }
     final fill = !enabled
         ? colors.surfaceContainer
         : primary
