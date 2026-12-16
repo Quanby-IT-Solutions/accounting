@@ -967,7 +967,7 @@ final invoiceChildRoutes = <RouteBase>[
   // Registered before :id so "new" is never read as an invoice ID.
   GoRoute(
     path: 'new',
-    builder: (context, state) => const InvoiceEditorScreen(),
+    builder: (context, state) => const InvoiceEditorScreen(steps: true),
   ),
   // The editor's historical mode (INV-14). Gated by the screen; also
   // registered before :id.

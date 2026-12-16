@@ -259,9 +259,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         ? null
         : listPaneRoot(location);
     final heading = paneRoot ?? location;
-    final pageWidth = paneRoot == null
-        ? AppLayout.contentWidth
-        : double.infinity;
+    final pageWidth = paneRoot != null
+        ? double.infinity
+        // RON-378: a new invoice has its summary beside the form.
+        : width == AppWidthClass.expanded &&
+              !formOpen &&
+              location == '/invoices/new'
+        ? AppLayout.formWithPanelWidth
+        : AppLayout.contentWidth;
     final navIndex = selected < 0 ? items.length - 1 : selected;
     void openTab(int index) {
       ref.invalidate(accessProvider);

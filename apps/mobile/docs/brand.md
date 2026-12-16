@@ -238,6 +238,23 @@ Pieces other screens may use:
 - **The open row** beside its record has a bar at its start as well as the
   tint and the `selected` semantics.
 
+### The new invoice steps (RON-378)
+
+`/invoices/new` shows the editor's sections as Buyer, Items and Review
+(`InvoiceDraftScreen(steps: true)`). Editing a saved draft keeps the one page.
+
+- The steps only arrange: one controller, one preview, one send. Every step
+  can be opened at any time, and all three stay built, so nothing typed is
+  lost. A step the server refused something on is marked with "!" and says
+  "needs a correction".
+- `InvoiceStepHeader` numbers the steps because they can be opened again;
+  a task that only goes forward uses `StepProgressBar`.
+- The bar's figure is the server's preview and is gone while the entries are
+  ahead of it. Only Review has Create & Post.
+- Expanded: the buyer and the totals stand at the right, at
+  `AppLayout.listPaneWidth`, and the shell gives the page
+  `AppLayout.formWithPanelWidth`.
+
 ## Tablets and wide windows (RON-382)
 
 Only the window's width counts, never the device, so split screen and
