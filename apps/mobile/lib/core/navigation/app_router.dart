@@ -678,7 +678,14 @@ GoRouter appRouter(Ref ref) {
                 if (destination.path.startsWith('/more/'))
                   GoRoute(
                     path: destination.path.substring('/more/'.length),
-                    builder: (context, state) => destinationScreen(destination),
+                    builder: _listPaneWords.containsKey(destination.path)
+                        ? null
+                        : (context, state) => destinationScreen(destination),
+                    // RON-379: the open record shows beside its list.
+                    pageBuilder: _listPaneWords.containsKey(destination.path)
+                        ? (context, state) =>
+                              _listPane(state, destination, tabRoot: false)
+                        : null,
                     routes: [
                       // Account security (ACC-7), under Account. The screen
                       // gates itself.
@@ -789,14 +796,9 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: destination.path,
                 pageBuilder: (context, state) =>
-                    // RON-382: an open invoice shows beside the register.
-                    destination.path == '/invoices'
-                    ? ListPanePage(
-                        key: state.pageKey,
-                        emptyTitle: 'No invoice open',
-                        emptyMessage: 'Choose an invoice to see it here.',
-                        child: destinationScreen(destination),
-                      )
+                    // RON-382: an open record shows beside its list.
+                    _listPaneWords.containsKey(destination.path)
+                    ? _listPane(state, destination)
                     : _tabPage(state, destinationScreen(destination)),
                 routes: [
                   // Invoice screens opened from the register or the
@@ -1064,21 +1066,50 @@ final creditMemoRegisterRoutes = <RouteBase>[
     path: 'register',
     builder: (context, state) => const CreditMemoRegisterScreen(),
   ),
+  // RON-379: a memo opened from the list of every memo is a child of that
+  // list, so it shows beside it and Back returns to it. Registered before
+  // the same path under invoices/:id, which it answers for.
+  GoRoute(
+    path: 'invoices/:id/memos/:memoId',
+    pageBuilder: (context, state) => DetailPanePage(
+      key: state.pageKey,
+      location: state.matchedLocation,
+      child: _memoDetail(state),
+    ),
+  ),
 ];
+
+Widget _memoDetail(GoRouterState state) {
+  final id = int.tryParse(state.pathParameters['id'] ?? '');
+  final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
+  return id == null || id <= 0 || memo == null || memo <= 0
+      ? const StateView(ViewState.failed)
+      : CreditMemoDetailScreen(
+          key: ValueKey(memo),
+          invoiceId: id,
+          memoId: memo,
+        );
+}
 
 /// Screens under Credit Memos (U1b). Paths are relative to /credit-memos.
 final creditMemoChildRoutes = <RouteBase>[
   // An invoice's credit memo and refund histories, and one memo (CRD-1).
   GoRoute(
     path: 'invoices/:id',
-    builder: (context, state) {
+    pageBuilder: (context, state) {
       final id = int.tryParse(state.pathParameters['id'] ?? '');
-      return id == null || id <= 0
-          ? const StateView(ViewState.failed)
-          : InvoiceCreditsScreen(
-              invoiceId: id,
-              invoiceNo: state.extra is String ? state.extra as String : null,
-            );
+      // RON-379: beside the Credit Memos on a wide window.
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : InvoiceCreditsScreen(
+                key: ValueKey(id),
+                invoiceId: id,
+                invoiceNo: state.extra is String ? state.extra as String : null,
+              ),
+      );
     },
     routes: [
       // Request a credit memo for one of the invoice's lines (CRD-2).
@@ -1118,17 +1149,38 @@ final creditMemoChildRoutes = <RouteBase>[
       ),
       GoRoute(
         path: 'memos/:memoId',
-        builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
-          final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
-          return id == null || id <= 0 || memo == null || memo <= 0
-              ? const StateView(ViewState.failed)
-              : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
-        },
+        builder: (context, state) => _memoDetail(state),
       ),
     ],
   ),
 ];
+
+/// The lists that show their open record beside them on a wide window, and
+/// the words of their empty right pane (RON-382, RON-379).
+const _listPaneWords = {
+  '/invoices': ('No invoice open', 'Choose an invoice to see it here.'),
+  '/credit-memos': (
+    'Nothing open',
+    'Choose an invoice or a credit memo to see it here.',
+  ),
+  '/more/customers': ('No customer open', 'Choose a customer to see it here.'),
+  '/more/products-services': ('No item open', 'Choose an item to see it here.'),
+};
+
+Page<void> _listPane(
+  GoRouterState state,
+  Destination destination, {
+  bool tabRoot = true,
+}) {
+  final (title, message) = _listPaneWords[destination.path]!;
+  return ListPanePage(
+    key: state.pageKey,
+    tabRoot: tabRoot,
+    emptyTitle: title,
+    emptyMessage: message,
+    child: destinationScreen(destination),
+  );
+}
 
 /// A tab root's page (UIUX-P4, P6): tabs are unrelated destinations, so one
 /// fades through to the next instead of sliding in like a sub-screen.

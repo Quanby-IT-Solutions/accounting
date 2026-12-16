@@ -200,6 +200,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
+  /// Whether [location] was pushed over a screen that is not its list (a
+  /// memo over its invoice): then it is a full screen with its own title and
+  /// ←, not a pane (RON-379).
+  bool _pushedElsewhere(BuildContext context, String location) {
+    final config = GoRouter.of(context).routerDelegate.currentConfiguration;
+    return config.matches.isNotEmpty &&
+        config.last is ImperativeRouteMatch &&
+        config.uri.path != listPaneRoot(location);
+  }
+
   /// Goes to [path], asking first when a form holds unsaved input (U2).
   Future<void> _leaveTo(String path) async {
     if (ref.read(unsavedChangesProvider).isNotEmpty) {
@@ -245,17 +255,28 @@ class _AppShellState extends ConsumerState<AppShell> {
     Widget body, {
     required bool formOpen,
   }) {
-    final tabRoot = isTabRoot(location);
-    // Forms and editors hide the pill (spec 2.1, U2): more room, and no
-    // accidental tab tap out of a half-filled form.
-    final showNav = current != null && !formOpen && !hidesShellNav(location);
     // RON-382: on a wide window the tabs stand at the side, and a list and
     // its open record share the page under the list's own header.
     final width = AppWidthClass.of(context);
+    // RON-379: a form beside its list is the right pane, not a page that
+    // takes the shell's place.
+    final forms = widget.formOpen;
+    if (formOpen &&
+        width == AppWidthClass.expanded &&
+        forms is ShellFormObserver &&
+        forms.besideList) {
+      formOpen = false;
+    }
+    // Forms and editors hide the pill (spec 2.1, U2): more room, and no
+    // accidental tab tap out of a half-filled form.
+    final showNav = current != null && !formOpen && !hidesShellNav(location);
     final showRail =
         showNav && widget.sideRail && width != AppWidthClass.compact;
     final paneRoot =
-        formOpen || width != AppWidthClass.expanded || current == null
+        formOpen ||
+            width != AppWidthClass.expanded ||
+            current == null ||
+            _pushedElsewhere(context, location)
         ? null
         : listPaneRoot(location);
     final heading = paneRoot ?? location;
@@ -283,7 +304,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               titles: _titles,
               location: heading,
               toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
-              tabRoot: tabRoot || paneRoot != null || location == '/',
+              tabRoot: isTabRoot(heading) || location == '/',
               refreshing:
                   (access.isLoading && current != null) ||
                   phase == RevalidationPhase.checking,
@@ -624,6 +645,13 @@ class ShellFormObserver extends NavigatorObserver
 
   @override
   bool get value => _open.value > 0;
+
+  /// Whether what is open is one form beside its list (RON-379), at the
+  /// window's present width.
+  bool get besideList =>
+      _forms.length == 1 &&
+      _forms.single is FormPaneRoute<dynamic> &&
+      (_forms.single as FormPaneRoute<dynamic>).isBesideList;
 
   @override
   void addListener(VoidCallback listener) => _open.addListener(listener);

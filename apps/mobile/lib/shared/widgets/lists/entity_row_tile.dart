@@ -33,7 +33,12 @@ class EntityRowTile extends StatelessWidget {
     this.amountNotes = const [],
     this.wholeSubtitle = false,
     this.wholeThirdLine = false,
+    this.selected = false,
   });
+
+  /// The record open beside this list (RON-379): a tint, and "selected" for
+  /// screen readers.
+  final bool selected;
 
   /// The subtitle holds a number (a pair of serials): it stays on one
   /// line, scaled down instead of broken in the middle of the number or
@@ -334,10 +339,19 @@ class EntityRowTile extends StatelessWidget {
         container: true,
         button: onTap != null,
         label: semanticsLabel,
+        selected: selected ? true : null,
         excludeSemantics: true,
         onTap: onTap,
         child: content,
       );
+    }
+    if (selected) {
+      content = Ink(color: colors.surfaceContainerHigh, child: content);
+      if (semanticsLabel == null) {
+        content = MergeSemantics(
+          child: Semantics(selected: true, child: content),
+        );
+      }
     }
     if (trailing == null) return content;
     return Row(
