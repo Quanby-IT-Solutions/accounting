@@ -54,6 +54,7 @@ function SidebarProvider({
 	defaultOpen = true,
 	open: openProp,
 	onOpenChange: setOpenProp,
+	mobileBreakpoint = 1024,
 	className,
 	style,
 	children,
@@ -62,8 +63,10 @@ function SidebarProvider({
 	defaultOpen?: boolean
 	open?: boolean
 	onOpenChange?: (open: boolean) => void
+	/** Viewports below this width use the off-canvas sidebar. Default keeps the workspace shell. */
+	mobileBreakpoint?: number
 }) {
-	const isMobile = useIsMobile(1024)
+	const isMobile = useIsMobile(mobileBreakpoint)
 	const [openMobile, setOpenMobile] = React.useState(false)
 
 	// This is the internal state of the sidebar.

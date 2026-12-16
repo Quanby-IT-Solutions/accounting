@@ -170,6 +170,13 @@
 	}
 }
 
+/* Review shell only: the sidebar is off-canvas below the desktop split, so the inset needs the same start gap. */
+@media (width < 80rem) {
+	.reviewInset {
+		margin-inline-start: var(--workspace-panel-gap);
+	}
+}
+
 @media (max-width: 767px) {
 	.headerInner {
 		gap: 0.375rem;
