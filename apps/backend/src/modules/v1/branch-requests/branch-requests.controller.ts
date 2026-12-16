@@ -33,6 +33,8 @@ import { BranchRequestUploadGuard } from "./branch-request-upload.guard"
 import { BranchRequestsService, type BranchRequestFiles } from "./branch-requests.service"
 
 const audit = { module: "setup", entityName: "Branch request" }
+// RON-367: an account that may not review is refused by `FreshActorGuard`.
+const reviewAudit = { module: "onboarding", entityName: "Branch request review" }
 
 function sessionUserId(session: UserSession | undefined) {
 	if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
@@ -62,6 +64,7 @@ export class BranchRequestsController {
 	}
 
 	@Implement(v1.branchRequests.listReview)
+	@AuditPageDenial(reviewAudit)
 	listReview(@Session() session: UserSession) {
 		return implement(v1.branchRequests.listReview).handler(({ input }) =>
 			withHttpErrors(() => this.service.listReview(sessionUserId(session), input))
@@ -69,6 +72,7 @@ export class BranchRequestsController {
 	}
 
 	@Implement(v1.branchRequests.decide)
+	@AuditPageDenial(reviewAudit)
 	decide(@Session() session: UserSession) {
 		return implement(v1.branchRequests.decide).handler(({ input }) =>
 			withHttpErrors(() => this.service.decide(sessionUserId(session), input))
@@ -123,6 +127,7 @@ export class BranchRequestDocumentsController {
 	}
 
 	@Get("onboarding/branch-requests/:id/documents/:documentId")
+	@AuditPageDenial(reviewAudit)
 	@Header("Cache-Control", "private, no-store")
 	@Header("X-Content-Type-Options", "nosniff")
 	reviewDocument(
