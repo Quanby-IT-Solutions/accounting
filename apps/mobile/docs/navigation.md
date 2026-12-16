@@ -26,6 +26,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | 7   | Products and Services | `/accounting/products-services` |
 | 8   | User Management       | `/accounting/user-management`   |
 | 9   | Taxpayer Data Export  | `/accounting/taxpayer-export` (SET-17; shown with `setup.taxpayer.export`, [taxpayer-export.md](taxpayer-export.md)) |
+| 10  | Accounting Audit Trail | `/accounting/audit-trail` (RON-364; shown with `accounting.audit.view`) |
 
 **Offline and downtime** (under More, or as contextual links from an invoice):
 
@@ -34,6 +35,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | Offline Queue    | the device's draft queue (no web page; `offline-protocol.md`) |
 | Downtime Records | `/accounting/manual-invoices`                                 |
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
+| Offline Audit Trail | the offline and numbering events only (RON-360, no web page); the general trail is Accounting Audit Trail under Setup |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
 
 **Support and notices** (SUP-1, SUP-2, [support.md](support.md)): Support (`/accounting/support-tickets`) and Service Notices (`/accounting/service-notices`), in any company workspace, as on the web.

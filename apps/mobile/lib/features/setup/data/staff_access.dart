@@ -71,6 +71,8 @@ const staffPageGroups = <(String, List<StaffPage>)>[
         '/accounting/reports/invoices-issued-during-downtime',
         'Invoices Issued During Downtime (Offline)',
       ),
+      // RON-364: the grant of the Accounting Audit Trail.
+      StaffPage('/accounting/audit-trail', 'Audit Trail'),
     ],
   ),
   (

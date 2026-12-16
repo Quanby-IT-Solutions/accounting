@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/accounting_audit/presentation/accounting_audit_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_paper_record_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
@@ -759,6 +760,15 @@ GoRouter appRouter(Ref ref) {
                                 : OfflineNoticeScreen(noticeId: id);
                           },
                         ),
+                      // One accounting audit entry (RON-364).
+                      if (destination.path == accountingAuditPath)
+                        GoRoute(
+                          path: ':entry',
+                          builder: (context, state) =>
+                              AccountingAuditEntryScreen(
+                                entryId: state.pathParameters['entry']!,
+                              ),
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -815,6 +825,8 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'reconciliation' => const OfflineReconciliationScreen(),
   // The administrator-only audit trail (RON-360).
   'audit-trail' => const AuditTrailScreen(),
+  // The general accounting audit trail (RON-364).
+  'accounting-audit' => const AccountingAuditScreen(),
   // The downtime report and its export (OFF-7).
   'downtime-report' => const DowntimeReportScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the

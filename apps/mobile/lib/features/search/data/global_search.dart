@@ -88,6 +88,9 @@ const searchPageWords = <String, List<(String, String)>>{
   'user-management': [
     ('User Management', 'Manage staff access to the invoicing workspace.'),
   ],
+  'accounting-audit': [
+    ('Audit Trail', 'Review recorded activity, with protected values masked.'),
+  ],
 };
 
 /// One thing the search can open.
