@@ -66,6 +66,8 @@ type IssuedInvoice = {
 	branchId: number | null
 	terminalId: number | null
 	number: string
+	/** False when the database predates `20261209130000_invoice_audit_dispatch`. */
+	hasDispatchEvents?: boolean
 }
 
 type AuditEvent = {
@@ -145,7 +147,8 @@ export class InvoiceAuditExportService {
 				rows: [invoice],
 			} = await tx.execute<IssuedInvoice>(sql`
 				SELECT i.id, i.branch_id AS "branchId", i.terminal_id AS "terminalId",
-					original.document_number AS number
+					original.document_number AS number,
+					to_regclass('public.eis_dispatch_events') IS NOT NULL AS "hasDispatchEvents"
 				FROM sales_invoice i
 				JOIN LATERAL (
 					SELECT d.document_number FROM transaction_documents d
@@ -211,6 +214,13 @@ export class InvoiceAuditExportService {
 			`)
 			if (rows.length > MAX_EVENTS)
 				throw new ConflictException("This invoice's audit history exceeds the download limit.")
+			// A database without the December 2026 EIS evidence updates has no dispatch table or
+			// receipt columns. Nothing was recorded there, so those fields export as null.
+			const dispatchEvents =
+				invoice.hasDispatchEvents === false
+					? sql`(SELECT NULL::uuid AS attempt_id, NULL::boolean AS is_retransmission,
+						NULL::timestamptz AS prepared_at WHERE FALSE)`
+					: sql`public.eis_dispatch_events`
 			const { rows: transmissionRows } = await tx.execute<TransmissionRow>(sql`
 				SELECT jsonb_build_object(
 					'id', e.id, 'profile', e.snapshot->>'profile', 'status', e.status,
@@ -223,14 +233,16 @@ export class InvoiceAuditExportService {
 					'status', COALESCE(c.status,s.status), 'startedAt', s.started_at,
 					'preparedAt', d.prepared_at, 'isRetransmission', d.is_retransmission,
 					'completedAt', c.completed_at, 'httpStatus', c.http_status, 'resultCode', c.code,
-					'acknowledgmentId', c.acknowledgment_id, 'acknowledgedAt', c.acknowledged_at,
-					'providerRespondedAt', c.provider_responded_at, 'rejectionMessage', c.rejection_message,
+					'acknowledgmentId', to_jsonb(c)->'acknowledgment_id',
+					'acknowledgedAt', to_jsonb(c)->'acknowledged_at',
+					'providerRespondedAt', to_jsonb(c)->'provider_responded_at',
+					'rejectionMessage', to_jsonb(c)->'rejection_message',
 					'documentResults', COALESCE(c.document_results,'[]'::jsonb)
 				) END AS attempt
 				FROM public.eis_submissions e
 				LEFT JOIN public.eis_submission_attempts s ON s.submission_id=e.id
 					AND s.company_id=e.company_id AND s.status='started'
-				LEFT JOIN public.eis_dispatch_events d ON d.attempt_id=s.id
+				LEFT JOIN ${dispatchEvents} d ON d.attempt_id=s.id
 				LEFT JOIN public.eis_submission_attempts c ON c.submission_id=e.id
 					AND c.company_id=e.company_id AND c.attempt_no=s.attempt_no AND c.status<>'started'
 				WHERE e.company_id=${scope.companyId} AND e.invoice_id=${invoice.id}
