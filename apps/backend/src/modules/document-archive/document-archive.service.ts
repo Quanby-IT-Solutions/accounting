@@ -35,14 +35,13 @@ import type {
 	InvoicePostingCostLine,
 } from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
+import { printedInvoiceQrUrl, requirePrintedInvoiceQrUrl } from "./invoice-printed-qr"
 import {
 	buildInvoiceQrRendition,
 	INVOICE_QR_ISSUED_STATUSES,
 	INVOICE_QR_RENDITION_EVENT,
 	INVOICE_QR_RENDITION_VERSION,
-	invoiceDocumentQrUrl,
 	InvoiceQrSourceReviewError,
-	requireInvoiceDocumentQrUrl,
 } from "./invoice-qr-rendition"
 
 export type InvoiceQrRefreshResult = {
@@ -356,7 +355,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			snapshot.receipt.isDraft !== true &&
 			!source.invoice.manual_serial?.trim()
 		) {
-			const qrUrl = invoiceDocumentQrUrl(invoiceId)
+			const qrUrl = printedInvoiceQrUrl(source.invoice.company_id, invoiceId)
 			if (qrUrl) snapshot.receipt.invoiceQrUrl = qrUrl
 		}
 		const id = randomUUID(),
@@ -393,7 +392,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			invoiceId <= 0
 		)
 			throw new BadRequestException("Select a valid company invoice and operator.")
-		const url = requireInvoiceDocumentQrUrl(invoiceId, frontendUrl)
+		const url = requirePrintedInvoiceQrUrl(companyId, invoiceId, frontendUrl)
 		const result = await this.db.transaction(async tx => {
 			await tx.execute(sql`SET LOCAL lock_timeout='3000'`)
 			await tx.execute(sql`SET LOCAL statement_timeout='15000'`)

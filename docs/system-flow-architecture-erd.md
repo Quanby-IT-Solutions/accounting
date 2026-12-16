@@ -86,7 +86,7 @@ Cash sales are recorded as paid on posting. Charge sales retain a receivable. A 
 
 | Item                                          | Current behavior                                                                                                      |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| QR printed on the issued invoice              | Opens the authenticated invoice lookup; staff must sign in and pass company/branch authorization                      |
+| QR printed on the issued invoice              | Opens a public copy through a signed code for ten years; staff scanners still open the authorized workspace invoice. Copies saved before this change keep the staff-only lookup |
 | Buyer sharing QR/link                         | Separate bearer link, normally valid for seven days; no buyer staff account required; only the token hash is stored   |
 | Invoice payment status                        | Financial state such as unpaid, partially paid or paid; independent of email and PDF preparation                      |
 | Saved PDF state                               | `pending`, `processing` or `ready`; saved integrity metadata and retry state are durable                              |

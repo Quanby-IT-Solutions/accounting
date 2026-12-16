@@ -20,6 +20,7 @@ Names here are binding for every mobile ticket. Server table names are taken fro
 | **Posted invoice** | An invoice with a server-allocated official number and issue date. Only this source can be credited, delivered or (later) collected. |
 | **Document version** | Archived PDF in `transaction_documents`, read through `/accounting/documents`. Its preparation status is `pending`, `ready` or `failed` (P13). |
 | **Buyer link** | Expiring bearer token in `buyer_invoice_links` (7 days). Separate from the staff QR. |
+| **Printed invoice QR** | Signed public code `/buyer-invoice/p1_<invoice id>_<signature>` printed on newly issued invoices; nothing is stored and it expires ten years after the invoice date. Staff scanners open the invoice in the workspace instead. Without a strong signing key the staff QR is printed. |
 | **Authenticated scan** | A staff QR that opens `/accounting/sales-invoice/scan/[id]` and still needs a session, company and branch (M28). |
 | **Delivery event** | Row in `invoice_delivery_events`: `pending`, `failed`, `unknown` or `smtp_accepted` (the server's wire value for SMTP accepted is `sent`; DLV-2 shows it as "SMTP accepted"). SMTP accepted is not proof of delivery. |
 | **Credit memo** | A sales return or price reduction (`sales_returns`, `adjustment_documents`): `requested` → `approved` or `rejected` → `posted`. |
@@ -188,7 +189,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS` | backend, milliseconds 5000 to 300000 | unset keeps the 20-second limit (today) | Applicant onboarding documents |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
 | `APP_LINK_IOS_APP_IDS` | web server env (runtime) | unset = `/.well-known/apple-app-site-association` answers 404 (today) | DLV-4 |
-| `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET` | Buyer QR recovery |
+| `BUYER_SHARE_SIGNING_SECRET` | backend, same secret on all instances | unset uses a strong `BETTER_AUTH_SECRET`. Changing the key that signed a printed QR stops customers opening invoices already printed with it | Buyer QR recovery, printed invoice QR |
 | `MOBILE_MIN_VERSION_ANDROID`, `MOBILE_MIN_VERSION_IOS` | backend env (`x.y.z`) | unset = every mobile build may write (today); an invalid value counts as unset | REL-8 |
 | `APP_STORE_URL` | mobile `--dart-define` | unset = App Store search for invoices.ph | REL-8 |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |

@@ -3,6 +3,8 @@ import type { V1Outputs } from "@/services/orpc/contract-types"
 export const INVOICE_QR_PATH = "/accounting/sales-invoice"
 export const INVOICE_SCAN_PREFIX = "/accounting/sales-invoice/scan/"
 export const BUYER_INVOICE_PREFIX = "/buyer-invoice/"
+/** The signed code printed on an issued invoice. It names the invoice; only the server trusts it. */
+const PRINTED_INVOICE_TOKEN = /^p1_([1-9]\d{0,9})_[A-Za-z0-9_-]{22}$/
 
 type BuyerDeliveryHistory = V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"]
 type BuyerShare = V1Outputs["einvoiceFunctional"]["getBuyerShare"]
@@ -101,9 +103,18 @@ function buyerInvoiceParts(value: string, localPath = false) {
 	}
 }
 
-/** Return a local buyer route, never a navigation to the scanned URL's external host. */
+/**
+ * Return a local buyer route, never a navigation to the scanned URL's external host.
+ * A printed invoice code is left to `parseInvoiceQr`, so staff open the invoice itself.
+ */
 export function parseBuyerInvoiceQr(value: string): string | null {
-	return buyerInvoiceParts(value, true)?.path ?? null
+	const path = buyerInvoiceParts(value, true)?.path
+	return path && printedInvoiceId(path.slice(BUYER_INVOICE_PREFIX.length)) === null ? path : null
+}
+
+/** The invoice a printed code names, or null for any other buyer link. */
+export function printedInvoiceId(token: string): number | null {
+	return positiveId(PRINTED_INVOICE_TOKEN.exec(token)?.[1])
 }
 
 /**
@@ -149,10 +160,12 @@ function positiveId(value: string | null | undefined): number | null {
 	return id
 }
 
-/** Accepts the scan route or the older list URL, with or without an origin. */
+/** Accepts a printed invoice code, the scan route or the older list URL, with or without an origin. */
 export function parseInvoiceQr(value: string): number | null {
 	const text = value.trim()
 	if (!text) return null
+	const printed = buyerInvoiceParts(text, true)
+	if (printed) return printedInvoiceId(printed.path.slice(BUYER_INVOICE_PREFIX.length))
 	try {
 		const url = new URL(text, "http://invoice.local")
 		if (url.pathname.startsWith(INVOICE_SCAN_PREFIX))

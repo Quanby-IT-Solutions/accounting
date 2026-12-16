@@ -1,15 +1,22 @@
 "use client"
 
 import { use, useState } from "react"
+import type { Route } from "next"
+import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
 import { orpc } from "@/services/orpc/client"
+import {
+	INVOICE_SCAN_PREFIX,
+	printedInvoiceId,
+} from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
 
 import { BuyerInvoiceSkeleton } from "./buyer-invoice-skeleton"
 
 export default function BuyerInvoicePage({ params }: { params: Promise<{ token: string }> }) {
 	const { token } = use(params)
+	const printedId = printedInvoiceId(token)
 	const invoice = useQuery(orpc.einvoiceFunctional.publicInvoice.queryOptions({ input: { token } }))
 	const pdf = useQuery({
 		...orpc.einvoiceFunctional.publicInvoicePdf.queryOptions({ input: { token } }),
@@ -70,6 +77,18 @@ export default function BuyerInvoicePage({ params }: { params: Promise<{ token: 
 					/>
 				</>
 			)}
+			{printedId ? (
+				<p className="text-muted-foreground text-sm print:hidden">
+					Work for the seller?{" "}
+					<Link
+						href={`${INVOICE_SCAN_PREFIX}${printedId}` as Route}
+						prefetch={false}
+						className="underline underline-offset-4"
+					>
+						Open this invoice in your workspace
+					</Link>
+				</p>
+			) : null}
 		</main>
 	)
 }

@@ -127,6 +127,11 @@ import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-c
 import { canClassifyEspOwnBilling } from "@/modules/bir-eis/eis-reporting-scope"
 import type { InvoicePostingCostLine } from "@/modules/document-archive/archive-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
+import {
+	printedInvoiceQrExpiry,
+	printedInvoiceTokenId,
+	verifyPrintedInvoiceToken,
+} from "@/modules/document-archive/invoice-printed-qr"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import {
 	assertNoPrintedSeriesCollision,
@@ -6274,7 +6279,8 @@ export class SalesInvoiceOfficialReceiptService {
 		format: "html" | "pdf",
 		content: string | Buffer,
 		deliveryMode: BuyerLinkMode | undefined,
-		buyerLinkId: number
+		/** Null for the code printed on the invoice, which has no stored sharing grant. */
+		buyerLinkId: number | null
 	) {
 		try {
 			const event = await recordWorkspaceAudit(this.db, {
@@ -6290,7 +6296,11 @@ export class SalesInvoiceOfficialReceiptService {
 				newValues: {
 					accessMethod: "buyer-link",
 					...(deliveryMode ? { deliveryMode } : {}),
-					...(deliveryMode === "link" || deliveryMode === "qr" ? { buyerLinkId } : {}),
+					...(buyerLinkId === null
+						? { printedQr: true }
+						: deliveryMode === "link" || deliveryMode === "qr"
+							? { buyerLinkId }
+							: {}),
 					format,
 					byteSize: Buffer.byteLength(content),
 					sha256: createHash("sha256").update(content).digest("hex"),
@@ -6346,6 +6356,8 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buyerLink(token: string) {
 		if (!/^[A-Za-z0-9_-]{20,128}$/.test(token))
 			throw new NotFoundException("This invoice link is invalid or has expired.")
+		const printedId = printedInvoiceTokenId(token)
+		if (printedId !== null) return this.printedInvoiceLink(token, printedId)
 		const saved = savedBuyerShareTokenPattern.exec(token)
 		const savedId = saved ? Number(saved[2]) : null
 		const key = saved ? buyerShareKey(savedBuyerShareKeyPurpose) : null
@@ -6371,6 +6383,33 @@ export class SalesInvoiceOfficialReceiptService {
 			return { ...link, deliveryMode: mode } as const
 		}
 		return { ...link, deliveryMode: buyerTokenDeliveryMode(token) }
+	}
+
+	/** The code printed on the invoice is signed, so it needs no stored grant. */
+	private async printedInvoiceLink(token: string, invoiceId: number) {
+		const [invoice] = await this.db
+			.select({
+				companyId: salesInvoices.companyId,
+				transactionDate: salesInvoices.transactionDate,
+			})
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, invoiceId))
+			.limit(1)
+		const expiresAt = invoice && printedInvoiceQrExpiry(invoice.transactionDate)
+		if (
+			!invoice?.companyId ||
+			!expiresAt ||
+			!verifyPrintedInvoiceToken(token, invoice.companyId, invoiceId) ||
+			buyerAccessExpired(expiresAt)
+		)
+			throw new NotFoundException("This invoice link is invalid or has expired.")
+		return {
+			id: null,
+			companyId: invoice.companyId,
+			salesInvoiceId: invoiceId,
+			expiresAt,
+			deliveryMode: "qr",
+		} as const
 	}
 
 	private async templateForInvoice(

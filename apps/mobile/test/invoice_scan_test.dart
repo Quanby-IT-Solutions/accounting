@@ -39,6 +39,15 @@ void main() {
       expect((code as StaffInvoiceCode).invoiceId, 7);
     });
 
+    test('the signed code printed on an invoice names that invoice', () {
+      final code = classifyScannedCode(
+        'https://$_host/buyer-invoice/p1_7_aB3dE5gH7jK9mN1pQ3sT5u',
+        hosts,
+      );
+      expect(code, isA<StaffInvoiceCode>());
+      expect((code as StaffInvoiceCode).invoiceId, 7);
+    });
+
     test('a buyer link is a buyer link, never a staff invoice', () {
       final code = classifyScannedCode(
         'https://$_host/buyer-invoice/$_token',
