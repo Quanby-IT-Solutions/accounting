@@ -5,13 +5,14 @@ import Link from "next/link"
 import {
 	Building03Icon,
 	Invoice01Icon,
+	Store01Icon,
 	TaskDone01Icon,
 	UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 
-import { ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
+import { BRANCH_REQUESTS_ROUTE, ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
 
 import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -27,6 +28,11 @@ export function SystemOverview() {
 		refetchInterval: 30_000,
 		retry: false,
 	})
+	const branchRequests = useQuery({
+		...orpc.branchRequests.listReview.queryOptions({ input: {} }),
+		refetchInterval: 30_000,
+		retry: false,
+	})
 	const data = result.data
 	const cards = [
 		{
@@ -34,6 +40,12 @@ export function SystemOverview() {
 			value: data?.pendingApplications,
 			href: ONBOARDING_APPLICATIONS_ROUTE,
 			icon: TaskDone01Icon,
+		},
+		{
+			label: "Branch requests to review",
+			value: branchRequests.data?.pending,
+			href: BRANCH_REQUESTS_ROUTE,
+			icon: Store01Icon,
 		},
 		{
 			label: "Active companies",
@@ -61,7 +73,7 @@ export function SystemOverview() {
 						</Button>
 					</div>
 				) : null}
-				<div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+				<div className="grid grid-cols-2 gap-4 xl:grid-cols-5 [&>a:last-child]:col-span-2 xl:[&>a:last-child]:col-span-1">
 					{cards.map(card => (
 						<Link
 							key={card.label}

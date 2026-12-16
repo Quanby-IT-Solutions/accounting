@@ -40,7 +40,11 @@ describe("VAT-exclusive invoice posting", () => {
 						{ id: 1, companyId: "company", status: "draft", additionalVat: "12.34" },
 					]),
 			}
-			const tx = { select: () => query }
+			const tx = {
+				// No paper serial or offline number is stored on this invoice.
+				execute: jest.fn(async () => ({ rows: [] })),
+				select: () => query,
+			}
 			Object.defineProperty(service, "db", {
 				value: {
 					transaction: (operation: (tx: unknown) => Promise<unknown>) => operation(tx),

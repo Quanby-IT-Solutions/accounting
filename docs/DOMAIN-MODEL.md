@@ -179,6 +179,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
 | `GOOGLE_OAUTH_ENABLED` | backend | unset keeps the Google signup and web buttons disabled | Applicant onboarding |
 | `ONBOARDING_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset uses existing platform reviewers | Applicant onboarding |
+| `BRANCH_APPROVAL_REQUIRED` | backend, `true` or `false` | unset: on. New branches and branch registration changes need a reviewer's approval (owner decision, 2026-12-16); `false` restores direct saves | Branch requests |
 | `SYSTEM_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset: nobody has access across companies | System administration |
 | `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` | backend, one existing user ID and verified Google email in `user-id:email` format | unset preserves the existing applicant restrictions | Applicant onboarding |
 | `APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS` | backend, milliseconds 5000 to 300000 | unset keeps the 20-second limit (today) | Applicant onboarding documents |
@@ -188,6 +189,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `MOBILE_MIN_VERSION_ANDROID`, `MOBILE_MIN_VERSION_IOS` | backend env (`x.y.z`) | unset = every mobile build may write (today); an invalid value counts as unset | REL-8 |
 | `APP_STORE_URL` | mobile `--dart-define` | unset = App Store search for invoices.ph | REL-8 |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
+| `EMAIL_LINK_URL` | backend, the site that links in emails open; it must use the same database | unset: links use `FRONTEND_URL` | Transactional email |
 | `GOOGLE_MOBILE_CLIENT_IDS` | backend, comma-separated Android and iOS OAuth client IDs | unset or blank = Google ID-token sign-in stays off (today); used only while web Google sign-in is on (cloud, `GOOGLE_OAUTH_ENABLED=true`) | ACC-8 |
 | `GOOGLE_SERVER_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | mobile `--dart-define` (public client IDs, not secrets) | unset = no "Continue with Google" button | ACC-8 |
 | `OFFLINE_NUMBER_RESERVATION_ENABLED` | backend (`true` or unset) | unset = offline number reservation stays gated: `POST`/`GET /einvoice/offline-number-reservations` answer the same 409 as `POST /einvoice/offline-blocks` today, and online numbering is unchanged; `true` = a phone reserves 20 official numbers for its concrete branch (bound to user, company, branch and device by the reservation audit row), and online numbering skips reserved numbers. `POST /einvoice/offline-blocks` stays gated either way. RON-342: with `true`, `POST /einvoice/offline-issued-invoices` also records an invoice the phone issued offline with one of its reserved numbers (issued with the printed date, server totals compared with the printed ones, mismatches flagged for review); unset, it answers the same 409 | RON-340, RON-342 |

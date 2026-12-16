@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { MAX_INVOICE_SERIAL } from "../../../receipt-template.js"
+import { BranchDirectoryRequestSchema } from "../branch-requests/branch-requests.schema.js"
 
 export const SchemaStatusSchema = z.object({
 	birFunctional: z.boolean(),
@@ -274,6 +275,16 @@ export const BranchRecordSchema = z.object({
 export const BranchDirectorySchema = z.object({
 	ready: z.boolean(),
 	canWrite: z.boolean(),
+	/** Additive: new branches and registration changes go through a branch request. */
+	approvalRequired: z.boolean().optional(),
+	/** Additive: open branch requests, for the administrator who can send them. */
+	requests: z.array(BranchDirectoryRequestSchema).optional(),
+	/** Additive: the invoice type a branch without numbering starts with, for its administrator. */
+	newSeries: z
+		.object({
+			documentType: z.enum(["sales_invoice", "service_invoice", "commercial_invoice"]),
+		})
+		.optional(),
 	actorBranchId: z.number().int().nullable(),
 	branches: z.array(BranchRecordSchema),
 	series: z.array(BranchSeriesSchema),

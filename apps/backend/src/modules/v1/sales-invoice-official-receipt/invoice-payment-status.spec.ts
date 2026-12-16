@@ -65,6 +65,7 @@ describe("invoice read payment status after credits", () => {
 			const before = structuredClone({ invoice, line })
 			const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
 			service.db = {
+				execute: jest.fn(async () => ({ rows: [] })),
 				select: () => {
 					let table: unknown
 					const query: any = {

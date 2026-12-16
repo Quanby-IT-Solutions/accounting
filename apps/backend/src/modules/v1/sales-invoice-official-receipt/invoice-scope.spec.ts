@@ -50,16 +50,16 @@ describe("invoice branch number allocation", () => {
 		jest
 			.mocked(schemaCapability)
 			.mockResolvedValue({ birFunctional: true, branchSeries: true } as never)
-		const queries: string[] = [],
+		const queries: { sql: string; params: unknown[] }[] = [],
 			locks: unknown[] = []
 		const update = jest.fn()
 		const dialect = new PgDialect()
 		const tx = {
 			execute: jest.fn(async (query: any) => {
-				const text = dialect.sqlToQuery(query).sql
-				queries.push(text)
+				const { sql: text, params } = dialect.sqlToQuery(query)
+				queries.push({ sql: text, params })
 				if (text.includes("FROM branches")) return { rows: code ? [{ code }] : [] }
-				if (text.includes("FROM document_series")) return { rows: peers }
+				if (text.includes("FROM branch_document_series")) return { rows: peers }
 				throw new Error(`Unexpected allocator query: ${text}`)
 			}),
 			select: () => {
@@ -156,11 +156,15 @@ describe("invoice branch number allocation", () => {
 		expect(f.update).not.toHaveBeenCalled()
 	})
 
-	it("blocks an already configured namespace collision before consuming the cursor", async () => {
+	it("blocks an overlapping range of the same branch before consuming the cursor", async () => {
 		const f = fixture({ peers: [{ prefix: "b-", startNo: "1", endNo: "100" }] })
 		await expect(f.allocate()).rejects.toThrow("overlap")
 		expect(f.update).not.toHaveBeenCalled()
-		expect(f.queries.some(query => query.includes("SELECT '' AS prefix"))).toBe(true)
+		// Only this branch's other ranges are compared, never the head office's or another branch's.
+		const peerQueries = f.queries.filter(query => query.sql.includes("document_series"))
+		expect(peerQueries).toHaveLength(1)
+		expect(peerQueries[0]!.sql).toContain("branch_code IN")
+		expect(peerQueries[0]!.params).toEqual(["company", 8, "001", "00001"])
 	})
 
 	it("rejects a reserved block override from another branch before locking or consuming it", async () => {

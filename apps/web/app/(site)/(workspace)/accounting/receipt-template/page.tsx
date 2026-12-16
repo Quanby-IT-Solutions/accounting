@@ -200,6 +200,32 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 	})
 }
 
+const receiptTemplateTypes: ReceiptTemplateType[] = [
+	"vat_invoice",
+	"non_vat_invoice",
+	"vat_exempt_invoice",
+	"vat_zero_rated_invoice",
+	"non_vat_mixed_invoice",
+]
+
+/** Lay the entries typed earlier in setup over a loaded template, ignoring anything unexpected. */
+function withTypedSettings(
+	template: ReceiptTemplateSettings,
+	typed: Record<string, unknown> | undefined
+): ReceiptTemplateSettings {
+	if (!typed) return template
+	const known = template as Record<string, unknown>
+	return {
+		...template,
+		...Object.fromEntries(
+			Object.entries(typed).filter(
+				([key, value]) =>
+					key !== "templateType" && Object.hasOwn(known, key) && typeof value === typeof known[key]
+			)
+		),
+	}
+}
+
 export default function ReceiptTemplatePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
@@ -208,8 +234,13 @@ export default function ReceiptTemplatePage() {
 	const isInvoiceSetupView = pathname === "/accounting/invoice-setup" && !isOnboarding
 	const setupProgress = useSetupProgress()
 	const companyDraft = setupProgress.drafts.company
+	const typedTemplate = isOnboarding ? setupProgress.typed?.template : undefined
+	const [saveNumbering] = useState<{ current: (() => Promise<boolean>) | null }>(() => ({
+		current: null,
+	}))
 	const [saveError, setSaveError] = useState<string | null>(null)
 	const [isPreparingSave, setIsPreparingSave] = useState(false)
+	const [isContinuing, setIsContinuing] = useState(false)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState("")
 	const [companyName, setCompanyName] = useState("")
@@ -219,7 +250,9 @@ export default function ReceiptTemplatePage() {
 	const [hydratedTemplateKey, setHydratedTemplateKey] = useState("")
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(emptyTemplate)
 	const [footerSeries, setFooterSeries] = useState<InvoiceNumbering | null>(null)
-	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
+	const [templateType, setTemplateType] = useState<ReceiptTemplateType>(
+		() => receiptTemplateTypes.find(type => type === typedTemplate?.templateType) ?? "vat_invoice"
+	)
 	const [defaultFormatCompanyId, setDefaultFormatCompanyId] = useState("")
 	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
@@ -330,7 +363,6 @@ export default function ReceiptTemplatePage() {
 			: issuingScope === "goods_and_services"
 				? "Sales Invoice"
 				: birDocumentTitleForScope(issuingScope)
-		setDocumentTitle(nextTitle)
 		const loadedTemplate = {
 			templateType: templateQuery.data.templateType,
 			brandName: templateQuery.data.brandName,
@@ -352,7 +384,9 @@ export default function ReceiptTemplatePage() {
 			// A saved company profile is authoritative, even before its first template is saved.
 			sellerVatRegistrationType: templateQuery.data.sellerVatRegistrationType,
 		}
-		setTemplate(loadedTemplate)
+		const draftTemplate = withTypedSettings(loadedTemplate, typedTemplate)
+		setDocumentTitle(draftTemplate.documentTitle)
+		setTemplate(draftTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
 		setHydratedTemplateKey(`${companyId}:${templateType}`)
 		setTemplateType(templateQuery.data.templateType)
@@ -415,7 +449,9 @@ export default function ReceiptTemplatePage() {
 							documentTitle: nextTitle,
 							templateType,
 						}
-						setTemplate(preview)
+						const draftPreview = withTypedSettings(preview, typedTemplate)
+						setDocumentTitle(draftPreview.documentTitle)
+						setTemplate(draftPreview)
 						setSavedSnapshot(templateSnapshot(preview))
 						setHydratedTemplateKey(`:${templateType}`)
 					}
@@ -529,6 +565,15 @@ export default function ReceiptTemplatePage() {
 
 	function updateTemplate(patch: Partial<ReceiptTemplateSettings>) {
 		if (templateReadOnly) return
+		if (isOnboarding)
+			setupProgress.keepTyped?.(
+				"template",
+				Object.fromEntries(
+					Object.entries(patch).filter(
+						(entry): entry is [string, string | number | boolean] => entry[1] !== undefined
+					)
+				)
+			)
 		setTemplate(prev => ({ ...prev, ...patch, accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR }))
 	}
 	function handleDocumentTitleChange(value: string) {
@@ -538,6 +583,7 @@ export default function ReceiptTemplatePage() {
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
 		if (templateReadOnly || !value || value === templateType || value === "payment_receipt") return
+		if (isOnboarding) setupProgress.keepTyped?.("template", { templateType: value })
 		setHydratedTemplateKey(companyId ? "" : `:${value}`)
 		setTemplateType(value)
 		setTemplate(prev => ({
@@ -589,6 +635,7 @@ export default function ReceiptTemplatePage() {
 				showVatBreakdown: savedTemplate.showVatBreakdown,
 				showDraftBadge: savedTemplate.showDraftBadge,
 			}
+			if (isOnboarding) setupProgress.clearTyped?.("template")
 			setCompanyId(nextCompanyId)
 			setHydratedTemplateKey(`${nextCompanyId}:${templateType}`)
 			setTemplate(nextTemplate)
@@ -605,13 +652,24 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleOnboardingContinue() {
-		if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
+		if (isContinuing) return
+		setIsContinuing(true)
 		try {
+			setSaveError(null)
+			if (saveNumbering.current) {
+				if (!(await saveNumbering.current())) return
+			} else if (typedNumbering && !footerSeries) {
+				setSaveError("Invoice numbering is still loading. Please try again in a moment.")
+				return
+			}
+			if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
 			await setupProgress.finishOnboarding()
 			router.push("/accounting/sales-invoice")
 			router.refresh()
 		} catch (error) {
 			setSaveError(error instanceof Error ? error.message : "Unable to finish invoice setup.")
+		} finally {
+			setIsContinuing(false)
 		}
 	}
 
@@ -638,10 +696,20 @@ export default function ReceiptTemplatePage() {
 
 	function handleReset() {
 		if (templateReadOnly) return
+		if (isOnboarding) setupProgress.clearTyped?.("template")
 		const saved = JSON.parse(savedSnapshot) as ReceiptTemplateSettings
 		setTemplate(saved)
 		setDocumentTitle(saved.documentTitle)
 	}
+
+	const numberingType =
+		activeDocumentTitle === "Service Invoice"
+			? "service_invoice"
+			: activeDocumentTitle === "Commercial Invoice"
+				? "commercial_invoice"
+				: "sales_invoice"
+	const numberingForm = `numbering:${numberingType}`
+	const typedNumbering = isOnboarding ? setupProgress.typed?.[numberingForm] : undefined
 
 	const templateBody = (
 		<>
@@ -654,10 +722,9 @@ export default function ReceiptTemplatePage() {
 				</p>
 			) : null}
 			{!hasSavedTemplate ? (
-				<p className="bg-muted/50 mb-4 rounded-lg border p-3 text-sm">
-					This is an unsaved template preview. Company details come from your saved profile or the
-					draft you entered during setup. You can customize this template now or skip it and return
-					later.
+				<p className="text-muted-foreground mb-5 text-sm">
+					This is an unsaved template preview, filled in from your company details. Check it, or
+					skip this step and return later.
 				</p>
 			) : null}
 			{saveError ? (
@@ -687,6 +754,8 @@ export default function ReceiptTemplatePage() {
 				isSaving={updateTemplateMutation.isPending}
 				canSaveTemplate={canSaveTemplate}
 				readOnly={templateReadOnly}
+				saveIsSecondary={isOnboarding}
+				draftKept={Boolean(typedTemplate)}
 				isUploadingLogo={isUploadingLogo}
 				logoUploadError={logoUploadError}
 				error={
@@ -706,15 +775,17 @@ export default function ReceiptTemplatePage() {
 				<InvoiceFooterSettings
 					key={`${companyId}:${activeDocumentTitle}`}
 					companyId={companyId}
-					documentType={
-						activeDocumentTitle === "Service Invoice"
-							? "service_invoice"
-							: activeDocumentTitle === "Commercial Invoice"
-								? "commercial_invoice"
-								: "sales_invoice"
-					}
+					documentType={numberingType}
 					canConfigure={canAccessPage}
 					onSeriesChange={setFooterSeries}
+					{...(isOnboarding
+						? {
+								rangeOnly: true,
+								draft: typedNumbering,
+								onDraftChange: values => setupProgress.keepTyped?.(numberingForm, values),
+								saveRef: saveNumbering,
+							}
+						: {})}
 				/>
 			) : null}
 			{isOnboarding ? (
@@ -734,9 +805,16 @@ export default function ReceiptTemplatePage() {
 					<Button
 						type="button"
 						onClick={handleOnboardingContinue}
-						disabled={isPreparingSave || updateTemplateMutation.isPending || !canSaveTemplate}
+						disabled={
+							isContinuing ||
+							isPreparingSave ||
+							updateTemplateMutation.isPending ||
+							!canSaveTemplate
+						}
 					>
-						{updateTemplateMutation.isPending ? "Saving..." : "Save and Open Invoices"}
+						{isContinuing || updateTemplateMutation.isPending
+							? "Saving..."
+							: "Save and Open Invoices"}
 					</Button>
 				</footer>
 			) : null}

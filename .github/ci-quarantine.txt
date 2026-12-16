@@ -13,22 +13,3 @@ scripts/__tests__/sales-invoice-readiness.test.mjs
 scripts/__tests__/source-document-ocr-proxy.test.mjs
 scripts/__tests__/statutory-discount-breakdown.test.mjs
 scripts/__tests__/supplementary-document-notice.test.mjs
-
-# apps/backend Jest: the actor lookup calls createDBClient() unmocked, so these
-# suites query a real database and fail without one.
-apps/backend/src/common/security/fresh-branch-actor.guard.spec.ts
-apps/backend/src/common/security/legacy-controller-boundaries.spec.ts
-apps/backend/src/modules/document-archive/archive-snapshot.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-beneficiary-identity.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-branch-identity.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-document-capture.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-payment-status.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-pdf-watermark.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-posting-atomicity.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/invoice-save.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/manual-invoice-lines.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/offline-draft.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/paper-invoice-recovery.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/qlegal-posting.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/qlegal-preview.spec.ts
-apps/backend/src/modules/v1/sales-invoice-official-receipt/receipt-template-security.spec.ts

@@ -274,6 +274,13 @@ function filterInput(form: FilterForm): ReportInput {
 		...(form.ownBillingOnly ? { ownBillingOnly: true } : {}),
 	}
 }
+/** The report the dashboard opens with, so its summary cards share this panel's request. */
+export function monthToDateReport(workspaceBranchId: number | null): ReportInput {
+	return filterInput({
+		...initialFilters(),
+		branch: workspaceBranchId ? String(workspaceBranchId) : "",
+	})
+}
 function validDay(day: string) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
 	const date = new Date(`${day}T00:00:00.000Z`)

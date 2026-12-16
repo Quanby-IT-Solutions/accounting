@@ -121,7 +121,7 @@ const text = value =>
 				? value.map(text).join("")
 				: text(value.props?.children)
 
-test("the account-menu Invoice Setup action opens the canonical view for existing invoice users", () => {
+test("the account menu offers only Account, theme and Log out, without workspace page links", () => {
 	const pushed = []
 	const names = new Proxy({}, { get: (_, key) => key })
 	const { NavUser } = load("apps/web/core/components/sidebar/nav-user.tsx", {
@@ -144,18 +144,12 @@ test("the account-menu Invoice Setup action opens the canonical view for existin
 		},
 		"./workspace-sidebar.module.css": { default: names },
 	})
-	const render = allowedRoutes =>
-		NavUser({ session: { user: { name: "Staff", email: "staff@example.test" } }, allowedRoutes })
-	const link = nodes(render(["/accounting/sales-invoice"])).find(
-		node => node.type === "DropdownMenuItem" && text(node) === "Invoice Setup"
-	)
-	assert.ok(link)
-	link.props.onClick()
-	assert.deepEqual(pushed, [setup])
-	assert.equal(
-		nodes(render(["/dashboard"])).some(node => text(node) === "Invoice Setup"),
-		false
-	)
+	const items = nodes(
+		NavUser({ session: { user: { name: "Staff", email: "staff@example.test" } } })
+	).filter(node => node.type === "DropdownMenuItem")
+	assert.deepEqual(items.map(text), ["Account", "Switch to Dark Mode", "Log out"])
+	items[0].props.onClick()
+	assert.deepEqual(pushed, ["/account"])
 })
 
 test("the new page reuses the compatible template view without changing old destinations", () => {

@@ -73,6 +73,6 @@ export function assertNoPrintedSeriesCollision(
 	assertValidPrintedSeriesNamespace(candidate)
 	if (peers.some(peer => printedSeriesNamespacesCollide(candidate, peer)))
 		throw new BadRequestException(
-			"This invoice prefix and range overlap another configured series. Choose a distinct prefix or a non-overlapping range."
+			"These numbers overlap another range this branch already uses. Choose a starting number after that range."
 		)
 }

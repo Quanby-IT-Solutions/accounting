@@ -1,0 +1,82 @@
+.blocker,
+.backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+}
+
+.backdrop {
+	background: rgb(0 0 0 / 0.6);
+}
+
+.spotlight {
+	position: fixed;
+	z-index: 61;
+	border-radius: 14px;
+	box-shadow:
+		0 0 0 2px var(--brand-verified),
+		0 0 0 200vmax rgb(0 0 0 / 0.6);
+	pointer-events: none;
+	transition: all 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.card {
+	position: fixed;
+	z-index: 62;
+	width: min(340px, calc(100vw - 24px));
+	max-height: calc(100dvh - 24px);
+	overflow-y: auto;
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	padding: 18px;
+	outline: none;
+	background: var(--popover);
+	color: var(--popover-foreground);
+	font-size: 14px;
+	box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
+	transition:
+		left 0.22s cubic-bezier(0.2, 0, 0, 1),
+		top 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.count {
+	color: var(--muted-foreground);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.title {
+	margin-top: 4px;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.body {
+	margin-top: 6px;
+	color: var(--muted-foreground);
+	line-height: 1.55;
+	text-wrap: pretty;
+}
+
+.actions,
+.steps {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.actions {
+	margin-top: 16px;
+}
+
+.steps {
+	margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.spotlight,
+	.card {
+		transition: none;
+	}
+}

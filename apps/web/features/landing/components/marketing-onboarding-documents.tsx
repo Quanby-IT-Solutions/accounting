@@ -33,6 +33,8 @@ import { documentChecklist } from "./marketing-information-content"
 import styles from "./marketing-onboarding-documents.module.css"
 
 type ApplicantDocument = ApplicantApplication["documents"][number]
+/** Any private document the server stores for an application or a request. */
+type StoredDocument = Omit<ApplicantDocument, "kind">
 
 const documentKinds = ApplicantDocumentKindSchema.options
 const documentTitles = new Map<ApplicantDocumentKind, string>(
@@ -42,7 +44,7 @@ const typeLabels = {
 	"application/pdf": "PDF",
 	"image/jpeg": "JPG",
 	"image/png": "PNG",
-} satisfies Record<ApplicantDocument["mimeType"], string>
+} satisfies Record<StoredDocument["mimeType"], string>
 
 export function documentTitle(kind: ApplicantDocumentKind) {
 	return (
@@ -62,7 +64,7 @@ function documentUrl(userId: string, documentId: string) {
 	return `/api/v1/onboarding/applications/${encodeURIComponent(userId)}/documents/${encodeURIComponent(documentId)}`
 }
 
-function fileDetails({ mimeType, size }: ApplicantDocument) {
+export function fileDetails({ mimeType, size }: Pick<StoredDocument, "mimeType" | "size">) {
 	const amount =
 		size < 1024 * 1024
 			? `${Math.max(1, Math.round(size / 1024))} KB`
@@ -70,7 +72,7 @@ function fileDetails({ mimeType, size }: ApplicantDocument) {
 	return `${typeLabels[mimeType]} · ${amount}`
 }
 
-function DocumentDropzone({
+export function DocumentDropzone({
 	title,
 	hasFile,
 	disabled,
@@ -168,8 +170,8 @@ function DocumentDropzone({
 }
 
 /** Shows the stored file. The server always sends it as a download, so it is read here first. */
-function DocumentPreview({ userId, document }: { userId: string; document: ApplicantDocument }) {
-	const { id, name, mimeType } = document
+function DocumentPreview({ source, document }: { source: string; document: StoredDocument }) {
+	const { name, mimeType } = document
 	const [url, setUrl] = useState<string>()
 	const [failed, setFailed] = useState(false)
 	const [attempt, setAttempt] = useState(0)
@@ -181,7 +183,7 @@ function DocumentPreview({ userId, document }: { userId: string; document: Appli
 		setFailed(false)
 		void (async () => {
 			try {
-				const response = await fetch(documentUrl(userId, id), {
+				const response = await fetch(source, {
 					cache: "no-store",
 					signal: controller.signal,
 				})
@@ -198,7 +200,7 @@ function DocumentPreview({ userId, document }: { userId: string; document: Appli
 			controller.abort()
 			if (objectUrl) URL.revokeObjectURL(objectUrl)
 		}
-	}, [userId, id, mimeType, attempt])
+	}, [source, mimeType, attempt])
 
 	if (failed)
 		return (
@@ -228,6 +230,93 @@ function DocumentPreview({ userId, document }: { userId: string; document: Appli
 	)
 }
 
+/** Uploaded files that open in a preview, with a download. */
+export function DocumentFiles({
+	title,
+	documents,
+	urlOf,
+	onRemove,
+}: {
+	title: string
+	documents: StoredDocument[]
+	urlOf: (documentId: string) => string
+	onRemove?: (documentId: string) => void
+}) {
+	const [previewed, setPreviewed] = useState<StoredDocument>()
+	const [previewOpen, setPreviewOpen] = useState(false)
+	if (!documents.length) return null
+
+	return (
+		<>
+			<ul className={styles.files}>
+				{documents.map(document => (
+					<li key={document.id} className={styles.file}>
+						<button
+							type="button"
+							className={styles.fileOpen}
+							aria-label={`View ${document.name}`}
+							onClick={() => {
+								setPreviewed(document)
+								setPreviewOpen(true)
+							}}
+						>
+							<span className={styles.fileIcon} aria-hidden="true">
+								<HugeiconsIcon
+									icon={document.mimeType === "application/pdf" ? File01Icon : Image01Icon}
+									strokeWidth={1.7}
+								/>
+								<span className={styles.fileTick}>
+									<HugeiconsIcon icon={Tick02Icon} strokeWidth={3} />
+								</span>
+							</span>
+							<span className={styles.fileText}>
+								<span className={styles.fileName}>{document.name}</span>
+								<span className={styles.fileMeta}>{fileDetails(document)} · View</span>
+							</span>
+						</button>
+						{onRemove ? (
+							<button
+								type="button"
+								className={styles.fileRemove}
+								onClick={() => onRemove(document.id)}
+								aria-label={`Remove ${document.name}`}
+								title="Remove"
+							>
+								<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} aria-hidden="true" />
+							</button>
+						) : null}
+					</li>
+				))}
+			</ul>
+			<Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+				<DialogContent className="sm:max-w-4xl">
+					{previewed ? (
+						<>
+							<DialogHeader>
+								<DialogTitle className="text-base">{previewed.name}</DialogTitle>
+								<DialogDescription>
+									{title} · {fileDetails(previewed)}
+								</DialogDescription>
+							</DialogHeader>
+							<DocumentPreview
+								key={previewed.id}
+								source={urlOf(previewed.id)}
+								document={previewed}
+							/>
+							<a
+								href={urlOf(previewed.id)}
+								className={buttonVariants({ variant: "outline", className: "justify-self-end" })}
+							>
+								Download
+							</a>
+						</>
+					) : null}
+				</DialogContent>
+			</Dialog>
+		</>
+	)
+}
+
 export function ApplicationDocuments({
 	application,
 	uploading,
@@ -243,8 +332,6 @@ export function ApplicationDocuments({
 	onRemove?: (documentId: string) => void
 }) {
 	const { documents, userId } = application
-	const [previewed, setPreviewed] = useState<ApplicantDocument>()
-	const [previewOpen, setPreviewOpen] = useState(false)
 	const kinds = documentKinds.filter(
 		kind =>
 			documents.some(doc => doc.kind === kind) ||
@@ -258,7 +345,12 @@ export function ApplicationDocuments({
 				const correction = corrections?.find(({ item }) => item === kind)
 				const required = APPLICANT_REQUIRED_DOCUMENTS.some(key => key === kind)
 				return (
-					<div key={kind} className={styles.dropField}>
+					<div
+						key={kind}
+						id={onChoose ? `onboarding-${kind}` : undefined}
+						tabIndex={onChoose ? -1 : undefined}
+						className={styles.dropField}
+					>
 						<div className={styles.dropLabel}>
 							<span>{documentTitle(kind)}</span>
 							{onChoose ? (
@@ -284,72 +376,15 @@ export function ApplicationDocuments({
 								onFile={file => onChoose(kind, file)}
 							/>
 						) : null}
-						{saved.length ? (
-							<ul className={styles.files}>
-								{saved.map(document => (
-									<li key={document.id} className={styles.file}>
-										<button
-											type="button"
-											className={styles.fileOpen}
-											aria-label={`View ${document.name}`}
-											onClick={() => {
-												setPreviewed(document)
-												setPreviewOpen(true)
-											}}
-										>
-											<span className={styles.fileIcon} aria-hidden="true">
-												<HugeiconsIcon
-													icon={document.mimeType === "application/pdf" ? File01Icon : Image01Icon}
-													strokeWidth={1.7}
-												/>
-												<span className={styles.fileTick}>
-													<HugeiconsIcon icon={Tick02Icon} strokeWidth={3} />
-												</span>
-											</span>
-											<span className={styles.fileText}>
-												<span className={styles.fileName}>{document.name}</span>
-												<span className={styles.fileMeta}>{fileDetails(document)} · View</span>
-											</span>
-										</button>
-										{onRemove ? (
-											<button
-												type="button"
-												className={styles.fileRemove}
-												onClick={() => onRemove(document.id)}
-												aria-label={`Remove ${document.name}`}
-												title="Remove"
-											>
-												<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} aria-hidden="true" />
-											</button>
-										) : null}
-									</li>
-								))}
-							</ul>
-						) : null}
+						<DocumentFiles
+							title={documentTitle(kind)}
+							documents={saved}
+							urlOf={id => documentUrl(userId, id)}
+							onRemove={onRemove}
+						/>
 					</div>
 				)
 			})}
-			<Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-				<DialogContent className="sm:max-w-4xl">
-					{previewed ? (
-						<>
-							<DialogHeader>
-								<DialogTitle className="text-base">{previewed.name}</DialogTitle>
-								<DialogDescription>
-									{documentTitle(previewed.kind)} · {fileDetails(previewed)}
-								</DialogDescription>
-							</DialogHeader>
-							<DocumentPreview key={previewed.id} userId={userId} document={previewed} />
-							<a
-								href={documentUrl(userId, previewed.id)}
-								className={buttonVariants({ variant: "outline", className: "justify-self-end" })}
-							>
-								Download
-							</a>
-						</>
-					) : null}
-				</DialogContent>
-			</Dialog>
 		</div>
 	)
 }

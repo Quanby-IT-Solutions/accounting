@@ -96,8 +96,20 @@ function isApplicantAction(method: string, path: string, userId: string) {
 }
 
 function isOnboardingReviewAction(method: string, path: string) {
-	if (path === "/onboarding/review") return method === "GET"
+	if (path === "/onboarding/review" || path === "/onboarding/branch-requests")
+		return method === "GET"
 	const segments = path.split("/")
+	if (path.startsWith("/onboarding/branch-requests/")) {
+		const [, , , requestId, action, documentId] = segments
+		return (
+			APPLICANT_DOCUMENT_ID.test(requestId ?? "") &&
+			((method === "POST" && action === "decision" && segments.length === 5) ||
+				(method === "GET" &&
+					action === "documents" &&
+					segments.length === 6 &&
+					APPLICANT_DOCUMENT_ID.test(documentId ?? "")))
+		)
+	}
 	const [, module, route, userId, action, documentId] = segments
 	if (module !== "onboarding" || !ApplicantUserIdSchema.safeParse(userId).success) return false
 	if (route === "review") {

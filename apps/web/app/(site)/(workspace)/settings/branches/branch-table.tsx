@@ -1,8 +1,9 @@
-import { Edit02Icon, ListSettingIcon } from "@hugeicons/core-free-icons"
+import { Cancel01Icon, Edit02Icon, ListSettingIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { LinkButton } from "@/core/components/ui/link-button"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Table,
@@ -24,19 +25,68 @@ type BranchDirectory = Awaited<ReturnType<OrpcClient["einvoiceFunctional"]["bran
 const INVOICE_TYPES = ["sales_invoice", "service_invoice", "commercial_invoice"] as const
 type InvoiceType = (typeof INVOICE_TYPES)[number]
 
+type BranchRequestRow = NonNullable<BranchDirectory["requests"]>[number]
+
 type BranchTableProps = Pick<BranchDirectory, "branches" | "series" | "canWrite"> & {
+	approvalRequired?: boolean
+	requests?: BranchRequestRow[]
 	onEditBranch: (branchId: number) => void
 	onManageSeries: (branchId: number, documentType?: InvoiceType) => void
+}
+
+function requestStatus(request: BranchRequestRow) {
+	if (request.status === "changes_requested")
+		return <Badge variant="destructive">Corrections needed</Badge>
+	return (
+		<Badge variant="outline">{request.type === "new" ? "For review" : "Change for review"}</Badge>
+	)
+}
+
+function requestActions(request: BranchRequestRow) {
+	return (
+		<>
+			{request.status === "changes_requested" ? (
+				<LinkButton
+					href={`/settings/branches/request?id=${request.id}`}
+					variant="ghost"
+					size="sm"
+					aria-label={`Correct the request for ${request.details.name}`}
+				>
+					<HugeiconsIcon icon={Edit02Icon} aria-hidden="true" />
+					Correct and send again
+				</LinkButton>
+			) : null}
+			<LinkButton
+				// The layout asks for confirmation.
+				href={`/settings/branches?cancel=${request.id}`}
+				variant="ghost"
+				size="sm"
+				aria-label={`Cancel the request for ${request.details.name}`}
+			>
+				<HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+				Cancel request
+			</LinkButton>
+		</>
+	)
 }
 
 export function BranchTable({
 	branches,
 	series,
 	canWrite,
+	approvalRequired,
+	requests = [],
 	onEditBranch,
 	onManageSeries,
 }: BranchTableProps) {
-	const pagination = useRecordPagination(branches, "branches")
+	// Requests follow the main branch, so a long list never hides them.
+	const added = requests.filter(request => request.type === "new")
+	const records = [
+		...branches.filter(branch => branch.isHeadOffice),
+		...added,
+		...branches.filter(branch => !branch.isHeadOffice),
+	]
+	const pagination = useRecordPagination(records, "branches")
 
 	return (
 		<div>
@@ -46,12 +96,13 @@ export function BranchTable({
 				stackOnSmallScreens
 			>
 				<colgroup>
-					<col className="w-[16%]" />
-					<col className="w-[20%]" />
-					<col className="w-[16%]" />
-					<col className="w-[11%]" />
-					<col className="w-[11%]" />
-					<col className="w-[18%]" />
+					<col className="w-[15%]" />
+					<col className="w-[19%]" />
+					<col className="w-[14%]" />
+					<col className="w-[14%]" />
+					<col className="w-[9%]" />
+					<col className="w-[9%]" />
+					<col className="w-[12%]" />
 					<col className="w-[8%]" />
 				</colgroup>
 				<TableHeader className="bg-muted/40">
@@ -60,6 +111,7 @@ export function BranchTable({
 							Branch
 						</TableHead>
 						<TableHead scope="col">Registration</TableHead>
+						<TableHead scope="col">Status</TableHead>
 						<TableHead scope="col">Invoice series</TableHead>
 						<TableHead scope="col" className="text-right">
 							Last issued
@@ -68,23 +120,62 @@ export function BranchTable({
 							Next unused
 						</TableHead>
 						<TableHead scope="col" className="text-right">
-							Approved range
+							Last allowed
 						</TableHead>
 						<TableHead scope="col" className="px-4 text-right">
 							Actions
 						</TableHead>
 					</TableRow>
 				</TableHeader>
-				{branches.length === 0 ? (
+				{records.length === 0 ? (
 					<TableBody>
 						<TableRow className="border-0 hover:bg-transparent">
-							<TableCell colSpan={7} className="text-muted-foreground px-4 py-8 text-center">
-								No branches are saved yet.
+							<TableCell colSpan={8} className="text-muted-foreground px-4 py-8 text-center">
+								Your main branch appears here once the Company Profile has a registered address.
 							</TableCell>
 						</TableRow>
 					</TableBody>
 				) : null}
 				{pagination.pageItems.map(branch => {
+					if ("details" in branch)
+						return (
+							<TableBody key={branch.id} className="border-b last:border-b-0">
+								<TableRow className="last:border-b-0">
+									<TableCell data-label="Branch" className="px-4 py-3 align-top">
+										<div>
+											<p className="font-medium">{branch.details.name}</p>
+											<p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+												{branch.details.code}
+											</p>
+										</div>
+									</TableCell>
+									<TableCell data-label="Registration" className="py-3 align-top">
+										<div>
+											<p>{branch.details.address}</p>
+											<p className="text-muted-foreground mt-1 text-xs tabular-nums">
+												TIN branch {branch.details.tinBranchSuffix}
+											</p>
+										</div>
+									</TableCell>
+									<TableCell data-label="Status" className="py-3 align-top">
+										{requestStatus(branch)}
+									</TableCell>
+									<TableCell
+										colSpan={4}
+										data-label="Invoice series"
+										className="text-muted-foreground py-3 align-top"
+									>
+										Available after approval
+									</TableCell>
+									<TableCell data-label="Actions" className="py-3 pr-4 text-right align-top">
+										<RowActionsMenu label={`Actions for ${branch.details.name}`}>
+											{requestActions(branch)}
+										</RowActionsMenu>
+									</TableCell>
+								</TableRow>
+							</TableBody>
+						)
+					const change = requests.find(request => request.branchId === branch.id)
 					const branchSeries = series.filter(
 						row =>
 							row.branchCode === branch.code &&
@@ -113,6 +204,7 @@ export function BranchTable({
 													<p className="font-medium">{branch.name}</p>
 													<p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
 														{branch.code}
+														{branch.isHeadOffice ? " · Main branch" : null}
 													</p>
 												</div>
 											</TableCell>
@@ -126,6 +218,18 @@ export function BranchTable({
 													<p className="text-muted-foreground mt-1 text-xs tabular-nums">
 														TIN branch {branch.tinBranchSuffix || "—"}
 													</p>
+												</div>
+											</TableCell>
+											<TableCell
+												rowSpan={rows.length}
+												data-label="Status"
+												className="py-3 align-top"
+											>
+												<div className="flex flex-col items-start gap-1.5">
+													<Badge variant={branch.isActive === false ? "outline" : "secondary"}>
+														{branch.isActive === false ? "Inactive" : "Active"}
+													</Badge>
+													{change ? requestStatus(change) : null}
 												</div>
 											</TableCell>
 										</>
@@ -155,11 +259,11 @@ export function BranchTable({
 													row.nextNo
 												)}
 											</TableCell>
-											<TableCell data-label="Approved range" className="text-right">
-												<span className="tabular-nums">
-													{row.startNo}–<wbr />
+											<TableCell data-label="Last allowed" className="text-right tabular-nums">
+												<div>
 													{row.endNo}
-												</span>
+													<p className="text-muted-foreground text-xs">from {row.startNo}</p>
+												</div>
 											</TableCell>
 										</>
 									) : (
@@ -178,7 +282,19 @@ export function BranchTable({
 											className="py-3 pr-4 text-right align-top"
 										>
 											<RowActionsMenu label={`Actions for ${branch.name}`}>
-												{canWrite ? (
+												{change ? (
+													requestActions(change)
+												) : canWrite && approvalRequired && !branch.isHeadOffice ? (
+													<LinkButton
+														href={`/settings/branches/request?branch=${branch.id}`}
+														variant="ghost"
+														size="sm"
+														aria-label={`Request a change to ${branch.name}`}
+													>
+														<HugeiconsIcon icon={Edit02Icon} aria-hidden="true" />
+														Request a change
+													</LinkButton>
+												) : canWrite ? (
 													<Button
 														type="button"
 														variant="ghost"

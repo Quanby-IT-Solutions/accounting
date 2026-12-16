@@ -68,6 +68,19 @@ export const ApplicantCorrectionSchema = z.object({
 	item: z.union([ApplicantDetailsSchema.keyof(), ApplicantDocumentKindSchema]),
 	remark: z.string().trim().max(300).optional(),
 })
+/** What the applicant did about a correction request, recorded when they resubmit. */
+export const ApplicantRevisionSchema = z.object({
+	note: z.string().nullable(),
+	changes: z.array(
+		ApplicantCorrectionSchema.extend({
+			requested: z.boolean(),
+			/** Unset when the request was made before earlier values were kept. */
+			changed: z.boolean().optional(),
+			/** The earlier value of a changed business detail. */
+			before: z.string().optional(),
+		})
+	),
+})
 const correctionList = z
 	.array(ApplicantCorrectionSchema)
 	.max(30)
@@ -105,6 +118,8 @@ export const ApplicantApplicationSchema = z.object({
 	reviewNote: z.string().nullable(),
 	/** Set only while corrections are requested for specific items. */
 	corrections: correctionList.optional(),
+	/** Set once the applicant resubmits, until corrections are requested again. */
+	revision: ApplicantRevisionSchema.optional(),
 	submittedAt: z.iso.datetime().nullable(),
 	updatedAt: z.iso.datetime(),
 	companyId: z.string().nullable(),
@@ -117,13 +132,14 @@ export const ApplicantReviewSummarySchema = ApplicantApplicationSchema.pick({
 	status: true,
 	submittedAt: true,
 	updatedAt: true,
-}).extend({ legalName: z.string() })
+}).extend({ legalName: z.string(), resubmitted: z.boolean().optional() })
 
 export type ApplicantApplication = z.infer<typeof ApplicantApplicationSchema>
 export type ApplicantDetails = z.infer<typeof ApplicantDetailsSchema>
 export type ApplicantDocument = z.infer<typeof ApplicantDocumentSchema>
 export type ApplicantDocumentKind = z.infer<typeof ApplicantDocumentKindSchema>
 export type ApplicantCorrection = z.infer<typeof ApplicantCorrectionSchema>
+export type ApplicantRevision = z.infer<typeof ApplicantRevisionSchema>
 export type ApplicantStatus = z.infer<typeof ApplicantStatusSchema>
 export type ApplicantDecision = z.infer<typeof ApplicantDecisionSchema>
 export type ApplicantReviewSummary = z.infer<typeof ApplicantReviewSummarySchema>
