@@ -1214,6 +1214,56 @@ test("exempt sales save without an output VAT mapping", async () => {
 	assert.equal(reloaded.row().rate, "0")
 })
 
+test("a new tax code asks for no name or discount note and follows its treatment", async () => {
+	const server = taxServerFixture()
+	const page = await mountTax(server)
+	page.create()
+	assert.equal(page.field("name"), undefined)
+	assert.equal(page.field("discountVatRule"), undefined)
+	assert.equal(page.field("rate").props.value, "12")
+	assert.ok(!page.field("rate").props.readOnly)
+	page.set("taxType", "Zero Rated")
+	assert.equal(page.field("rate").props.value, "0")
+	assert.equal(page.field("rate").props.readOnly, true)
+	page.set("taxType", "VATable")
+	assert.equal(page.field("rate").props.value, "12")
+	page.set("taxType", "VAT Exempt")
+	page.set("code", "EXEMPT")
+	await page.save()
+	const { draft } = server.requests.find(request => request.method === "POST").body
+	assert.deepEqual(
+		[draft.code, draft.name, draft.taxType, draft.rate],
+		["EXEMPT", "VAT Exempt", "VAT Exempt", "0"]
+	)
+})
+
+test("a tax name someone wrote is kept, and blank returns to the standard name", async () => {
+	const server = taxServerFixture()
+	const page = await mountTax(server)
+	page.edit()
+	page.set("taxType", "VAT Exempt")
+	assert.equal(page.field("name").props.value, "Custom VAT")
+	page.set("name", "")
+	assert.equal(page.field("name").props.value, "", "the box stays open while it is being edited")
+	await page.save()
+	page.render()
+	assert.equal(page.row().name, "VAT Exempt")
+	assert.equal(page.row().discountVatRule, "Original discount rule")
+	page.edit()
+	assert.equal(page.field("name"), undefined, "a standard name is not asked for")
+})
+
+test("a VATable code cannot be saved at 0%", async () => {
+	const server = taxServerFixture()
+	const page = await mountTax(server)
+	page.edit()
+	page.set("rate", "0")
+	await page.save()
+	page.render()
+	assert.match(page.text(), /A VATable sale cannot use 0%/)
+	assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+})
+
 for (const failure of ["network", "http"]) {
 	test(`tax ${failure} failure preserves the edit draft and displays an error`, async () => {
 		const server = taxServerFixture()
@@ -1284,8 +1334,9 @@ test("a saved tax create with a failed reload never fabricates an unusable local
 	const server = taxServerFixture()
 	const page = await mountTax(server)
 	page.create()
-	const draft = { ...server.rows[0], code: "NEW-TAX", name: "New tax rule", status: "Draft" }
-	for (const key of ["code", "name", "taxType", "rate", "effectiveFrom", "isDefault", "status"])
+	// The name is no longer asked for: it follows the treatment (2026-12-16).
+	const draft = { ...server.rows[0], code: "NEW-TAX", status: "Draft" }
+	for (const key of ["code", "taxType", "rate", "effectiveFrom", "isDefault", "status"])
 		page.set(key, draft[key])
 	server.nextReadFailure = true
 	await page.save()
@@ -1381,7 +1432,6 @@ for (const [module, slug, nextHref, guidance] of [
 			})
 			const values = {
 				code: "VAT12-REVIEW",
-				name: "Reviewed VAT code",
 				taxType: "VATable",
 				rate: "12.0000",
 
