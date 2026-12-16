@@ -4,6 +4,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
+import 'package:mobile/features/credits/data/credit_memo_source.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -129,6 +130,14 @@ Future<List<CreditMemo>> invoiceCreditMemos(Ref ref, int invoiceId) async {
 Future<List<CreditRefund>> invoiceRefunds(Ref ref, int invoiceId) async {
   await _requireCredits(ref);
   return ref.read(creditHistoryRepositoryProvider).refunds(invoiceId);
+}
+
+/// What a credit memo for the invoice will print (RON-406), fresh from
+/// `invoiceCredits.creditMemoSource`. Never cached.
+@Riverpod(retry: _noRetry)
+Future<CreditMemoSource> creditMemoSource(Ref ref, int invoiceId) async {
+  await _requireCredits(ref);
+  return ref.read(creditHistoryRepositoryProvider).source(invoiceId);
 }
 
 /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never

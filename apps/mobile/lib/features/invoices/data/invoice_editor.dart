@@ -44,6 +44,7 @@ class InvoiceTemplate {
     required this.sellerTin,
     required this.sellerAddress,
     this.numberDigits,
+    this.logoUrl = '',
   });
 
   final String companyId;
@@ -51,6 +52,9 @@ class InvoiceTemplate {
 
   /// `invoiceNumberDigits`: the length every invoice number prints at.
   final int? numberDigits;
+
+  /// RON-406: the saved logo's address, empty when there is none.
+  final String logoUrl;
 
   /// `vat`, `non_vat` or `unconfigured`.
   final String sellerVatRegistrationType;
@@ -83,6 +87,7 @@ InvoiceTemplate parseInvoiceTemplate(Object? json) {
     sellerTin: text('sellerTin'),
     sellerAddress: text('sellerAddress'),
     numberDigits: normalizeInvoiceNumberDigits(json['invoiceNumberDigits']),
+    logoUrl: text('logoUrl'),
   );
 }
 

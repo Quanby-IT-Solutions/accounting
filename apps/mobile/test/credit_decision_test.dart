@@ -1,4 +1,6 @@
-// CRD-3: approve or reject a credit memo.
+// CRD-3: reject a credit memo. RON-406: there is no separate approval; an
+// unposted memo, pending or approved, is posted (credit_post_test.dart) or
+// rejected.
 import 'dart:async';
 import 'dart:convert';
 
@@ -165,6 +167,8 @@ void main() {
     }
 
     Finder approve() => find.widgetWithText(FilledButton, 'Approve');
+    Finder postButton() =>
+        find.widgetWithText(FilledButton, 'Post credit memo');
     Finder reject() => find.widgetWithText(OutlinedButton, 'Reject');
     List<RequestOptions> posts() =>
         server.requests.where((r) => r.method == 'POST').toList();
@@ -186,43 +190,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('AC1: approve asks for a reason, sends approveCreditMemo '
-        'with it and its key, and the memo shows approved', (tester) async {
+    // RON-406: replaces the approval with its reason.
+    testWidgets('a memo waiting for posting is Not posted, with Post and '
+        'Reject and no Approve', (tester) async {
       await pump(tester);
-      expect(find.bySemanticsLabel('Status, Pending'), findsOneWidget);
-      await tester.tap(approve());
-      await tester.pumpAndSettle();
-      // The reason is required, and the error is visible.
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(FilledButton),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Enter a reason.'), findsOneWidget);
-      expect(posts(), isEmpty);
-      await tester.enterText(find.byType(TextField), 'Goods checked');
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(FilledButton),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final post = posts().single;
-      expect(post.uri.path, '/api/v1/invoice-credits/2/approve');
-      expect(post.data, {'id': 2, 'notes': 'Goods checked'});
-      expect(
-        post.headers['Idempotency-Key'],
-        matches(RegExp(r'^[0-9a-f-]{36}$')),
-      );
-      expect(find.text('Credit memo approved.'), findsOneWidget);
-      expect(find.bySemanticsLabel('Status, Approved'), findsOneWidget);
-      // Approved: no further decision here.
+      expect(find.bySemanticsLabel('Status, Not posted'), findsOneWidget);
       expect(approve(), findsNothing);
-      expect(reject(), findsNothing);
+      expect(postButton(), findsOneWidget);
+      expect(reject(), findsOneWidget);
     });
 
     testWidgets('AC2: reject is confirmed with a reason, sends '
@@ -245,6 +220,16 @@ void main() {
       expect(post.data, {'id': 2, 'reason': 'Duplicate request'});
       expect(find.textContaining('Credit memo rejected.'), findsOneWidget);
       expect(find.bySemanticsLabel('Status, Rejected'), findsOneWidget);
+      // Rejected: nothing more to do here.
+      expect(postButton(), findsNothing);
+      expect(reject(), findsNothing);
+    });
+
+    testWidgets('the rejection reason is required', (tester) async {
+      await pump(tester);
+      await decideWith(tester, reject(), ' ');
+      expect(find.text('Enter a reason.'), findsOneWidget);
+      expect(posts(), isEmpty);
     });
 
     testWidgets('AC3: while the histories refresh or after one failed, both '
@@ -252,7 +237,7 @@ void main() {
       server.hold = Completer<void>();
       await pump(tester);
       await tester.pump();
-      expect(tester.widget<FilledButton>(approve()).onPressed, isNull);
+      expect(tester.widget<FilledButton>(postButton()).onPressed, isNull);
       expect(tester.widget<OutlinedButton>(reject()).onPressed, isNull);
       expect(
         find.text(disabledReason(ActionAvailability.historyLoading)!),
@@ -260,7 +245,7 @@ void main() {
       );
       server.hold!.complete();
       await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(approve()).onPressed, isNotNull);
+      expect(tester.widget<FilledButton>(postButton()).onPressed, isNotNull);
 
       // A failed refund history (after a reload) disables both.
       server.refundStatus = 500;
@@ -269,7 +254,7 @@ void main() {
         ..invalidate(invoiceCreditMemosProvider(7))
         ..invalidate(invoiceRefundsProvider(7));
       await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(approve()).onPressed, isNull);
+      expect(tester.widget<FilledButton>(postButton()).onPressed, isNull);
       expect(
         find.text(disabledReason(ActionAvailability.historyFailed)!),
         findsOneWidget,
@@ -284,7 +269,7 @@ void main() {
         tester,
         access: _access({'/accounting/sales-invoice'}, readOnly: true),
       );
-      expect(tester.widget<FilledButton>(approve()).onPressed, isNull);
+      expect(tester.widget<FilledButton>(postButton()).onPressed, isNull);
       expect(
         find.text(disabledReason(ActionAvailability.readOnly)!),
         findsOneWidget,
@@ -292,16 +277,17 @@ void main() {
       // The credit-memo grant alone opens nothing.
       await tester.pumpWidget(const SizedBox());
       await pump(tester, access: _access({'/accounting/credit-memo'}));
-      expect(approve(), findsNothing);
+      expect(postButton(), findsNothing);
+      expect(reject(), findsNothing);
       expect(posts(), isEmpty);
 
       await tester.pumpWidget(const SizedBox());
       server.postStatus = [403];
       await pump(tester);
-      await decideWith(tester, approve(), 'Goods checked');
+      await decideWith(tester, reject(), 'Duplicate request'); // RON-406
       expect(posts(), hasLength(1));
       expect(find.text(CreditDecisionFailure.denied.message), findsOneWidget);
-      expect(find.bySemanticsLabel('Status, Pending'), findsOneWidget);
+      expect(find.bySemanticsLabel('Status, Not posted'), findsOneWidget);
     });
 
     testWidgets('a refusal shows the reason and re-reads the histories', (
@@ -310,7 +296,7 @@ void main() {
       server.postStatus = [400];
       await pump(tester);
       final before = server.requests.length;
-      await decideWith(tester, approve(), 'Goods checked');
+      await decideWith(tester, reject(), 'Duplicate request');
       expect(find.text(CreditDecisionFailure.refused.message), findsOneWidget);
       expect(
         server.requests.skip(before).where((r) => r.method == 'GET'),
@@ -324,12 +310,14 @@ void main() {
     ) async {
       server.postStatus = [null, null];
       await pump(tester);
-      await decideWith(tester, approve(), 'Goods checked');
+      await decideWith(tester, reject(), 'Duplicate request');
       expect(posts(), hasLength(2));
       expect(find.text(CreditDecisionFailure.unknown.message), findsOneWidget);
-      // The other decision waits until this one is settled.
-      expect(tester.widget<OutlinedButton>(reject()).onPressed, isNull);
-      await tester.tap(find.widgetWithText(FilledButton, 'Try again: approve'));
+      // Posting waits until this one is settled.
+      expect(tester.widget<FilledButton>(postButton()).onPressed, isNull);
+      await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Try again: reject'), // RON-406
+      );
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(posts(), hasLength(3));
@@ -338,15 +326,16 @@ void main() {
         hasLength(1),
       );
       expect(posts().map((p) => jsonEncode(p.data)).toSet(), hasLength(1));
-      expect(find.text('Credit memo approved.'), findsOneWidget);
+      expect(find.textContaining('Credit memo rejected.'), findsOneWidget);
     });
 
-    testWidgets('an approved, rejected or posted memo offers no decision', (
-      tester,
-    ) async {
+    // RON-406: an approved memo can be posted or rejected too, as on the web.
+    testWidgets('an approved memo offers the same two actions', (tester) async {
       await pump(tester, memo: 1);
+      expect(find.bySemanticsLabel('Status, Not posted'), findsOneWidget);
       expect(approve(), findsNothing);
-      expect(reject(), findsNothing);
+      expect(postButton(), findsOneWidget);
+      expect(reject(), findsOneWidget);
     });
 
     testWidgets('a2y: 320 px at 200 % text has no overflow, Tab reaches both '
@@ -371,7 +360,7 @@ void main() {
         return false;
       }
 
-      expect(await reaches(approve()), isTrue);
+      expect(await reaches(postButton()), isTrue);
       expect(await reaches(reject()), isTrue);
       final handle = tester.ensureSemantics();
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));

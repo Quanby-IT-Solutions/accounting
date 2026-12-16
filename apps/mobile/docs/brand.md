@@ -453,6 +453,12 @@ Things to know:
   is a one-of-several filter whose choices stay in view.
 - `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
   record is open beside the list.
+- RON-415: Credit Memos has no figures, segments or chips. Its one list is the
+  web's register, with "New credit memo" in the bottom bar.
+- RON-406: the new credit memo form uses menus for the type and the item, as
+  on the web, and ends with `CreditMemoPaper`, a preview drawn in theme
+  colours. A memo has no step track: its status is Not posted, Posted or
+  Rejected. Refunds keep theirs.
 
 ## Collect payment and Account (RON-381)
 

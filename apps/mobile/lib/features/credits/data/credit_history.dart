@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/credits/data/credit_memo_source.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -102,7 +103,16 @@ class CreditMemo {
   /// Only a posted memo with its issued document has a PDF (AC3).
   bool get hasPdf => posted && hasDocument;
 
-  String get kindLabel => priceReduction ? 'Price reduction' : 'Return';
+  String get kindLabel =>
+      priceReduction ? 'Price reduction' : 'Quantity return';
+
+  /// The memo's status in the web's words (RON-415): a memo waiting for
+  /// posting is "Not posted", whatever its approval record says.
+  String get statusLabel => posted
+      ? 'Posted'
+      : status == CreditStatus.rejected
+      ? 'Rejected'
+      : 'Not posted';
 }
 
 /// One refund from `invoiceCredits.listRefunds`.
@@ -345,6 +355,17 @@ class CreditHistoryRepository {
             for (final memo in memos)
               if (memo.branchId == branchId) memo,
           ];
+  }
+
+  /// What a credit memo for the invoice will print
+  /// (`invoiceCredits.creditMemoSource`, RON-406).
+  Future<CreditMemoSource> source(int salesInvoiceId) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.invoiceCredits}/source',
+      queryParameters: {'salesInvoiceId': '$salesInvoiceId'},
+      options: _noStore,
+    );
+    return parseCreditMemoSource(response.data);
   }
 
   /// The credit memo layout with example data (CRD-9), as the server drew

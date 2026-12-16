@@ -1,8 +1,9 @@
-# Credit memos and refunds (CRD-1)
+# Credit memos and refunds (CRD-1, RON-415)
 
-The Credit Memos tab (`/credit-memos`, guide M15) shows each invoice's credit
-memo history and its separate refund history. It writes nothing; the writes
-come with CRD-2 to CRD-6.
+The Credit Memos tab (`/credit-memos`) is the web's Credit Memo page: what it
+is for, the CWT note, "New credit memo", "View template" and the register of
+the workspace's credit memos. One invoice's credits and refunds open from a
+memo's menu.
 
 ## Who sees it
 
@@ -19,14 +20,15 @@ unchanged and belong to their own tickets.
 
 | Route | Screen | Data |
 | --- | --- | --- |
-| `/credit-memos` | `CreditMemosScreen`: issued invoices, with a search | `salesInvoices.list` in register mode, `source=electronic`, keeping rows that are `isIssuedElectronic` (INV-1). Paged by "Show more invoices". |
+| `/credit-memos` | `CreditMemosScreen`: the register, with a search | `GET /invoice-credits` with no invoice (see "Credit memo register" below) |
 | `/credit-memos/invoices/:id` | `InvoiceCreditsScreen`: credit memos, refunds and the credit writes | `GET /invoice-credits?salesInvoiceId=` (`invoiceCredits.listCreditMemos`) and `GET /invoice-credits/refunds?salesInvoiceId=` (`listRefunds`) |
 | `/credit-memos/invoices/:id/memos/:memoId` | `CreditMemoDetailScreen`: one memo's facts | the memo history just loaded (there is no single-memo read) |
 | `/credit-memos/memos/:memoId/pdf` | `CreditMemoPdfScreen`: full-screen PDF, share and print | `GET /invoice-credits/{id}/pdf` (`creditMemoPdf`); base64 decoded, checked to be a `%PDF-` file, shown with INV-2's `PdfPages` |
 
-Both lists take an invoice ID, so the tab works by source invoice, as the
-web's Credit Memo page does. Each memo and refund row shows its status
-(`approvalStatus`: pending, approved, rejected, posted) and the source
+`GET /invoice-credits/refunds` answers one invoice only, so there is no list
+of every refund. Each memo and refund row shows its status
+(a memo: Not posted, Posted or Rejected; a refund: Pending, Approved,
+Rejected or Posted) and the source
 invoice number (`originalReceiptNo`, leading zeros kept). Amounts are decimal
 strings shown with `formatMoney`; a number where money is expected fails the
 whole answer (P05). Instants (requested, posted) are shown as Manila wall
@@ -34,7 +36,7 @@ time.
 
 ## Writes wait for the histories (AC2, P11, RF-7)
 
-`InvoiceCreditsScreen` shows "Request credit memo" (CRD-2) and "Record refund"
+`InvoiceCreditsScreen` shows "New credit memo" (CRD-2) and "Record refund"
 (CRD-5). Each takes its availability from
 `actionAvailability(access, key, revalidation:, history:)`.
 `creditHistoryReadiness(memos, refunds)` is `loading` while either history
@@ -89,11 +91,12 @@ A posted memo's detail offers "Download credit memo data (JSON)"
 (`GET /invoice-credits/{id}/json`, `credit.memo.view`), as the web's credit
 panel does. See [`invoice-data-downloads.md`](invoice-data-downloads.md).
 
-## Credit memo register (CRD-8)
+## Credit memo register (CRD-8, RON-415)
 
-"Credit memo register" on the Credit Memos tab opens
-`/credit-memos/register` (`CreditMemoRegisterScreen`), the web's "Credit
-memo register" card.
+The register is the tab itself. `/credit-memos/register`, its address before
+RON-415, redirects to `/credit-memos`. The By invoice view, the list of issued
+invoices, the summary figures, the status chips and the month groups were
+removed: the web has none of them.
 
 - **Data:** `GET /invoice-credits` with no invoice (`listCreditMemos`), and
   `branchId` in a branch workspace; the app keeps only that branch's memos,
@@ -103,11 +106,16 @@ memo register" card.
   number (or return number), return number, original invoice number and
   customer, ignoring case. It never asks the server again.
 - **Each row:** memo number (the document number once posted, else the
-  return number), customer, original invoice number and requested date
-  (Manila), the memo kind, the credit (`formatMoney`) and the status
-  ("Posted", "Pending approval", "Approved", "Rejected"). It opens the
-  original invoice's credits (`/credit-memos/invoices/:id`), the web's
-  "Open invoice". "Show more credit memos" pages the loaded list.
+  return number), customer, original invoice number and memo date (Manila:
+  the day it was posted, else the day it was requested), the memo kind, the
+  total (`formatMoney`) and the status ("Not posted", "Posted", "Rejected").
+  A tap opens the memo. The row's menu has "View" and "Credits and refunds",
+  which opens the original invoice's credits (`/credit-memos/invoices/:id`).
+  "Show more credit memos" pages the loaded list.
+- **New credit memo** opens the form (`/credit-memos/new`), where the issued
+  invoice is picked ([`credit-request.md`](credit-request.md)).
+- On an expanded window a memo, or an invoice's credits, opens beside the
+  register (RON-382).
 - **Access:** `credit.memo.view`, the same rule and the same audited
   `listCreditMemos` handler as CRD-1. 403/404 shows denied with no rows.
 

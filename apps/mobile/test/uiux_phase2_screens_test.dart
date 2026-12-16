@@ -396,7 +396,7 @@ void main() {
     await pump(tester, const InvoiceCreditsScreen(invoiceId: 1));
     expect(
       find.ancestor(
-        of: find.text('Request credit memo'),
+        of: find.text('New credit memo'), // RON-415
         matching: find.byType(StickyActionBar),
       ),
       findsOneWidget,

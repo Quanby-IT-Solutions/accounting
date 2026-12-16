@@ -611,6 +611,7 @@ bool hidesShellNav(String location) {
     ['invoices', _, 'edit'] ||
     // UIUX-P4 (P2): the collection form, like every other form.
     ['invoices', _, 'collect'] ||
+    ['credit-memos', 'new'] || // RON-406
     ['credit-memos', 'invoices', _, 'request'] ||
     ['credit-memos', 'invoices', _, 'refund'] ||
     ['more', 'offline-queue', 'new'] ||
@@ -1375,8 +1376,8 @@ String? routeTitle(String location) {
     ['invoices', _, 'collect'] => 'Collect payment',
     ['invoices', _, 'receipts'] => 'Payments and receipts',
     ['invoices', _, 'receipts', _] => 'Receipt',
-    ['credit-memos', 'register'] => 'Credit memo register',
-    ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
+    ['credit-memos', 'new'] || // RON-406
+    ['credit-memos', 'invoices', _, 'request'] => 'New credit memo',
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
     ['more', 'about'] => 'About this app',
