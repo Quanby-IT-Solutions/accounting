@@ -178,10 +178,12 @@ import {
 } from "./invoice-register"
 import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 import {
+	groupSalesSummary,
 	InvoicePreviewRefused,
 	invoiceTotalsPreview,
 	lineRefusals,
 	previewInvoiceError,
+	type SalesSummary,
 } from "./invoice-totals-preview"
 import {
 	recordOfflineNumberChange,
@@ -270,6 +272,7 @@ type ComputedTotals = {
 	netAmount: string
 	statutoryDiscountAmount?: string
 	groupDiscountAllocation?: StoredGroupDiscountAllocation | null
+	salesSummary?: SalesSummary
 	lines: ComputedLine[]
 }
 
@@ -4127,6 +4130,15 @@ export class SalesInvoiceOfficialReceiptService {
 		let outputVatAmount = 0n
 		let netAmount = 0n
 		let statutoryDiscountAmount = 0n
+		// RON-419: the calculation's own summary rows, for the preview only.
+		const sales = {
+			totalSalesVatInclusive: 0n,
+			lessVat: 0n,
+			amountNetOfVat: 0n,
+			discountBase: 0n,
+			nonVatSales: 0n,
+			exemptSales: 0n,
+		}
 		const statutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] = []
 		const benefitState = benefitContext
 			? createStatutoryBenefitState({
@@ -4323,6 +4335,8 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount += parseInvoiceMoneyCents(result.vatAmount)!
 			netAmount += parseInvoiceMoneyCents(calculated.netAmount)!
 			statutoryDiscountAmount += parseInvoiceMoneyCents(calculated.scPwdDiscount)!
+			for (const key of Object.keys(sales) as Array<keyof typeof sales>)
+				sales[key] += parseInvoiceMoneyCents(calculated[key])!
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -4426,6 +4440,17 @@ export class SalesInvoiceOfficialReceiptService {
 			zeroRatedAmount: invoiceMoney(zeroRatedAmount),
 			outputVatAmount: invoiceMoney(outputVatAmount),
 			netAmount: invoiceMoney(netAmount),
+			salesSummary: {
+				totalSalesVatInclusive: invoiceMoney(sales.totalSalesVatInclusive),
+				lessVat: invoiceMoney(sales.lessVat),
+				amountNetOfVat: invoiceMoney(sales.amountNetOfVat),
+				discountBase: invoiceMoney(sales.discountBase),
+				nonVatSales: invoiceMoney(sales.nonVatSales),
+				exemptSales: invoiceMoney(sales.exemptSales),
+				statutoryBenefit: statutoryDiscountBreakdown.some(
+					row => row.discountSource !== "regular_promotion"
+				),
+			},
 			lines,
 		}
 	}
@@ -5103,6 +5128,12 @@ export class SalesInvoiceOfficialReceiptService {
 			outputVatAmount: (toNumber(applied.amounts.outputVatAmount) + nonFoodVat).toFixed(2),
 			netAmount: (toNumber(applied.amounts.netAmount) + nonFoodNet).toFixed(2),
 			lines: totals.lines.map(line => adjustedFood.get(line.lineNo) ?? line),
+			salesSummary: groupSalesSummary(
+				totals.salesSummary,
+				totals.lines.filter(line => adjustedFood.has(line.lineNo)),
+				allocated.allocation,
+				foodBase.foodGross
+			),
 			groupDiscountAllocation: allocated.allocation,
 		}
 	}

@@ -557,7 +557,18 @@ export const SalesInvoicePreviewFieldErrorSchema = z.object({
 })
 
 /** One priced line of a preview: a saved line without its ID. */
-export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({ id: true })
+export const SalesInvoiceTotalsPreviewLineSchema = SalesInvoiceLineSchema.omit({
+	id: true,
+}).extend({
+	/** RON-419: the verified benefit applied to the line; absent without one. */
+	benefit: z
+		.object({
+			vatExemptionAmount: MoneyStringSchema,
+			discountAmount: MoneyStringSchema,
+			regularPromotion: z.boolean(),
+		})
+		.optional(),
+})
 
 /**
  * INV-5: the server's totals for an unsaved invoice. Nothing is written and
@@ -579,6 +590,19 @@ export const SalesInvoiceTotalsPreviewSchema = z.object({
 	statutoryDiscountAmount: MoneyStringSchema,
 	withholdingTax: MoneyStringSchema,
 	amountDue: MoneyStringSchema,
+	/** RON-419: the summary rows of the invoice form; absent from an older server. */
+	salesSummary: z
+		.object({
+			totalSalesVatInclusive: MoneyStringSchema,
+			lessVat: MoneyStringSchema,
+			amountNetOfVat: MoneyStringSchema,
+			discountBase: MoneyStringSchema,
+			nonVatSales: MoneyStringSchema,
+			exemptSales: MoneyStringSchema,
+			amountDueBeforeVat: MoneyStringSchema,
+			statutoryBenefit: z.boolean(),
+		})
+		.optional(),
 	lines: z.array(SalesInvoiceTotalsPreviewLineSchema),
 })
 
