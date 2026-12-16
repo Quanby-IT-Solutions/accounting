@@ -3,17 +3,19 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 
-/// The figure a tab root is about (UIUX-P5; Mercury, Stripe, Revolut
-/// Business): a sentence-case label, the server amount at 44, one caption,
-/// an optional [chart] and up to two pills, on a soft wash of the brand.
-/// Its one action sits under the panel, quiet, so the amount stays the
+/// The figure a tab root is about (UIUX-P5, RON-376 mockup 03): a
+/// sentence-case label with its [period], the server amount at 44, one
+/// caption, an optional [chart] and up to two pills, on the deep brand
+/// green. Its one action closes the card, small, so the amount stays the
 /// loudest thing on the screen.
 class HeroSummaryCard extends StatelessWidget {
   const HeroSummaryCard({
     super.key,
     required this.kicker,
     required this.amount,
+    this.period,
     this.helper,
+    this.footnote,
     this.pills = const [],
     this.actionLabel,
     this.actionIcon,
@@ -31,7 +33,13 @@ class HeroSummaryCard extends StatelessWidget {
 
   /// A decimal amount string from the server.
   final String amount;
+
+  /// Which days the figure covers, beside the [kicker] ("Dec 1 – 15").
+  final String? period;
   final String? helper;
+
+  /// A quiet line beside the action ("Generated 7:47 AM").
+  final String? footnote;
 
   /// At most two pills (the scope, when it was generated).
   final List<String> pills;
@@ -60,113 +68,152 @@ class HeroSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final (wash, _) = BrandColors.avatar(colors);
-    final label = actionLabel;
-    final reason = disabledReason;
-    final drawing = chart;
+    final page = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.s20),
+        DecoratedBox(
           decoration: BoxDecoration(
-            color: wash,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: BrandColors.heroGradient(page.colorScheme),
+            ),
             borderRadius: AppRadii.heroRadius,
           ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            // Everything on the card, the chart included, reads the roles of
+            // the card's own scheme.
+            child: Theme(
+              data: page.copyWith(
+                colorScheme: BrandColors.onHero(page.colorScheme),
+              ),
+              child: Builder(builder: (context) => _content(context, page)),
+            ),
+          ),
+        ),
+        ?message,
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context, ThemeData page) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final label = actionLabel;
+    final reason = disabledReason;
+    final drawing = chart;
+    final days = period;
+    final note = footnote;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Summary(
+          label: semanticsLabel,
+          announce: announce,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _Summary(
-                label: semanticsLabel,
-                announce: announce,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(kicker, style: AppTypography.groupLabel(theme)),
-                    const SizedBox(height: AppSpacing.s4),
-                    AmountText(amount, style: AppTypography.moneyHero(theme)),
-                    if (helper != null) ...[
-                      const SizedBox(height: AppSpacing.s4),
-                      Text(helper!, style: AppTypography.helper(theme)),
-                    ],
-                  ],
-                ),
+              Wrap(
+                children: [
+                  Text(kicker, style: AppTypography.groupLabel(theme)),
+                  if (days != null)
+                    Text(' · $days', style: AppTypography.groupLabel(theme)),
+                ],
               ),
-              if (drawing != null) ...[
-                const SizedBox(height: AppSpacing.s16),
-                drawing,
-              ],
-              if (pills.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.s16),
-                Wrap(
-                  spacing: AppSpacing.s8,
-                  runSpacing: AppSpacing.s8,
-                  children: [
-                    for (final pill in pills)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.s12,
-                          vertical: AppSpacing.s4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surface,
-                          borderRadius: BorderRadius.circular(AppRadii.circle),
-                        ),
-                        child: Text(
-                          pill,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+              const SizedBox(height: AppSpacing.s4),
+              AmountText(amount, style: AppTypography.moneyHero(theme)),
+              if (helper != null) ...[
+                const SizedBox(height: AppSpacing.s4),
+                Text(helper!, style: AppTypography.helper(theme)),
               ],
             ],
           ),
         ),
-        if (label != null) ...[
-          const SizedBox(height: AppSpacing.s12),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: FilledButton.icon(
-              // A tonal pill on the page: present, never competing with
-              // the figure above it.
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(
-                  AppSizes.controlSmall,
-                  AppSizes.controlSmall,
+        if (drawing != null) ...[
+          const SizedBox(height: AppSpacing.s16),
+          drawing,
+        ],
+        if (pills.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.s16),
+          Wrap(
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s8,
+            children: [
+              for (final pill in pills)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s12,
+                    vertical: AppSpacing.s4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.onSurface.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppRadii.circle),
+                  ),
+                  child: Text(
+                    pill,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
                 ),
-                backgroundColor: colors.surfaceContainerHigh,
-                foregroundColor: colors.onSurface,
-                disabledBackgroundColor: colors.surfaceContainer,
-                disabledForegroundColor: colors.onSurfaceVariant,
-              ),
-              onPressed: busy ? null : onAction,
-              icon: busy
-                  ? SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    )
-                  : Icon(actionIcon),
-              label: Text(label),
-            ),
+            ],
           ),
-          if (reason != null && (onAction == null || busy)) ...[
+        ],
+        if (label != null || note != null) ...[
+          const SizedBox(height: AppSpacing.s12),
+          Divider(height: 1, color: colors.outlineVariant),
+          const SizedBox(height: AppSpacing.s12),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.s12,
+            runSpacing: AppSpacing.s8,
+            children: [
+              if (note != null) Text(note, style: AppTypography.helper(theme)),
+              if (label != null) _action(page, label),
+            ],
+          ),
+          if (label != null &&
+              reason != null &&
+              (onAction == null || busy)) ...[
             const SizedBox(height: AppSpacing.s8),
             Text(reason, style: AppTypography.helper(theme)),
           ],
         ],
-        ?message,
       ],
+    );
+  }
+
+  /// A pill in the page's own colours on the green: white in light.
+  Widget _action(ThemeData page, String label) {
+    final colors = page.colorScheme;
+    final fill = colors.brightness == Brightness.dark
+        ? colors.surfaceContainerHigh
+        : colors.surface;
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(AppSizes.controlSmall, AppSizes.controlSmall),
+        backgroundColor: fill,
+        foregroundColor: colors.onSurface,
+        disabledBackgroundColor: colors.surfaceContainerHighest,
+        disabledForegroundColor: colors.onSurfaceVariant,
+      ),
+      onPressed: busy ? null : onAction,
+      icon: busy
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.onSurfaceVariant,
+              ),
+            )
+          : Icon(actionIcon),
+      label: Text(label),
     );
   }
 }

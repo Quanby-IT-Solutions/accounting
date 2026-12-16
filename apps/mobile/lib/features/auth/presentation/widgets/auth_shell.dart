@@ -185,11 +185,13 @@ final authLinkStyle = TextButton.styleFrom(minimumSize: const Size(48, 48));
 /// quiet text actions. The screen's name is its [AuthHeading], not the bar.
 PreferredSizeWidget authBar({
   Widget? leading,
+  double? leadingWidth,
   List<Widget> actions = const [],
   bool implyLeading = true,
 }) => AppCompactHeader.sub(
   title: '',
   leading: leading,
+  leadingWidth: leadingWidth,
   actions: actions,
   implyLeading: implyLeading,
 );

@@ -163,4 +163,29 @@ class BrandColors {
   /// primary glares on a card that large.
   static (Color fill, Color ink) hero(ColorScheme s) =>
       s == dark ? (s.inversePrimary, s.onSurface) : (s.primary, s.onPrimary);
+
+  /// The hero card's fill from its top left to its bottom right (RON-376).
+  /// The other schemes keep one colour.
+  static List<Color> heroGradient(ColorScheme s) {
+    final fill = hero(s).$1;
+    return [fill, isBrand(s) ? const Color(0xFF14573F) : fill];
+  }
+
+  /// The scheme of everything drawn on the hero card, so a chart or a label
+  /// reads its usual roles there: the ink, and quieter steps of it.
+  static ColorScheme onHero(ColorScheme s) {
+    final (fill, ink) = hero(s);
+    return s.copyWith(
+      primary: ink,
+      onSurface: ink,
+      onSurfaceVariant: ink.withValues(alpha: 0.82),
+      outline: ink.withValues(alpha: 0.5),
+      outlineVariant: ink.withValues(alpha: 0.24),
+      surface: fill,
+    );
+  }
+
+  /// The bars on the hero card: the sage, at least 3:1 on the gradient.
+  static Color heroBar(ColorScheme s) =>
+      isBrand(s) ? sage : hero(s).$2.withValues(alpha: 0.6);
 }
