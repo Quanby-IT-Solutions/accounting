@@ -390,3 +390,20 @@ Things to know:
   is a one-of-several filter whose choices stay in view.
 - `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
   record is open beside the list.
+
+## Collect payment and Account (RON-381)
+
+- **Collect payment**: the form is two blocks, what was received and "How it is
+  applied". They stack on compact and medium windows and sit side by side on an
+  expanded one. Each block has a `GlobalKey`, so turning the window keeps the
+  typed text, the focus and the keyboard, and sends nothing.
+- "Pay full balance" fills the server's balance, less the withholding typed, in
+  exact cents. The button names the amount **applied to the invoice**, never the
+  cash handed over.
+- Tenders are `ChoiceChip` tiles with an icon and a word: five on a line, two on
+  a line above 1.3x text. The chosen one has a `primary` outline.
+- **Account**: the badge on the avatar leads to the photo's controls. A saved
+  signature keeps the ways to replace it behind "Update".
+- The Security row reads `twoFactorStateProvider`: the session's answer, then
+  the Security screen's checks. It calls nothing itself, and shows no pill when
+  the state is not known.
