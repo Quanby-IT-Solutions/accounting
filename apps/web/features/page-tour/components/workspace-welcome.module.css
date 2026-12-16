@@ -1,0 +1,279 @@
+.congratulations {
+	justify-items: center;
+	gap: 0;
+	overflow: hidden;
+	padding: 40px 24px 24px;
+	background:
+		radial-gradient(
+			ellipse 80% 60% at 50% 0%,
+			color-mix(in srgb, var(--brand-verified) 24%, transparent),
+			transparent 75%
+		),
+		var(--background);
+	text-align: center;
+}
+
+.seal {
+	position: relative;
+	display: grid;
+	width: 76px;
+	height: 76px;
+	place-items: center;
+	border-radius: 50%;
+	background: var(--brand-verified);
+	color: var(--brand-ink);
+	box-shadow: 0 0 0 10px color-mix(in srgb, var(--brand-verified) 18%, transparent);
+	animation: seal-enter 0.5s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.seal svg {
+	width: 46px;
+	height: 46px;
+}
+
+.seal path {
+	stroke: currentColor;
+	stroke-dasharray: 1;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 4.5;
+	animation: tick-draw 0.4s ease-out 0.3s backwards;
+}
+
+.title {
+	position: relative;
+	margin-top: 28px;
+	font-size: 24px;
+	font-weight: 700;
+	line-height: 1.2;
+	text-wrap: balance;
+}
+
+.lead {
+	position: relative;
+	max-width: 36ch;
+	margin-top: 10px;
+	line-height: 1.6;
+	text-wrap: pretty;
+}
+
+/* One burst from behind the seal, then the pieces are gone. */
+.confetti {
+	position: absolute;
+	top: 78px;
+	left: 50%;
+	pointer-events: none;
+}
+
+.confetti span {
+	position: absolute;
+	width: 7px;
+	height: 12px;
+	border-radius: 2px;
+	background: var(--brand-verified);
+	opacity: 0;
+	animation: confetti 1.7s cubic-bezier(0.15, 0.6, 0.4, 1) 0.25s;
+}
+
+.confetti span:nth-child(3n) {
+	background: #f2c14e;
+}
+
+.confetti span:nth-child(3n + 1) {
+	background: #4f86d9;
+}
+
+.confetti span:nth-child(1) {
+	--x: 139px;
+	--y: -10px;
+	--turn: 212deg;
+}
+
+.confetti span:nth-child(2) {
+	--x: 153px;
+	--y: -26px;
+	--turn: 239deg;
+}
+
+.confetti span:nth-child(3) {
+	--x: 108px;
+	--y: -30px;
+	--turn: -170deg;
+}
+
+.confetti span:nth-child(4) {
+	--x: 130px;
+	--y: -53px;
+	--turn: 190deg;
+}
+
+.confetti span:nth-child(5) {
+	--x: 96px;
+	--y: -55px;
+	--turn: 301deg;
+}
+
+.confetti span:nth-child(6) {
+	--x: 74px;
+	--y: -60px;
+	--turn: -294deg;
+}
+
+.confetti span:nth-child(7) {
+	--x: 56px;
+	--y: -69px;
+	--turn: -293deg;
+}
+
+.confetti span:nth-child(8) {
+	--x: 36px;
+	--y: -77px;
+	--turn: -244deg;
+}
+
+.confetti span:nth-child(9) {
+	--x: 13px;
+	--y: -82px;
+	--turn: 350deg;
+}
+
+.confetti span:nth-child(10) {
+	--x: -10px;
+	--y: -66px;
+	--turn: 358deg;
+}
+
+.confetti span:nth-child(11) {
+	--x: -44px;
+	--y: -93px;
+	--turn: -251deg;
+}
+
+.confetti span:nth-child(12) {
+	--x: -58px;
+	--y: -71px;
+	--turn: 303deg;
+}
+
+.confetti span:nth-child(13) {
+	--x: -68px;
+	--y: -55px;
+	--turn: 163deg;
+}
+
+.confetti span:nth-child(14) {
+	--x: -102px;
+	--y: -58px;
+	--turn: 420deg;
+}
+
+.confetti span:nth-child(15) {
+	--x: -108px;
+	--y: -44px;
+	--turn: 376deg;
+}
+
+.confetti span:nth-child(16) {
+	--x: -166px;
+	--y: -46px;
+	--turn: 380deg;
+}
+
+.confetti span:nth-child(17) {
+	--x: -160px;
+	--y: -27px;
+	--turn: -279deg;
+}
+
+.confetti span:nth-child(18) {
+	--x: -148px;
+	--y: -10px;
+	--turn: 182deg;
+}
+
+.terms {
+	height: min(52dvh, 460px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	padding: 18px 20px;
+	line-height: 1.65;
+}
+
+.terms:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.terms section + section {
+	margin-top: 18px;
+}
+
+.terms h3 {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.terms p {
+	margin-top: 4px;
+	color: var(--muted-foreground);
+}
+
+.end {
+	height: 1px;
+}
+
+.footer,
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.footer {
+	justify-content: space-between;
+}
+
+.actions {
+	margin-left: auto;
+}
+
+@keyframes seal-enter {
+	from {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}
+
+@keyframes tick-draw {
+	from {
+		stroke-dashoffset: 1;
+	}
+}
+
+@keyframes confetti {
+	0% {
+		opacity: 1;
+		transform: translate(0, 0) scale(0.4);
+	}
+
+	45% {
+		opacity: 1;
+		transform: translate(var(--x), var(--y)) rotate(calc(var(--turn) / 2));
+	}
+
+	100% {
+		opacity: 0;
+		transform: translate(var(--x), calc(var(--y) + 120px)) rotate(var(--turn));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.seal,
+	.seal path,
+	.confetti span {
+		animation: none;
+	}
+}

@@ -95,7 +95,7 @@ function hooks({
 	return { registration, login, requests, logins, destinations, errors }
 }
 
-test("registration uses the application endpoint, signs in once and opens Company Profile", async () => {
+test("registration uses the application endpoint, signs in once and opens the application", async () => {
 	const f = hooks()
 	const result = await f.registration.mutationFn({
 		...input,
@@ -113,7 +113,7 @@ test("registration uses the application endpoint, signs in once and opens Compan
 	})
 	assert.equal(f.logins.length, 1)
 	assert.equal(f.logins[0].rememberMe, true)
-	assert.deepEqual(f.destinations, ["/accounting/company-profile"])
+	assert.deepEqual(f.destinations, ["/onboarding"])
 })
 
 test("email login requests a persistent session and still redirects only after confirmed success", async () => {
@@ -177,7 +177,7 @@ for (const signIn of [
 		f.registration.onSuccess(result)
 		assert.equal(f.requests.length, 1)
 		assert.equal(result.signedIn, false)
-		assert.deepEqual(f.destinations, ["/login?registered=1"])
+		assert.deepEqual(f.destinations, ["/login?registered=1&redirect=%2Fonboarding"])
 	})
 }
 
@@ -244,6 +244,7 @@ test("the registration service's real password hash works with installed Better 
 		"node:crypto": backendRequire("node:crypto"),
 		"drizzle-orm": { and: () => {}, eq: () => {}, inArray: () => {}, sql: () => {} },
 		"@repo/auth": { getAuth: () => auth },
+		"@repo/auth/onboarding-admin": { isDesignatedGoogleOnboardingReviewer: () => false },
 		"@repo/contracts/password-policy": passwordPolicy,
 		"@/common/security/password-breach-check": { assertPasswordNotBreached: async () => {} },
 		"@/common/security/password-reset-rate-limit.exception": {},
@@ -261,6 +262,7 @@ test("the registration service's real password hash works with installed Better 
 		"../security-events/security-events.service": {},
 		"./dto": {},
 		"./email.service": {},
+		"./email/link-url": {},
 		"./dto/register-account.dto": { RegisterAccountSchema },
 	})
 	const service = Object.create(UsersService.prototype)

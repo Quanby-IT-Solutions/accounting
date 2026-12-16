@@ -12,6 +12,7 @@ import {
 	taxConfigurations,
 } from "@repo/db/schema"
 
+import * as companyBranchScope from "@/common/security/company-branch-scope"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
@@ -28,6 +29,18 @@ jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
 }))
 jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: class {} }))
+
+// The real lookup reads the users table; these tests supply the signed-in company user instead.
+beforeEach(() => {
+	jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+		async (actorId, options) =>
+			({
+				companyId: "company-a",
+				branchId: options?.requireConcrete ? 3 : null,
+				actor: { id: actorId, companyId: "company-a", role: "accountant" },
+			}) as never
+	)
+})
 
 const manualLine = {
 	unit: "roll",
@@ -189,6 +202,18 @@ const postingRequirements = {
 	usersRoles: false,
 	companyMarkedComplete: false,
 	checklistComplete: false,
+}
+
+/** Every statement only reads the saved invoice: no series lookup, lock or write. */
+function expectOnlyInvoiceReads(tx: { execute: jest.Mock }) {
+	const statements = tx.execute.mock.calls.map(
+		([query]) => new PgDialect().sqlToQuery(query as Parameters<PgDialect["sqlToQuery"]>[0]).sql
+	)
+	for (const statement of statements) {
+		expect(statement).toContain("SELECT to_jsonb(invoice)")
+		expect(statement).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b|document_series/i)
+	}
+	return statements
 }
 
 describe("manual and scanned invoice lines", () => {
@@ -623,7 +648,7 @@ describe("manual and scanned invoice lines", () => {
 		)
 		expect(update).not.toHaveBeenCalled()
 		expect(insert).not.toHaveBeenCalled()
-		expect(tx.execute).not.toHaveBeenCalled()
+		expect(expectOnlyInvoiceReads(tx)).toHaveLength(2)
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
@@ -638,7 +663,7 @@ describe("manual and scanned invoice lines", () => {
 			await expect(service.post(5)).rejects.toThrow("valid nonnegative withholding-tax amount")
 			expect(update).not.toHaveBeenCalled()
 			expect(insert).not.toHaveBeenCalled()
-			expect(tx.execute).not.toHaveBeenCalled()
+			expect(expectOnlyInvoiceReads(tx)).toHaveLength(2)
 			expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 		}
 	)
@@ -740,7 +765,7 @@ describe("manual and scanned invoice lines", () => {
 			status: "posted",
 			invoiceNo: "000005",
 		})
-		expect(tx.execute).not.toHaveBeenCalled()
+		expect(expectOnlyInvoiceReads(tx)).toHaveLength(2)
 		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
 	})
 
@@ -765,7 +790,13 @@ describe("manual and scanned invoice lines", () => {
 			const update = jest.spyOn(tx, "update")
 			await expect(service.post(5)).rejects.toThrow(String(message))
 			expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
-			expect(tx.execute).toHaveBeenCalledTimes(1)
+			// Two reads of the saved invoice, then the one series lookup that blocks posting.
+			expect(tx.execute).toHaveBeenCalledTimes(3)
+			const seriesLookup = tx.execute.mock.calls.pop() as unknown as [
+				Parameters<PgDialect["sqlToQuery"]>[0],
+			]
+			expect(new PgDialect().sqlToQuery(seriesLookup[0]).sql).toContain("FROM document_series")
+			expectOnlyInvoiceReads(tx)
 			expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 			expect(insert).not.toHaveBeenCalled()
 			expect(update).not.toHaveBeenCalled()
@@ -905,7 +936,7 @@ describe("manual and scanned invoice lines", () => {
 		expect(accountFilter.params).toEqual(["company-a", "1100"])
 		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "000005" })
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
-		expect(tx.execute).not.toHaveBeenCalled()
+		expect(expectOnlyInvoiceReads(tx)).toHaveLength(2)
 		expect(insert).not.toHaveBeenCalled()
 		expect(update).not.toHaveBeenCalled()
 	})

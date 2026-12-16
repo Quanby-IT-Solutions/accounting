@@ -32,6 +32,7 @@ import { AuthThemeControls } from "@/features/auth/components/auth-theme-control
 import { SessionActivity } from "@/features/auth/components/session-activity"
 
 import { PrivacyConsent } from "./marketing-onboarding-consent"
+import { CorrectionsNotice } from "./marketing-onboarding-corrections"
 import { ApplicationDocuments, documentTitle } from "./marketing-onboarding-documents"
 import { ApplicationStatus } from "./marketing-onboarding-status"
 import styles from "./marketing-onboarding.module.css"
@@ -138,6 +139,19 @@ function correctionLabel(item: ApplicantCorrection["item"]) {
 	if (item === "categories") return categoriesLabel
 	const field = [...reviewBusinessFields, notesField].find(({ id }) => id === item)
 	return field?.label ?? documentTitle(item as ApplicantDocumentKind)
+}
+
+const detailItems: string[] = [
+	...reviewBusinessFields.map(({ id }) => id),
+	"categories",
+	notesField.id,
+]
+
+/** In the order the form shows them: business details first, then documents. */
+function sortCorrections(corrections: ApplicantCorrection[]) {
+	const position = ({ item }: ApplicantCorrection) =>
+		detailItems.includes(item) ? detailItems.indexOf(item) : detailItems.length
+	return corrections.toSorted((a, b) => position(a) - position(b))
 }
 
 function FieldCorrection({
@@ -292,6 +306,8 @@ function ApplicationForm({
 	const [consented, setConsented] = useState(false)
 	const inFlight = useRef(false)
 	const heading = useRef<HTMLHeadingElement>(null)
+	const corrections = sortCorrections(current.corrections ?? [])
+	const firstCorrection = corrections[0]?.item
 
 	function changeStep(next: number) {
 		setError("")
@@ -395,13 +411,29 @@ function ApplicationForm({
 
 	return (
 		<div id="start" className={formStyles.formCard}>
+			{current.status === "changes_requested" && (corrections.length || current.reviewNote) ? (
+				<CorrectionsNotice
+					items={corrections.map(({ item, remark }) => ({
+						item,
+						label: correctionLabel(item),
+						remark,
+					}))}
+					note={current.reviewNote}
+					onStart={() => setStep(firstCorrection && !detailItems.includes(firstCorrection) ? 1 : 0)}
+					findTarget={() =>
+						firstCorrection
+							? document.getElementById(`onboarding-${firstCorrection}`)
+							: heading.current
+					}
+				/>
+			) : null}
 			<p className={styles.applicationStatus}>Status: {statusLabels[current.status]}</p>
-			{current.reviewNote || current.corrections?.length ? (
+			{current.reviewNote || corrections.length ? (
 				<div className={styles.reviewNote}>
 					<strong>Changes requested by our team</strong>
-					{current.corrections?.length ? (
+					{corrections.length ? (
 						<ul className={styles.corrections}>
-							{current.corrections.map(({ item, remark }) => (
+							{corrections.map(({ item, remark }) => (
 								<li key={item}>
 									<strong>{correctionLabel(item)}</strong>
 									{remark ? `: ${remark}` : null}
@@ -466,7 +498,11 @@ function ApplicationForm({
 									corrections={current.corrections}
 									onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
 								/>
-								<fieldset className={formStyles.checkboxGroup}>
+								<fieldset
+									id="onboarding-categories"
+									tabIndex={-1}
+									className={formStyles.checkboxGroup}
+								>
 									<legend>{categoriesLabel}</legend>
 									<FieldCorrection corrections={current.corrections} item="categories" />
 									{categories.map(category => (

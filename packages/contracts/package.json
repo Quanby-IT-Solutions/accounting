@@ -17,6 +17,10 @@
 			"types": "./dist/modules/v1/applicant-onboarding/applicant-onboarding.schema.d.ts",
 			"default": "./dist/modules/v1/applicant-onboarding/applicant-onboarding.schema.js"
 		},
+		"./branch-requests": {
+			"types": "./dist/modules/v1/branch-requests/branch-requests.schema.d.ts",
+			"default": "./dist/modules/v1/branch-requests/branch-requests.schema.js"
+		},
 		"./product-identity": {
 			"types": "./dist/product-identity.d.ts",
 			"default": "./dist/product-identity.js"

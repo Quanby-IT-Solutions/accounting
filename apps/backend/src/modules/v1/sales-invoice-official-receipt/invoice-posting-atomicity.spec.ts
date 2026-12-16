@@ -540,6 +540,7 @@ describe("creating and posting an invoice atomically", () => {
 })
 
 describe("posting a saved BNPC discount", () => {
+	mockIssuingWorkspace()
 	it("keeps the capped 5% discount instead of recomputing the bill at full price", async () => {
 		const { service, state } = fixture()
 		Object.assign(state.invoice, {
@@ -636,6 +637,7 @@ describe("invoice posting with durable EIS capture", () => {
 })
 
 describe("invoice to journal posting transaction", () => {
+	mockIssuingWorkspace()
 	it("rolls back issued status and accounting writes when durable invoice capture fails", async () => {
 		const { service, archive, state, payments } = fixture()
 		archive.captureInvoice.mockRejectedValueOnce(new Error("archive schema unavailable"))
@@ -1008,6 +1010,7 @@ describe("invoice to journal posting transaction", () => {
 })
 
 describe("server-controlled Philippine invoice issuance", () => {
+	mockIssuingWorkspace()
 	beforeEach(() => jest.useFakeTimers({ now: new Date("2026-12-01T15:59:59.900Z") }))
 	afterEach(() => jest.useRealTimers())
 
@@ -1076,7 +1079,22 @@ describe("server-controlled Philippine invoice issuance", () => {
 			}
 			const before = structuredClone(state)
 			await expect(service.post(5, "actor")).rejects.toThrow("Reverify")
-			expect(state).toEqual(before)
+			// Nothing financial changes; the only new record is the audit of the refused posting.
+			expect(state).toEqual({
+				...before,
+				audits: [
+					expect.objectContaining({
+						companyId: "company-a",
+						entityId: "5",
+						userId: "actor",
+						newValues: expect.objectContaining({
+							validationScope: "local-invoice-posting",
+							validationResult: "rejected",
+							invoiceOperation: "post",
+						}),
+					}),
+				],
+			})
 		}
 	)
 

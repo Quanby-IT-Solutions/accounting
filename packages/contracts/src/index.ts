@@ -13,6 +13,8 @@ export * from "./bir-functional.js"
 export * from "./product-identity.js"
 export * from "./modules/v1/applicant-onboarding/applicant-onboarding.contract.js"
 export * from "./modules/v1/applicant-onboarding/applicant-onboarding.schema.js"
+export * from "./modules/v1/branch-requests/branch-requests.contract.js"
+export * from "./modules/v1/branch-requests/branch-requests.schema.js"
 export {
 	WithholdingTaxAllocationSchema,
 	type WithholdingTaxAllocation,

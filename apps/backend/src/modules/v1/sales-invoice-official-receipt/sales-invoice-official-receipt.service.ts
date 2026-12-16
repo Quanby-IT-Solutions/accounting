@@ -498,6 +498,14 @@ function rowsFromExecuteResult<T>(result: unknown): T[] {
 	return []
 }
 
+/**
+ * `receipt_no` is unique in the company, but branches may share invoice numbers.
+ * Outside the head office it carries the branch code. `invoice_no` stays the official number.
+ */
+function internalReceiptNo(seriesCode: string, invoiceNo: string) {
+	return seriesCode === HEAD_OFFICE_SERIES_CODE ? invoiceNo : `${seriesCode}-${invoiceNo}`
+}
+
 function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
 	return invoiceNo?.trim() || receiptNo
 }
@@ -1492,7 +1500,9 @@ export class SalesInvoiceOfficialReceiptService {
 						terminalId: input.terminalId,
 						customerId: input.customerId,
 						cashierId: input.cashierId?.trim() || null,
-						receiptNo: historical ? `HIST-${randomUUID()}` : invoiceNo!,
+						receiptNo: historical
+							? `HIST-${randomUUID()}`
+							: internalReceiptNo(seriesCode, invoiceNo!),
 						recordOrigin: historical ? "historical" : "system_issued",
 						sourceReference: facts?.sourceReference,
 						sourceCustomerName: historical ? input.sourceCustomerName?.trim() : null,
@@ -2330,6 +2340,11 @@ export class SalesInvoiceOfficialReceiptService {
 		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, tx) : null
 		const counterUpdatedAt = new Date()
 		let invoiceNo = invoice.invoiceNo?.trim() || ""
+		// A draft numbered for its branch keeps the receipt number it was saved with.
+		let receiptNo =
+			invoiceNo && /^\d{3}-/.test(invoice.receiptNo) && invoice.receiptNo.slice(4) === invoiceNo
+				? invoice.receiptNo
+				: ""
 		if (!invoiceNo && invoice.branchId) {
 			const branchNumber = await this.issueBranchSeriesNumber(
 				tx,
@@ -2340,6 +2355,7 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 			if (branchNumber) {
 				invoiceNo = branchNumber.invoiceNo
+				receiptNo = internalReceiptNo(branchNumber.seriesCode, invoiceNo)
 				if ((await schemaCapability(tx)).branchSeries) {
 					await tx.execute(
 						sql`SELECT set_config('app.series_branch_code', ${branchNumber.seriesCode}, true)`
@@ -2426,7 +2442,7 @@ export class SalesInvoiceOfficialReceiptService {
 		await tx
 			.update(salesInvoices)
 			.set({
-				receiptNo: historical ? invoice.receiptNo : invoiceNo,
+				receiptNo: historical ? invoice.receiptNo : receiptNo || invoiceNo,
 				transactionDate: invoice.transactionDate,
 				invoiceNo,
 				sellerVatRegistrationType: totals.sellerVatRegistrationType,
@@ -2644,7 +2660,7 @@ export class SalesInvoiceOfficialReceiptService {
 				invoice: {
 					...invoice,
 					invoiceNo,
-					receiptNo: historical ? invoice.receiptNo : invoiceNo,
+					receiptNo: historical ? invoice.receiptNo : receiptNo || invoiceNo,
 					status: nextStatus,
 					netAmount: totals.netAmount,
 					balanceDue: computeBalanceDue(totals.netAmount, invoice.amountPaid),
@@ -4188,7 +4204,17 @@ export class SalesInvoiceOfficialReceiptService {
 				: undefined
 			if (decision?.status === "verification_required")
 				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
-			if (decision?.status === "not_eligible" && decision.policyCode && !decision.benefit)
+			// A used-up weekly BNPC allowance leaves the rest of the sale at its ordinary price.
+			const weeklyAllowanceUsed =
+				decision?.policyCode?.startsWith("bnpc_") &&
+				(benefitState?.remainingWeeklyCents === 0n ||
+					benefitState?.remainingWeeklyDiscountCents === 0n)
+			if (
+				decision?.status === "not_eligible" &&
+				decision.policyCode &&
+				!decision.benefit &&
+				!weeklyAllowanceUsed
+			)
 				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
 			const calculated = calculateInvoiceAmounts({
 				lines: [
@@ -5214,6 +5240,7 @@ export class SalesInvoiceOfficialReceiptService {
 		await this.assertInvoiceSeriesNamespace(
 			tx,
 			input.companyId,
+			codes,
 			{
 				prefix,
 				startNo: Number(series.startNo),
@@ -5234,9 +5261,11 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	/** Each branch numbers its invoices independently, so only its own ranges are compared. */
 	private async assertInvoiceSeriesNamespace(
 		tx: DBClient,
 		companyId: string,
+		branchCodes: string[],
 		candidate: PrintedSeriesNamespace,
 		branchSeriesId: number
 	) {
@@ -5246,14 +5275,13 @@ export class SalesInvoiceOfficialReceiptService {
 			endNo: number | string
 		}>(
 			await tx.execute(sql`
-			SELECT '' AS prefix, start_no AS "startNo", end_no AS "endNo"
-			FROM document_series
-			WHERE company_id = ${companyId} AND is_primary = true
-				AND document_type::text IN ('invoice', 'sales_invoice', 'service_invoice', 'commercial_invoice')
-			UNION ALL
 			SELECT prefix, start_no AS "startNo", end_no AS "endNo"
 			FROM branch_document_series
 			WHERE company_id = ${companyId} AND id <> ${branchSeriesId}
+				AND branch_code IN (${sql.join(
+					branchCodes.map(code => sql`${code}`),
+					sql`, `
+				)})
 				AND document_type IN ('sales_invoice', 'service_invoice', 'commercial_invoice')
 		`)
 		)
@@ -5760,7 +5788,9 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Only issued, confirmed system invoices can be shared with a buyer."
 			)
-		const configured = process.env.FRONTEND_URL?.trim()
+		// Only the emailed link uses the email address setting; copied links and QR codes stay here.
+		const configured =
+			(mode === "email" && process.env.EMAIL_LINK_URL?.trim()) || process.env.FRONTEND_URL?.trim()
 		if (!configured && process.env.NODE_ENV === "production")
 			throw new BadRequestException("Configure FRONTEND_URL before creating buyer invoice links.")
 		const source = configured || "http://localhost:3001"

@@ -8,7 +8,7 @@ const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "ut
 const requireWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url))
 const ts = requireWeb("typescript")
 
-test("the applicant route requires a verified sign-in before rendering the application", async () => {
+test("the applicant route requires sign-in, opens the application and sends reviewers to their queue", async () => {
 	let session = null
 	const module = { exports: {} }
 	const component = () => null
@@ -23,7 +23,10 @@ test("the applicant route requires a verified sign-in before rendering the appli
 				throw new Error(destination)
 			},
 		},
-		"@repo/contracts": { APPLICANT_ONBOARDING_PATH: "/onboarding" },
+		"@repo/contracts": {
+			APPLICANT_ONBOARDING_PATH: "/onboarding",
+			ONBOARDING_APPLICATIONS_ROUTE: "/accounting/onboarding-applications",
+		},
 		"@/core/lib/return-path": {
 			loginRedirectPath: path => `/login?redirect=${encodeURIComponent(path)}`,
 		},
@@ -50,17 +53,16 @@ test("the applicant route requires a verified sign-in before rendering the appli
 	)
 	const onboardingPage = module.exports.default
 	await assert.rejects(onboardingPage(), /\/login\?redirect=%2Fonboarding/u)
+	// Applicants continue straight to the application; there is no email verification stop.
 	session = { user: { id: "applicant", emailVerified: false, onboardingRequired: true } }
-	await assert.rejects(onboardingPage(), /\/verify-email/u)
-	session.user.emailVerified = true
 	const page = await onboardingPage()
 	assert.equal(page.type, component)
 	assert.equal(page.props.userId, "applicant")
-	session = { user: { id: "staff", emailVerified: false, onboardingRequired: false } }
-	assert.equal((await onboardingPage()).type, "div")
+	session = { user: { id: "reviewer", isOnboardingAdmin: true } }
+	await assert.rejects(onboardingPage(), /^Error: \/accounting\/onboarding-applications$/u)
 })
 
-test("new applicant registration sends the user to email verification without signing in", async () => {
+test("new applicant registration signs in once and opens the application", async () => {
 	const module = { exports: {} }
 	const signIns = []
 	const navigations = []
@@ -92,8 +94,7 @@ test("new applicant registration sends the user to email verification without si
 				if (!(name in imports)) throw new Error(`Unexpected import ${name}`)
 				return imports[name]
 			},
-			fetch: async () =>
-				Response.json({ id: "applicant", email: "owner@example.test", verificationRequired: true }),
+			fetch: async () => Response.json({ id: "applicant", email: "owner@example.test" }),
 			window: { location: { assign: path => navigations.push(path) } },
 		}
 	)
@@ -104,6 +105,9 @@ test("new applicant registration sends the user to email verification without si
 		password: "Test-Password-123",
 	})
 	registration.onSuccess(result)
-	assert.deepEqual(signIns, [])
-	assert.deepEqual(navigations, ["/verify-email"])
+	assert.deepEqual(
+		signIns.map(({ email }) => email),
+		["owner@example.test"]
+	)
+	assert.deepEqual(navigations, ["/onboarding"])
 })

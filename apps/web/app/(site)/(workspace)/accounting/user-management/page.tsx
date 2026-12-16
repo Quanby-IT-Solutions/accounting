@@ -1241,7 +1241,16 @@ function UserDialog({
 												aria-label="Assigned branch"
 												className="w-full"
 											>
-												<SelectValue placeholder="Select an active branch" />
+												<SelectValue>
+													{value => {
+														const branch = branchAssignments.branches.find(
+															item => String(item.id) === value
+														)
+														return branch
+															? `${branch.name} (${branch.code})`
+															: "Select an active branch"
+													}}
+												</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												{branchAssignments.branches.map(branch => (

@@ -10,6 +10,7 @@ import type {
 	ApplicantCorrection,
 	ApplicantDetails,
 	ApplicantDocumentKind,
+	ApplicantStatus,
 } from "@repo/contracts"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -35,6 +36,7 @@ import { StatusPill } from "@/features/system-admin/components/status-pill"
 
 import { detailLabels, detailText, statusLabel } from "../lib/application-labels"
 import { ApplicationQueue } from "./application-queue"
+import { ApplicationRevision } from "./application-revision"
 import { CorrectionRequestDialog } from "./correction-request-dialog"
 
 /** The shared document cards read this marketing colour. */
@@ -60,7 +62,7 @@ function ApplicationFacts({ details }: { details: ApplicantDetails }) {
 
 function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; userId: string }) {
 	const [asking, setAsking] = useState<"approve" | "request_changes">()
-	const [notice, setNotice] = useState("")
+	const [notice, setNotice] = useState<{ text: string; status: ApplicantStatus }>()
 	const [error, setError] = useState("")
 	const queryClient = useQueryClient()
 	const queryKey = ["applicant-review-record", reviewerId, userId] as const
@@ -69,6 +71,8 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 		queryKey,
 		gcTime: 0,
 		retry: false,
+		// Shows the updates on their own once the applicant resubmits.
+		refetchInterval: query => (query.state.data?.status === "changes_requested" ? 10_000 : false),
 	})
 	const decision = useMutation({
 		...orpc.applicantOnboarding.decide.mutationOptions(),
@@ -83,7 +87,7 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 		request: { corrections?: ApplicantCorrection[]; note?: string } = {}
 	) {
 		setAsking(undefined)
-		setNotice("")
+		setNotice(undefined)
 		setError("")
 		try {
 			const result = await decision.mutateAsync({
@@ -94,11 +98,13 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 			})
 			queryClient.setQueryData(queryKey, result)
 			void queryClient.invalidateQueries({ queryKey: ["applicant-review-queue", reviewerId] })
-			setNotice(
-				action === "approve"
-					? "Application approved and workspace created. The applicant will be emailed."
-					: "Corrections requested. The applicant will be emailed."
-			)
+			setNotice({
+				status: result.status,
+				text:
+					action === "approve"
+						? "Application approved and workspace created. The applicant will be emailed."
+						: "Corrections requested. The applicant will be emailed.",
+			})
 		} catch (failure) {
 			setError(
 				getApiErrorMessage(
@@ -143,17 +149,27 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 					</h2>
 					<p className="text-muted-foreground mt-1 break-all text-sm">{application.email}</p>
 				</div>
-				<StatusPill status={application.status} label={statusLabel[application.status]} />
+				<StatusPill
+					status={application.status}
+					label={
+						application.status === "submitted" && application.revision
+							? "Resubmitted, pending review"
+							: statusLabel[application.status]
+					}
+				/>
 			</header>
 
 			<div className="space-y-8 p-5 sm:p-6">
-				{notice ? (
+				{notice?.status === application.status ? (
 					<p
 						role="status"
 						className="rounded-xl border border-emerald-600/25 bg-emerald-600/10 p-4 text-sm"
 					>
-						{notice}
+						{notice.text}
 					</p>
+				) : null}
+				{application.status === "submitted" && application.revision ? (
+					<ApplicationRevision application={application} revision={application.revision} />
 				) : null}
 				{application.reviewNote || application.corrections?.length ? (
 					<div className="bg-muted space-y-2 rounded-xl p-4 text-sm">

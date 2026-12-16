@@ -30,8 +30,10 @@ export class EmailService {
 			(this.mail?.transport ? nodemailer.createTransport(this.mail.transport) : null)
 	}
 
-	private getFrontendUrl(): string {
-		return process.env.FRONTEND_URL || "http://localhost:3001"
+	// Same rule as email/link-url.ts; packages/auth loads this file with a fixed import list.
+	private getEmailLinkUrl(): string {
+		const configured = process.env.EMAIL_LINK_URL?.trim() || process.env.FRONTEND_URL?.trim()
+		return (configured || "http://localhost:3001").replace(/\/+$/, "")
 	}
 
 	private getLogoPath(): string {
@@ -97,7 +99,7 @@ export class EmailService {
 		const html = buildResetPasswordEmailTemplate({
 			name,
 			initiatedBy,
-			frontendUrl: this.getFrontendUrl(),
+			frontendUrl: this.getEmailLinkUrl(),
 		})
 
 		return this.sendMail({
@@ -153,6 +155,16 @@ export class EmailService {
 			subject: `${BRAND_NAME} - Your application needs corrections`,
 			html,
 			errorMessage: "Failed to send application corrections email:",
+		})
+	}
+
+	/** The caller builds the body (`branch-request-email.template.ts`). */
+	async sendBranchRequestEmail(to: string, subject: string, html: string) {
+		return this.sendMail({
+			to,
+			subject: `${BRAND_NAME} - ${subject}`,
+			html,
+			errorMessage: "Failed to send branch request email:",
 		})
 	}
 

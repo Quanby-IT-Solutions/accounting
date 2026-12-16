@@ -8,6 +8,7 @@ import {
 	SetupModulePage,
 	type SetupFormSection,
 	type SetupLoadResult,
+	type SetupOnboardingLayout,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
@@ -107,6 +108,60 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 		fields: ["softwareName", "softwareVersion"],
 	},
 ]
+
+// First-time setup asks only for what onboarding did not already collect. The fields
+// printed on an invoice (BIR Functional Checklist A.1 and A.3) come first. Registered taxes
+// are a filing reference, not an invoice detail, so they stay in the full Company Profile only.
+const COMPANY_ONBOARDING_LAYOUT: SetupOnboardingLayout = {
+	description:
+		"We kept the details you already gave us. Add the few that are missing so your invoices meet BIR requirements.",
+	needed: {
+		id: "needed",
+		title: "Details we still need",
+		description: "Copy these from your BIR Certificate of Registration (Form 2303).",
+		fields: [
+			"businessTaxRegime",
+			"issuingScope",
+			"tinIssuanceDate",
+			"taxRelief",
+			"taxReliefDetails",
+		],
+	},
+	onFile: {
+		id: "on-file",
+		title: "Details already on file",
+		description: "Check that these match your Certificate of Registration.",
+		fields: [
+			"legalName",
+			"tradeName",
+			"tin",
+			"branchCode",
+			"registeringOffice",
+			"rdoCode",
+			"businessAddress",
+			"zipCode",
+			"registeredEmail",
+			"registeredPhone",
+			"vatTaxpayerClassification",
+		],
+	},
+	sections: [
+		{
+			id: "permit",
+			title: "BIR permit to issue e-invoices",
+			description:
+				"Your BIR office (RDO or Large Taxpayers office) issues this permit to your business, and it is printed on every invoice. If you do not have it yet, leave this blank and add it in Company Profile later.",
+			fields: ["eInvoicePermitNo", "eInvoicePermitIssuedAt", "eInvoicePermitValidUntil"],
+		},
+	],
+	optional: {
+		id: "optional",
+		title: "Optional details",
+		description:
+			"Your logo, other Certificate of Registration references, and system information. You can add these later in Company Profile.",
+	},
+	profileOnly: ["registeredTaxTypes"],
+}
 
 async function loadCompanyProfile(): Promise<SetupLoadResult> {
 	const response = await fetch("/api/setup/module-records?module=company-profile", {
@@ -367,6 +422,7 @@ export default function CompanyProfilePage() {
 			maxRecords={1}
 			profileLayout
 			formSections={COMPANY_FORM_SECTIONS}
+			onboardingLayout={COMPANY_ONBOARDING_LAYOUT}
 			getReadinessIssues={getCompanyProfileReadinessIssues}
 			formDescription="Red highlights show details to complete or correct. Fields marked with an asterisk are required for setup; RDO Code is also required before live invoicing."
 			columns={[
@@ -588,6 +644,8 @@ export default function CompanyProfilePage() {
 				{
 					key: "taxReliefDetails",
 					label: "Tax Relief Details / Legal Basis",
+					visibleWhen: record =>
+						record.taxRelief === "yes" || Boolean(record.taxReliefDetails?.trim()),
 					helpText: "Required only when you select Yes for tax relief.",
 				},
 			]}

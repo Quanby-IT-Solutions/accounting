@@ -8,6 +8,11 @@ import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import {
+	assertDirectBranchSaveAllowed,
+	branchApprovalRequired,
+	openBranchRequests,
+} from "../branch-requests/branch-approval"
+import {
 	branchSaveAudit,
 	branchSeriesSaveAudit,
 	requireBranchAdministrator,
@@ -153,9 +158,19 @@ export class EinvoiceFunctionalController {
 		"/accounting/invoice-setup"
 	)
 	async branchDirectory(@Session() session: UserSession) {
-		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () =>
-			this.service.branchDirectory(session.user.id)
-		)
+		return implement(v1.einvoiceFunctional.branchDirectory).handler(async () => {
+			const listed = await this.service.branchDirectory(session.user.id)
+			const directory =
+				listed.ready && listed.canWrite
+					? { ...listed, newSeries: await this.service.newBranchSeries(session.user.id) }
+					: listed
+			if (!branchApprovalRequired()) return directory
+			return {
+				...directory,
+				approvalRequired: true,
+				requests: directory.canWrite ? await openBranchRequests(session.user.id) : [],
+			}
+		})
 	}
 
 	@Implement(v1.einvoiceFunctional.saveBranch)
@@ -163,9 +178,10 @@ export class EinvoiceFunctionalController {
 	@SetMetadata(AUDIT_PAGE_DENIAL, branchSaveAudit)
 	async saveBranch(@Session() session: UserSession, @Req() request?: BranchSetupRequest) {
 		await requireBranchAdministrator(request, "branch")
-		return implement(v1.einvoiceFunctional.saveBranch).handler(async ({ input }) =>
-			this.service.saveBranch(input, session.user.id)
-		)
+		return implement(v1.einvoiceFunctional.saveBranch).handler(async ({ input }) => {
+			await assertDirectBranchSaveAllowed(session.user.id, input)
+			return this.service.saveBranch(input, session.user.id)
+		})
 	}
 
 	@Implement(v1.einvoiceFunctional.sendToBuyer)

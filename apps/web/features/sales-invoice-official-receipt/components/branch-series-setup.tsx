@@ -22,7 +22,7 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 		enabled: schema.data?.birFunctional === true,
 	})
 	const saveSeries = useMutation(orpc.einvoiceFunctional.saveBranchSeries.mutationOptions())
-	const [branchCode, setBranchCode] = useState("00000")
+	const [branchCode, setBranchCode] = useState("")
 	const [startNo, setStartNo] = useState("1")
 	const [endNo, setEndNo] = useState("100")
 	const [error, setError] = useState<string | null>(null)
@@ -68,90 +68,100 @@ export function BranchSeriesSetup({ documentType, canConfigure }: BranchSeriesSe
 	}
 
 	return (
-		<section className="space-y-3 rounded-md border p-4" aria-labelledby="branch-series-title">
-			<div className="space-y-1">
-				<h3 id="branch-series-title" className="text-sm font-semibold">
-					Branch invoice series
-				</h3>
-				<p className="text-muted-foreground text-xs leading-relaxed">
-					Head office 000 keeps the company series. Use a range that does not overlap another series
-					with the same prefix. Manage distinct branch prefixes and last-issued numbers in{" "}
+		<details className="text-sm">
+			<summary className="w-fit cursor-pointer font-medium">
+				Number other branches separately (optional)
+			</summary>
+			<div className="mt-4 space-y-4">
+				<p className="text-muted-foreground leading-relaxed">
+					The head office uses the company range. Give a branch a range that does not overlap
+					another series with the same prefix. Manage branch prefixes and last-issued numbers in{" "}
 					<a className="text-primary underline" href="/settings/branches">
 						Settings
 					</a>
 					.
 				</p>
+				{schema.data && !schema.data.birFunctional ? (
+					<p role="status" className="text-sm">
+						Branch series need a database update. The head-office series keeps working.
+					</p>
+				) : series.isLoading ? (
+					<p role="status" className="text-muted-foreground text-sm">
+						Loading branch series…
+					</p>
+				) : series.isError ? (
+					<p role="alert" className="text-destructive text-sm">
+						Unable to load branch series.
+					</p>
+				) : rows.length === 0 ? (
+					<p className="text-muted-foreground text-sm">No branch series is saved yet.</p>
+				) : (
+					<ul className="text-sm">
+						{rows.map(row => (
+							<li key={row.id}>
+								Branch {row.branchCode}
+								{row.branchName ? ` · ${row.branchName}` : ""}: last issued{" "}
+								{row.lastIssued ?? "none"}, next {row.nextNo} through {row.endNo}
+							</li>
+						))}
+					</ul>
+				)}
+				{error ? (
+					<p role="alert" className="text-destructive text-sm">
+						{error}
+					</p>
+				) : null}
+				{saveSeries.isSuccess ? (
+					<p role="status" className="text-sm">
+						Branch series saved. The company series was not changed.
+					</p>
+				) : null}
+				{canConfigure ? (
+					<div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
+						<div className="space-y-1.5">
+							<Label htmlFor="branch-series-code">Branch code</Label>
+							<Input
+								id="branch-series-code"
+								className="h-10"
+								inputMode="numeric"
+								maxLength={5}
+								placeholder="00001"
+								value={branchCode}
+								onChange={event => setBranchCode(event.target.value)}
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<Label htmlFor="branch-series-start">Starting number</Label>
+							<Input
+								id="branch-series-start"
+								className="h-10"
+								inputMode="numeric"
+								value={startNo}
+								onChange={event => setStartNo(event.target.value)}
+							/>
+						</div>
+						<div className="space-y-1.5">
+							<Label htmlFor="branch-series-end">Last number</Label>
+							<Input
+								id="branch-series-end"
+								className="h-10"
+								inputMode="numeric"
+								value={endNo}
+								onChange={event => setEndNo(event.target.value)}
+							/>
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							className="h-10"
+							disabled={saveSeries.isPending}
+							onClick={() => void save()}
+						>
+							{saveSeries.isPending ? "Saving branch series…" : "Save branch series"}
+						</Button>
+					</div>
+				) : null}
 			</div>
-			{schema.data && !schema.data.birFunctional ? (
-				<p role="status" className="text-sm">
-					Branch series need a database update. The head-office series keeps working.
-				</p>
-			) : series.isLoading ? (
-				<p role="status" className="text-muted-foreground text-sm">
-					Loading branch series…
-				</p>
-			) : series.isError ? (
-				<p role="alert" className="text-destructive text-sm">
-					Unable to load branch series.
-				</p>
-			) : rows.length === 0 ? (
-				<p className="text-muted-foreground text-sm">No branch series is saved yet.</p>
-			) : (
-				<ul className="text-sm">
-					{rows.map(row => (
-						<li key={row.id}>
-							Branch {row.branchCode}
-							{row.branchName ? ` · ${row.branchName}` : ""}: last issued {row.lastIssued ?? "none"}
-							, next {row.nextNo} through {row.endNo}
-						</li>
-					))}
-				</ul>
-			)}
-			{error ? (
-				<p role="alert" className="text-destructive text-sm">
-					{error}
-				</p>
-			) : null}
-			{saveSeries.isSuccess ? (
-				<p role="status" className="text-sm">
-					Branch series saved. The company series was not changed.
-				</p>
-			) : null}
-			{canConfigure ? (
-				<div className="grid gap-3 sm:grid-cols-3">
-					<div className="space-y-1.5">
-						<Label htmlFor="branch-series-code">Branch code</Label>
-						<Input
-							id="branch-series-code"
-							inputMode="numeric"
-							maxLength={5}
-							value={branchCode}
-							onChange={event => setBranchCode(event.target.value)}
-						/>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="branch-series-start">Starting number</Label>
-						<Input
-							id="branch-series-start"
-							inputMode="numeric"
-							value={startNo}
-							onChange={event => setStartNo(event.target.value)}
-						/>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="branch-series-end">Last number</Label>
-						<Input
-							id="branch-series-end"
-							inputMode="numeric"
-							value={endNo}
-							onChange={event => setEndNo(event.target.value)}
-						/>
-					</div>
-					<Button type="button" disabled={saveSeries.isPending} onClick={() => void save()}>
-						{saveSeries.isPending ? "Saving branch series…" : "Save branch series"}
-					</Button>
-				</div>
-			) : null}
-		</section>
+		</details>
 	)
 }

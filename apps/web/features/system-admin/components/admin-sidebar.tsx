@@ -10,6 +10,7 @@ import {
 	LogoutIcon,
 	Moon02Icon,
 	Settings01Icon,
+	Store01Icon,
 	Sun03Icon,
 	TaskDone01Icon,
 	UnfoldMoreIcon,
@@ -19,7 +20,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
 
-import { ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
+import { BRANCH_REQUESTS_ROUTE, ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
 import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
@@ -47,11 +48,15 @@ import {
 import { getInitials } from "@/core/lib/utils"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
-const applicationsItem: NavMainItem = {
-	title: "Applications",
-	url: ONBOARDING_APPLICATIONS_ROUTE,
-	icon: TaskDone01Icon,
-}
+const reviewItems: NavMainItem[] = [
+	{
+		title: "Applications",
+		url: ONBOARDING_APPLICATIONS_ROUTE,
+		exact: true,
+		icon: TaskDone01Icon,
+	},
+	{ title: "Branch requests", url: BRANCH_REQUESTS_ROUTE, icon: Store01Icon },
+]
 
 export const SYSTEM_DATA_NAVIGATION: NavMainItem[] = [
 	{ title: "Companies", url: "/system-admin/companies", icon: Building03Icon },
@@ -80,10 +85,10 @@ export function AdminSidebar({
 	const items: NavMainItem[] = canViewSystemData
 		? [
 				{ title: "Overview", url: "/system-admin", exact: true, icon: DashboardSquare01Icon },
-				applicationsItem,
+				...reviewItems,
 				...SYSTEM_DATA_NAVIGATION,
 			]
-		: [applicationsItem]
+		: [...reviewItems]
 	if (showPlatformTools)
 		items.push({
 			title: "Platform tools",

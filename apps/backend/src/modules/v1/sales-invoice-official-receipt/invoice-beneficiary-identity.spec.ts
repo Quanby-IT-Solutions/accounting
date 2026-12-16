@@ -1,7 +1,27 @@
 import { BENEFICIARY_ID_TYPES } from "@repo/contracts/receipt-template"
-import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import {
+	auditLogs,
+	branches,
+	documentSeries,
+	salesInvoiceLines,
+	salesInvoices,
+} from "@repo/db/schema"
+
+import * as companyBranchScope from "@/common/security/company-branch-scope"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+// The real lookup reads the users table; these tests supply the signed-in company user instead.
+beforeEach(() => {
+	jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+		async (actorId, options) =>
+			({
+				companyId: "company-a",
+				branchId: options?.requireConcrete ? 3 : null,
+				actor: { id: actorId, companyId: "company-a", role: "accountant" },
+			}) as never
+	)
+})
 
 beforeEach(() => jest.useFakeTimers({ now: new Date("2026-11-28T00:00:00Z") }))
 afterEach(() => jest.useRealTimers())
@@ -56,7 +76,13 @@ function fixture(existing: Record<string, unknown> | null = null) {
 				for: async () => [state.invoice],
 				orderBy: async () => [],
 				then: (resolve: (value: unknown[]) => unknown) =>
-					Promise.resolve(table === salesInvoices ? [state.invoice] : []).then(resolve),
+					Promise.resolve(
+						table === salesInvoices
+							? [state.invoice]
+							: table === branches
+								? [{ code: "000", isHeadOffice: true }]
+								: []
+					).then(resolve),
 			}
 			return query
 		},
@@ -89,6 +115,15 @@ function fixture(existing: Record<string, unknown> | null = null) {
 	}
 	service.db = {
 		execute: jest.fn(async () => ({ rows: [] })),
+		// A refused save is audited outside the rolled-back transaction.
+		insert: (table: unknown) => ({
+			values: () => ({
+				returning: async () => {
+					expect(table).toBe(auditLogs)
+					return [{ id: 1 }]
+				},
+			}),
+		}),
 		transaction: jest.fn(async operation => {
 			const before = structuredClone(state)
 			try {

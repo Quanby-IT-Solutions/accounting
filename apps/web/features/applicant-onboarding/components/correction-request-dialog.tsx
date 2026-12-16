@@ -42,43 +42,22 @@ const correctableDetails = [
 	"notes",
 ] as const
 
-export function CorrectionRequestDialog({
-	application,
+export function CorrectionDialog<Item extends string>({
+	sender = "applicant",
+	groups,
 	open,
 	onOpenChange,
 	onSend,
 }: {
-	application: ApplicantApplication
+	sender?: string
+	groups: { title: string; choices: { item: Item; label: string; current: string }[] }[]
 	open: boolean
 	onOpenChange: (open: boolean) => void
-	onSend: (request: { corrections: ApplicantCorrection[]; note?: string }) => void
+	onSend: (request: { corrections: { item: Item; remark?: string }[]; note?: string }) => void
 }) {
-	const [remarks, setRemarks] = useState<Partial<Record<CorrectionItem, string>>>({})
+	const [remarks, setRemarks] = useState<Partial<Record<string, string>>>({})
 	const [note, setNote] = useState("")
 	const noteId = useId()
-	const { details, documents } = application
-	const groups: { title: string; choices: Choice[] }[] = [
-		{
-			title: "Business details",
-			choices: correctableDetails.map(item => ({
-				item,
-				label: detailLabels[item],
-				current: detailText(details[item]) || "Not provided",
-			})),
-		},
-		{
-			title: "Documents",
-			choices: requestedDocumentKinds(documents).map(item => ({
-				item,
-				label: documentTitle(item),
-				current:
-					documents
-						.filter(document => document.kind === item)
-						.map(document => document.name)
-						.join(", ") || "Not uploaded",
-			})),
-		},
-	]
 	const chosen = groups
 		.flatMap(group => group.choices)
 		.filter(({ item }) => remarks[item] !== undefined)
@@ -90,8 +69,8 @@ export function CorrectionRequestDialog({
 				<DialogHeader className="border-b p-5 pr-14">
 					<DialogTitle className="text-lg font-semibold">What needs to be corrected?</DialogTitle>
 					<DialogDescription>
-						Tick each item and say what’s wrong. The applicant gets this by email and on their
-						application page.
+						Tick each item and say what’s wrong. The {sender} gets this by email and on their{" "}
+						{sender === "applicant" ? "application" : "Branches"} page.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -172,7 +151,7 @@ export function CorrectionRequestDialog({
 								onChange={event => setNote(event.currentTarget.value)}
 								maxLength={1000}
 								rows={3}
-								placeholder="Anything else the applicant should know"
+								placeholder={`Anything else the ${sender} should know`}
 							/>
 						</div>
 					</div>
@@ -198,4 +177,39 @@ export function CorrectionRequestDialog({
 			</DialogContent>
 		</Dialog>
 	)
+}
+
+export function CorrectionRequestDialog({
+	application,
+	...dialog
+}: {
+	application: ApplicantApplication
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	onSend: (request: { corrections: ApplicantCorrection[]; note?: string }) => void
+}) {
+	const { details, documents } = application
+	const groups: { title: string; choices: Choice[] }[] = [
+		{
+			title: "Business details",
+			choices: correctableDetails.map(item => ({
+				item,
+				label: detailLabels[item],
+				current: detailText(details[item]) || "Not provided",
+			})),
+		},
+		{
+			title: "Documents",
+			choices: requestedDocumentKinds(documents).map(item => ({
+				item,
+				label: documentTitle(item),
+				current:
+					documents
+						.filter(document => document.kind === item)
+						.map(document => document.name)
+						.join(", ") || "Not uploaded",
+			})),
+		},
+	]
+	return <CorrectionDialog groups={groups} {...dialog} />
 }

@@ -586,7 +586,7 @@ describe("company and branch invoice namespace admission", () => {
 	})
 
 	it.each(["", "0"])(
-		"rejects a branch number collision with prefix %j before saving",
+		"lets the company use the same numbers as a branch with prefix %j, saving under the lock",
 		async prefix => {
 			jest.spyOn(capabilities, "schemaCapability").mockResolvedValue({
 				birFunctional: true,
@@ -596,8 +596,9 @@ describe("company and branch invoice namespace admission", () => {
 			})
 			const db = fixture([], [{ prefix, startNo: 1, endNo: 5 }])
 			const response = await POST(session, request(range))
-			expect(response.status).toBe(400)
-			expect(db.insert).not.toHaveBeenCalled()
+			// Each branch numbers its invoices independently (RR 18-2012).
+			expect(response.status).toBe(201)
+			expect(db.insert).toHaveBeenCalledTimes(1)
 			const lockCall = db.execute.mock.calls.findIndex(([statement]) =>
 				new PgDialect().sqlToQuery(statement).sql.includes("pg_advisory_xact_lock")
 			)

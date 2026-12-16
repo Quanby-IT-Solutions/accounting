@@ -570,7 +570,7 @@ for (const component of ["settings", "embedded"]) {
 	function fillBranch(fixture) {
 		if (component === "settings") {
 			fixture.openEditor("onManageSeries", 1, "sales_invoice")
-			fixture.set("series-prefix", "BR1-")
+			assert.equal(fixture.input("series-prefix"), undefined, "no prefix is asked for")
 			fixture.set("ptu-no", "PTU-TEST")
 		} else fixture.set(ids.code, "00001")
 		fixture.set(ids.start, "000101")
@@ -610,7 +610,9 @@ for (const component of ["settings", "embedded"]) {
 			assert.equal(f.input(field).props.value, value)
 			assert.match(
 				f.text(),
-				value === "000100" ? /Range end cannot be lower/ : /whole numbers from 1 to 999,999,999,999/
+				value === "000100"
+					? /(Range end|Last allowed number) cannot be lower/
+					: /whole numbers from 1 to 999,999,999,999/
 			)
 		}
 	})
@@ -630,7 +632,6 @@ for (const component of ["settings", "embedded"]) {
 			assert.equal(f.input(ids.end).props.value, "000200")
 			if (component === "settings") {
 				for (const [id, value] of Object.entries({
-					"series-prefix": "BR1-",
 					"ptu-no": "PTU-TEST",
 				}))
 					assert.equal(f.input(id).props.value, value)

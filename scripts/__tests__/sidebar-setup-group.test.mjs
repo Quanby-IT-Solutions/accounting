@@ -69,7 +69,7 @@ function sidebarItems(role, allowedRoutes) {
 	).props.items
 }
 
-test("administrator sidebar groups the eight canonical setup pages under a route-free Setup parent", () => {
+test("administrator sidebar groups the seven canonical setup pages under a route-free Setup parent", () => {
 	const items = sidebarItems("super_administrator", routes.COMPANY_ADMIN_APP_ROUTE_PATHS)
 	assert.deepEqual(json(items.map(item => item.title)), [
 		"Dashboard",
@@ -86,11 +86,15 @@ test("administrator sidebar groups the eight canonical setup pages under a route
 		["Invoice Setup", "/accounting/invoice-setup"],
 		["Tax Settings", "/accounting/tax-configuration"],
 		["Branch & Numbering", "/settings/branches"],
-		["Terminals", "/accounting/pos-terminals"],
 		["Customers", "/accounting/customers"],
 		["Products and Services", "/accounting/products-services"],
 		["User Management", "/accounting/user-management"],
 	])
+	// Terminals left the sidebar by owner request; its page stays searchable.
+	assert.equal(
+		navigation.INVOICE_PAGE_DIRECTORY.some(item => item.href === "/accounting/pos-terminals"),
+		true
+	)
 	assert.equal(
 		setup.items.some(item => item.url === "/accounting/receipt-template"),
 		false

@@ -73,6 +73,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/invoice-series-setup") ||
 					name.endsWith("/invoice-qr") ||
+					name.endsWith("/invoice-item-description") ||
 					name === "qrcode.react"
 				)
 					return names
@@ -6091,10 +6092,12 @@ for (const isAdmin of [false, true]) {
 		})
 		await page.create()
 		assert.equal(page.draft().branchId, "22")
-		const branchDisplay = page.nodes().find(node => node.props.id === "invoice-branch")
-		assert.equal(branchDisplay.type, "Input")
-		assert.equal(branchDisplay.props.readOnly, true)
-		assert.match(branchDisplay.props.value, /Second issuing branch/)
+		// The active branch issues the invoice, so there is no branch field to show or change.
+		assert.equal(
+			page.nodes().some(node => node.props.id === "invoice-branch"),
+			false
+		)
+		assert.equal(page.preview().props.receipt.branchId, "22")
 		assert.equal(page.writes.length, 0)
 	})
 }

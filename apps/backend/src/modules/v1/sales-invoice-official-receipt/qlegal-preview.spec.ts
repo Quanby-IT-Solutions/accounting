@@ -1,6 +1,16 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+
 import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
 
 import { buildQlegalInvoiceHtml, qlegalReceiptPreview } from "./qlegal-invoice-pdf"
+
+const companyLogo = readFileSync(resolve(__dirname, "../../../assets/quanby.png"))
+jest.mock("@/modules/s3/s3.service", () => ({
+	S3Service: class {
+		getFile = async () => companyLogo
+	},
+}))
 
 const invoice = {
 	companyId: "company",
@@ -75,6 +85,8 @@ describe("QLegal invoice preview template", () => {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			brandName: "Custom Brand",
 			accentColor: "#ca0083",
+			logoUrl:
+				"/upload/file?key=companies%2Fcompany%2Fprofile%2F11111111-1111-4111-8111-111111111111.png",
 			footerHtml: "<p>Custom footer</p>",
 		})
 		expect(html).toContain("Custom Brand")
@@ -86,6 +98,7 @@ describe("QLegal invoice preview template", () => {
 		expect(html).toContain("Client &lt;script&gt;test&lt;/script&gt;")
 		const logo = html.match(/src="data:image\/png;base64,([^"]+)"/)
 		expect(logo).not.toBeNull()
-		expect(Buffer.from(logo![1]!, "base64").length).toBeGreaterThan(1000000)
+		expect(Buffer.from(logo![1]!, "base64").equals(companyLogo)).toBe(true)
+		expect(companyLogo.length).toBeGreaterThan(1000000)
 	})
 })

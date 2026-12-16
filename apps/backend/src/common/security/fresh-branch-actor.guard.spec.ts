@@ -29,7 +29,10 @@ jest.mock("./actor-policy", () => ({
 	requireHomeActor: jest.fn(),
 	isPlatformAdministrator: jest.fn(() => false),
 }))
-jest.mock("./page-access", () => ({ assertActionPageAccess: jest.fn() }))
+jest.mock("./page-access", () => ({
+	assertActionPageAccess: jest.fn(),
+	requirementApplies: jest.fn(() => true),
+}))
 function fixture({ admin = false, branch = "3" } = {}) {
 	const companyId = "company-a"
 	jest.mocked(requireHomeActor).mockResolvedValue({
