@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
@@ -83,6 +85,25 @@ class ApplicantOnboardingRepository {
       options: options,
     );
     return _parse(response.data);
+  }
+
+  /// `GET /onboarding/applications/{userId}/documents/{documentId}`: one
+  /// stored file (RON-396), held in memory only.
+  Future<Uint8List> document(String userId, String documentId) async {
+    final response = await _dio.get<List<int>>(
+      '${ApiConstants.versionedUrl}/onboarding/applications/'
+      '${Uri.encodeComponent(userId)}/documents/'
+      '${Uri.encodeComponent(documentId)}',
+      options: Options(
+        headers: {'Cache-Control': 'no-store'},
+        responseType: ResponseType.bytes,
+      ),
+    );
+    final bytes = response.data;
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('Empty document');
+    }
+    return Uint8List.fromList(bytes);
   }
 
   /// `POST /onboarding/application/documents`: the one `file` part and the

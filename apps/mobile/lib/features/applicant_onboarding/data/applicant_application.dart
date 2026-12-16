@@ -41,8 +41,9 @@ enum ApplicantStatus {
   }
 }
 
-/// The document categories, in the server's order, with the web's titles
-/// (`documentChecklist`).
+/// The document categories the server knows (`ApplicantDocumentKindSchema`),
+/// in its order. The form asks only for the [requested] ones; an older
+/// application may hold a file of any other.
 enum ApplicantDocumentKind {
   birRegistration(
     'bir-registration',
@@ -82,6 +83,12 @@ enum ApplicantDocumentKind {
       this == ApplicantDocumentKind.birRegistration ||
       this == ApplicantDocumentKind.representativeId;
 
+  /// The web's form asks for this one (`documentChecklist`, RON-394).
+  bool get requested =>
+      required ||
+      this == ApplicantDocumentKind.businessRegistration ||
+      this == ApplicantDocumentKind.businessPermit;
+
   static ApplicantDocumentKind? parse(Object? value) {
     for (final kind in values) {
       if (kind.wire == value) return kind;
@@ -118,6 +125,16 @@ class ApplicantDocument {
   final String mimeType;
 }
 
+/// One business detail or document the reviewer marked for correction
+/// (`ApplicantCorrectionSchema`, RON-395).
+class ApplicantCorrection {
+  const ApplicantCorrection(this.item, {this.remark});
+
+  /// A detail key or a document kind's wire value.
+  final String item;
+  final String? remark;
+}
+
 /// The application. [details] keeps every key the server sent (older
 /// applications may carry fields the form no longer shows), so a save sends
 /// them back unchanged.
@@ -131,6 +148,8 @@ class ApplicantApplication {
     required this.details,
     required this.documents,
     required this.reviewNote,
+    this.corrections = const [],
+    this.submittedAt,
     this.updatedAt,
   });
 
@@ -143,12 +162,27 @@ class ApplicantApplication {
   final List<ApplicantDocument> documents;
   final String? reviewNote;
 
+  /// Set only while corrections are requested for specific items, in the
+  /// server's order.
+  final List<ApplicantCorrection> corrections;
+
+  /// When the application was last submitted (RON-398).
+  final DateTime? submittedAt;
+
   /// When the server last saved the application (RON-374); `null` when the
   /// answer has no readable time.
   final DateTime? updatedAt;
 
   List<ApplicantDocument> documentsOf(ApplicantDocumentKind kind) =>
       documents.where((document) => document.kind == kind).toList();
+
+  /// The kinds the Documents step shows, as the web's
+  /// `requestedDocumentKinds`: those asked for, and any other that already
+  /// has a file, so the applicant can see and remove it.
+  List<ApplicantDocumentKind> get shownDocumentKinds => [
+    for (final kind in ApplicantDocumentKind.values)
+      if (kind.requested || documentsOf(kind).isNotEmpty) kind,
+  ];
 
   /// Every required category has at least one document.
   bool get hasRequiredDocuments => ApplicantDocumentKind.values
@@ -210,6 +244,22 @@ class ApplicantApplication {
       details: Map<String, Object?>.from(details),
       documents: parsed,
       reviewNote: note is String && note.isNotEmpty ? note : null,
+      submittedAt: switch (json['submittedAt']) {
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
+      corrections: [
+        if (json['corrections'] case final List<Object?> items)
+          for (final item in items)
+            if (item case {'item': final String id} when id.isNotEmpty)
+              ApplicantCorrection(
+                id,
+                remark: switch (item['remark']) {
+                  final String text when text.trim().isNotEmpty => text.trim(),
+                  _ => null,
+                },
+              ),
+      ],
       updatedAt: switch (json['updatedAt']) {
         final String at => DateTime.tryParse(at),
         _ => null,
@@ -313,6 +363,10 @@ const applicantNotesField = ApplicantField(
   optional: true,
   multiline: true,
 );
+
+/// The categories' key and the web's question over them.
+const applicantCategoriesItem = 'categories';
+const applicantCategoriesLabel = 'Which of these apply to your business?';
 
 /// The web's `categories`, sent as given (at most five, each up to 100).
 const applicantCategories = [

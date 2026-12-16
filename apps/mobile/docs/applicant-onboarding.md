@@ -53,16 +53,25 @@ copied from the web and the contract (`applicant_application.dart`):
   refuses the submission).
 - A save sends every key the server sent with the form's values, trimmed, so
   older keys (`branchCount`, `system`, ...) are kept.
-- **Documents:** nine categories in the server's order; BIR Form 2303 and the
-  representative's ID are required to continue. Add a file by camera, photos
+- **Documents:** the web's four (`documentChecklist`, RON-394): BIR Form 2303
+  and the representative's ID, required to continue, then the SEC, DTI or CDA
+  registration and the mayor's or business permit, optional. The contract has
+  nine kinds; one the form no longer asks for shows only when the application
+  already has a file of it, so it can be seen and removed. Review and the
+  reviewer's screens list every file. Add a file by camera, photos
   or the file picker (PDF, JPG or PNG; no permission needed for files). A
   file must be non-empty, at most 5 MB, and a PDF, JPEG or PNG by name (files)
   and by content. At most 3 per category and 20 in all; Add is disabled when
   full. Remove has no confirmation, as on the web.
 - **Review and submit:** the saved details and documents, and the consent
   box: "I've read the privacy policy and consent to the use of my information
-  for onboarding." The privacy policy link is wired by ACC-10. Without the box
-  ticked nothing is sent.
+  for onboarding." Without the box ticked nothing is sent. As on the web
+  (RON-397), the box can be checked only after the privacy policy was scrolled
+  to its end: until then a tap on it opens the policy inside the app
+  (`ApplicantPolicyReader`), whose "I've read and agree" turns on at the end
+  and checks the box; closing it another way does not. A policy that fits on
+  the screen counts as read. The text and dates are the web's, generated with
+  the public pages ([`public-info.md`](public-info.md)).
 
 ### Layout (RON-374)
 
@@ -118,13 +127,35 @@ the form until **Reload saved application**.
 | Status | Shown |
 | ------ | ----- |
 | Draft | the form |
-| Changes requested | the form, under the reviewer's note ("Changes requested by our team") |
-| Under review (`submitted`) | read-only; Refresh status; read again every 30 seconds; the submitted details and documents behind "View submitted details and documents" |
-| Approved | "Your application was approved. Your accounting workspace is ready." and **Open your workspace**, which reads the session again; the router then opens workspace selection |
+| Changes requested | the form, under "Changes requested by our team": the marked items with their remarks, then the note (RON-395, below) |
+| Under review (`submitted`) | read-only: the message card, "What happens next", "Submitted details and documents" and "Contact support" (RON-398, below) |
+| Approved | the same page with "Congratulations, you're approved!", every step done and **Open your workspace**, which reads the session again; the router then opens workspace selection |
 | No application | "There's no onboarding application for this account." and **Go to your workspace** (the same session re-read) |
 | Load failed | "We couldn't load your application." with Retry |
 
 There is no "rejected" status in the contract.
+
+### Submitted and approved (RON-398)
+
+`ApplicantStatusView` has the web's parts, order and words. The date submitted
+is Manila time. A submitted application is read again 4 seconds after the last
+answer, as on the web, only while this page is on top and the app is in the
+foreground (`appForegroundProvider`), and at once when the applicant returns
+to the app; there is no "Refresh status". A failed check is ignored and the
+next one follows. The web's confetti is left out: the app has no decorative
+motion.
+
+### Corrections (RON-395)
+
+A reviewer can mark details and documents (`corrections`: an item and an
+optional remark) with or without a note. As on the web, "Your application
+needs corrections" opens by itself with the items and the note, each marked
+field or document says "Needs correction." with its remark, and **Start
+correcting** opens the step of the first item and moves to it (**Update my
+application**, the top of the form, when there is only a note). Items are in
+the order this form shows them, details first. A kind the form no longer asks
+for is still named. `test/ron_395_onboarding_corrections_test.dart` covers
+this.
 
 ## Errors
 
@@ -138,3 +169,18 @@ URLs are never logged.
 
 - Downloading a saved document (the web links each name) is not offered.
 - "Need help? Contact support" (the web's `/contact`) is not offered.
+
+## Opening an uploaded file (RON-396)
+
+Every uploaded file shows its type and size ("PDF · 1.2 MB · View", the web's
+words) in the Documents step, the review, and the submitted and approved
+pages. A tap opens `ApplicantDocumentViewer`, which reads
+`GET /onboarding/applications/{userId}/documents/{documentId}` with
+`no-store`. The bytes stay in memory while the viewer is open and are never
+cached or logged. "Share or save" writes a temporary copy, opens the share
+sheet and deletes the copy, also after a failure. Files can be removed only
+in the Documents step.
+
+On Android the share library keeps its own copy in the app's private cache
+until the next share, because the receiving app may still be reading it. This
+is the same for every file the app shares.

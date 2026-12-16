@@ -43,7 +43,8 @@ signed-in user on as usual); `/privacy-policy` opens like ACC-10.
   `marketing-information-content.ts` and `lib/marketing-knowledge.ts` by
   `node apps/mobile/tool/marketing_content.mjs` (Node 22.18 or later: it
   imports the TypeScript through type stripping). It holds the content as JSON
-  and the SHA-256 of both sources. Never edit it by hand.
+  and the SHA-256 of both sources. Never edit it by hand. It also holds the
+  web's privacy policy, shown by the onboarding consent (RON-397).
 - `test/public_info_test.dart` recomputes the hash, so a web content change
   that is not regenerated fails the app's tests; where Node can run it, the
   test also runs the tool with `--check`.
