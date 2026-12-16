@@ -37,7 +37,9 @@ it:
   listing them; applying never changes them.
 - The card has a "Preview preset" button, and what applying did stays in the
   card until the screen is left or the workspace changes (RON-400).
-- The preview lists each code as "Will add" or "Already saved · <status>".
+- The preview is the web's table (RON-401): code, name with its details, and
+  "Will add" or "Already saved · <status>", one row per code. With large text
+  each row stacks. A screen reader reads a row as one item.
 - Apply sends `POST /setup/initialize-records` `{module: "tax"}`
   (`tax.preset`). The server adds only the missing codes (existing names,
   statuses and mappings stay) and refuses an unconfigured registration (400).

@@ -51,6 +51,12 @@ Future<void> _openTax(
 }
 
 void main() {
+  setUpAll(loadAppFonts);
+
+  testWidgets('a usual phone has the bar in one row', (tester) async {
+    await _openTax(tester, _server(), size: const Size(392, 800));
+    expect(tester.getCenter(_skip).dy, closeTo(tester.getCenter(_save).dy, 1));
+  });
   testWidgets('the bar is one row where it fits; only the save is filled', (
     tester,
   ) async {
@@ -68,7 +74,7 @@ void main() {
   testWidgets('without room the save takes its own row, as wide as the cards', (
     tester,
   ) async {
-    await _openTax(tester, _server(), size: const Size(400, 1400));
+    await _openTax(tester, _server(), size: const Size(340, 1400));
     final save = tester.getRect(_save);
     expect(tester.getRect(_previous).top, greaterThanOrEqualTo(save.bottom));
     expect(tester.getCenter(_skip).dy, tester.getCenter(_previous).dy);

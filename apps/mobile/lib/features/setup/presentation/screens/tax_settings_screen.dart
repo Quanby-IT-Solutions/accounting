@@ -1204,7 +1204,6 @@ class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
     ref.listen(currentWorkspaceProvider, (_, next) {
       if (next != _workspace && mounted) Navigator.of(context).maybePop();
     });
-    final theme = Theme.of(context);
     final saved = ref.watch(taxSettingsProvider).value ?? const [];
     final byCode = {for (final tax in saved) tax.code.trim(): tax};
     final error = _error;
@@ -1228,46 +1227,201 @@ class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
               const SetupNote(
                 'Your account can view tax settings but not change them.',
               ),
-            FormSection(
-              title: widget.title,
-              description: widget.description,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Adds missing codes only to your company. Existing names, '
-                  'statuses, mappings and custom records stay unchanged.',
-                  style: AppTypography.helper(theme),
+                _PresetIntro(
+                  count: widget.rows.length,
+                  title: widget.title,
+                  description: widget.description,
                 ),
-                GroupedListCard(
-                  dividerIndent: setupRowIndent(context),
-                  children: [
-                    for (final row in widget.rows)
-                      EntityRowTile(
-                        icon: Icons.percent,
-                        title: '${row.code} · ${row.name}',
-                        subtitle: row.detail,
-                        subtitleLines: 2,
-                        footer: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: AppSpacing.s8),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: StatusPill(
-                                byCode[row.code] == null
-                                    ? 'Will add'
-                                    : 'Already saved · ${byCode[row.code]!.status}',
-                                tone: StatusTone.tag,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
+                const SizedBox(height: AppSpacing.s16),
+                _PresetTable([
+                  for (final row in widget.rows)
+                    (row, byCode[row.code]?.status),
+                ]),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The head of the preset preview, as the web's dialog (RON-401): how many
+/// codes, what they are, and what applying changes.
+class _PresetIntro extends StatelessWidget {
+  const _PresetIntro({
+    required this.count,
+    required this.title,
+    required this.description,
+  });
+
+  final int count;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Company preset · $count tax codes',
+          style: AppTypography.groupLabel(theme),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Semantics(
+          header: true,
+          child: Text(title, style: AppTypography.sectionTitle(theme)),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          description,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s12),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
+            borderRadius: AppRadii.tileRadius,
+          ),
+          child: const Padding(
+            padding: EdgeInsets.all(AppSpacing.s12),
+            child: SetupNote(
+              'Adds missing codes only to your company. Existing names, '
+              'statuses, mappings and custom records stay unchanged.',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The web's preset table (RON-401): code, name over details, and saved
+/// status, one compact row per code. Without room for the names (large text)
+/// the cells stack instead.
+class _PresetTable extends StatelessWidget {
+  const _PresetTable(this.rows);
+
+  /// Each code with its saved status; `null` when it is not saved yet.
+  final List<(TaxPresetRow, String?)> rows;
+
+  /// Fits the longest code, NONVAT.
+  static const _codeWidth = 64.0;
+  static const _statusWidth = 100.0;
+  static const _leastNameWidth = 110.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final theme = Theme.of(context);
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      final stacked =
+          box.maxWidth -
+              2 * AppSpacing.s16 -
+              (_codeWidth + _statusWidth) * scale -
+              AppSpacing.s8 <
+          _leastNameWidth;
+      final head = theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+      const padding = EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s8,
+      );
+      return GroupedListCard(
+        dividerIndent: 0,
+        children: [
+          if (!stacked)
+            // Each row is read as a whole, so the header is for the eye.
+            ExcludeSemantics(
+              child: ColoredBox(
+                color: theme.colorScheme.surfaceContainer,
+                child: Padding(
+                  padding: padding,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: _codeWidth * scale,
+                        child: Text('Code', style: head),
+                      ),
+                      Expanded(child: Text('Name and details', style: head)),
+                      const SizedBox(width: AppSpacing.s8),
+                      Text('Saved status', style: head),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          for (final (row, status) in rows)
+            MergeSemantics(
+              child: Padding(
+                padding: padding,
+                child: _cells(theme, row, status, scale, stacked: stacked),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _cells(
+    ThemeData theme,
+    TaxPresetRow row,
+    String? status,
+    double scale, {
+    required bool stacked,
+  }) {
+    final code = Text(
+      row.code,
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final name = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(row.name, style: AppTypography.rowTitle(theme)),
+        Text(row.detail, style: AppTypography.helper(theme)),
+      ],
+    );
+    final pill = StatusPill(
+      status == null ? 'Will add' : 'Already saved · $status',
+      tone: StatusTone.tag,
+    );
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          code,
+          const SizedBox(height: AppSpacing.s4),
+          name,
+          const SizedBox(height: AppSpacing.s8),
+          pill,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        SizedBox(width: _codeWidth * scale, child: code),
+        Expanded(child: name),
+        const SizedBox(width: AppSpacing.s8),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: _statusWidth * scale),
+          child: pill,
+        ),
+      ],
     );
   }
 }

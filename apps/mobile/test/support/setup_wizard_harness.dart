@@ -1,9 +1,11 @@
 // The first-run setup wizard over a fake server, for the workspace setup
 // parity tickets (RON-399 to RON-404, RON-409).
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -312,6 +314,26 @@ Future<ProviderContainer> pumpSetup(
   );
   await tester.pumpAndSettle();
   return container;
+}
+
+/// The app's own fonts, for a test about what fits: the test font is far
+/// wider. Call it in `setUpAll`; it holds for the whole file.
+Future<void> loadAppFonts() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final families = RegExp(r'family: (\S+)|asset: (assets/fonts/\S+)');
+  FontLoader? loader;
+  for (final match in families.allMatches(
+    File('pubspec.yaml').readAsStringSync(),
+  )) {
+    if (match[1] case final family?) {
+      await loader?.load();
+      loader = FontLoader(family);
+    } else {
+      final bytes = File(match[2]!).readAsBytesSync();
+      loader!.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+  }
+  await loader?.load();
 }
 
 Future<void> tapText(WidgetTester tester, String label) async {
