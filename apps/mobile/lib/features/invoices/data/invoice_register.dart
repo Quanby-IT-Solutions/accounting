@@ -6,6 +6,7 @@ import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
 import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -176,7 +177,18 @@ class RegisterRow {
     this.transactionNo = '',
     this.emailDelivery,
     this.openingDelivery = const [],
+    this.creditedAmount,
+    this.creditLabel,
   });
+
+  /// RON-408: the invoice's posted credit memos, as the server sums them;
+  /// `null` without one, and on rows saved before the server sent it. The
+  /// invoice's own total and status never change.
+  final String? creditedAmount;
+
+  /// "Credited" or "Partly credited" (the web's `registerCreditLabel`), or
+  /// `null` without a posted credit memo.
+  final String? creditLabel;
 
   /// RON-315: the web register's item description (the lines' descriptions),
   /// document type and transaction number; empty when not sent.
@@ -232,6 +244,16 @@ String? recordedBuyerName(Map json) {
   return json['customerId'] == null && isAutomaticWalkIn(name) ? null : name;
 }
 
+/// RON-408: the web compares the credits with the invoice's net amount, VAT
+/// included and before withholding, not with the amount due. In exact cents
+/// (P05).
+String? _creditLabel(String? credited, String total) {
+  final cents = invoiceMoneyCents(credited);
+  final whole = invoiceMoneyCents(total);
+  if (cents == null || whole == null || cents <= BigInt.zero) return null;
+  return cents >= whole ? 'Credited' : 'Partly credited';
+}
+
 /// The server answered something that is not a register page. Shown as
 /// failed, never guessed.
 class MalformedRegister implements Exception {
@@ -257,6 +279,13 @@ RegisterRow parseRegisterRow(Object? json) {
   if (id is! int || source == null || status is! String) {
     throw const MalformedRegister();
   }
+  final credited = json['creditedAmount'] == null
+      ? null
+      : money('creditedAmount');
+  final creditLabel = _creditLabel(
+    credited,
+    money(json['netAmount'] == null ? 'totalAmountDue' : 'netAmount'),
+  );
   final date = json['transactionDate'];
   // The web's `buyerDeliveryModes`: an opening wins over a creation, and an
   // email opening over the send status.
@@ -313,6 +342,8 @@ RegisterRow parseRegisterRow(Object? json) {
       ?badge('qr', 'QR'),
       if (opened.contains('legacy')) 'Link / QR accessed',
     ],
+    creditedAmount: creditLabel == null ? null : credited,
+    creditLabel: creditLabel,
   );
 }
 
