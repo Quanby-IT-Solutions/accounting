@@ -42,9 +42,10 @@ typedef _Opened = ({
   Map<String, Object?>? earlierRequest,
 });
 
-/// RON-366: asks for a new branch, a change to [branchId], or sends the
-/// returned request [requestId] again (the web's
-/// `/settings/branches/request`, with the same `id` and `branch`).
+/// RON-366: asks for a new branch, a change to [branchId], or edits the open
+/// request [requestId]: a returned one is corrected and sent again, a waiting
+/// one is changed and keeps its place in the queue (RON-410). The web's
+/// `/settings/branches/request`, with the same `id` and `branch`.
 class BranchRequestScreen extends ConsumerStatefulWidget {
   const BranchRequestScreen({super.key, this.requestId, this.branchId});
 
@@ -59,6 +60,9 @@ class BranchRequestScreen extends ConsumerStatefulWidget {
 class _BranchRequestScreenState extends ConsumerState<BranchRequestScreen> {
   Future<_Opened>? _opening;
   Workspace? _workspace;
+
+  /// The request moved on while it was edited: said on what is loaded next.
+  bool _movedOn = false;
 
   Future<_Opened> _open(Workspace workspace) async {
     final repository = ref.read(branchRequestsRepositoryProvider);
@@ -84,6 +88,17 @@ class _BranchRequestScreenState extends ConsumerState<BranchRequestScreen> {
 
   void _reload() => setState(() => _opening = null);
 
+  /// RON-410: loads the latest request after the server refused an old
+  /// version. The old details could undo what changed, so they are not kept.
+  void _reloadMovedOn() {
+    ref.invalidate(branchRequestsProvider);
+    ref.invalidate(branchRegistryProvider);
+    setState(() {
+      _movedOn = true;
+      _opening = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final access = ref.watch(accessProvider).value;
@@ -101,6 +116,7 @@ class _BranchRequestScreenState extends ConsumerState<BranchRequestScreen> {
     if (_workspace != workspace) {
       _workspace = workspace;
       _opening = null;
+      _movedOn = false;
     }
     final opening = _opening ??= _open(workspace);
     return FutureBuilder<_Opened>(
@@ -135,14 +151,17 @@ class _BranchRequestScreenState extends ConsumerState<BranchRequestScreen> {
               'Branch & Numbering.'
         : !registry.canWrite
         ? 'Only a company administrator can request a branch.'
-        : opened.earlier == EarlierSend.received
+        : id != null && request == null
+        ? branchRequestClosedMessage
+        : opened.earlier == EarlierSend.received && id == null
         ? 'Your last request for $name was received. Its status is in Branch '
               '& Numbering.'
+        : opened.earlier == EarlierSend.waiting && id != null
+        ? 'Your last changes to $name got no answer and may still be on their '
+              'way. Check again in a few minutes before saving more.'
         : opened.earlier == EarlierSend.waiting
         ? 'Your last request for $name got no answer and may still be on its '
               'way. Check again in a few minutes before sending another.'
-        : id != null && request?.status != BranchRequestStatus.changesRequested
-        ? 'This request was already sent or decided.'
         : branchId != null && branch == null
         ? 'That branch was not found in this company.'
         : branchId != null && opened.open.any((r) => r.branchId == branchId)
@@ -161,6 +180,12 @@ class _BranchRequestScreenState extends ConsumerState<BranchRequestScreen> {
       notReceived: opened.earlier == EarlierSend.notReceived
           ? opened.earlierRequest
           : null,
+      notice: _movedOn
+          ? branchRequestMovedOnMessage
+          : opened.earlier == EarlierSend.received
+          ? 'Your last changes were saved.'
+          : null,
+      onMovedOn: _reloadMovedOn,
     );
   }
 }
@@ -222,11 +247,13 @@ class _RequestForm extends ConsumerStatefulWidget {
     required this.request,
     required this.branch,
     required this.notReceived,
+    required this.notice,
+    required this.onMovedOn,
   });
 
   final Workspace workspace;
 
-  /// The returned request being corrected.
+  /// The open request being edited or corrected.
   final BranchRequest? request;
 
   /// The approved branch a change is for.
@@ -235,6 +262,12 @@ class _RequestForm extends ConsumerStatefulWidget {
   /// An earlier send the server never received: its details are offered
   /// again. The documents were never kept on the phone.
   final Map<String, Object?>? notReceived;
+
+  /// What happened to the request before this form opened.
+  final String? notice;
+
+  /// The edited version is no longer the server's.
+  final VoidCallback onMovedOn;
 
   @override
   ConsumerState<_RequestForm> createState() => _RequestFormState();
@@ -259,6 +292,9 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
 
   /// The re-read found no such request: Try again may send it.
   bool _canResend = false;
+
+  /// RON-410: the request still waits for review.
+  bool get _editing => widget.request?.status == BranchRequestStatus.submitted;
 
   bool get _locked => _busy || _checking || _done || _unknown != null;
   bool get _keepsCode =>
@@ -392,7 +428,8 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
       setState(() {
         _errors = problems;
         _error =
-            'Not sent. Check: ${problems.keys.map(branchItemLabel).join(', ')}.';
+            '${_editing ? 'Not saved' : 'Not sent'}. Check: '
+            '${problems.keys.map(branchItemLabel).join(', ')}.';
       });
       _toTop();
       return;
@@ -496,6 +533,11 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
       final response = error is DioException ? error : null;
       final status = response?.response?.statusCode;
       final field = response == null ? null : branchRequestFieldOf(response);
+      if (failure == ApplicantWriteFailure.conflict &&
+          field == null &&
+          widget.request != null) {
+        return widget.onMovedOn();
+      }
       setState(() {
         _busy = false;
         _unknown = null;
@@ -503,7 +545,8 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
         _error = failure == ApplicantWriteFailure.notSent
             ? 'Not sent: access is being checked again. Try again in a moment.'
             : field != null
-            ? 'Not sent. Check: ${branchItemLabel(field)}.'
+            ? '${_editing ? 'Not saved' : 'Not sent'}. Check: '
+                  '${branchItemLabel(field)}.'
             : branchRequestRefusal(status);
       });
       _toTop();
@@ -518,15 +561,30 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
     if (sending == null || _busy || _checking) return;
     setState(() => _checking = true);
     var found = false;
+    var movedOn = false;
     var read = false;
     try {
       final open = await ref.read(branchRequestsRepositoryProvider).open();
       read = true;
       found = open.any((saved) => isSentBranchRequest(saved, sending.request));
+      final id = sending.request['id'];
+      // The server refuses any version but its own, so it can't arrive now.
+      movedOn =
+          !found &&
+          id != null &&
+          !open.any(
+            (saved) =>
+                saved.id == id && saved.version == sending.request['version'],
+          );
     } on Object {
       // Still unknown: the user checks again.
     }
     if (!mounted || _unknown != sending) return;
+    if (movedOn) {
+      await _settle(sending, OperationState.refused);
+      if (mounted) widget.onMovedOn();
+      return;
+    }
     setState(() {
       _checking = false;
       _canResend = read && !found;
@@ -547,7 +605,13 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
     ref.invalidate(branchRequestsProvider);
     ref.invalidate(branchRegistryProvider);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Branch request sent for approval')),
+      SnackBar(
+        content: Text(
+          _editing
+              ? 'Branch request changes saved'
+              : 'Branch request sent for approval',
+        ),
+      ),
     );
     setState(() {
       _busy = false;
@@ -574,7 +638,9 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           );
     final allowed = availability == ActionAvailability.enabled;
     final request = widget.request;
-    final note = request?.reviewNote;
+    // Waiting for review: earlier corrections were already answered.
+    final note = _editing ? null : request?.reviewNote;
+    final notice = widget.notice;
     final error = _error;
     return UnsavedChangesGuard(
       dirty: _edited && !_done,
@@ -585,6 +651,21 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            Semantics(
+              header: true,
+              child: Text(
+                // The web's titles.
+                _editing
+                    ? 'Edit your branch request'
+                    : request != null
+                    ? 'Correct your branch request'
+                    : widget.branch != null
+                    ? 'Request a branch change'
+                    : 'Request a new branch',
+                style: AppTypography.sectionTitle(Theme.of(context)),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s4),
             Text(
               _keepsCode
                   ? 'We check the change against the branch’s BIR '
@@ -594,11 +675,18 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
                         'can issue invoices from it after it’s approved.',
               style: AppTypography.helper(Theme.of(context)),
             ),
+            if (notice != null) ...[
+              const SizedBox(height: AppSpacing.s12),
+              OfflineNote(notice, live: true),
+            ],
             if (widget.notReceived != null) ...[
               const SizedBox(height: AppSpacing.s12),
-              const OfflineNote(
-                'Your last request didn’t reach us. Its details are below. '
-                'Choose the documents again, then send it.',
+              OfflineNote(
+                _editing
+                    ? 'Your last changes didn’t reach us. The details are '
+                          'below. Choose any new documents again, then save.'
+                    : 'Your last request didn’t reach us. Its details are '
+                          'below. Choose the documents again, then send it.',
               ),
             ],
             if (note != null) ...[
@@ -616,6 +704,7 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
             if (_unknown != null) ...[
               const SizedBox(height: AppSpacing.s12),
               _Unconfirmed(
+                editing: _editing,
                 checking: _checking || _busy,
                 canResend: _canResend && allowed,
                 onCheck: _check,
@@ -640,7 +729,11 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           ),
         ],
         footer: StickyFormFooter(
-          primaryLabel: request == null ? 'Send for approval' : 'Send again',
+          primaryLabel: _editing
+              ? 'Save changes'
+              : request == null
+              ? 'Send for approval'
+              : 'Send again',
           onPrimary: _locked || !allowed ? null : _submit,
           busy: _busy,
           status: allowed ? null : disabledReason(availability),
@@ -650,7 +743,7 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
   }
 
   List<Widget> _correction(String item) {
-    final asked = widget.request?.correctionOf(item);
+    final asked = _editing ? null : widget.request?.correctionOf(item);
     if (asked == null) return const [];
     final remark = asked.remark ?? '';
     return [
@@ -810,12 +903,14 @@ class _SourceSheet extends StatelessWidget {
 /// A send whose answer was lost: neutral, never red.
 class _Unconfirmed extends StatelessWidget {
   const _Unconfirmed({
+    required this.editing,
     required this.checking,
     required this.canResend,
     required this.onCheck,
     required this.onResend,
   });
 
+  final bool editing;
   final bool checking;
   final bool canResend;
   final VoidCallback onCheck;
@@ -830,11 +925,16 @@ class _Unconfirmed extends StatelessWidget {
         checking
             ? 'Checking your branch requests…'
             : canResend
-            ? 'Your branch requests don’t show it yet. Try again sends the '
-                  'same request.'
+            ? editing
+                  ? 'The request doesn’t show them yet. Try again sends the '
+                        'same changes.'
+                  : 'Your branch requests don’t show it yet. Try again sends '
+                        'the same request.'
             : 'We couldn’t check your branch requests. Check again when '
                   'you’re online.',
-        title: 'We couldn’t confirm that your request was sent',
+        title: editing
+            ? 'We couldn’t confirm that your changes were saved'
+            : 'We couldn’t confirm that your request was sent',
         icon: Icons.help_outline,
         live: true,
       ),

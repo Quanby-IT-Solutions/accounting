@@ -416,11 +416,12 @@ void main() {
   });
 
   group('the form is not offered', () {
-    testWidgets('for a request already sent', (tester) async {
-      h.server.open.add(branchRequestJson());
+    // RON-410: a waiting request can be edited, so only one that is no
+    // longer open is refused.
+    testWidgets('for a request already decided or cancelled', (tester) async {
       await pump(tester, '$_form?id=r1');
       expect(
-        find.text('This request was already sent or decided.'),
+        find.text('This request was already decided or cancelled.'),
         findsOneWidget,
       );
       await tap(tester, 'Back to branches');
