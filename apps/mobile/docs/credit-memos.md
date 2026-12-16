@@ -1,4 +1,4 @@
-# Credit memos and refunds (CRD-1, RON-415)
+# Credit memos and refunds (CRD-1, RON-415, RON-407)
 
 The Credit Memos tab (`/credit-memos`) is the web's Credit Memo page: what it
 is for, the CWT note, "New credit memo", "View template" and the register of
@@ -21,6 +21,7 @@ unchanged and belong to their own tickets.
 | Route | Screen | Data |
 | --- | --- | --- |
 | `/credit-memos` | `CreditMemosScreen`: the register, with a search | `GET /invoice-credits` with no invoice (see "Credit memo register" below) |
+| `/credit-memos/memos/:memoId` | `CreditMemoDocumentScreen`: one memo as its document | see "A memo as its document" below |
 | `/credit-memos/invoices/:id` | `InvoiceCreditsScreen`: credit memos, refunds and the credit writes | `GET /invoice-credits?salesInvoiceId=` (`invoiceCredits.listCreditMemos`) and `GET /invoice-credits/refunds?salesInvoiceId=` (`listRefunds`) |
 | `/credit-memos/invoices/:id/memos/:memoId` | `CreditMemoDetailScreen`: one memo's facts | the memo history just loaded (there is no single-memo read) |
 | `/credit-memos/memos/:memoId/pdf` | `CreditMemoPdfScreen`: full-screen PDF, share and print | `GET /invoice-credits/{id}/pdf` (`creditMemoPdf`); base64 decoded, checked to be a `%PDF-` file, shown with INV-2's `PdfPages` |
@@ -109,7 +110,7 @@ removed: the web has none of them.
   return number), customer, original invoice number and memo date (Manila:
   the day it was posted, else the day it was requested), the memo kind, the
   total (`formatMoney`) and the status ("Not posted", "Posted", "Rejected").
-  A tap opens the memo. The row's menu has "View" and "Credits and refunds",
+  A tap opens the memo as its document. The row's menu has "View" and "Credits and refunds",
   which opens the original invoice's credits (`/credit-memos/invoices/:id`).
   "Show more credit memos" pages the loaded list.
 - **New credit memo** opens the form (`/credit-memos/new`), where the issued
@@ -118,6 +119,28 @@ removed: the web has none of them.
   register (RON-382).
 - **Access:** `credit.memo.view`, the same rule and the same audited
   `listCreditMemos` handler as CRD-1. 403/404 shows denied with no rows.
+
+## A memo as its document (RON-407)
+
+A register row, or its "View", opens `/credit-memos/memos/:memoId`, the web's
+credit memo dialog. The memo comes from the register just loaded.
+
+| The memo | Shows | Offers |
+| --- | --- | --- |
+| Posted | The issued PDF (`creditMemoPdf`), the server's bytes | Share or save, Print |
+| Not posted | "Not posted yet. It has no official number." and a draft page (`CreditMemoPaper`) with a blank issue date | "Post or reject", which opens `/credit-memos/invoices/:id/memos/:memoId`; not in a read-only workspace |
+| Rejected | "Rejected. This credit memo was never issued." and the draft page with no resulting balance | Nothing |
+
+- **One read per opening.** The server audits every read of an issued memo, so
+  a live update, a register refresh or a recheck of access doesn't read the
+  open PDF again. Access taken away closes it.
+- The draft page is drawn from `GET /invoice-credits/source`, the invoice line
+  the memo credits (`salesInvoices.get`) and the company's template logo, with
+  the memo's own amount and VAT. A missing line is a failed load.
+- A failed load says "This credit memo could not be loaded." with Try again;
+  403 and 404 show denied.
+- "Credits and refunds" stays a separate action of the row. The memo's facts,
+  its JSON download and the refunds are there.
 
 ## Credit memo template (CRD-9)
 
@@ -138,6 +161,7 @@ example data.
   (`module invoice-credits`, entity "Credit memo template", `SetMetadata`
   form, added with CRD-9).
 
-Tests: `test/credit_memo_register_test.dart`;
+Tests: `test/credit_memo_register_test.dart`,
+`test/credit_memo_document_test.dart`;
 `apps/backend/src/modules/v1/einvoice-functional/parity-round2-audit.spec.ts`
 for the audit marker.

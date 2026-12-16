@@ -268,8 +268,8 @@ class _MemoRow extends StatelessWidget {
     final date = at == null
         ? 'Date not recorded'
         : BusinessDate.todayInManila(at).label;
-    final path =
-        '/credit-memos/invoices/${memo.salesInvoiceId}/memos/${memo.id}';
+    // RON-407: the memo as its document.
+    final path = '/credit-memos/memos/${memo.id}';
     void open() => context.go(path);
     return EntityRowTile(
       identifier: true,

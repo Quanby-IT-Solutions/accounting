@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/data/credit_memo_source.dart';
+import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -140,11 +143,34 @@ Future<CreditMemoSource> creditMemoSource(Ref ref, int invoiceId) async {
   return ref.read(creditHistoryRepositoryProvider).source(invoiceId);
 }
 
+/// The invoice an unposted memo corrects (RON-407): its line, for the draft
+/// page. Fresh from `salesInvoices.get`, never cached.
+@Riverpod(retry: _noRetry)
+Future<InvoiceDetail> creditMemoInvoice(Ref ref, int invoiceId) async {
+  await _requireCredits(ref);
+  return ref.read(invoiceDocumentsRepositoryProvider).invoice(invoiceId);
+}
+
 /// A posted memo's PDF from `invoiceCredits.creditMemoPdf` (AC3). Never
 /// cached and never rendered on the device: the bytes are the server's.
+///
+/// The server audits each read, so it is read once per opening (RON-407):
+/// access that was only checked again reads nothing; access taken away
+/// drops the bytes.
 @Riverpod(retry: _noRetry)
 Future<CreditMemoPdf> creditMemoPdf(Ref ref, int memoId) async {
-  await _requireCredits(ref);
+  final workspace = ref.watch(currentWorkspaceProvider);
+  final (known, granted) = ref.watch(
+    accessProvider.select(
+      (access) => (
+        access.hasValue || access.hasError,
+        access.value?.can(Capability.creditMemoView) ?? false,
+      ),
+    ),
+  );
+  // Read again as soon as the access is known.
+  if (!known) return Completer<CreditMemoPdf>().future;
+  if (workspace == null || !granted) throw const CreditsNotGranted();
   return ref.read(creditHistoryRepositoryProvider).creditMemoPdf(memoId);
 }
 

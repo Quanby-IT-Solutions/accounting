@@ -33,6 +33,9 @@ String? listPaneRoot(String location) {
     ['credit-memos', 'invoices', final id, 'memos', final memo]
         when int.tryParse(id) != null && int.tryParse(memo) != null =>
       '/credit-memos',
+    // RON-407: a memo as its document.
+    ['credit-memos', 'memos', final memo] when int.tryParse(memo) != null =>
+      '/credit-memos',
     // RON-379: their records open as forms, with a FormPaneRoute.
     ['more', 'customers'] => '/more/customers',
     ['more', 'products-services'] => '/more/products-services',

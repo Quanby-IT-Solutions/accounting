@@ -459,6 +459,8 @@ Things to know:
   on the web, and ends with `CreditMemoPaper`, a preview drawn in theme
   colours. A memo has no step track: its status is Not posted, Posted or
   Rejected. Refunds keep theirs.
+- RON-407: a memo opens as its document: the number and where it stands, then
+  the issued PDF or the draft `CreditMemoPaper`.
 
 ## Collect payment and Account (RON-381)
 

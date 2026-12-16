@@ -10,6 +10,7 @@ import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
+import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -52,9 +53,42 @@ class _InvoicePickerState extends ConsumerState<_InvoicePicker> {
     ref.read(creditSourceSearchProvider.notifier).set(value);
   }
 
+  /// Pages in a row that held no issued invoice, only drafts.
+  int _emptyPages = 0;
+  int _shown = 0;
+
+  void _loadMore({bool byUser = true}) {
+    if (byUser) _emptyPages = 0;
+    ref.read(creditSourceInvoicesProvider.notifier).loadMore();
+  }
+
+  /// A page that adds no issued invoice loads the next by itself, at most 3
+  /// times in a row; then the button waits for the user.
+  void _onSources(
+    AsyncValue<CreditSources>? previous,
+    AsyncValue<CreditSources> next,
+  ) {
+    final state = next.value;
+    if (state == null || next.isLoading || state.loadingMore) return;
+    if (state.moreError != null) return;
+    if (previous?.value == null || previous!.isLoading) {
+      _emptyPages = _shown = 0;
+    }
+    final added = state.rows.length > _shown;
+    _shown = state.rows.length;
+    if (added || !state.hasMore) {
+      _emptyPages = 0;
+    } else if (++_emptyPages <= 3) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadMore(byUser: false);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    ref.listen(creditSourceInvoicesProvider, _onSources);
     final sources = ref.watch(creditSourceInvoicesProvider);
     final List<Widget> body = sources.when(
       skipLoadingOnRefresh: false,
@@ -83,15 +117,21 @@ class _InvoicePickerState extends ConsumerState<_InvoicePicker> {
             last: index == state.rows.length - 1,
             child: _InvoiceRow(row),
           ),
-        if (state.hasMore)
-          TextButton(
-            onPressed: state.loadingMore
-                ? null
-                : () => ref
-                      .read(creditSourceInvoicesProvider.notifier)
-                      .loadMore(),
-            child: const Text('Show more invoices'),
-          ),
+        ListFooter(
+          state: state.moreError != null
+              ? ListFooterState.error
+              : state.loadingMore
+              ? ListFooterState.loading
+              : state.hasMore
+              ? ListFooterState.hasMore
+              : state.rows.isEmpty
+              ? ListFooterState.none
+              : ListFooterState.end,
+          loadMoreLabel: 'Show more invoices',
+          endText: 'All ${state.rows.length} shown',
+          onLoadMore: _loadMore,
+          onRetry: _loadMore,
+        ),
       ],
     );
     return Column(

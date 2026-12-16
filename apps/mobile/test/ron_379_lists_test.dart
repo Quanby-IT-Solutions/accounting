@@ -19,6 +19,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_document_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
@@ -486,8 +487,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('SR-000005'));
         await tester.pumpAndSettle();
-        expect(location(router), '/credit-memos/invoices/8/memos/5');
-        expect(find.byType(CreditMemoDetailScreen), findsOneWidget);
+        expect(location(router), '/credit-memos/memos/5'); // RON-407
+        expect(find.byType(CreditMemoDocumentScreen), findsOneWidget);
         expect(find.byType(CreditMemosScreen), findsNothing);
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
@@ -507,8 +508,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('SR-00000$id').first);
         await tester.pumpAndSettle();
-        final memo = find.byType(CreditMemoDetailScreen);
-        expect(tester.widget<CreditMemoDetailScreen>(memo).memoId, id);
+        final memo = find.byType(CreditMemoDocumentScreen); // RON-407
+        expect(tester.widget<CreditMemoDocumentScreen>(memo).memoId, id);
         expect(
           tester.getSize(find.byType(CreditMemosScreen)).width,
           AppLayout.listPaneWidth,

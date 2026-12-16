@@ -61,6 +61,7 @@ import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_history_screen.dart';
 import 'package:mobile/features/collections/presentation/screens/collection_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_memo_document_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memo_template_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_request_screen.dart';
@@ -1134,6 +1135,20 @@ final creditMemoRegisterRoutes = <RouteBase>[
   GoRoute(path: 'register', redirect: (_, _) => '/credit-memos'),
   // RON-406: a new credit memo, its invoice picked on the form.
   GoRoute(path: 'new', builder: (_, _) => const CreditRequestScreen()),
+  // RON-407: a memo of the register as its document.
+  GoRoute(
+    path: 'memos/:memoId',
+    pageBuilder: (context, state) {
+      final id = int.tryParse(state.pathParameters['memoId'] ?? '');
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : CreditMemoDocumentScreen(key: ValueKey(id), memoId: id),
+      );
+    },
+  ),
   // RON-379: a memo opened from the list of every memo is a child of that
   // list, so it shows beside it and Back returns to it. Registered before
   // the same path under invoices/:id, which it answers for.
