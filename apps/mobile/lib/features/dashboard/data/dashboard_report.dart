@@ -60,6 +60,13 @@ class ReportFilters {
     return ReportFilters(from: today.startOfMonth, to: today);
   }
 
+  /// The period the dashboard opens on (RON-412), as on the web: 365 days
+  /// ending today in Manila, inside the report's 366-day limit.
+  factory ReportFilters.lastTwelveMonths([DateTime? now]) {
+    final today = BusinessDate.todayInManila(now);
+    return ReportFilters(from: today.daysBefore(364), to: today);
+  }
+
   final BusinessDate from;
   final BusinessDate to;
   final int? branchId;
@@ -210,6 +217,21 @@ class ReportDay {
   final int issuedCount;
 }
 
+/// One of the customers with the highest net sales
+/// (`analytics.topCustomers`, RON-423).
+class ReportCustomer {
+  const ReportCustomer({
+    required this.name,
+    required this.netInvoiced,
+    required this.issuedCount,
+  });
+
+  /// Null when the invoices carry no customer name.
+  final String? name;
+  final String netInvoiced;
+  final int issuedCount;
+}
+
 /// The server's settlement figures and per-day series for the period
 /// (`analytics`, DSH-3). Older servers leave it out.
 class ReportAnalytics {
@@ -218,6 +240,7 @@ class ReportAnalytics {
     required this.fullySettledCount,
     required this.openBalanceCount,
     required this.daily,
+    this.topCustomers,
   });
 
   final String appliedPayments;
@@ -226,7 +249,14 @@ class ReportAnalytics {
 
   /// In date order, one entry per day, at most [maxReportDays].
   final List<ReportDay> daily;
+
+  /// Highest first, at most [maxTopCustomers]; null when an older server
+  /// sent none.
+  final List<ReportCustomer>? topCustomers;
 }
+
+/// The most customers the server lists in `analytics.topCustomers`.
+const maxTopCustomers = 5;
 
 class DashboardReport {
   const DashboardReport({
@@ -370,11 +400,30 @@ ReportAnalytics parseReportAnalytics(Object? analytics) {
     );
   }
   days.sort((a, b) => a.date.compareTo(b.date));
+  final top = analytics['topCustomers'];
+  if (top != null && (top is! List || top.length > maxTopCustomers)) {
+    throw const MalformedReport();
+  }
+  ReportCustomer customer(Object? row) {
+    if (row is! Map) throw const MalformedReport();
+    final name = row['customerName'];
+    final issued = row['issuedCount'];
+    if (name is! String? || issued is! int || issued < 1) {
+      throw const MalformedReport();
+    }
+    return ReportCustomer(
+      name: name,
+      netInvoiced: money(row, 'netInvoiced'),
+      issuedCount: issued,
+    );
+  }
+
   return ReportAnalytics(
     appliedPayments: money(analytics, 'appliedPayments'),
     fullySettledCount: count('fullySettledCount'),
     openBalanceCount: count('openBalanceCount'),
     daily: days,
+    topCustomers: top is List ? [for (final row in top) customer(row)] : null,
   );
 }
 

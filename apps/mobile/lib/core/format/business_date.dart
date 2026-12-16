@@ -53,6 +53,10 @@ class BusinessDate implements Comparable<BusinessDate> {
   /// The first day of this date's month.
   BusinessDate get startOfMonth => BusinessDate._(year, month, 1);
 
+  /// The calendar date [days] before this one.
+  BusinessDate daysBefore(int days) =>
+      BusinessDate.fromPicked(toUtcMidnight().subtract(Duration(days: days)));
+
   /// `YYYY-MM-DD`, as the API takes it.
   String toIso() =>
       '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-'

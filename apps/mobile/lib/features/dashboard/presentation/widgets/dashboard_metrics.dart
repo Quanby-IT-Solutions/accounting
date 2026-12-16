@@ -6,7 +6,8 @@ import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 
 /// The four figures beside net invoiced (RON-376): Outstanding, Collected,
-/// Posted credits and Drafts, each a card with its caption. All from the
+/// Posted invoices (RON-423: the web's card; the credits are in "Sales
+/// movement") and Drafts, each a card with its caption. All from the
 /// server's answer; Collected is left out when the answer has no
 /// `analytics`.
 ///
@@ -41,10 +42,10 @@ class DashboardMetrics extends StatelessWidget {
           caption: _invoices(payment.fullySettledCount, 'settled'),
         ),
       _MetricCard(
-        icon: LucideIcons.undo2,
-        label: 'Posted credits',
-        amount: totals.credits,
-        caption: 'Deducted from net',
+        icon: LucideIcons.fileText,
+        label: 'Posted invoices',
+        count: totals.issuedCount,
+        caption: 'Counted in net invoiced',
       ),
       _MetricCard(
         icon: LucideIcons.circleDashed,

@@ -285,7 +285,7 @@ void main() {
     (tester) async {
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = GoRouter.of(tester.element(find.byType(NavigationBar)));
       router.go('/more/offline-queue');

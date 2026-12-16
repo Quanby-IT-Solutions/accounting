@@ -20,7 +20,6 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart'; // UIUX-P5
 import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 
 import 'support/dashboard_harness.dart';
@@ -190,18 +189,14 @@ void main() {
     });
 
     // UIUX-P5: the figure first; the search sits with the invoices it finds.
-    testWidgets('hero, amounts, counts, matching invoices, then search', (
-      tester,
-    ) async {
+    testWidgets('hero, then sales movement with the search', (tester) async {
       await pumpDashboard(tester, server, exportDir: dir);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
         top(find.byType(HeroSummaryCard)),
-        top(find.byType(UnifiedKpiCard)),
-        top(find.text('Invoice counts')),
-        top(find.text('Matching invoices')),
+        top(find.text('Sales movement')), // RON-423
         top(find.byType(TextField)), // UIUX-P5
-        top(find.byType(GroupedListCard).last),
+        top(find.byType(UnifiedKpiCard)),
       ];
       expect(order, [...order]..sort());
       expect(find.text('Export CSV'), findsOneWidget);
@@ -246,11 +241,15 @@ void main() {
       tester,
     ) async {
       server.rows = [];
-      server.totals = {...reportTotals, 'recordCount': 0};
+      server.totals = {...reportTotals, 'recordCount': 0, 'issuedCount': 0};
       final c = await pumpDashboard(tester, server, exportDir: dir);
       c.read(dashboardFiltersProvider.notifier).setSearch('zzz');
       await tester.pumpAndSettle();
-      expect(find.text('No invoices match these filters.'), findsOneWidget);
+      // RON-423: the web's words.
+      expect(
+        find.text('No posted sales match the selected period and filters.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Clear filters'));
       await tester.pumpAndSettle();
       expect(c.read(dashboardFiltersProvider).search, isEmpty);

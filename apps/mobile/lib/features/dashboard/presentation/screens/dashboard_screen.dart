@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
-import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/payment_summary.dart';
@@ -12,32 +10,26 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
-import 'package:mobile/features/invoices/data/invoice_number.dart';
-import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/sales_movement_section.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
-import 'package:mobile/shared/widgets/lists/chunked_list.dart';
-import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
-import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 
 /// The dashboard (DSH-1, M05): the server's invoice totals and counts for a
 /// period, branch, status, email status and search. Every number comes from
-/// `invoiceReports.overview`; nothing is summed on the device (P05), and no
-/// number is shown unless the server just answered with it (no cache).
+/// `invoiceReports.overview`. Only "Sales movement" (RON-423) adds its days
+/// up, in whole cents as the web does (P05). No number is shown unless the
+/// server just answered with it (no cache).
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key, this.tools});
 
-  /// Shown under the metric cards (RON-369: `DashboardTools`), also while the
+  /// Shown under "Sales movement" (RON-369: `DashboardTools`), also while the
   /// report loads or after it failed. It asks the server on its own.
   final Widget? tools;
 
@@ -242,12 +234,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
 
     final colors = theme.colorScheme;
-    // The search narrows the report, so it sits with the invoices it
-    // finds; the figure comes first (UIUX-P5).
+    // The search narrows the report, so it heads "Sales movement"; the
+    // figure comes first (UIUX-P5).
     final search = KeyedSubtree(
       key: _searchKey,
       child: Semantics(
-        hint: 'Narrows the totals and the invoices to a number or customer.',
+        hint: 'Narrows every figure to an invoice number or customer.',
         child: ListSearchField(
           controller: _search,
           labelText: 'Search',
@@ -499,48 +491,50 @@ class _ReportView extends ConsumerWidget {
   final String scope;
   final Widget? tools;
 
-  /// The search field, shown with the invoices it finds in every state,
-  /// so a search can be changed while the report loads or after it failed.
+  /// The search field, shown in every state, so a search can be changed
+  /// while the report loads or after it failed.
   final Widget search;
   final VoidCallback? onClearFilters;
-
-  List<Widget> get _tools => [
-    if (tools case final tools?) ...[
-      tools,
-      const SizedBox(height: AppSpacing.s24),
-    ],
-  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final report = ref.watch(dashboardReportProvider);
-    if (report.hasError && !report.isLoading) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppErrorState(
-            viewStateForError(report.error),
-            onRetry: () => ref.invalidate(dashboardReportProvider),
-          ),
+    final filters = ref.watch(dashboardFiltersProvider);
+    Widget page(Widget top, {DashboardReport? data}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        top,
+        const SizedBox(height: AppSpacing.s24),
+        SalesMovementSection(
+          from: filters.from,
+          to: filters.to,
+          scope: scope,
+          search: search,
+          report: data,
+          onClearFilters: onClearFilters,
+        ),
+        if (tools case final tools?) ...[
           const SizedBox(height: AppSpacing.s24),
-          ..._tools,
-          _SearchSection(search: search),
+          tools,
         ],
+      ],
+    );
+    if (report.hasError && !report.isLoading) {
+      return page(
+        AppErrorState(
+          viewStateForError(report.error),
+          onRetry: () => ref.invalidate(dashboardReportProvider),
+        ),
       );
     }
     final value = report.hasError ? null : report.value;
     // New filters or a new workspace: the numbers on hand answer an older
-    // question, so none are shown. A refresh of the same one only dims.
-    if (value == null || report.isReloading) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const AppLoadingSkeleton(layout: SkeletonLayout.dashboard),
-          const SizedBox(height: AppSpacing.s24),
-          ..._tools,
-          _SearchSection(search: search),
-        ],
-      );
+    // question, so none are shown. A refresh of the same one only dims,
+    // except ESP own billing, whose right is checked again first (RON-423).
+    if (value == null ||
+        report.isReloading ||
+        (filters.ownBillingOnly && report.isLoading)) {
+      return page(const AppLoadingSkeleton(layout: SkeletonLayout.dashboard));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -548,32 +542,16 @@ class _ReportView extends ConsumerWidget {
         RefreshingIndicator(active: report.isLoading),
         Opacity(
           opacity: report.isLoading ? 0.6 : 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _HeroAndMetrics(
-                hero: DashboardHero(
-                  report: value,
-                  loading: report.isLoading,
-                  scope: scope,
-                ),
-                report: value,
-              ),
-              const SizedBox(height: AppSpacing.s24),
-              ..._tools,
-              if (value.payment != null) ...[
-                PaymentSummaryCard(report: value),
-                const SizedBox(height: AppSpacing.s24),
-              ],
-              _Totals(report: value),
-              const SizedBox(height: AppSpacing.s24),
-              _Preview(
+          child: page(
+            _HeroAndMetrics(
+              hero: DashboardHero(
                 report: value,
                 loading: report.isLoading,
-                search: search,
-                onClearFilters: onClearFilters,
+                scope: scope,
               ),
-            ],
+              report: value,
+            ),
+            data: value,
           ),
         ),
       ],
@@ -608,329 +586,6 @@ class _HeroAndMetrics extends StatelessWidget {
         Expanded(flex: 5, child: hero),
         const SizedBox(width: AppSpacing.s12),
         Expanded(flex: 3, child: metrics),
-      ],
-    );
-  }
-}
-
-/// The head of the invoices behind the totals: its label, then the search
-/// that narrows them (and the totals above).
-class _SearchSection extends StatelessWidget {
-  const _SearchSection({required this.search, this.summary});
-
-  final Widget search;
-
-  /// How many invoices match, once the server has answered.
-  final String? summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final count = summary;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const AppGroupLabel('Matching invoices'),
-        search,
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s4,
-            AppSpacing.s8,
-            AppSpacing.s4,
-            0,
-          ),
-          child: Text(
-            'Search narrows the totals above too.',
-            style: AppTypography.helper(theme),
-          ),
-        ),
-        if (count != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.s4,
-              AppSpacing.s12,
-              AppSpacing.s4,
-              0,
-            ),
-            child: Text(count, style: theme.textTheme.bodyMedium),
-          ),
-      ],
-    );
-  }
-}
-
-class _Totals extends StatelessWidget {
-  const _Totals({required this.report});
-
-  final DashboardReport report;
-
-  static KpiItem _kpi(String label, String value, String helper) => KpiItem(
-    label: label,
-    value: value,
-    helper: helper,
-    semanticsLabel: '$label, ${formatMoney(value)}',
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = report.totals;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const AppGroupLabel('Amounts'),
-        UnifiedKpiCard(
-          items: [
-            _kpi('Original invoiced', t.originalInvoiced, 'Before credits'),
-            _kpi(
-              'Recorded tender refunds',
-              t.tenderRefunds,
-              'Shown apart, not netted',
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.s24),
-        const AppGroupLabel('Invoice counts'),
-        GroupedListCard(
-          children: [
-            _Count('Matching records', formatCount(t.recordCount)),
-            _Count('Issued', formatCount(t.issuedCount)),
-            _Count('Voided', formatCount(t.voidedCount)),
-            _Count('Cancelled', formatCount(t.cancelledCount)),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s4,
-            AppSpacing.s8,
-            AppSpacing.s4,
-            0,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Drafts, voided and cancelled invoices and historical '
-                'imports are not counted in the amounts.',
-                style: AppTypography.helper(theme),
-              ),
-              const SizedBox(height: AppSpacing.s4),
-              Text(
-                'Generated ${formatManilaInstant(report.generatedAt)} '
-                'Philippine time.',
-                style: AppTypography.helper(theme),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Count extends StatelessWidget {
-  const _Count(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      container: true,
-      label: '$label, $value',
-      excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
-              const SizedBox(width: AppSpacing.s12),
-              // The figure sits at the row's right edge.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
-                child: Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: AppTypography.moneyRow(theme),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The invoices behind the totals (DSH-2): at most 100, from the same
-/// answer as the totals, so the same filters. The app never sums them.
-class _Preview extends ConsumerStatefulWidget {
-  const _Preview({
-    required this.report,
-    required this.loading,
-    required this.search,
-    required this.onClearFilters,
-  });
-
-  final DashboardReport report;
-  final bool loading;
-  final Widget search;
-  final VoidCallback? onClearFilters;
-
-  @override
-  ConsumerState<_Preview> createState() => _PreviewState();
-}
-
-class _PreviewState extends ConsumerState<_Preview> {
-  final _chunks = ChunkedList<ReportRow>();
-
-  @override
-  Widget build(BuildContext context) {
-    final report = widget.report;
-    final count = report.totals.recordCount;
-    final rows = report.rows;
-    _chunks.update(rows, resetKey: report);
-    final workspace = ref.watch(currentWorkspaceProvider);
-    final filters = ref.watch(dashboardFiltersProvider);
-    final access = ref.watch(accessProvider).value;
-    final canOpen = access?.can(Capability.invoiceRegisterView) ?? false;
-    final companyWide = workspace?.branchId == null && filters.branchId == null;
-    final summary = count == 0
-        ? 'No invoices match these filters.'
-        : report.truncated
-        ? 'Showing the first ${formatCount(rows.length)} of '
-              '${formatCount(count)} matching invoices.'
-        : count == 1
-        ? '1 matching invoice.'
-        : '${formatCount(count)} matching invoices.';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SearchSection(search: widget.search, summary: summary),
-        const SizedBox(height: AppSpacing.s12),
-        if (count == 0)
-          AppEmptyState(
-            kind: EmptyKind.noMatch,
-            message: 'Try another period or clear a filter.',
-            onClearFilters: widget.onClearFilters,
-          ),
-        if (rows.isNotEmpty)
-          GroupedListCard(
-            dividerIndent: 72,
-            children: [
-              for (final row in _chunks.visible)
-                _PreviewRow(
-                  row: row,
-                  showBranch: companyWide,
-                  canOpen: canOpen,
-                ),
-            ],
-          ),
-        if (_chunks.hasMore)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.s12),
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () => setState(_chunks.showMore),
-              child: const Text('Load more'),
-            ),
-          )
-        else if (report.truncated && canOpen)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.s12),
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () => context.go('/invoices'),
-              child: const Text('Open Invoices register'),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _PreviewRow extends StatelessWidget {
-  const _PreviewRow({
-    required this.row,
-    required this.showBranch,
-    required this.canOpen,
-  });
-
-  final ReportRow row;
-  final bool showBranch;
-  final bool canOpen;
-
-  static final _zero = RegExp(r'^0*\.?0*$');
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final customer = row.customerName?.trim().isNotEmpty == true
-        ? row.customerName!
-        : noBuyerName;
-    final hasRefunds = !_zero.hasMatch(row.tenderRefunds);
-    final branch = showBranch ? row.branchName : null;
-    final number = usableInvoiceNumber(row.invoiceNo) ?? noNumberYet;
-    final label = [
-      'Invoice ${invoiceReference(id: row.id, number: number)}',
-      row.issueDate.label,
-      customer,
-      ?branch,
-      invoiceStatusLabel(row.status.wire),
-      'Net ${formatMoney(row.netAmount)}',
-      'Outstanding ${formatMoney(row.outstanding)}',
-      'Original ${formatMoney(row.originalAmount)}',
-      'Posted credit ${formatMoney(row.creditAmount)}',
-      'Email ${row.delivery.label}',
-      if (hasRefunds)
-        'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
-      if (!row.includedInTotals) 'Not in sales totals',
-    ].join(', ');
-    return EntityRowTile(
-      identifier: true,
-      icon: Icons.description_outlined,
-      title: invoiceNumberLine(id: row.id, number: number),
-      subtitle: customer,
-      thirdLine: [row.issueDate.label, ?branch].join(' · '),
-      amount: row.netAmount,
-      amountPrefix: 'Net ',
-      status: invoiceStatusLabel(row.status.wire),
-      semanticsLabel: label,
-      // RON-319: the web's Email status, Original and Posted credit columns.
-      footer: [
-        Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.s4),
-          child: Text(
-            'Original ${formatMoney(row.originalAmount)} \u00b7 '
-            'Posted credit ${formatMoney(row.creditAmount)}\n'
-            'Email: ${row.delivery.label}',
-            style: AppTypography.helper(theme),
-          ),
-        ),
-      ],
-      onTap: canOpen
-          ? () => context.go('/invoices/${row.id}', extra: row.customerName)
-          : null,
-      tags: [
-        if (!row.includedInTotals)
-          const StatusPill('Not in sales totals', tone: StatusTone.tag),
-      ],
-      amountNotes: [
-        Text(
-          'Outstanding ${formatMoney(row.outstanding)}',
-          style: AppTypography.helper(theme),
-        ),
-        // Shown apart, never netted against the amount above (M05).
-        if (hasRefunds)
-          Text(
-            'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
-            style: AppTypography.helper(theme),
-          ),
       ],
     );
   }

@@ -9,17 +9,20 @@ part of 'dashboard_provider.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// The dashboard filters for the current workspace. A new workspace (a switch,
-/// or a resume that rebinds it) starts again from this month in Manila.
+/// or a resume that rebinds it) starts again from the last 12 months
+/// in Manila (RON-412).
 
 @ProviderFor(DashboardFilters)
 const dashboardFiltersProvider = DashboardFiltersProvider._();
 
 /// The dashboard filters for the current workspace. A new workspace (a switch,
-/// or a resume that rebinds it) starts again from this month in Manila.
+/// or a resume that rebinds it) starts again from the last 12 months
+/// in Manila (RON-412).
 final class DashboardFiltersProvider
     extends $NotifierProvider<DashboardFilters, ReportFilters> {
   /// The dashboard filters for the current workspace. A new workspace (a switch,
-  /// or a resume that rebinds it) starts again from this month in Manila.
+  /// or a resume that rebinds it) starts again from the last 12 months
+  /// in Manila (RON-412).
   const DashboardFiltersProvider._()
     : super(
         from: null,
@@ -47,10 +50,11 @@ final class DashboardFiltersProvider
   }
 }
 
-String _$dashboardFiltersHash() => r'3730ed117aa7eed91298ff3eccb080004419fd4e';
+String _$dashboardFiltersHash() => r'11e304cd6ad9532025a3aff642f9120d3c7bbd77';
 
 /// The dashboard filters for the current workspace. A new workspace (a switch,
-/// or a resume that rebinds it) starts again from this month in Manila.
+/// or a resume that rebinds it) starts again from the last 12 months
+/// in Manila (RON-412).
 
 abstract class _$DashboardFilters extends $Notifier<ReportFilters> {
   ReportFilters build();
@@ -71,12 +75,12 @@ abstract class _$DashboardFilters extends $Notifier<ReportFilters> {
   }
 }
 
-/// The clock "this month" is taken from (tests move it).
+/// The clock "today" is taken from (tests move it).
 
 @ProviderFor(dashboardClock)
 const dashboardClockProvider = DashboardClockProvider._();
 
-/// The clock "this month" is taken from (tests move it).
+/// The clock "today" is taken from (tests move it).
 
 final class DashboardClockProvider
     extends
@@ -86,7 +90,7 @@ final class DashboardClockProvider
           DateTime Function()
         >
     with $Provider<DateTime Function()> {
-  /// The clock "this month" is taken from (tests move it).
+  /// The clock "today" is taken from (tests move it).
   const DashboardClockProvider._()
     : super(
         from: null,
@@ -262,4 +266,4 @@ final class DashboardDeniedProbeProvider
 }
 
 String _$dashboardDeniedProbeHash() =>
-    r'103e2f70052771f1139f564d3600c213e50a66df';
+    r'8395335daa2fb485cc34d7b7de95e789283465f1';

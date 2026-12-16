@@ -9,6 +9,7 @@ class KpiItem {
     required this.label,
     required this.value,
     this.helper,
+    this.detail,
     this.semanticsLabel,
   });
 
@@ -20,6 +21,9 @@ class KpiItem {
   /// A decimal amount string from the server, shown with [AmountText].
   final String value;
   final String? helper;
+
+  /// Shown under the value in full, however many lines it takes (RON-423).
+  final Widget? detail;
 }
 
 /// 2xN metric cells in one hairline card, split by hairlines (UIUX-P5; the
@@ -129,6 +133,10 @@ class _KpiCell extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
+            ],
+            if (item.detail case final detail?) ...[
+              const SizedBox(height: AppSpacing.s4),
+              detail,
             ],
           ],
         ),

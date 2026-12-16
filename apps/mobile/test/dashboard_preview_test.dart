@@ -123,42 +123,34 @@ void main() {
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
-    testWidgets('one request feeds totals and rows; a filter change updates '
-        'both together', (tester) async {
+    testWidgets('one request feeds every figure; a filter change updates '
+        'them together', (tester) async {
       final c = await pumpDashboard(tester, server, exportDir: dir);
       expect(server.overviews, hasLength(1));
-      expect(find.text('Matching invoices'), findsOneWidget);
-      expect(find.text('2 matching invoices.'), findsOneWidget);
-      expect(find.text('000001'), findsOneWidget);
-      expect(find.text('000002'), findsOneWidget);
+      // RON-423: the rows are no longer listed; the CSV has them.
+      expect(find.text('Matching invoices'), findsNothing);
+      expect(find.text('000001'), findsNothing);
+      expect(find.text('From 2 posted invoices'), findsOneWidget);
       server.rows = [reportRow(3)];
-      server.totals = {...reportTotals, 'recordCount': 1};
+      server.totals = {...reportTotals, 'recordCount': 1, 'issuedCount': 1};
       c.read(dashboardFiltersProvider.notifier).setStatus(ReportStatus.paid);
       await tester.pumpAndSettle();
       expect(server.overviews, hasLength(2));
       expect(server.overviews.last.queryParameters['status'], 'paid');
-      expect(find.text('000001'), findsNothing);
-      expect(find.text('000003'), findsOneWidget);
-      expect(find.text('1 matching invoice.'), findsOneWidget);
+      expect(find.text('From 2 posted invoices'), findsNothing); // RON-423
+      expect(find.text('From 1 posted invoice'), findsOneWidget); // RON-423
       expect(server.exports, isEmpty, reason: 'nothing exported by itself');
-    });
-
-    testWidgets('100 of more: says it shows the first 100', (tester) async {
-      server.rows = [for (var i = 1; i <= 100; i++) reportRow(i)];
-      server.truncated = true;
-      server.totals = {...reportTotals, 'recordCount': 1204};
-      await pumpDashboard(tester, server, exportDir: dir);
-      expect(
-        find.text('Showing the first 100 of 1,204 matching invoices.'),
-        findsOneWidget,
-      );
     });
 
     testWidgets('no matches: says so and export is off', (tester) async {
       server.rows = [];
-      server.totals = {...reportTotals, 'recordCount': 0};
+      server.totals = {...reportTotals, 'recordCount': 0, 'issuedCount': 0};
       await pumpDashboard(tester, server, exportDir: dir);
-      expect(find.text('No invoices match these filters.'), findsOneWidget);
+      // RON-423: the web's words.
+      expect(
+        find.text('No posted sales match the selected period and filters.'),
+        findsOneWidget,
+      );
       final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
           of: find.text('Export CSV'),
@@ -166,47 +158,6 @@ void main() {
         ),
       );
       expect(button.onPressed, isNull);
-    });
-
-    testWidgets('tender refunds stay a separate line, never netted; '
-        'excluded rows are tagged', (tester) async {
-      server.rows = [
-        reportRow(
-          1,
-          extra: {
-            'netAmount': '100.00',
-            'tenderRefunds': '25.00',
-            'includedInTotals': false,
-            'customerName': null,
-          },
-        ),
-      ];
-      server.totals = {...reportTotals, 'recordCount': 1};
-      final semantics = tester.ensureSemantics();
-      await pumpDashboard(tester, server, exportDir: dir);
-      expect(find.text('Net ₱100.00'), findsOneWidget);
-      expect(find.text('Recorded tender refunds ₱25.00'), findsOneWidget);
-      expect(find.text('Net ₱75.00'), findsNothing);
-      expect(find.text('Not in sales totals'), findsOneWidget);
-      expect(find.text('No buyer name'), findsOneWidget); // RON-405
-      expect(
-        find.semantics.byLabel(
-          RegExp(r'^Invoice 000001, .*Recorded tender refunds ₱25\.00'),
-        ),
-        findsOne,
-      );
-      semantics.dispose();
-    });
-
-    testWidgets('All branches shows each row\'s branch', (tester) async {
-      await pumpDashboard(
-        tester,
-        server,
-        exportDir: dir,
-        workspace: testWorkspace(branchId: null),
-      );
-      // UX-002: the date and branch share the row's third line.
-      expect(find.textContaining('· North Branch'), findsNWidgets(2));
     });
 
     testWidgets('no overflow at 320 px with 200 % text', (tester) async {
