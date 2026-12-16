@@ -44,11 +44,11 @@ resume offline work.
    record and server invoice number. Retries replay the existing result rather
    than allocating another number. Unconfirmed requests remain pending; validation
    failures remain available for review and retry.
-5. Both references and the device capture time remain visible in the synced queue,
-   saved invoice details and newly captured invoice PDFs. Unsynced-draft exports
-   retain the provisional reference and original capture time. The server invoice
-   number stays the main document number; the offline reference is explicitly
-   labeled as draft provenance.
+5. The offline reference and the device capture time stay on the saved record, its
+   archived snapshot, the synced queue and the offline reconciliation. The invoice
+   document (preview, PDF, print and buyer copy) shows only the server invoice
+   number (owner decision 2026-12-16); PDFs saved before that are unchanged.
+   Unsynced-draft exports retain the provisional reference and original capture time.
 6. Open the acknowledged draft from the queue to review and post it online.
    The invoice report shows the synchronized draft first and includes its amounts
    in sales totals after posting completes.

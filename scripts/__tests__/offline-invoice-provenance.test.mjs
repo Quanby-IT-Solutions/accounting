@@ -35,6 +35,11 @@ const receipt = {
 	offlineCreatedAt: timestamp,
 }
 
+function assertNoDraftReference(html) {
+	assert.ok(!html.includes("OFF-"))
+	assert.doesNotMatch(html, /Offline draft reference|Captured on device|offline-provenance/)
+}
+
 for (const templateType of [
 	"vat_invoice",
 	"non_vat_invoice",
@@ -42,14 +47,12 @@ for (const templateType of [
 	"vat_zero_rated_invoice",
 	"non_vat_mixed_invoice",
 ]) {
-	test(`${templateType} preserves the device draft reference alongside the final official number`, () => {
+	test(`${templateType} prints the official number without the device draft reference`, () => {
 		const before = JSON.stringify(receipt)
 		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
 			const html = render(receipt, { ...DEFAULT_RECEIPT_TEMPLATE, templateType })
-			assert.ok(html.includes("<strong>Offline draft reference</strong>"))
-			assert.ok(html.includes(`<span class="qb-receipt-offline-reference">${reference}</span>`))
-			assert.ok(html.includes("<strong>Captured on device</strong>"))
-			assert.ok(html.includes("28 Nov 2026, 15:30:45 PHT"))
+			// Owner decision 2026-12-16: the saved record keeps the reference; the invoice doesn't print it.
+			assertNoDraftReference(html)
 			assert.ok(html.includes("<span>Invoice No.</span> 000042"))
 			assert.ok(html.includes('class="qb-receipt-title-main">INVOICE</span>'))
 			assert.match(html, /TOTAL AMOUNT DUE<\/th><td>1,820\.00<\/td>/)
@@ -59,20 +62,7 @@ for (const templateType of [
 	})
 }
 
-test("PHT conversion preserves the correct local date at a UTC year boundary", () => {
-	const html = buildReceiptDocumentMarkup(
-		{
-			...receipt,
-			offlineReference: reference.replace("20261128-153045123", "20270101-000000001"),
-			offlineCreatedAt: "2026-12-31T16:00:00.001Z",
-		},
-		DEFAULT_RECEIPT_TEMPLATE
-	)
-	assert.ok(html.includes("01 Jan 2027, 00:00:00 PHT"))
-	assert.ok(html.includes("<span>Invoice No.</span> 000042"))
-})
-
-test("missing, malformed or inconsistent saved provenance is not fabricated for older invoices", () => {
+test("missing, malformed or inconsistent saved provenance is never printed", () => {
 	for (const change of [
 		{ offlineReference: undefined, offlineCreatedAt: undefined },
 		{ offlineReference: null, offlineCreatedAt: null },
@@ -94,19 +84,18 @@ test("missing, malformed or inconsistent saved provenance is not fabricated for 
 		{ offlineCreatedAt: "2026-11-28T07:30:45.124Z" },
 	]) {
 		const html = buildReceiptDocumentMarkup({ ...receipt, ...change }, DEFAULT_RECEIPT_TEMPLATE)
-		assert.ok(!html.includes('<div class="qb-receipt-offline-provenance">'), JSON.stringify(change))
+		assertNoDraftReference(html)
 		assert.ok(!html.includes("<script>bad</script>"))
 		assert.ok(html.includes("<span>Invoice No.</span> 000042"))
 	}
 })
 
-test("draft status retains recorded provenance without changing the invoice heading or provisional reference", () => {
+test("a draft does not print its device draft reference either", () => {
 	const html = buildReceiptDocumentMarkup(
 		{ ...receipt, isDraft: true, documentStatus: "draft" },
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	assert.ok(html.includes(reference))
-	assert.ok(html.includes("<strong>Offline draft reference</strong>"))
+	assertNoDraftReference(html)
 	assert.ok(html.includes("<span>Invoice No.</span> 000042"))
 })
 

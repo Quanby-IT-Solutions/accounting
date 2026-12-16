@@ -521,48 +521,6 @@ function offlineProvisionalCaptionMarkup(receipt: ReceiptPreviewData) {
 	return `<p class="qb-receipt-offline-provisional">Captured offline with local draft reference ${escapeReceiptHtml(provisional)} on ${escapeReceiptHtml(display)} PHT</p>`
 }
 
-/** Show only a complete saved draft reference and matching canonical device timestamp. */
-function recordedOfflineProvenance(receipt: ReceiptPreviewData) {
-	const reference = receipt.offlineReference
-	const timestamp = receipt.offlineCreatedAt
-	if (
-		typeof reference !== "string" ||
-		!/^OFF-\d{8}-\d{9}-[0-9A-F]{32}$/.test(reference) ||
-		typeof timestamp !== "string" ||
-		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(timestamp)
-	)
-		return undefined
-	const captured = new Date(timestamp)
-	if (!Number.isFinite(captured.getTime()) || captured.toISOString() !== timestamp) return undefined
-	const parts = Object.fromEntries(
-		new Intl.DateTimeFormat("en-GB", {
-			timeZone: "Asia/Manila",
-			year: "numeric",
-			month: "2-digit",
-			day: "2-digit",
-			hour: "2-digit",
-			minute: "2-digit",
-			second: "2-digit",
-			hourCycle: "h23",
-		})
-			.formatToParts(captured)
-			.map(part => [part.type, part.value])
-	)
-	const localPrefix = `OFF-${parts.year}${parts.month}${parts.day}-${parts.hour}${parts.minute}${parts.second}${String(captured.getUTCMilliseconds()).padStart(3, "0")}-`
-	if (!reference.startsWith(localPrefix)) return undefined
-	const displayTime = new Intl.DateTimeFormat("en-GB", {
-		timeZone: "Asia/Manila",
-		year: "numeric",
-		month: "short",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-		hourCycle: "h23",
-	}).format(captured)
-	return { reference, displayTime: `${displayTime} PHT` }
-}
-
 /** Split recorded display amounts only; never reprice a line or revive a losing promotion. */
 function recordedRegularDiscounts(receipt: ReceiptPreviewData) {
 	if (receipt.calculationComplete !== true || !receipt.lineItems?.length) return undefined
@@ -1548,10 +1506,6 @@ export function buildReceiptDocumentMarkup(
 	const beneficiaryIdLabelMarkup = typedBeneficiaryIdNo
 		? escapeReceiptHtml(getBeneficiaryIdLabel(receipt.beneficiaryIdType))
 		: "SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:"
-	const offlineProvenance = recordedOfflineProvenance(receipt)
-	const offlineProvenanceMarkup = offlineProvenance
-		? `<div class="qb-receipt-offline-provenance"><strong>Offline draft reference</strong><span class="qb-receipt-offline-reference">${escapeReceiptHtml(offlineProvenance.reference)}</span><strong>Captured on device</strong><span>${escapeReceiptHtml(offlineProvenance.displayTime)}</span></div>`
-		: ""
 	const offlineProvisionalMarkup = offlineProvisionalCaptionMarkup(receipt)
 
 	return `
@@ -1572,7 +1526,6 @@ export function buildReceiptDocumentMarkup(
 						<div class="qb-receipt-title">${invoiceHeadingMarkup}</div>
 						${annexSubtitle || nonVatSubtitle ? `<div class="qb-receipt-title-subtitle">${annexSubtitle || nonVatSubtitle}</div>` : ""}
 						${exemptLegendMarkup}
-						${offlineProvenanceMarkup}
 						<div class="qb-receipt-number"><span>Invoice No.</span> ${escapeReceiptHtml(receipt.documentNo)}</div>
 						${offlineProvisionalMarkup}
 					</div>
@@ -1779,24 +1732,6 @@ export const RECEIPT_DOCUMENT_CSS = `
 		font-size: 15px;
 		line-height: 1.1;
 		margin-top: 48px;
-	}
-	.qb-receipt-offline-provenance {
-		font-size: 7px;
-		line-height: 1.15;
-		margin-top: 4px;
-		overflow-wrap: anywhere;
-	}
-	.qb-receipt-offline-provenance strong,
-	.qb-receipt-offline-provenance span {
-		display: block;
-	}
-	.qb-receipt-offline-reference {
-		font-family: monospace;
-		font-size: 6.5px;
-		line-height: 1.1;
-	}
-	.qb-receipt-offline-provenance + .qb-receipt-number {
-		margin-top: 4px;
 	}
 	.qb-receipt-muted {
 		font-size: 7px;
