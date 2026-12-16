@@ -20,12 +20,12 @@ bool isAutomaticWalkIn(String name) =>
 /// RON-405: how an invoice with no buyer reads, the web's words.
 const noBuyerName = 'No buyer name';
 
-/// The customers the picker offers: the active ones in the server's order,
-/// without the walk-in record. Archived, draft and for-review customers never
-/// appear.
+/// The customers the picker offers, as the web's: the active ones in the
+/// server's order, without the blocked ones (RON-419) or the walk-in record.
 List<Customer> pickableCustomers(List<Customer> all) => [
   for (final customer in all)
     if (customer.active &&
+        customer.arStatus != 'Blocked' &&
         !isWalkIn(customer) &&
         !isAutomaticWalkIn(customer.name))
       customer,
@@ -189,6 +189,15 @@ class LinePick {
     }),
   );
 
+  /// RON-419: the empty line the form starts with, as on the web.
+  factory LinePick.blank({String? taxConfigId, bool vatInclusive = true}) =>
+      LinePick(
+        LinePick.freeText(description: '').item,
+        quantity: '',
+        taxConfigId: taxConfigId,
+        vatInclusive: vatInclusive,
+      );
+
   final CatalogItem item;
 
   /// The quantity as typed; a new line starts at 1.
@@ -225,6 +234,40 @@ class LinePick {
   /// RON-311: "Exclude whole line from statutory benefits (companion or
   /// other use)".
   bool get excludedFromBenefit => carry['excludeFromStatutoryBenefit'] == true;
+
+  /// RON-419: nothing was entered on this line yet.
+  bool get isBlank =>
+      isFreeText &&
+      label.trim().isEmpty &&
+      quantity.trim().isEmpty &&
+      unitPrice.trim().isEmpty &&
+      discountAmount.trim().isEmpty;
+
+  /// RON-419: this line linked to [picked], as the web's catalog link does:
+  /// the item's name, unit and price, and everything else as it was.
+  LinePick linkedTo(CatalogItem picked, {String? taxConfigId}) => LinePick(
+    picked,
+    quantity: quantity,
+    unitPrice: picked.unitPrice.trim().isEmpty ? unitPrice : picked.unitPrice,
+    taxConfigId: taxConfigId ?? this.taxConfigId,
+    discountAmount: discountAmount,
+    vatInclusive: vatInclusive,
+    carry: carry,
+    unit: picked.unit.trim().isEmpty ? unit : picked.unit,
+  );
+
+  /// RON-419: the same entries over a fresh copy of the catalog record.
+  LinePick withItem(CatalogItem record) => LinePick(
+    record,
+    quantity: quantity,
+    unitPrice: unitPrice,
+    taxConfigId: taxConfigId,
+    discountAmount: discountAmount,
+    vatInclusive: vatInclusive,
+    carry: carry,
+    description: label,
+    unit: unit,
+  );
 
   /// Whether this line is free text (no catalog record).
   bool get isFreeText => item.id.isEmpty;

@@ -7,7 +7,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -539,7 +541,11 @@ void main() {
             'Line 2: Quantity must be greater than zero.',
           ]);
           expect(draft.lineFieldErrors(0, 'quantity'), isEmpty);
-          expect(draft.lineErrors(1), ['Line 2: Unsupported tax rate.']);
+          // RON-419: on the line's own tax field.
+          expect(draft.lineFieldErrors(1, 'taxConfigId'), [
+            'Line 2: Unsupported tax rate.',
+          ]);
+          expect(draft.lineErrors(1), isEmpty);
           expect(draft.invoiceErrors, ['Check the invoice.']);
         }
       },
@@ -621,15 +627,26 @@ void main() {
     }
 
     Future<void> pickBuyerAndItem(WidgetTester tester) async {
-      await tester.tap(find.text('Pick customer'));
+      await tester.tap(find.byKey(const ValueKey('buyer-choose')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Acme Corp'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add item'));
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rice 5kg'));
       await tester.pumpAndSettle();
+      // RON-419: the quantity is typed, and every line needs a treatment.
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
+      );
+      await tester.pump();
     }
+
+    Finder company(String name) => find.descendant(
+      of: find.byKey(const ValueKey('invoice-company')),
+      matching: find.text(name),
+    );
 
     Future<void> debounce(WidgetTester tester) async {
       await tester.pump(previewDebounce + const Duration(milliseconds: 50));
@@ -645,7 +662,7 @@ void main() {
       );
       expect(find.text(editorDisabledTitle), findsOneWidget);
       expect(find.text(allBranchesReason), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
       expect(server.requests, isEmpty);
     });
 
@@ -657,7 +674,7 @@ void main() {
         readiness: () => Future.value(_readiness(ready: false)),
       );
       expect(find.text(setupIncompleteReason), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
       expect(server.templates, isEmpty);
     });
 
@@ -668,7 +685,7 @@ void main() {
       await pump(tester, readiness: () => pending.future, settle: false);
       await tester.pump();
       expect(find.text(setupCheckingReason), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
     });
 
     testWidgets('AC4: readiness that failed keeps the editor off, with Retry', (
@@ -680,7 +697,7 @@ void main() {
       );
       expect(find.text(setupUnavailableReason), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
       expect(find.text('You don\u2019t have access'), findsNothing);
     });
 
@@ -694,7 +711,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text(checkingAccessReason), findsOneWidget);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
     });
 
     testWidgets('without invoice.draft.write the route is denied', (
@@ -706,14 +723,14 @@ void main() {
     });
 
     testWidgets('AC1: loads the VAT template, no branding while it loads, '
-        'branch read-only', (tester) async {
+        'company read-only', (tester) async {
       server.holdTemplate = Completer<void>();
       await pump(tester, settle: false);
       await tester.pump();
       await tester.pump();
       expect(find.text(templateLoadingMessage), findsOneWidget);
-      expect(find.text('North Trading'), findsNothing);
-      expect(find.text('Pick customer'), findsNothing);
+      expect(find.text('North Trading Inc.'), findsNothing);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsNothing);
       server.holdTemplate!.complete();
       server.holdTemplate = null;
       await tester.pumpAndSettle();
@@ -725,16 +742,11 @@ void main() {
         server.templates.single.uri.path,
         endsWith('/receipt-template/c1'),
       );
-      expect(find.text('New sales invoice'), findsOneWidget);
-      expect(find.text('North Trading'), findsOneWidget);
-      final branch = tester.widget<InputDecorator>(
-        find.byKey(const ValueKey('invoice-branch')),
-      );
-      expect(branch.decoration.labelText, 'Branch');
-      expect(branch.decoration.enabled, isFalse);
-      expect(find.text('Head Office'), findsOneWidget);
+      // RON-419: the web's form names the company, not the branch.
+      expect(find.text(createFormHelpText), findsOneWidget);
+      expect(company('North Trading Inc.'), findsOneWidget);
       expect(server.writes, isEmpty);
-      expect(find.text(previewIdleText), findsOneWidget);
+      expect(find.text(noLinesText), findsWidgets);
     });
 
     testWidgets('AC1: a non-VAT seller gets the non-VAT template', (
@@ -746,33 +758,33 @@ void main() {
         server.templates.map((r) => r.uri.queryParameters['templateType']),
         ['vat_invoice', 'non_vat_invoice'],
       );
-      expect(find.text('Pick customer'), findsOneWidget);
+      expect(find.byKey(const ValueKey('buyer-choose')), findsOneWidget);
     });
 
     testWidgets('AC1: a switch shows no other seller\u2019s branding', (
       tester,
     ) async {
       await pump(tester);
-      expect(find.text('North Trading'), findsOneWidget);
+      expect(company('North Trading Inc.'), findsOneWidget);
       server.holdTemplate = Completer<void>();
       container.read(workspaceState.notifier).set(_workspace(company: 'c2'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('North Trading'), findsNothing);
-      expect(find.text('South Foods'), findsNothing);
+      expect(find.text('North Trading Inc.'), findsNothing);
+      expect(find.text('South Inc.'), findsNothing);
       server.holdTemplate!.complete();
       server.holdTemplate = null;
       await tester.pumpAndSettle();
-      expect(find.text('South Foods'), findsOneWidget);
+      expect(company('South Inc.'), findsOneWidget);
     });
 
     testWidgets('AC2: buyer and catalog line get the server\u2019s totals, '
         'labelled as a preview', (tester) async {
       await pump(tester);
       await pickBuyerAndItem(tester);
-      expect(find.byKey(const ValueKey('buyer-tin')), findsOneWidget);
-      expect(find.text('TIN: 123-456-789-00000'), findsOneWidget);
-      expect(find.text('Address: 12 Rizal St, Manila'), findsOneWidget);
+      // RON-419: in their own fields.
+      expect(find.text('123-456-789-00000'), findsOneWidget);
+      expect(find.text('12 Rizal St, Manila'), findsOneWidget);
       expect(container.read(unsavedChangesProvider), isNotEmpty);
       await debounce(tester);
       expect(server.previews, hasLength(1));
@@ -787,9 +799,8 @@ void main() {
       expect(server.previews.single.headers['Idempotency-Key'], isNull);
       expect(find.text(previewLabel), findsOneWidget);
       expect(find.byKey(const ValueKey('invoice-preview-totals')), findsOne);
-      expect(find.text('Amount due'), findsOneWidget);
-      expect(find.text('12.86'), findsOneWidget);
-      expect(find.text('Priced for 2026-12-11'), findsOneWidget);
+      expect(find.text('Total Amount Due'), findsOneWidget);
+      expect(find.text('₱12.86'), findsWidgets);
     });
 
     testWidgets('AC3: server field errors show on the line and the entries '
@@ -830,12 +841,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(previewRefusedText), findsOneWidget);
-      expect(find.text('Amount due'), findsNothing);
+      expect(find.byType(EditorFooterTotal), findsNothing);
       final quantity = tester.widget<TextField>(
-        find.byKey(const ValueKey('line-0-quantity')),
+        find.descendant(
+          of: find.byKey(const ValueKey('line-0-quantity')),
+          matching: find.byType(TextField),
+        ),
       );
       expect(quantity.controller!.text, '0');
-      expect(find.text('Rice 5kg'), findsOneWidget);
+      expect(find.text('Rice 5kg'), findsWidgets);
       expect(find.text('CUST-0001 · Company'), findsOneWidget);
     });
 
@@ -852,33 +866,39 @@ void main() {
       await tester.pumpAndSettle();
       held.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Amount due'), findsNothing);
-      expect(find.text('No items yet.'), findsOneWidget);
-      expect(find.text(previewIdleText), findsOneWidget);
+      expect(find.byType(EditorFooterTotal), findsNothing);
+      expect(find.text(descriptionOnlyText), findsOneWidget);
+      expect(find.text(noLinesText), findsWidgets);
       expect(container.read(unsavedChangesProvider), isEmpty);
     });
 
     testWidgets('opening sends nothing; a typed buyer with a line is '
         'previewed without a customer ID', (tester) async {
       await pump(tester, home: const InvoiceDraftScreen());
-      expect(server.requests, isEmpty);
+      // RON-419: only the company's items and taxes are read.
+      expect(server.writes, isEmpty);
+      expect(server.previews, isEmpty);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Buyer name'),
+        find.byKey(const ValueKey('buyer-name')),
         'Juan dela Cruz',
       );
       await tester.pump(previewDebounce * 2);
       expect(server.previews, isEmpty);
-      await tester.tap(find.text('Add item'));
+      await tester.tap(find.byKey(const ValueKey('line-0-catalog')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rice 5kg'));
       await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('line-0-quantity')),
+        '1',
+      );
       await debounce(tester);
       expect(server.previews, hasLength(1));
       expect(
         (server.previews.single.data as Map).containsKey('customerId'),
         isFalse,
       );
-      expect(find.byKey(const ValueKey('buyer-tin')), findsNothing);
+      expect(find.text('123-456-789-00000'), findsNothing);
     });
   });
 }

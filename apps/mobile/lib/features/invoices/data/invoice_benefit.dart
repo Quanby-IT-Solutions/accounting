@@ -373,6 +373,12 @@ const reverifyText =
     'The beneficiary, date or items changed after verification. Verify '
     'again to apply the benefit.';
 
+/// RON-419: "Apply verified statutory benefits" is ticked with no
+/// beneficiary.
+const benefitNeedsTypeText =
+    'Select the beneficiary identification type before applying statutory '
+    'benefits.';
+
 /// Why no benefit is asked for yet, or `null` once everything the server
 /// needs is entered. A cue, not an eligibility decision: the server decides.
 String? benefitCue(BenefitDraft draft, Set<String> codes) {

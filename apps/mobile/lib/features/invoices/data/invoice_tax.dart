@@ -150,6 +150,17 @@ String lineTaxTypeLabel(String taxType) => switch (taxType) {
   _ => 'Review tax treatment',
 };
 
+/// RON-419: gives the form's lines the treatments this seller may use.
+({Set<String> allowed, String? nonVatDefault}) sellerTaxes(
+  List<TaxOption> all,
+  String sellerType,
+) => (
+  allowed: {for (final tax in allowedTaxOptions(all, sellerType)) tax.id},
+  nonVatDefault: sellerType == 'non_vat'
+      ? defaultTaxOption(all, sellerType)?.id
+      : null,
+);
+
 /// The treatment an item's saved tax code names (`VAT12 - VAT 12%`), when
 /// it is one of [allowed]; otherwise `null` (the user picks one).
 String? defaultTaxFor(CatalogItem item, List<TaxOption> allowed) {

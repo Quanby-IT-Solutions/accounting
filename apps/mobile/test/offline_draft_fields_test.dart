@@ -133,6 +133,17 @@ const _oldPayload = {
   'transactionDate': '2026-12-01',
 };
 
+/// RON-419: [_oldPayload] with the treatment every line now needs.
+final _taxedPayload = {
+  ..._oldPayload,
+  'lineItems': [
+    {
+      ...(_oldPayload['lineItems']! as List).single as Map<String, Object>,
+      'taxConfigId': 5,
+    },
+  ],
+};
+
 /// Every field the form can send.
 const _fullPayload = {
   'branchId': 1,
@@ -312,8 +323,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // RON-419: the form's button is "Save on this device", as on the web.
   Future<Map<String, Object?>> save(WidgetTester tester) async {
-    await tap(tester, find.widgetWithText(FilledButton, 'Save offline draft'));
+    await tap(tester, find.widgetWithText(FilledButton, saveOnDeviceLabel));
     final row = (await db.select(db.offlineDrafts).get()).single;
     return (jsonDecode(row.payloadJson) as Map).cast<String, Object?>();
   }
@@ -405,6 +417,7 @@ void main() {
           {
             'productServiceId': 1,
             'unit': 'set',
+            'taxConfigId': 5, // RON-419
             'discountAmount': '0',
             'description': 'Meal set',
             'quantity': '1',
@@ -442,6 +455,9 @@ void main() {
     await pump(tester, prefill: _oldPayload);
     expect(find.text('Coffee'), findsOneWidget);
     expect(find.text('ACME Trading'), findsOneWidget);
+    // RON-419: a catalog treatment is now chosen for every line.
+    await tap(tester, find.widgetWithText(FilledButton, saveOnDeviceLabel));
+    expect(find.text('Select a tax treatment on line 1.'), findsWidgets);
   });
 
   testWidgets('a typed buyer is saved with the draft, then saved as a '
@@ -449,28 +465,21 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tap(tester, find.byType(DropdownButtonFormField<int>));
-    await tap(tester, find.text(newBuyerText).last);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Buyer name'),
-      'Juan Cruz',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'TIN (optional)'),
-      '999-888-777',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Business address (optional)'),
-      'Naga',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Description, line 1'),
-      'Coffee',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Unit price, line 1'),
-      '100',
-    );
+    // RON-419: the online form's own fields; a blank line starts with no
+    // quantity, and the tax treatment is chosen once for the invoice.
+    for (final (field, text) in const [
+      ('buyer-name', 'Juan Cruz'),
+      ('buyer-tin', '999-888-777'),
+      ('buyer-address', 'Naga'),
+      ('line-0-description', 'Coffee'),
+      ('line-0-quantity', '1'),
+      ('line-0-unit-price', '100'),
+    ]) {
+      await tester.enterText(find.byKey(ValueKey(field)), text);
+      await tester.pump();
+    }
+    await tap(tester, find.byKey(const ValueKey('invoice-tax')));
+    await tap(tester, find.text('VATable (12% VAT)').last);
     final payload = await save(tester);
     expect(payload.containsKey('customerId'), isFalse);
     expect(payload['salesType'], 'cash');
@@ -508,19 +517,22 @@ void main() {
 
   testWidgets('a bad withholding amount and an incomplete beneficiary are '
       'refused', (tester) async {
-    await pump(tester, prefill: {..._oldPayload, 'withholdingTax': '1.005'});
-    await tap(tester, find.widgetWithText(FilledButton, 'Save offline draft'));
+    await pump(tester, prefill: {..._taxedPayload, 'withholdingTax': '1.005'});
+    await tap(tester, find.widgetWithText(FilledButton, saveOnDeviceLabel));
     expect(find.text(OfflineDraftProblem.amounts.message), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await pump(
       tester,
       prefill: {
-        ..._oldPayload,
+        ..._taxedPayload,
         'beneficiaryIdType': 'pwd',
         'beneficiaryIdNo': 'P-1',
+        // RON-419: the name and address are needed once a benefit is
+        // applied; the identification alone may be saved without them.
+        'statutoryBenefitVerification': {'evidenceReference': 'ID seen'},
       },
     );
-    await tap(tester, find.widgetWithText(FilledButton, 'Save offline draft'));
+    await tap(tester, find.widgetWithText(FilledButton, saveOnDeviceLabel));
     expect(find.text(OfflineDraftProblem.beneficiary.message), findsOneWidget);
     expect(await db.select(db.offlineDrafts).get(), isEmpty);
   });
@@ -535,28 +547,20 @@ void main() {
       textScale: 2,
     );
     expect(tester.takeException(), isNull);
-    final scrollable = find.byType(Scrollable).first;
-    // Every field is reachable with the sections open (each was filled).
+    // RON-419: one page in the web's order, with nothing to open.
     for (final text in const [
-      // In the order they are on the form.
-      'Buyer email (optional)',
-      'Unit, discount and tax, line 1',
-      'Price includes VAT',
-      'Terms (optional)',
-      'Creditable withholding tax (CWT, optional)',
-      'Beneficiary type',
-      'Group bill discount',
-      'Reference invoice (optional)',
-      'Notes (optional)',
+      'Primary Invoice',
+      'Price Basis',
+      'Due Date',
+      'Buyer email',
+      'Beneficiary Identification Type',
+      'Ordinary promotional discount',
+      'Less: Creditable Withholding Tax (CWT)',
+      'Reference invoice',
+      'Notes',
     ]) {
-      await tester.scrollUntilVisible(
-        find.text(text),
-        200,
-        scrollable: scrollable,
-      );
-      if (text.startsWith('Unit, discount') || text.startsWith('Group')) {
-        await tap(tester, find.text(text));
-      }
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: text);
     }
   });

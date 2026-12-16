@@ -287,25 +287,30 @@ void main() {
     router.go('/more/offline-queue');
     await until(tester, find.text('Prepare for offline'));
     router.go('/more/offline-queue/new');
-    await until(tester, find.widgetWithText(TextField, 'Description, line 1'));
+    await until(tester, find.byKey(const ValueKey('line-0-description')));
     await tester.enterText(
-      find.widgetWithText(TextField, 'Description, line 1'),
+      find.byKey(const ValueKey('line-0-description')),
       text,
     );
+    await tester.enterText(find.byKey(const ValueKey('line-0-quantity')), '1');
     await tester.enterText(
-      find.widgetWithText(TextField, 'Quantity, line 1'),
-      '1',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Unit price, line 1'),
+      find.byKey(const ValueKey('line-0-unit-price')),
       '100.00',
     );
+    // RON-419: every line needs a tax treatment, chosen once here.
+    final tax = find.byKey(const ValueKey('invoice-tax'));
+    await tester.ensureVisible(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(tax);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('VATable').last);
+    await tester.pumpAndSettle();
     // The editor is a lazy list: on the iPhone simulator the real keyboard
     // resizes it, so the keyboard goes first, then the button is scrolled
     // to and tapped while it is built (REL-4).
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    final save = find.text('Save offline draft');
+    final save = find.text('Save on this device');
     await tester.scrollUntilVisible(
       save,
       200,

@@ -14,6 +14,7 @@ import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
 import 'package:mobile/features/delivery/presentation/public_buyer_invoice_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/offline/data/downtime_report.dart';
 import 'package:mobile/features/offline/data/manual_invoice_history.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
@@ -614,18 +615,20 @@ void main() {
       find.widgetWithText(OfflineNote, 'Offline draft – not issued'),
       findsOneWidget,
     );
-    expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+    // RON-419: the online form's own sections.
+    expect(find.byKey(const ValueKey('buyer-name')), findsOneWidget);
     expect(
       find.ancestor(
-        of: find.widgetWithText(TextField, 'Description, line 1'),
-        matching: find.byType(GroupedListCard),
+        of: find.byKey(const ValueKey('line-0-description')),
+        matching: find.byType(EditorGroup),
       ),
       findsOneWidget,
     );
-    await tester.tap(find.text('Add line'));
+    await tester.ensureVisible(find.text('Add line item'));
+    await tester.tap(find.text('Add line item'));
     await tester.pump();
-    expect(find.widgetWithText(TextField, 'Description, line 2'), findsOne);
-    final save = find.widgetWithText(FilledButton, 'Save offline draft');
+    expect(find.byKey(const ValueKey('line-1-description')), findsOne);
+    final save = find.widgetWithText(FilledButton, 'Save on this device');
     expect(tester.getSize(save).height, greaterThanOrEqualTo(56));
     expect(
       find.ancestor(of: save, matching: find.byType(StickyActionBar)),
@@ -634,7 +637,7 @@ void main() {
     // The banner stays above the fields.
     expect(
       tester.getTopLeft(find.text('Offline draft – not issued')).dy,
-      lessThan(tester.getTopLeft(find.text('Lines')).dy),
+      lessThan(tester.getTopLeft(find.text('Primary Invoice')).dy),
     );
   });
 

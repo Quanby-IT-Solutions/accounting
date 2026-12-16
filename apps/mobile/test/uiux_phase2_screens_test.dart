@@ -327,11 +327,11 @@ void main() {
     expect(top(notice), lessThan(top(find.text('Lines (1)'))));
   });
 
-  testWidgets('invoice editor pins Create & Post below the scrolling form', (
+  testWidgets('invoice editor pins Save as Draft below the scrolling form', (
     tester,
   ) async {
     await pump(tester, const InvoiceDraftScreen());
-    final post = find.byKey(const ValueKey('invoice-create-post'));
+    final post = find.byKey(const ValueKey('invoice-save-as-draft'));
     expect(
       find.ancestor(of: post, matching: find.byType(StickyActionBar)),
       findsOneWidget,

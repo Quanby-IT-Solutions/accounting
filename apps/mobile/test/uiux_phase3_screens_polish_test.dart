@@ -1748,13 +1748,14 @@ void ofTests() {
     testWidgets('offline draft: sections, outlined select with an arrow, '
         'pinned save', (tester) async {
       await ofPump(tester, const OfflineDraftScreen());
-      expect(find.text('Customer'), findsWidgets);
-      expect(find.text('Lines'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_drop_down), findsOneWidget);
+      // RON-419: the online form's sections, as on the web.
+      expect(find.text('Customer Information'), findsOneWidget);
+      expect(find.text('Primary Invoice'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_drop_down), findsWidgets);
       expect(
         find.ancestor(
-          of: find.widgetWithText(FilledButton, 'Save offline draft'),
-          matching: find.byType(ListView),
+          of: find.widgetWithText(FilledButton, 'Save on this device'),
+          matching: find.byType(SingleChildScrollView), // RON-419
         ),
         findsNothing,
       );

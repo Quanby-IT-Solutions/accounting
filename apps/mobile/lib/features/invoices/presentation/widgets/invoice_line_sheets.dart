@@ -14,13 +14,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// INV-11: the two sheets the editor's lines section opens besides the item
-/// picker: a free-text line, and an item created inline.
-
-/// Opens the free-text line sheet. Returns the line, or `null` when it was
-/// dismissed or the workspace changed while it was open (P03).
-Future<LinePick?> addFreeTextLine(BuildContext context, WidgetRef ref) =>
-    _open(context, ref, const FreeTextLineSheet());
+/// INV-11: the sheet the line's item picker opens to create an item inline.
 
 /// Opens the inline item sheet. Returns the saved item, once, or `null`
 /// when nothing was saved, it was dismissed, or the workspace changed.
@@ -63,94 +57,6 @@ void _closeOnSwitch(WidgetRef ref, BuildContext context, Workspace? openedIn) {
       Navigator.of(context).pop();
     }
   });
-}
-
-/// A typed line that is not a catalog item (AC1). Adding it creates no
-/// catalog record; the line is marked "Free text".
-class FreeTextLineSheet extends ConsumerStatefulWidget {
-  const FreeTextLineSheet({super.key});
-
-  @override
-  ConsumerState<FreeTextLineSheet> createState() => _FreeTextLineSheetState();
-}
-
-class _FreeTextLineSheetState extends ConsumerState<FreeTextLineSheet> {
-  final _description = TextEditingController();
-  final _unit = TextEditingController();
-  final _unitPrice = TextEditingController();
-  late final Workspace? _openedIn = ref.read(currentWorkspaceProvider);
-  Map<String, String> _errors = const {};
-
-  @override
-  void dispose() {
-    _description.dispose();
-    _unit.dispose();
-    _unitPrice.dispose();
-    super.dispose();
-  }
-
-  void _add() {
-    final errors = validateFreeTextLine(description: _description.text);
-    if (errors.isNotEmpty) {
-      setState(() => _errors = errors);
-      return;
-    }
-    Navigator.of(context).pop(
-      LinePick.freeText(
-        description: _description.text,
-        unit: _unit.text,
-        unitPrice: _unitPrice.text,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    _closeOnSwitch(ref, context, _openedIn);
-    final allowed =
-        ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ??
-        false;
-    if (!allowed) return const StateView(ViewState.denied);
-    return SheetForm(
-      title: 'Free-text line',
-      subtitle:
-          'For something that isn\u2019t in the catalog. Nothing is added to '
-          'the catalog.',
-      actions: [
-        FilledButton(
-          style: primaryActionStyle,
-          onPressed: _add,
-          child: const Text('Add line'),
-        ),
-      ],
-      children: [
-        TextField(
-          key: const ValueKey('free-text-description'),
-          controller: _description,
-          autofocus: true,
-          maxLength: 500,
-          decoration: InputDecoration(
-            labelText: 'Description',
-            errorText: _errors['description'],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s8),
-        TextField(
-          key: const ValueKey('free-text-unit'),
-          controller: _unit,
-          maxLength: 40,
-          decoration: const InputDecoration(labelText: 'Unit (optional)'),
-        ),
-        const SizedBox(height: AppSpacing.s8),
-        TextField(
-          key: const ValueKey('free-text-unit-price'),
-          controller: _unitPrice,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Unit price'),
-        ),
-      ],
-    );
-  }
 }
 
 /// Creates a catalog item from the invoice (AC2, AC4): quick-create with

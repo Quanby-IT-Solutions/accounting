@@ -9,7 +9,6 @@ import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
@@ -18,6 +17,8 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+
+import 'support/invoice_form_host.dart';
 
 Map<String, Object?> _previewJson() => {
   'preview': true,
@@ -357,8 +358,6 @@ void main() {
 
   group('the screens', () {
     late InvoiceDraftController draft;
-    final terms = TextEditingController();
-
     setUp(() {
       draft = InvoiceDraftController(
         send: (_) async => parseInvoicePreview(_previewJson()),
@@ -370,48 +369,39 @@ void main() {
     tearDown(() => draft.dispose());
 
     Future<void> pump(WidgetTester tester) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ListenableBuilder(
-            listenable: draft,
-            builder: (context, _) => SingleChildScrollView(
-              child: InvoiceSaleSection(
-                controller: draft,
-                termsController: terms,
-                onPickDueDate: () => draft.setDueDate('2027-01-10'),
-              ),
-            ),
-          ),
-        ),
+      invoiceFormHost(
+        draft,
+        onPickDueDate: () => draft.setDueDate('2027-01-10'),
       ),
     );
 
     // RON-405: the reason is shown with the buyer, not here.
-    testWidgets('AC1: the due date and terms show for a charge sale', (
-      tester,
-    ) async {
+    // RON-419: as on the web, the due date is off for a cash sale and there
+    // is no Terms field; a saved draft's terms are kept.
+    testWidgets('AC1: the due date opens for a charge sale', (tester) async {
+      tester.view.physicalSize = invoiceFormSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await pump(tester);
-      expect(find.byKey(const ValueKey('invoice-terms')), findsNothing);
+      IconButton pick() => tester.widget<IconButton>(
+        find.byKey(const ValueKey('invoice-due-date-pick')),
+      );
+      expect(pick().onPressed, isNull);
       draft.setBuyer(BuyerPick.empty.pick(_customer(arStatus: 'Watchlist')));
       await tester.pump();
-      await tester.tap(find.text('Charge sale'));
+      await tester.tap(find.text('Charge Sales'));
       await tester.pump();
       expect(draft.saleType, SaleType.charge);
-      expect(find.byKey(const ValueKey('invoice-due-date')), findsOneWidget);
-      expect(find.byKey(const ValueKey('invoice-terms')), findsOneWidget);
-      expect(find.text('Customer credit status: Watchlist'), findsOneWidget);
+      expect(pick().onPressed, isNotNull);
       await tester.tap(find.byKey(const ValueKey('invoice-due-date-pick')));
       await tester.pump();
       expect(draft.dueDate, '2027-01-10');
       expect(find.text('2027-01-10'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('invoice-terms')),
-        'Net 30',
-      );
-      expect(draft.terms, 'Net 30');
-      await tester.tap(find.text('Cash sale'));
-      await tester.pump();
       expect(find.byKey(const ValueKey('invoice-terms')), findsNothing);
+      await tester.tap(find.text('Cash Sales'));
+      await tester.pump();
+      expect(pick().onPressed, isNull);
+      await tester.pump(const Duration(milliseconds: 20));
     });
 
     testWidgets('AC3: the posted view shows a charge sale with balance equal '

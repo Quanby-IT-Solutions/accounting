@@ -345,23 +345,28 @@ void main() {
       _airplane.blocked = true;
       final before = network.entries.length;
       router.go('/more/offline-queue/new');
-      await until(
-        tester,
-        find.widgetWithText(TextField, 'Description, line 1'),
-      );
+      await until(tester, find.byKey(const ValueKey('line-0-description')));
       await tester.enterText(
-        find.widgetWithText(TextField, 'Description, line 1'),
+        find.byKey(const ValueKey('line-0-description')),
         'OFF-2 device item',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Quantity, line 1'),
+        find.byKey(const ValueKey('line-0-quantity')),
         '2',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Unit price, line 1'),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '150.00',
       );
-      final save = find.widgetWithText(FilledButton, 'Save offline draft');
+      // RON-419: every line needs a tax treatment, chosen once here.
+      final tax = find.byKey(const ValueKey('invoice-tax'));
+      await tester.ensureVisible(tax);
+      await tester.pumpAndSettle();
+      await tester.tap(tax);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('VATable').last);
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(FilledButton, 'Save on this device');
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
       await tester.tap(save);
@@ -429,7 +434,7 @@ void main() {
           ).go('/more/offline-queue/new');
           await until(tester, find.textContaining('Offline capture is off'));
           expect(
-            find.widgetWithText(FilledButton, 'Save offline draft'),
+            find.widgetWithText(FilledButton, 'Save on this device'),
             findsNothing,
           );
           final workspace = app(tester).read(currentWorkspaceProvider)!;

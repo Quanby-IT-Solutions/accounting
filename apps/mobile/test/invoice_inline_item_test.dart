@@ -12,6 +12,7 @@ import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -382,7 +383,7 @@ void main() {
       AccessFacts? facts,
       Widget? home,
     }) async {
-      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.physicalSize = const Size(800, 4200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final f = facts ?? _facts();
@@ -410,29 +411,29 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('AC1: a free-text line is added and marked, with no write', (
-      tester,
-    ) async {
+    final catalogLink = find.byKey(const ValueKey('line-0-catalog'));
+
+    // RON-419: a line is typed in the form itself; there is no sheet for it.
+    testWidgets('AC1: a typed line is marked as description only, with no '
+        'write', (tester) async {
       await pump(tester);
-      expect(find.text('Free-text line'), findsOneWidget);
-      await tester.tap(find.text('Free-text line'));
-      await tester.pumpAndSettle();
-      // An empty description is refused in the sheet.
-      await tester.tap(find.text('Add line'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter what this line is for.'), findsOneWidget);
       await tester.enterText(
-        find.byKey(const ValueKey('free-text-description')),
+        find.byKey(const ValueKey('line-0-description')),
         'Delivery',
       );
       await tester.enterText(
-        find.byKey(const ValueKey('free-text-unit-price')),
+        find.byKey(const ValueKey('line-0-unit-price')),
         '50',
       );
-      await tester.tap(find.text('Add line'));
       await tester.pumpAndSettle();
       expect(find.text('Delivery'), findsOneWidget);
-      expect(find.text(freeTextLineLabel), findsOneWidget);
+      expect(
+        find.descendant(
+          of: catalogLink,
+          matching: find.text(descriptionOnlyText),
+        ),
+        findsOneWidget,
+      );
       expect(server.writes, isEmpty, reason: 'no catalog record, no write');
     });
 
@@ -440,9 +441,14 @@ void main() {
       tester,
     ) async {
       await pump(tester, facts: _facts(catalogGrant: false));
-      expect(find.text('Add item'), findsOneWidget);
-      expect(find.text('Free-text line'), findsOneWidget);
-      expect(find.text('New catalog item'), findsNothing);
+      // RON-419: both choices are in the line's catalog picker.
+      await tester.tap(catalogLink);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('item-description-only')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('item-create')), findsNothing);
     });
 
     testWidgets(
@@ -463,8 +469,9 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      expect(find.text('New catalog item'), findsOneWidget);
-      await tester.tap(find.text('New catalog item'));
+      await tester.tap(catalogLink);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
       // The refresh after the save will fail; the saved ID is still used.
       server.catalogFails = true;
@@ -489,7 +496,10 @@ void main() {
       expect(server.writes, hasLength(1));
       await tester.tap(find.text('Add to invoice'));
       await tester.pumpAndSettle();
-      expect(find.text('Delivery fee'), findsOneWidget);
+      expect(
+        find.descendant(of: catalogLink, matching: find.text('Delivery fee')),
+        findsOneWidget,
+      );
       expect(server.writes, hasLength(1));
     });
   });

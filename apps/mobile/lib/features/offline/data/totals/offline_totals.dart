@@ -5,6 +5,7 @@
 /// stays authoritative and prices the draft again at sync.
 library;
 
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart' show TaxOption;
 import 'package:mobile/features/invoices/data/invoice_withholding.dart'
     show invoiceMoney, invoiceMoneyCents;
@@ -153,7 +154,12 @@ class OfflineTotals extends OfflineTotalsResult {
     this.withholdingTaxAllocation,
     this.statutoryDiscountBreakdown,
     this.groupDiscountAllocation,
+    this.salesSummary,
   });
+
+  /// RON-419: the web's other summary rows, as the server's preview sends
+  /// them.
+  final SalesSummary? salesSummary;
 
   /// The date it was priced for. The server uses its own date at sync.
   final String transactionDate;
@@ -179,6 +185,44 @@ class OfflineTotals extends OfflineTotalsResult {
 
   /// The shared-bill allocation, when there are group beneficiaries.
   final Map<String, Object?>? groupDiscountAllocation;
+
+  /// RON-419: these figures as the form shows the server's.
+  InvoicePreview get preview {
+    final json = toJson();
+    return InvoicePreview(
+      transactionDate: transactionDate,
+      sellerVatRegistrationType: '',
+      salesSummary: salesSummary,
+      totals: [
+        for (final (key, label) in previewTotalLabels) (label, '${json[key]}'),
+      ],
+      lines: [
+        for (final line in lines)
+          PreviewLine(
+            lineNo: line.lineNo,
+            description: line.description,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            vatAmount: line.vatAmount,
+            netAmount: line.netAmount,
+            grossAmount: line.grossAmount,
+            taxType: line.taxType ?? '',
+            discountAmount: line.discountAmount,
+            vatInclusive: line.vatInclusive,
+            benefit: [
+              for (final row in statutoryDiscountBreakdown ?? const [])
+                if (row['lineNo'] == line.lineNo)
+                  (
+                    vatExemptionAmount: '${row['vatExemptionAmount']}',
+                    discountAmount: '${row['discountAmount']}',
+                    regularPromotion:
+                        row['discountSource'] == 'regular_promotion',
+                  ),
+            ].firstOrNull,
+          ),
+      ],
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'transactionDate': transactionDate,
@@ -245,9 +289,20 @@ OfflineTotalsResult computeOfflineTotals(
   }
 }
 
+/// The calculation's summary rows that the invoice adds up (RON-419).
+const _summaryKeys = [
+  'totalSalesVatInclusive',
+  'lessVat',
+  'amountNetOfVat',
+  'discountBase',
+  'nonVatSales',
+  'exemptSales',
+];
+
 class _Line {
-  _Line(this.line, {required this.isFood});
+  _Line(this.line, this.sales, {required this.isFood});
   final OfflineTotalsLine line;
+  final Map<String, BigInt> sales;
   final bool isFood;
 }
 
@@ -435,6 +490,7 @@ OfflineTotals _compute(
           grossAmount: result.grossAmount,
           revenueAmount: result.revenueAmount,
         ),
+        {for (final key in _summaryKeys) key: read(calculated[key])},
         isFood: item?.isFood ?? false,
       ),
     );
@@ -452,6 +508,10 @@ OfflineTotals _compute(
     );
   }
 
+  final sales = {
+    for (final key in _summaryKeys)
+      key: lines.fold(BigInt.zero, (sum, entry) => sum + entry.sales[key]!),
+  };
   Map<String, Object?>? group;
   final beneficiaries = payload['groupBeneficiaries'];
   if (beneficiaries is List && beneficiaries.isNotEmpty) {
@@ -519,6 +579,19 @@ OfflineTotals _compute(
     if (figures == null) {
       throw const _Refusal('Beneficiary shares exceed the invoice total.');
     }
+    // The food lines' own rows are replaced by the group's.
+    final embedded = regime == 'vat'
+        ? groupEmbeddedVat(foodGross)
+        : BigInt.zero;
+    for (final MapEntry(:key, :value) in {
+      'lessVat': embedded,
+      'amountNetOfVat': foodGross - embedded,
+      'discountBase': figures.statutoryDiscount,
+    }.entries) {
+      sales[key] =
+          food.fold(sales[key]!, (sum, entry) => sum - entry.sales[key]!) +
+          value;
+    }
     final other = lines.where((entry) => !entry.isFood);
     final taxed = other.where((e) => e.line.taxType == 'vatable');
     final untaxed = other.where(
@@ -581,6 +654,18 @@ OfflineTotals _compute(
     lines: [for (final entry in lines) entry.line],
     statutoryDiscountBreakdown: state == null ? null : breakdown,
     groupDiscountAllocation: group,
+    salesSummary: SalesSummary(
+      totalSalesVatInclusive: invoiceMoney(sales['totalSalesVatInclusive']!),
+      lessVat: invoiceMoney(sales['lessVat']!),
+      amountNetOfVat: invoiceMoney(sales['amountNetOfVat']!),
+      discountBase: invoiceMoney(sales['discountBase']!),
+      nonVatSales: invoiceMoney(sales['nonVatSales']!),
+      exemptSales: invoiceMoney(sales['exemptSales']!),
+      amountDueBeforeVat: invoiceMoney(net - outputVat - withholding),
+      statutoryBenefit:
+          group != null ||
+          breakdown.any((row) => row['discountSource'] != 'regular_promotion'),
+    ),
   );
 }
 

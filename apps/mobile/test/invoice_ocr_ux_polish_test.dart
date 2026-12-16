@@ -1,6 +1,6 @@
 // Release 2 Pass 7 UX polish on the invoice editor: P7-2 (Back and ← ask
-// before applied or typed entries are thrown away) and P7-1 (the scan
-// summary says what was applied).
+// before typed entries are thrown away). RON-419 took the scan, and so its
+// summary (P7-1), out of the create form.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -17,8 +17,6 @@ import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_screen.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -213,27 +211,6 @@ void main() {
     expect(find.byType(InvoiceDraftScreen), findsOneWidget);
   }
 
-  TextField field(WidgetTester tester, String label) =>
-      tester.widget<TextField>(find.widgetWithText(TextField, label));
-
-  String summary(WidgetTester tester) => tester
-      .widget<Text>(find.byKey(const ValueKey('invoice-scan-summary')))
-      .data!;
-
-  Future<void> scan(WidgetTester tester) async {
-    await tester.tap(find.byKey(const ValueKey('invoice-scan')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(chooseFileLabel));
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> tapInReview(WidgetTester tester, Finder finder) async {
-    await tester.ensureVisible(finder);
-    await tester.pumpAndSettle();
-    await tester.tap(finder);
-    await tester.pumpAndSettle();
-  }
-
   Future<void> expectStaysOnKeepEditing(WidgetTester tester) async {
     expect(find.text(discardChangesTitle), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
@@ -277,143 +254,18 @@ void main() {
     ) async {
       await openEditor(tester);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Buyer name'),
+        find.byKey(const ValueKey('buyer-name')),
         'Acme Corp',
       );
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await expectStaysOnKeepEditing(tester);
-      expect(field(tester, 'Buyer name').controller!.text, 'Acme Corp');
-    });
-
-    testWidgets('a scan applied on its own asks on Android Back; Keep '
-        'editing stays, Discard leaves', (tester) async {
-      await openEditor(tester);
-      await scan(tester);
-      expect(field(tester, 'Buyer name').controller!.text, 'Beta Trading');
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await expectStaysOnKeepEditing(tester);
-      expect(field(tester, 'Buyer name').controller!.text, 'Beta Trading');
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await expectLeavesOnDiscard(tester);
-    });
-
-    testWidgets('a scan applied on its own asks on the shell ←; Keep '
-        'editing stays, Discard leaves', (tester) async {
-      await openEditor(tester);
-      await scan(tester);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await expectStaysOnKeepEditing(tester);
+      expect(find.text('Acme Corp'), findsOneWidget);
+      // RON-419: typed entries ask on the shell's ← too; Discard leaves.
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await expectLeavesOnDiscard(tester);
-    });
-
-    testWidgets('entries applied from the review ask on ← and Android Back', (
-      tester,
-    ) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      expect(find.byType(OcrReviewSheet), findsOneWidget);
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(find.byType(OcrReviewSheet), findsNothing);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await expectStaysOnKeepEditing(tester);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await expectLeavesOnDiscard(tester);
-    });
-
-    testWidgets('a scan that was only reviewed and dismissed leaves silently', (
-      tester,
-    ) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      expect(find.byType(OcrReviewSheet), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(OcrReviewSheet), findsNothing);
-      expect(field(tester, 'Buyer name').controller!.text, isEmpty);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      expect(find.text(discardChangesTitle), findsNothing);
-      expect(find.text('Invoices page'), findsOneWidget);
-    });
-  });
-
-  group('P7-1 the scan summary after Apply', () {
-    testWidgets('applying one field replaces the "not changed" line', (
-      tester,
-    ) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      // Dismissed without applying: nothing changed, and it says so.
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(summary(tester), contains('Your invoice was not changed.'));
-      await tester.tap(find.byKey(const ValueKey('invoice-scan-review')));
-      await tester.pumpAndSettle();
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(summary(tester), '1 field applied from the scan.');
-      expect(find.textContaining('not changed'), findsNothing);
-    });
-
-    testWidgets('applying two fields says "2 fields"', (tester) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-note')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(summary(tester), '2 fields applied from the scan.');
-      expect(find.textContaining('not changed'), findsNothing);
-    });
-
-    testWidgets('a second review adds to the count for the same scan', (
-      tester,
-    ) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(summary(tester), '1 field applied from the scan.');
-      await tester.tap(find.byKey(const ValueKey('invoice-scan-review')));
-      await tester.pumpAndSettle();
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-note')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(summary(tester), '2 fields applied from the scan.');
-    });
-
-    testWidgets('a new scan starts again from the scan result', (tester) async {
-      server.result = _ocr(confidence: 70);
-      await openEditor(tester);
-      await scan(tester);
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-use-buyer')));
-      await tapInReview(tester, find.byKey(const ValueKey('ocr-apply')));
-      expect(summary(tester), '1 field applied from the scan.');
-      await scan(tester);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(summary(tester), contains('Your invoice was not changed.'));
-    });
-
-    testWidgets('a result applied on its own keeps its own wording', (
-      tester,
-    ) async {
-      await openEditor(tester);
-      await scan(tester);
-      expect(summary(tester), autoAppliedText);
     });
   });
 }
