@@ -96,6 +96,13 @@ int waitingDraftCount(List<OfflineDraft> drafts) => drafts
     )
     .length;
 
+/// The drafts of [drafts] "Sync now" sends.
+int syncableDraftCount(List<OfflineDraft> drafts) => drafts
+    .where(
+      (d) => const {'captured', 'pending', 'unconfirmed'}.contains(d.status),
+    )
+    .length;
+
 /// While online with a live lease, saves the active customers and catalog items the offline editor offers, until the lease ends.
 /// In "All branches" it first takes that lease and the branch list from the
 /// server. Best effort: no answer leaves what is saved as it was.
@@ -268,6 +275,24 @@ Future<void> downloadUnsyncedDrafts(BuildContext context, WidgetRef ref) async {
   }
 }
 
+/// "Download unsynced drafts", under the drafts it saves.
+class DownloadUnsyncedDraftsButton extends ConsumerWidget {
+  const DownloadUnsyncedDraftsButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: TextButton.icon(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, AppSizes.controlSmall),
+      ),
+      onPressed: () => downloadUnsyncedDrafts(context, ref),
+      icon: const Icon(Icons.download_outlined),
+      label: const Text('Download unsynced drafts'),
+    ),
+  );
+}
+
 /// Whether preparing this phone is what stands between the user and an
 /// offline draft: the grant and a concrete branch are already there.
 bool _canPrepare(WidgetRef ref) {
@@ -311,7 +336,9 @@ const _gettingReady =
     'This phone gets ready by itself while you are online. Keep the app open '
     'for a moment.';
 
-/// More → Offline Queue (OFF-2 lists, OFF-3 syncs; RON-380): the phone's
+/// The Offline Queue (OFF-2 lists, OFF-3 syncs; RON-380), for a user without
+/// the Invoices tab; everyone else has the same drafts there (RON-417,
+/// `WaitingToSyncGroup`). The phone's
 /// offline state in one card, the counts, "Sync now" as the main action, this
 /// workspace's offline drafts, each "Draft – not issued", and the capture
 /// action floating over the page's end.
@@ -378,17 +405,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final unreachable = ref.watch(serverUnreachableProvider);
     final drafts = ref.watch(offlineDraftsProvider);
     final sync = ref.watch(offlineSyncProvider);
-    final pending =
-        drafts.value
-            ?.where(
-              (d) => const {
-                'captured',
-                'pending',
-                'unconfirmed',
-              }.contains(d.status),
-            )
-            .length ??
-        0;
+    final pending = syncableDraftCount(drafts.value ?? const []);
 
     // Each action's availability: the grant and the resume check (WSP-4),
     // which offline does not turn off. Unfinished setup does not stop a
@@ -692,17 +709,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
         ),
         if ((drafts.value?.any(isUnsynced) ?? false) ||
             (ref.watch(queuedWritesProvider).value?.isNotEmpty ?? false))
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, AppSizes.controlSmall),
-              ),
-              onPressed: () => downloadUnsyncedDrafts(context, ref),
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Download unsynced drafts'),
-            ),
-          ),
+          const DownloadUnsyncedDraftsButton(),
         // RON-335: the web's saved workspace.
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -775,8 +782,7 @@ String offlineStatusLabel(String status) => switch (status) {
 /// The status as the row's pill: one word and its icon (UIUX-P5). The full
 /// words stay in what a screen reader hears ([offlineStatusLabel]).
 (String, StatusTone) offlineStatusPill(String status) => switch (status) {
-  'captured' => ('Captured', StatusTone.neutral),
-  'pending' => ('Waiting', StatusTone.outlined),
+  'captured' || 'pending' => ('Waiting', StatusTone.outlined),
   'syncing' => ('Syncing', StatusTone.outlined),
   'issued' => ('Issued', StatusTone.info),
   'synced' => ('Synced', StatusTone.strong),
@@ -785,6 +791,21 @@ String offlineStatusLabel(String status) => switch (status) {
   'discarded' => ('Discarded', StatusTone.neutral),
   _ => ('Unknown', StatusTone.neutral),
 };
+
+/// What to do with a draft that did not sync, where its own message
+/// ([OfflineDraft.lastError]) doesn't say (RON-417).
+String? offlineNextStep(OfflineDraft draft) {
+  final failure = OfflineSyncFailure.fromMessage(draft.lastError);
+  return switch (draft.status) {
+    'failed' when failure == OfflineSyncFailure.denied =>
+      'Ask an administrator for invoice access, then edit it as a new draft.',
+    'failed' when failure == null =>
+      'Edit it as a new draft to fix it, or remove it from this phone.',
+    'unconfirmed' when draft.lastError == null =>
+      OfflineSyncFailure.unconfirmed.message,
+    _ => null,
+  };
+}
 
 /// One offline draft as a flat row (RON-380): its OFF reference, the customer saved
 /// on this phone, the capture time (device time, Philippine) and line
@@ -842,6 +863,7 @@ class OfflineDraftTile extends ConsumerWidget {
         ? ' #${draft.serverRecordId}. $offlineSavedAsDraftText'
         : '';
     final error = draft.lastError;
+    final next = offlineNextStep(draft);
     final summary =
         '$draftNotIssued. ${draft.offReference}. $state$mapping'
         '${synced ? '' : '.'} '
@@ -849,7 +871,8 @@ class OfflineDraftTile extends ConsumerWidget {
         'Captured '
         '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
         '${branch == null ? '' : ' $branch.'}'
-        '${error == null ? '' : ' $error'}';
+        '${error == null ? '' : ' $error'}'
+        '${next == null ? '' : ' $next'}';
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final (word, tone) = offlineStatusPill(draft.status);
     final pill = StatusPill(word, tone: tone);
@@ -913,6 +936,10 @@ class OfflineDraftTile extends ConsumerWidget {
                 ? OfflineTone.danger
                 : OfflineTone.neutral,
           ),
+        ],
+        if (next != null) ...[
+          const SizedBox(height: AppSpacing.s8),
+          Text(next, style: theme.textTheme.bodyMedium),
         ],
         const SizedBox(height: AppSpacing.s8),
         Wrap(
@@ -1119,7 +1146,7 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
     super.key,
     this.prefill,
     this.editedFrom,
-    this.doneLabel = 'Back to Offline Queue',
+    this.doneLabel = 'Done',
   });
 
   /// RON-339: the operation UUID of the draft [prefill] came from; its
@@ -1918,7 +1945,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     if (!ready) {
       const off =
           'Offline capture is off: prepare this phone for this workspace '
-          'while online first (More → Offline Queue → Prepare for offline).';
+          'while online first (Invoices → More actions → '
+          'Prepare for offline).';
       // A missing grant or "All branches" is a real refusal; otherwise the
       // phone only needs preparing (UX-013).
       if (!_canPrepare(ref)) {

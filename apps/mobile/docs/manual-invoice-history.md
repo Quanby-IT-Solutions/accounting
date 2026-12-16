@@ -1,6 +1,6 @@
 # Manual invoice history (OFF-5)
 
-Setup → Downtime Records (`/more/downtime-records`) is a read-only history of
+Invoices → More actions → Downtime Records (`/more/downtime-records`) is a read-only history of
 paper invoices recorded during downtime (M25). It never offers issue, post,
 credit or buyer-link actions, and the paper original stays authoritative.
 

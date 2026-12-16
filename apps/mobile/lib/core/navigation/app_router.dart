@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -55,6 +57,7 @@ import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
 import 'package:mobile/features/admin/presentation/release_log_screen.dart';
 import 'package:mobile/features/admin/presentation/system_admin_routes.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/core/navigation/under_invoices.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
@@ -692,6 +695,12 @@ GoRouter appRouter(Ref ref) {
                     path: destination.path.substring('/more/'.length),
                     builder: _listPaneWords.containsKey(destination.path)
                         ? null
+                        : destination.group == DestinationGroup.offline
+                        ? (context, state) => UnderInvoices(
+                            isQueue: destination.id == 'offline-queue',
+                            pushed: state.pageKey.value != destination.path,
+                            child: destinationScreen(destination),
+                          )
                         : (context, state) => destinationScreen(destination),
                     // RON-379: the open record shows beside its list.
                     pageBuilder: _listPaneWords.containsKey(destination.path)
@@ -705,8 +714,16 @@ GoRouter appRouter(Ref ref) {
                       if (destination.path == '/more/offline-queue')
                         GoRoute(
                           path: 'prepare',
-                          builder: (context, state) =>
-                              const OfflinePreparationScreen(),
+                          builder: (context, state) => OfflinePreparationScreen(
+                            onPrepared: () {
+                              ref.invalidate(offlineCustomersRefreshProvider);
+                              unawaited(
+                                ref.read(
+                                  offlineCustomersRefreshProvider.future,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       // Saved records to browse offline (RON-335).
                       if (destination.path == '/more/offline-queue')

@@ -505,9 +505,8 @@ void main() {
         top('Sign out'),
       ];
       expect(order, [...order]..sort());
-      // The offline pages stay until RON-417 moves them, below the items.
-      expect(top('Offline Queue'), greaterThan(top(_setupItems.last)));
       for (final gone in [
+        'Offline Queue', // RON-417: in the Invoices tab
         'More',
         'Terminals',
         'Accounting Audit Trail',
@@ -607,11 +606,8 @@ void main() {
     for (final (path, title) in const [
       ('/more/terminals', 'Terminals'),
       ('/more/service-notices', 'Service Notices'),
-      ('/more/offline-queue', 'Offline Queue'),
-      ('/more/downtime-records', 'Downtime Records'),
-      ('/more/reconciliation', 'Reconciliation'),
-      ('/more/audit-trail', 'Offline Audit Trail'),
-      ('/more/downtime-report', 'Downtime Report'),
+      // RON-417: the offline paths open under Invoices
+      // (ron_417_waiting_to_sync_test.dart).
       ('/more/customers', 'Customers'),
       ('/more/account', 'Account'),
       ('/more/about', 'About this app'),

@@ -322,9 +322,12 @@ How a screen adopts it:
 `label` adds the step's name. It is the one place with an upper-case line
 (mockup 02); screen readers hear "Step 1 of 2".
 
-## Offline Queue, Setup and Search (RON-380, RON-416)
+## Offline Queue, Setup and Search (RON-380, RON-416, RON-417)
 
-- **Offline Queue:** the status card (on the positive wash while ready, with
+- **Waiting to sync** (`WaitingToSyncGroup`): the group above the invoice
+  list, shown only while something waits. "Sync now" is the 56 dp bar, then
+  the drafts as `OfflineDraftTile`s in one card.
+- **Offline Queue:** only for a user without the Invoices tab. The status card (on the positive wash while ready, with
   "Details" to the preparation), `OfflineCountCards` (Waiting, Failed,
   Synced), "Sync now" as the 56 dp bar, then the drafts. "New offline draft"
   floats over the page's end; above 130 % text it sits in the page instead.

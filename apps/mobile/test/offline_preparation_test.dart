@@ -247,6 +247,7 @@ void main() {
       bool signedOut = false,
       Size size = const Size(800, 1600),
       double textScale = 1,
+      VoidCallback? onPrepared, // RON-417
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -282,7 +283,9 @@ void main() {
               ).copyWith(textScaler: TextScaler.linear(textScale)),
               child: child!,
             ),
-            home: const Scaffold(body: OfflinePreparationScreen()),
+            home: Scaffold(
+              body: OfflinePreparationScreen(onPrepared: onPrepared),
+            ),
           ),
         ),
       );
@@ -328,6 +331,16 @@ void main() {
         find.widgetWithText(FilledButton, 'Prepare again'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('RON-417: a successful Prepare says so, so the offline '
+        'form’s lists are saved', (tester) async {
+      var prepared = 0;
+      await pump(tester, onPrepared: () => prepared++);
+      expect(prepared, 0);
+      await tester.tap(prepareButton());
+      await tester.pumpAndSettle();
+      expect(prepared, 1);
     });
 
     testWidgets('AC2: All branches is refused with the reason and asks '

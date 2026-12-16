@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
+import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/about/presentation/about_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -157,8 +159,16 @@ class _AppShellState extends ConsumerState<AppShell> {
         (path: tab.path, label: tab.label, icon: tab.icon),
       (path: '/more', label: 'Setup', icon: LucideIcons.settings),
     ];
+    // RON-417: the offline pages open from Invoices and keep their /more
+    // paths, so they light that tab.
+    final tabLocation =
+        destinationFor(location)?.group == DestinationGroup.offline &&
+            items.any((item) => item.path == '/invoices')
+        ? '/invoices'
+        : location;
     final selected = items.indexWhere(
-      (item) => location == item.path || location.startsWith('${item.path}/'),
+      (item) =>
+          tabLocation == item.path || tabLocation.startsWith('${item.path}/'),
     );
 
     final Widget body;
@@ -515,8 +525,8 @@ class TabRootTitleSlot extends ConsumerWidget {
   }
 
   /// The Invoices "⋯" items: the destination's overflow actions, gated like
-  /// its buttons with the reason under a disabled one (UX-021), then the QR
-  /// scan.
+  /// its buttons with the reason under a disabled one (UX-021), the QR scan,
+  /// then the offline pages.
   List<PopupMenuEntry<String>> _invoiceMenu(WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const [];
@@ -570,6 +580,31 @@ class TabRootTitleSlot extends ConsumerWidget {
             leading: Icon(Icons.qr_code_scanner),
             title: Text('Scan invoice QR'),
           ),
+        ),
+      );
+    }
+    // RON-417: the offline functions and pages, each by its own rule.
+    if (!access.can(Capability.invoiceRegisterView)) return items;
+    final offline = [
+      if (access.can(Capability.invoiceDraftWrite))
+        (
+          '/more/offline-queue/prepare',
+          Icons.offline_pin_outlined,
+          'Prepare for offline',
+        ),
+      (savedRecordsPath, Icons.folder_open_outlined, 'Saved records'),
+      for (final d in shellDestinations)
+        if (d.group == DestinationGroup.offline &&
+            d.id != 'offline-queue' &&
+            d.visible(access))
+          (d.path, d.icon, d.label),
+    ];
+    if (items.isNotEmpty) items.add(const PopupMenuDivider());
+    for (final (path, icon, label) in offline) {
+      items.add(
+        PopupMenuItem(
+          value: path,
+          child: ListTile(leading: Icon(icon), title: Text(label)),
         ),
       );
     }
@@ -922,8 +957,7 @@ class DestinationActions extends ConsumerWidget {
 }
 
 /// The Setup tab (RON-416; More before it, so the path stays `/more`): the
-/// web's eight setup items, the offline pages until RON-417 moves them, then
-/// Account, Support, About and Sign out on its own. Each entry is shown only
+/// web's eight setup items, then Account, Support, About and Sign out on its own. Each entry is shown only
 /// when allowed. An expanded window puts the groups in two columns (RON-380).
 /// Pull to re-read grants.
 class MoreScreen extends ConsumerWidget {
@@ -946,16 +980,20 @@ class MoreScreen extends ConsumerWidget {
         .where((d) => d.id == 'account' && d.visible(access))
         .firstOrNull;
     final workspace = ref.watch(currentWorkspaceProvider);
-    // The drafts waiting in this workspace; unknown says nothing.
-    final waiting = waitingDraftCount(
-      ref.watch(offlineDraftsProvider).value ?? const [],
-    );
+    // RON-417: the offline pages are in the Invoices tab. A user without that
+    // tab keeps the ones they may open here, and the Offline Queue while a
+    // draft is still only on this phone (or can't be read).
+    final noInvoices = !access.can(Capability.invoiceRegisterView);
+    final drafts = noInvoices ? ref.watch(offlineDraftsProvider) : null;
+    final unsynced = drafts?.value?.where(isUnsynced).length ?? 0;
+    final queueHere = unsynced > 0 || (drafts?.hasError ?? false);
 
     Widget? group(DestinationGroup key, String? label) {
       final destinations = [
         for (final d in shellDestinations)
           if (d.group == key &&
               d.visible(access) &&
+              (d.id != 'offline-queue' || queueHere) &&
               // The identity card is the way to Account.
               !(user != null && d == account))
             d,
@@ -968,8 +1006,8 @@ class MoreScreen extends ConsumerWidget {
             EntityRowTile(
               icon: destination.icon,
               title: destination.label,
-              status: destination.id == 'offline-queue' && waiting > 0
-                  ? '$waiting waiting'
+              status: destination.id == 'offline-queue' && unsynced > 0
+                  ? '$unsynced not synced'
                   : null,
               statusTone: StatusTone.outlined,
               showChevron: true,
@@ -984,8 +1022,7 @@ class MoreScreen extends ConsumerWidget {
     // column up with the one beside it.
     final setup = group(DestinationGroup.setup, twoColumns ? 'Setup' : null);
     final rest = <Widget>[
-      // RON-417 moves these to Invoices and removes this group.
-      ?group(DestinationGroup.offline, 'Offline and downtime'),
+      if (noInvoices) ?group(DestinationGroup.offline, 'Offline and downtime'),
       if (user != null) ...[
         const AppGroupLabel('Account'),
         _IdentityCard(

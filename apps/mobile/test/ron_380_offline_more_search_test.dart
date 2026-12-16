@@ -88,6 +88,14 @@ Access _access([
   return Access(facts, computeCapabilities(facts));
 }
 
+/// RON-417: no Invoices tab.
+const _noInvoices = {
+  '/dashboard',
+  '/accounting/customers',
+  '/accounting/products-services',
+  '/account',
+};
+
 OfflineDraft _draft(int id, String status, {String? error}) => OfflineDraft(
   id: id,
   env: 'test',
@@ -557,13 +565,20 @@ void main() {
       expect(h.router.state.uri.path, '/more/products-services');
     });
 
+    // RON-417: the row shows only to a user without the Invoices tab, and
+    // counts every draft not synced, the failed one too.
     testWidgets('the Offline Queue row says how many drafts wait', (
       tester,
     ) async {
-      await _pump(tester, '/more', size: const Size(390, 1600));
+      await _pump(
+        tester,
+        '/more',
+        size: const Size(390, 1600),
+        access: _access(_noInvoices), // RON-417
+      );
       final row = find.widgetWithText(EntityRowTile, 'Offline Queue');
       expect(
-        find.descendant(of: row, matching: find.text('2 waiting')),
+        find.descendant(of: row, matching: find.text('3 not synced')),
         findsOneWidget,
       );
       expect(tester.widget<EntityRowTile>(row).statusTone, StatusTone.outlined);
@@ -574,9 +589,10 @@ void main() {
         tester,
         '/more',
         size: const Size(390, 1600),
+        access: _access(_noInvoices), // RON-417
         drafts: [_draft(4, 'synced')],
       );
-      expect(find.textContaining('waiting'), findsNothing);
+      expect(find.textContaining('not synced'), findsNothing); // RON-417
     });
 
     for (final (size, columns) in [(_medium, 1), (_tablet, 1), (_wide, 2)]) {
@@ -584,16 +600,17 @@ void main() {
         tester,
       ) async {
         await _pump(tester, '/more', size: size);
+        // RON-417: the offline group left Setup; Account comes next.
         // RON-416: the first item; on one column the title says Setup.
         final setup = tester.getTopLeft(
           find.widgetWithText(EntityRowTile, 'Products and Services'),
         );
-        final offline = tester.getTopLeft(find.text('Offline and downtime'));
+        final next = tester.getTopLeft(find.text('Account')); // RON-417
         if (columns == 2) {
-          expect(offline.dy, lessThan(setup.dy)); // RON-416: its label
-          expect(offline.dx, greaterThan(setup.dx));
+          expect(next.dy, lessThan(setup.dy)); // RON-416, RON-417: its label
+          expect(next.dx, greaterThan(setup.dx)); // RON-417
         } else {
-          expect(offline.dy, greaterThan(setup.dy));
+          expect(next.dy, greaterThan(setup.dy)); // RON-417
         }
       });
     }

@@ -13,6 +13,8 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart'
+    show offlineDraftsProvider;
 import 'package:mobile/features/collections/presentation/widgets/collect_payment_button.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
@@ -256,6 +258,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     final container = ProviderContainer(
       overrides: [
+        // RON-417: nothing waits on this phone.
+        offlineDraftsProvider.overrideWith((ref) async => const []),
         dioProvider.overrideWithValue(
           Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
             ..httpClientAdapter = server,

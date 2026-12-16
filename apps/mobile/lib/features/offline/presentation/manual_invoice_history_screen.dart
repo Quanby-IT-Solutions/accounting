@@ -30,7 +30,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 
 part 'manual_invoice_history_screen.g.dart';
 
-/// The history's own route (More → Downtime Records).
+/// The history's own route (Invoices → Downtime Records).
 const manualHistoryPath = '/more/downtime-records';
 
 /// The label on every source-record copy (AC3).
