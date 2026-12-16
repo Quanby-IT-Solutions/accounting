@@ -17,6 +17,7 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
 import 'package:mobile/shared/widgets/brand_logo.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/profile_check_view.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -135,216 +136,219 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     return Form(
       key: _formKey,
-      // The web's "Checking your profile" overlay while a sign-in runs.
+      // The start screen's loader over the whole window while a sign-in runs.
       child: Stack(
         children: [
-          AuthShell(
-            showAssistant: true,
-            children: [
-              // BRAND-1: the logo is the heading. Its own clear space keeps the
-              // subtitle and any error away from it.
-              // RON-375 (mockup 01): the logo is centred over one card that
-              // holds the greeting, the fields and both ways to sign in.
-              const Center(child: BrandLogo(header: true)),
-              const SizedBox(height: AppSpacing.s24),
-              if (_justRegistered) ...[
-                // A calm notice: an icon and words on a neutral wash.
-                Semantics(
-                  liveRegion: true,
-                  container: true,
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.s12),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainer,
-                      borderRadius: AppRadii.mediumRadius,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ExcludeSemantics(
-                          child: Icon(
-                            Icons.check_circle_outline,
-                            size: 20,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.s8),
-                        Expanded(
-                          child: Text(
-                            'Your account was created, but you are not signed in '
-                            'yet. Sign in to continue.',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+          CentredPage(
+            child: AuthShell(
+              showAssistant: true,
+              children: [
+                // BRAND-1: the logo is the heading. Its own clear space keeps the
+                // subtitle and any error away from it.
+                // RON-375 (mockup 01): the logo is centred over one card that
+                // holds the greeting, the fields and both ways to sign in.
+                const Center(child: BrandLogo(header: true)),
                 const SizedBox(height: AppSpacing.s24),
-              ],
-              const AccountDeletionNotice(),
-              AuthCard(
-                framed: true,
-                children: [
-                  const AuthHeading(
-                    'Welcome back',
-                    subtitle: 'Sign in with your accounting account',
+                if (_justRegistered) ...[
+                  // A calm notice: an icon and words on a neutral wash.
+                  Semantics(
+                    liveRegion: true,
+                    container: true,
+                    child: Container(
+                      padding: const EdgeInsets.all(AppSpacing.s12),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainer,
+                        borderRadius: AppRadii.mediumRadius,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ExcludeSemantics(
+                            child: Icon(
+                              Icons.check_circle_outline,
+                              size: 20,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.s8),
+                          Expanded(
+                            child: Text(
+                              'Your account was created, but you are not signed in '
+                              'yet. Sign in to continue.',
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.s24),
-                  AppTextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
-                    labelText: 'Email',
-                    prefixIcon: const Icon(Icons.email_outlined),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Email is required';
-                      }
-                      if (!value.contains('@')) {
-                        return 'Enter a valid email';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.s16),
-                  AppTextField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.password],
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_outlined),
-                    suffixIcon: IconButton(
-                      // REL-2: a label for TalkBack and VoiceOver.
-                      tooltip: _obscurePassword
-                          ? 'Show password'
-                          : 'Hide password',
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
+                ],
+                const AccountDeletionNotice(),
+                AuthCard(
+                  framed: true,
+                  children: [
+                    const AuthHeading(
+                      'Welcome back',
+                      subtitle: 'Sign in with your accounting account',
+                    ),
+                    const SizedBox(height: AppSpacing.s24),
+                    AppTextField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      labelText: 'Email',
+                      prefixIcon: const Icon(Icons.email_outlined),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Email is required';
+                        }
+                        if (!value.contains('@')) {
+                          return 'Enter a valid email';
+                        }
+                        return null;
                       },
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Password is required';
-                      }
-                      return null;
-                    },
-                    onFieldSubmitted: (_) => _handleSignIn(),
-                  ),
-                  // Beside the field it belongs to (Stripe, GitHub).
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
+                    const SizedBox(height: AppSpacing.s16),
+                    AppTextField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.password],
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outlined),
+                      suffixIcon: IconButton(
+                        // REL-2: a label for TalkBack and VoiceOver.
+                        tooltip: _obscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Password is required';
+                        }
+                        return null;
+                      },
+                      onFieldSubmitted: (_) => _handleSignIn(),
+                    ),
+                    // Beside the field it belongs to (Stripe, GitHub).
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        style: authLinkStyle,
+                        onPressed: isLoading
+                            ? null
+                            : () => context.push(
+                                '/forgot-password',
+                                extra: _emailController.text.trim(),
+                              ),
+                        child: const Text('Forgot password?'),
+                      ),
+                    ),
+                    // One node for a screen reader: the switch and what it does.
+                    MergeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              'Keep me signed in',
+                              style: AppTypography.rowTitle(theme),
+                            ),
+                            value: _rememberMe,
+                            onChanged: isLoading
+                                ? null
+                                : (value) =>
+                                      setState(() => _rememberMe = value),
+                          ),
+                          Text(
+                            'Turn off on a shared phone. You’ll be signed out '
+                            'when the app closes.',
+                            style: AppTypography.helper(theme),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: AppSpacing.s16),
+                      AuthError(error),
+                    ],
+                    const SizedBox(height: AppSpacing.s24),
+                    AppButton(
+                      onPressed: isLoading ? null : _handleSignIn,
+                      isLoading: isLoading && !_googleBusy,
+                      child: const Text('Sign in'),
+                    ),
+                    if (googleAvailable) ...[
+                      const SizedBox(height: AppSpacing.s16),
+                      const OrDivider(),
+                      const SizedBox(height: AppSpacing.s16),
+                      GoogleSignInButton(
+                        onPressed: isLoading ? null : _handleGoogleSignIn,
+                        isLoading: _googleBusy,
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.s16),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'New here?',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    TextButton(
                       style: authLinkStyle,
                       onPressed: isLoading
                           ? null
-                          : () => context.push(
-                              '/forgot-password',
-                              extra: _emailController.text.trim(),
-                            ),
-                      child: const Text('Forgot password?'),
-                    ),
-                  ),
-                  // One node for a screen reader: the switch and what it does.
-                  MergeSemantics(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(
-                            'Keep me signed in',
-                            style: AppTypography.rowTitle(theme),
-                          ),
-                          value: _rememberMe,
-                          onChanged: isLoading
-                              ? null
-                              : (value) => setState(() => _rememberMe = value),
-                        ),
-                        Text(
-                          'Turn off on a shared phone. You’ll be signed out '
-                          'when the app closes.',
-                          style: AppTypography.helper(theme),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: AppSpacing.s16),
-                    AuthError(error),
-                  ],
-                  const SizedBox(height: AppSpacing.s24),
-                  AppButton(
-                    onPressed: isLoading ? null : _handleSignIn,
-                    isLoading: isLoading && !_googleBusy,
-                    child: const Text('Sign in'),
-                  ),
-                  if (googleAvailable) ...[
-                    const SizedBox(height: AppSpacing.s16),
-                    const OrDivider(),
-                    const SizedBox(height: AppSpacing.s16),
-                    GoogleSignInButton(
-                      onPressed: isLoading ? null : _handleGoogleSignIn,
-                      isLoading: _googleBusy,
+                          : () => context.go(AppRoutes.register),
+                      child: const Text('Create account'),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s16),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'New here?',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  TextButton(
-                    style: authLinkStyle,
-                    onPressed: isLoading
-                        ? null
-                        : () => context.go(AppRoutes.register),
-                    child: const Text('Create account'),
-                  ),
-                ],
-              ),
-              // One quiet line of links, wrapping at large text.
-              const Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // PUB-1, PUB-2: the web's public pages and Ask Assistant.
-                  PublicInfoLink(),
-                  // STR-3: the privacy policy, reachable before signing in.
-                  LegalLink(LegalPage.privacyPolicy),
-                ],
-              ),
-              // REL-7: the installed build, for a support call before sign-in.
-              if (installed != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.s8),
-                  child: Text(
-                    'Version ${installed.label}',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
                 ),
-            ],
+                // One quiet line of links, wrapping at large text.
+                const Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+                    PublicInfoLink(),
+                    // STR-3: the privacy policy, reachable before signing in.
+                    LegalLink(LegalPage.privacyPolicy),
+                  ],
+                ),
+                // REL-7: the installed build, for a support call before sign-in.
+                if (installed != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.s8),
+                    child: Text(
+                      'Version ${installed.label}',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           if (isLoading) const ProfileCheckOverlay(),
         ],

@@ -508,7 +508,7 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => const CentredPage(child: LoginScreen()),
+        builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
         path: AppRoutes.register,
@@ -602,7 +602,7 @@ GoRouter appRouter(Ref ref) {
         // ("Multiple widgets used the same GlobalKey"). WSP-1.
         pageBuilder: (context, state) => NoTransitionPage(
           key: state.pageKey,
-          child: const CentredPage(child: WorkspaceScreen()),
+          child: const WorkspaceScreen(),
         ),
       ),
       // Search (RON-332), full-screen. The results follow the page grants.

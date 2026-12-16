@@ -12,6 +12,7 @@ import 'package:mobile/shared/widgets/brand_logo.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/step_progress_bar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/profile_check_view.dart';
 
@@ -49,7 +50,7 @@ class WorkspaceScreen extends ConsumerWidget {
     final controller = ref.read(workspaceControllerProvider.notifier);
     final step = state.isLoading || state.hasError ? null : state.value;
 
-    final Widget body;
+    final Widget? body;
     if (state.hasError && !state.isLoading) {
       body = _Message(
         title: 'Workspace not loaded',
@@ -67,49 +68,53 @@ class WorkspaceScreen extends ConsumerWidget {
           key: ValueKey(step.directory.companyId),
           step: step,
         ),
-        // The web's "Checking your profile" view while the workspace loads.
-        _ => const Center(child: ProfileCheckView()),
+        // The start screen's loader, over the whole window.
+        _ => null,
       };
     }
+
+    if (body == null) return const ProfileCheckView();
 
     // The logo never scales with the text, so at large text it makes room
     // for the one thing to do up here.
     final showLogo = MediaQuery.textScalerOf(context).scale(1) <= 1.5;
-    return Scaffold(
-      appBar: authBar(
-        leading: showLogo
-            ? const Padding(
-                padding: EdgeInsetsDirectional.only(start: AppSpacing.s4),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: BrandLogo(width: _logoWidth),
-                ),
-              )
-            : null,
-        leadingWidth: showLogo
-            ? AppSpacing.s4 +
-                  BrandLogo.sizeFor(
-                    BrandLogoLayout.horizontal,
-                    width: _logoWidth,
-                  ).width
-            : null,
-        actions: [
-          TextButton(
-            style: authLinkStyle,
-            onPressed: () => signOutWithDraftCheck(context, ref),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(LucideIcons.logOut, size: 18),
-                SizedBox(width: AppSpacing.s8),
-                Text('Sign out'),
-              ],
+    return CentredPage(
+      child: Scaffold(
+        appBar: authBar(
+          leading: showLogo
+              ? const Padding(
+                  padding: EdgeInsetsDirectional.only(start: AppSpacing.s4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: BrandLogo(width: _logoWidth),
+                  ),
+                )
+              : null,
+          leadingWidth: showLogo
+              ? AppSpacing.s4 +
+                    BrandLogo.sizeFor(
+                      BrandLogoLayout.horizontal,
+                      width: _logoWidth,
+                    ).width
+              : null,
+          actions: [
+            TextButton(
+              style: authLinkStyle,
+              onPressed: () => signOutWithDraftCheck(context, ref),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.logOut, size: 18),
+                  SizedBox(width: AppSpacing.s8),
+                  Text('Sign out'),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.s8),
-        ],
+            const SizedBox(width: AppSpacing.s8),
+          ],
+        ),
+        body: SafeArea(child: body),
       ),
-      body: SafeArea(child: body),
     );
   }
 }

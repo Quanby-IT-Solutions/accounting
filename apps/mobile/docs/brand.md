@@ -166,7 +166,9 @@ Motion explains where something came from. It never decorates.
 - Nothing loops, bounces or plays for its own sake, and nothing runs longer
   than 300 ms. One exception (owner, 2026-12-16): the loading screen
   (`StartupScreen`) shows the reversed logo on black with the web loader's
-  letter wave (`BrandLogo(wave: true)`, 1.65 s loop). Use it nowhere else.
+  letter wave (`BrandLogo(wave: true)`, 1.65 s loop). The wait after sign-in
+  (`ProfileCheckView`) is the same loader with its words under the logo. Use
+  it nowhere else. The phone's bars take the page's colour (`systemBarsOn`).
 
 ## The P5 look (UIUX-P5)
 
