@@ -646,6 +646,8 @@ async function fetchRecords<T>(url: string, source: string, signal?: AbortSignal
 
 async function createManualCustomerRecord(formState: InvoiceFormState) {
 	const customerNo = `MAN-${Date.now()}`
+	const tin = formState.customerTin.trim()
+	const address = formState.customerAddress.trim()
 	const response = await fetch("/api/v1/customers", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -653,12 +655,13 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 			mode: "create",
 			status: "Active",
 			customerNo,
-			type: "Company",
+			// TIN and address are optional here; only this customer type may omit them.
+			type: tin && address ? "Company" : "Walk-in",
 			name: formState.customerName.trim(),
-			tin: formState.customerTin.trim(),
+			tin,
 			email: "",
 			phone: "",
-			address: formState.customerAddress.trim(),
+			address,
 			creditLimit: "0.00",
 			arStatus: "Cash Only",
 			isProtected: "No",
@@ -2314,7 +2317,7 @@ export default function SalesInvoicePage() {
 		return (
 			(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 			lookupById(setupOptions.customers, invoice.customerId)?.name ??
-			`Customer #${invoice.customerId ?? "-"}`
+			(invoice.customerId ? `Customer #${invoice.customerId}` : "Walk-in Customer")
 		)
 	}
 	function registerDelivery(invoice: SalesInvoiceRow) {
@@ -2403,6 +2406,7 @@ export default function SalesInvoicePage() {
 	]
 	const hasMixedLineTreatments = lineTaxTreatments.length > 1
 	const draftTaxTreatment = hasMixedLineTreatments ? "mixed" : selectedTax?.taxType
+	const buyerOptional = !isHistoricalRecord && formState.salesType !== "credit"
 	const effectiveCustomerName =
 		formState.customerName.trim() || selectedCustomer?.name || "Walk-in Customer"
 	const effectiveCustomerTin = formState.customerTin.trim() || selectedCustomer?.tin || ""
@@ -3294,7 +3298,13 @@ export default function SalesInvoicePage() {
 				"Choose a matching active customer from the directory, or use a distinct name for a new customer. Review the saved TIN and address if they differ."
 			)
 
-		if (!typedName) throw new Error("Registered name is required.")
+		if (!typedName) {
+			if (formState.customerTin.trim() || formState.customerAddress.trim())
+				throw new Error("Enter the registered name for this TIN or address, or clear them.")
+			if (formState.salesType === "credit")
+				throw new Error("Choose or enter a customer for a charge sale.")
+			return undefined
+		}
 
 		const { created, customers } = await createManualCustomerRecord(formState)
 		setSetupOptions(prev => ({ ...prev, customers }))
@@ -3331,7 +3341,7 @@ export default function SalesInvoicePage() {
 			? formState.customerId
 				? toPositiveNumber(formState.customerId, "Customer ID")
 				: undefined
-			: (customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID"))
+			: customerIdOverride
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
 		if (isHistoricalRecord && !formState.sourceReference.trim())
 			throw new Error(
@@ -3349,10 +3359,8 @@ export default function SalesInvoicePage() {
 			throw new Error(
 				editorTotals.errors[0] || "Complete the line items before saving the invoice."
 			)
-		if (!formState.customerName.trim())
-			throw new Error(
-				isHistoricalRecord ? "Source customer name is required." : "Registered name is required."
-			)
+		if (isHistoricalRecord && !formState.customerName.trim())
+			throw new Error("Source customer name is required.")
 		if (!formState.lineItems.length) throw new Error("At least one line item is required.")
 		if (Boolean(formState.beneficiaryIdType) !== Boolean(formState.beneficiaryIdNo.trim()))
 			throw new Error(
@@ -3460,7 +3468,7 @@ export default function SalesInvoicePage() {
 			isHistoricalRecord
 				? `Historical evidence: ${formState.evidenceType}; source: ${formState.sourceReference.trim()}`
 				: "",
-			`Sold to: ${formState.customerName.trim()}`,
+			formState.customerName.trim() ? `Sold to: ${formState.customerName.trim()}` : "",
 			formState.customerTin.trim() ? `TIN: ${formState.customerTin.trim()}` : "",
 			formState.customerAddress.trim()
 				? `Business address: ${formState.customerAddress.trim()}`
@@ -3802,7 +3810,7 @@ export default function SalesInvoicePage() {
 			customerName:
 				(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 				lookupById(setupOptions.customers, invoice.customerId)?.name ??
-				`Customer #${invoice.customerId ?? "-"}`,
+				(invoice.customerId ? `Customer #${invoice.customerId}` : "Walk-in Customer"),
 			customerTin:
 				invoice.recordOrigin === "historical"
 					? (invoice.sourceCustomerTin ?? "")
@@ -5119,7 +5127,11 @@ export default function SalesInvoicePage() {
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-customer-name">
-													{isHistoricalRecord ? "Customer Name on Source" : "Registered Name"}
+													{isHistoricalRecord
+														? "Customer Name on Source"
+														: buyerOptional
+															? "Registered Name (optional)"
+															: "Registered Name"}
 												</Label>
 												<div className="flex gap-2">
 													<Input
@@ -5180,12 +5192,15 @@ export default function SalesInvoicePage() {
 													</Popover>
 												</div>
 												<p id="invoice-customer-help" className="text-muted-foreground text-xs">
-													Choose a saved customer to fill their TIN and address, or enter a name
-													manually.
+													{buyerOptional
+														? "Leave these blank if the buyer gives no details. A VAT-registered buyer needs all three on a sale of ₱1,000 or more."
+														: "Choose a saved customer to fill their TIN and address, or enter a name manually."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-tin">TIN</Label>
+												<Label htmlFor="invoice-customer-tin">
+													{isHistoricalRecord ? "TIN" : "TIN (optional)"}
+												</Label>
 												<Input
 													id="invoice-customer-tin"
 													value={formState.customerTin}
@@ -5194,7 +5209,9 @@ export default function SalesInvoicePage() {
 												/>
 											</div>
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-address">Business Address</Label>
+												<Label htmlFor="invoice-customer-address">
+													{isHistoricalRecord ? "Business Address" : "Business Address (optional)"}
+												</Label>
 												<Input
 													id="invoice-customer-address"
 													value={formState.customerAddress}

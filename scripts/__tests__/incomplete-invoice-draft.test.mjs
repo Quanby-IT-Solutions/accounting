@@ -92,3 +92,9 @@ test("lists missing saved draft fields after offline draft sync, excluding alrea
 	])
 		assert.deepEqual(incompleteDraftFields({ ...missing, ...nonEditable }), [])
 })
+
+test("a cash draft without a customer is complete; a charge draft is not", () => {
+	const noCustomer = { ...draft, customerId: null }
+	assert.deepEqual(incompleteDraftFields({ ...noCustomer, salesType: "cash" }), [])
+	assert.deepEqual(incompleteDraftFields({ ...noCustomer, salesType: "credit" }), ["Customer"])
+})

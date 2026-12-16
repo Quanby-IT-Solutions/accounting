@@ -542,6 +542,9 @@ function formatNewInvoiceNumber(serial: number, digits: number) {
 export const CASH_ONLY_CHARGE_REFUSAL =
 	"This customer is Cash Only. Record a cash sale, or change the customer's credit status before charging."
 
+/** A cash sale may have no customer; a charge sale leaves a receivable, so it needs one. */
+export const CHARGE_CUSTOMER_REFUSAL = "Choose a customer for a charge sale."
+
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
 	return Math.max(toNumber(total) - toNumber(amountPaid), 0).toFixed(2)
 }
@@ -2013,7 +2016,8 @@ export class SalesInvoiceOfficialReceiptService {
 						companyId: input.companyId,
 						branchId: input.branchId,
 						terminalId: input.terminalId,
-						customerId: input.customerId,
+						// A cleared buyer must not leave the previous customer on the draft.
+						customerId: historical ? input.customerId : (input.customerId ?? null),
 						cashierId: input.cashierId?.trim() || null,
 						documentType: input.documentType,
 						...(historical
@@ -3571,8 +3575,8 @@ export class SalesInvoiceOfficialReceiptService {
 		if (terminal && terminal.branchId !== input.branchId) {
 			throw new BadRequestException("Terminal does not belong to the selected branch.")
 		}
-		if (!customer && input.recordOrigin !== "historical")
-			throw new BadRequestException("Customer is required for system-issued invoices.")
+		if (!customer && input.recordOrigin !== "historical" && input.salesType === "credit")
+			throw new BadRequestException(CHARGE_CUSTOMER_REFUSAL)
 		if (customer && customer.companyId !== input.companyId) {
 			throw new BadRequestException("Customer does not belong to this company.")
 		}
@@ -3596,7 +3600,8 @@ export class SalesInvoiceOfficialReceiptService {
 		// Posting validates this invoice's tax, accounts, number and balanced journal
 		// below. Navigation progress and a nonzero opening entry are not prerequisites
 		// for recording an otherwise valid sale.
-		if (invoice.recordOrigin !== "historical" && (!invoice.customerId || !customer)) {
+		const requiresCustomer = Boolean(invoice.customerId) || invoice.salesType !== "cash"
+		if (invoice.recordOrigin !== "historical" && requiresCustomer && !customer) {
 			throw new BadRequestException("Posting blocked: customer is required.")
 		}
 		if (customer && customer.companyId !== invoice.companyId)

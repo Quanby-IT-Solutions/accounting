@@ -2765,6 +2765,54 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	assert.equal(invoiceWrite.payload.customerId, 105)
 })
 
+test("a cash sale saves with no buyer details, while a charge sale or a TIN without a name is stopped", async () => {
+	const page = await mount({
+		series: salesSeries,
+		onCreate: async payload => ({ id: 99, ...payload, status: "paid", postingStatus: "posted" }),
+	})
+	await page.create()
+	page.input("invoice-line-0-articles", "Counter sale")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.select("invoice-sales-type", "credit")
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /Choose or enter a customer for a charge sale\./)
+	await page.select("invoice-sales-type", "cash")
+	assert.match(page.text(), /Registered Name \(optional\)/)
+	page.input("invoice-customer-tin", "123-456-789-000")
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /Enter the registered name for this TIN or address/)
+	assert.equal(page.writes.length, 0)
+	page.input("invoice-customer-tin", "")
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.writes.filter(write => write.url === "/api/v1/customers").length, 0)
+	const created = page.writes.find(write => write.kind === "create")
+	assert.ok(created)
+	assert.equal(created.payload.customerId, undefined)
+	assert.doesNotMatch(created.payload.notes ?? "", /Sold to/)
+})
+
+test("a buyer typed by name only is saved without asking for a TIN or address", async () => {
+	const page = await mount({
+		series: salesSeries,
+		onCustomerCreate: async body => ({ id: "106", ...body }),
+		onCreate: async payload => ({ id: 99, ...payload, status: "paid", postingStatus: "posted" }),
+	})
+	await page.create()
+	page.input("invoice-customer-name", "Name only buyer")
+	page.input("invoice-line-0-articles", "Counter sale")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	const customer = page.writes.find(write => write.url === "/api/v1/customers")
+	assert.ok(customer)
+	const body = JSON.parse(customer.options.body)
+	// The server asks every other customer type for a TIN and an address.
+	assert.equal(body.type, "Walk-in")
+	assert.equal(body.tin, "")
+	assert.equal(page.writes.find(write => write.kind === "create").payload.customerId, 106)
+})
+
 test("a cash sale with withholding explains automatic settlement and submits the withheld amount", async () => {
 	const page = await mount({
 		series: salesSeries,

@@ -63,7 +63,7 @@ export default function CustomersPage() {
 		<SetupModulePage
 			title="Customers"
 			shortTitle="Customer"
-			description="Maintain customer master records, protected walk-in customer, BIR-facing details, and credit-sale eligibility."
+			description="Maintain customer master records, BIR-facing details, and credit-sale eligibility."
 			category="Optional"
 			accessCapability="setup.customers"
 			prefix="CUST"
@@ -152,7 +152,7 @@ export default function CustomersPage() {
 			auditEvents={[
 				"Create, edit, archive, and restore customer records.",
 				"AR status changes: Cash Only, Good Standing, Watchlist, Blocked.",
-				"Credit limit updates and walk-in protection changes.",
+				"Credit limit updates.",
 			]}
 			seedNotes={[]}
 			linkedActions={[

@@ -34,7 +34,6 @@ import {
 	companyDetailsFromApplication,
 	tinWithBranchCode,
 } from "../applicant-onboarding/applicant-company-details"
-import { ensureWalkInCustomer } from "../workspace-data/walk-in-customer"
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
 
@@ -461,12 +460,6 @@ export class SetupService {
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
-		// SET-7: a set-up company has its walk-in customer. The customer list
-		// adds it too, so a failure here never fails the save.
-		if (step === "company")
-			await ensureWalkInCustomer(this.db, companyId, userId).catch(error =>
-				console.error("[setup walk-in]", error)
-			)
 
 		return { ok: true, companyId, step }
 	}

@@ -20,12 +20,13 @@ export type SetupCompletionState = {
 	requirements: Record<SetupRequirementKey, boolean>
 }
 
+// A saved customer is not one of them: a cash sale may have none, and a company
+// starts with no customers (owner, 2026-12-17).
 export const INVOICE_SETUP_REQUIREMENTS: readonly SetupRequirementKey[] = [
 	"companyProfile",
 	"taxConfiguration",
 	"documentSeries",
 	"productsServices",
-	"customers",
 	"usersRoles",
 ]
 
