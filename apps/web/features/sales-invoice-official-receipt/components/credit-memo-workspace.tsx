@@ -5,6 +5,14 @@ import { useQuery } from "@tanstack/react-query"
 
 import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Skeleton } from "@/core/components/ui/skeleton"
@@ -201,6 +209,10 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 		eligible(detail.data)
 			? detail.data
 			: null
+	function closeWorkflow() {
+		setSelection(null)
+		setWorkflow(null)
+	}
 	const refreshRegister = (
 		<Button
 			type="button"
@@ -231,7 +243,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 					{connected && (
 						<CreditMemoTemplatePreview key={scope} companyId={companyId} userId={userId} />
 					)}
-					{branchReady && !workflowOpen ? (
+					{branchReady ? (
 						<Button
 							type="button"
 							onClick={() => {
@@ -266,7 +278,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 				</div>
 			) : !branchReady ? (
 				<WorkspacePageSkeleton pathname="/accounting/credit-memo" contentOnly />
-			) : !workflowOpen ? (
+			) : (
 				<section className={styles.register} aria-labelledby="credit-memo-register-title">
 					<h2 className={styles.registerHeading} id="credit-memo-register-title">
 						Credit memo register
@@ -289,177 +301,210 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 						<WorkspacePageSkeleton pathname="/accounting/credit-memo" contentOnly />
 					)}
 				</section>
-			) : (
-				<>
-					<div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => {
-								setSelection(null)
-								setWorkflow(null)
-							}}
-						>
-							Back to credit memos
-						</Button>
-					</div>
-					{memoInvoiceId === undefined ? (
-						<section className={styles.picker} aria-labelledby="credit-memo-source-title">
-							<div className={styles.pickerHeading}>
-								<h2 id="credit-memo-source-title">Original invoice</h2>
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={list.isFetching}
-									onClick={() => {
-										void list.refetch()
-										if (selectionAvailable) void detail.refetch()
-									}}
-								>
-									Refresh invoices
-								</Button>
-							</div>
-							<form
-								className={styles.search}
-								onSubmit={event => {
-									event.preventDefault()
-									setSelection(null)
-									setSearch({
-										scope,
-										draft: currentSearch.draft,
-										applied: currentSearch.draft.trim(),
-									})
-									if (currentSearch.applied === currentSearch.draft.trim()) void list.refetch()
-								}}
-							>
-								<div>
-									<Label htmlFor="credit-memo-search">Find an invoice</Label>
-									<Input
-										id="credit-memo-search"
-										maxLength={100}
-										value={currentSearch.draft}
-										placeholder="Invoice number"
-										onChange={event => setSearch({ ...currentSearch, draft: event.target.value })}
-									/>
-								</div>
-								<Button type="submit" variant="outline">
-									Search invoices
-								</Button>
-							</form>
-							{!listReady ? (
-								list.isError ? (
-									<div role="alert" className={styles.notice}>
-										<p>
-											Current invoices could not be loaded. Last-loaded invoices and credit details
-											are hidden.
-										</p>
-										<Button type="button" variant="outline" onClick={() => void list.refetch()}>
-											Retry invoices
-										</Button>
-									</div>
-								) : (
-									<div
-										role="status"
-										aria-busy="true"
-										aria-label="Loading issued invoices"
-										className="space-y-2"
-									>
-										<Skeleton className="h-3 w-24" />
-										<Skeleton className="h-10 w-full" />
-									</div>
-								)
-							) : invoices.length === 0 ? (
-								<p role="status" className={styles.hint}>
-									No confirmed issued invoices match this selection. Drafts, historical records,
-									paper sources and pending offline drafts are not offered.
-								</p>
+			)}
+			<Dialog
+				open={workflowOpen && connected && !directory.isError}
+				onOpenChange={open => {
+					if (!open) closeWorkflow()
+				}}
+			>
+				{workflowOpen ? (
+					<DialogContent className="flex h-[90dvh] max-h-[90dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,64rem)]">
+						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 text-left sm:px-6 sm:pr-10">
+							<DialogTitle>
+								{memoInvoiceId !== undefined
+									? "Invoice credits and refunds"
+									: readOnly
+										? "Find original invoice"
+										: "New credit memo"}
+							</DialogTitle>
+						</DialogHeader>
+						<div className={styles.dialogBody}>
+							<DialogDescription>
+								The original invoice remains unchanged. Refund records do not transfer money.
+							</DialogDescription>
+							{branchReady ? (
+								<>
+									{memoInvoiceId === undefined ? (
+										<section className={styles.picker} aria-labelledby="credit-memo-source-title">
+											<div className={styles.pickerHeading}>
+												<h2 id="credit-memo-source-title">Original invoice</h2>
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													disabled={list.isFetching}
+													onClick={() => {
+														void list.refetch()
+														if (selectionAvailable) void detail.refetch()
+													}}
+												>
+													Refresh invoices
+												</Button>
+											</div>
+											<form
+												className={styles.search}
+												onSubmit={event => {
+													event.preventDefault()
+													setSelection(null)
+													setSearch({
+														scope,
+														draft: currentSearch.draft,
+														applied: currentSearch.draft.trim(),
+													})
+													if (currentSearch.applied === currentSearch.draft.trim())
+														void list.refetch()
+												}}
+											>
+												<div>
+													<Label htmlFor="credit-memo-search">Find an invoice</Label>
+													<Input
+														id="credit-memo-search"
+														maxLength={100}
+														value={currentSearch.draft}
+														placeholder="Invoice number"
+														onChange={event =>
+															setSearch({ ...currentSearch, draft: event.target.value })
+														}
+													/>
+												</div>
+												<Button type="submit" variant="outline">
+													Search invoices
+												</Button>
+											</form>
+											{!listReady ? (
+												list.isError ? (
+													<div role="alert" className={styles.notice}>
+														<p>
+															Current invoices could not be loaded. Last-loaded invoices and credit
+															details are hidden.
+														</p>
+														<Button
+															type="button"
+															variant="outline"
+															onClick={() => void list.refetch()}
+														>
+															Retry invoices
+														</Button>
+													</div>
+												) : (
+													<div
+														role="status"
+														aria-busy="true"
+														aria-label="Loading issued invoices"
+														className="space-y-2"
+													>
+														<Skeleton className="h-3 w-24" />
+														<Skeleton className="h-10 w-full" />
+													</div>
+												)
+											) : invoices.length === 0 ? (
+												<p role="status" className={styles.hint}>
+													No confirmed issued invoices match this selection. Drafts, historical
+													records, paper sources and pending offline drafts are not offered.
+												</p>
+											) : (
+												<div className={styles.selectField}>
+													<Label htmlFor="credit-memo-invoice">Issued invoice</Label>
+													<select
+														id="credit-memo-invoice"
+														value={selectionAvailable ? String(selectedId) : ""}
+														onChange={event => {
+															const id = Number(event.target.value)
+															setSelection(
+																Number.isSafeInteger(id) && invoices.some(item => item.id === id)
+																	? { scope, id }
+																	: null
+															)
+														}}
+													>
+														<option value="">Select the original invoice</option>
+														{invoices.map(item => (
+															<option key={item.id} value={String(item.id)}>
+																{item.primaryDocumentNo || item.invoiceNo} ·{" "}
+																{item.transactionDate || "Date not recorded"}
+															</option>
+														))}
+													</select>
+												</div>
+											)}
+										</section>
+									) : null}
+									{(memoInvoiceId !== undefined || listReady) && selectedId !== null ? (
+										invoice ? (
+											<section
+												className={styles.selected}
+												data-testid="credit-memo-selected-invoice"
+											>
+												<div className={styles.selectedHeading}>
+													<div>
+														<p className={styles.eyebrow}>Selected original</p>
+														<h2>{invoice.primaryDocumentNo || invoice.invoiceNo}</h2>
+													</div>
+													<span>{invoice.status.replaceAll("_", " ")}</span>
+												</div>
+												{readOnly ? (
+													<p className={styles.hint}>
+														Read-only access. You can review credit memo and refund history for this
+														invoice.
+													</p>
+												) : null}
+												<InvoiceCreditPanel
+													key={`${userId}:${companyId}:${invoice.id}`}
+													invoice={invoice}
+													userId={userId}
+													online={online}
+													readOnly={readOnly}
+												/>
+											</section>
+										) : detail.isError || !selectionAvailable || (fresh(detail) && detail.data) ? (
+											<div className={styles.notice} role="alert">
+												<p>
+													{detail.isError
+														? "The selected invoice could not be verified online. Credit details are hidden until a successful refresh."
+														: "This invoice is no longer eligible in your current company and branch. Select another invoice or refresh the list."}
+												</p>
+												{selectionAvailable && detail.isError ? (
+													<Button
+														type="button"
+														variant="outline"
+														onClick={() => void detail.refetch()}
+													>
+														Retry selected invoice
+													</Button>
+												) : null}
+											</div>
+										) : (
+											<div
+												className={styles.selected}
+												role="status"
+												aria-busy="true"
+												aria-label="Loading the selected invoice"
+											>
+												<Skeleton className="h-5 w-48 max-w-full" />
+												<Skeleton className="h-4 w-72 max-w-full" />
+												<div className="grid gap-4 sm:grid-cols-2">
+													<Skeleton className="h-28 w-full" />
+													<Skeleton className="h-28 w-full" />
+												</div>
+											</div>
+										)
+									) : null}
+								</>
 							) : (
-								<div className={styles.selectField}>
-									<Label htmlFor="credit-memo-invoice">Issued invoice</Label>
-									<select
-										id="credit-memo-invoice"
-										value={selectionAvailable ? String(selectedId) : ""}
-										onChange={event => {
-											const id = Number(event.target.value)
-											setSelection(
-												Number.isSafeInteger(id) && invoices.some(item => item.id === id)
-													? { scope, id }
-													: null
-											)
-										}}
-									>
-										<option value="">Select the original invoice</option>
-										{invoices.map(item => (
-											<option key={item.id} value={String(item.id)}>
-												{item.primaryDocumentNo || item.invoiceNo} ·{" "}
-												{item.transactionDate || "Date not recorded"}
-											</option>
-										))}
-									</select>
+								<div role="status" aria-busy="true" aria-label="Verifying invoice access">
+									<Skeleton className="h-28 w-full" />
 								</div>
 							)}
-							<p className={styles.hint}>
-								The original invoice remains unchanged. Refund records do not transfer money.
-							</p>
-						</section>
-					) : null}
-					{(memoInvoiceId !== undefined || listReady) && selectedId !== null ? (
-						invoice ? (
-							<section className={styles.selected} data-testid="credit-memo-selected-invoice">
-								<div className={styles.selectedHeading}>
-									<div>
-										<p className={styles.eyebrow}>Selected original</p>
-										<h2>{invoice.primaryDocumentNo || invoice.invoiceNo}</h2>
-									</div>
-									<span>{invoice.status.replaceAll("_", " ")}</span>
-								</div>
-								{readOnly ? (
-									<p className={styles.hint}>
-										Read-only access. You can review credit memo and refund history for this
-										invoice.
-									</p>
-								) : null}
-								<InvoiceCreditPanel
-									key={`${userId}:${companyId}:${invoice.id}`}
-									invoice={invoice}
-									userId={userId}
-									online={online}
-									readOnly={readOnly}
-								/>
-							</section>
-						) : detail.isError || !selectionAvailable || (fresh(detail) && detail.data) ? (
-							<div className={styles.notice} role="alert">
-								<p>
-									{detail.isError
-										? "The selected invoice could not be verified online. Credit details are hidden until a successful refresh."
-										: "This invoice is no longer eligible in your current company and branch. Select another invoice or refresh the list."}
-								</p>
-								{selectionAvailable && detail.isError ? (
-									<Button type="button" variant="outline" onClick={() => void detail.refetch()}>
-										Retry selected invoice
-									</Button>
-								) : null}
-							</div>
-						) : (
-							<div
-								className={styles.selected}
-								role="status"
-								aria-busy="true"
-								aria-label="Loading the selected invoice"
-							>
-								<Skeleton className="h-5 w-48 max-w-full" />
-								<Skeleton className="h-4 w-72 max-w-full" />
-								<div className="grid gap-4 sm:grid-cols-2">
-									<Skeleton className="h-28 w-full" />
-									<Skeleton className="h-28 w-full" />
-								</div>
-							</div>
-						)
-					) : null}
-				</>
-			)}
+						</div>
+						<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6">
+							<Button type="button" variant="outline" onClick={closeWorkflow}>
+								Back to credit memos
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				) : null}
+			</Dialog>
 		</main>
 	)
 }

@@ -162,7 +162,7 @@ export class InvoiceCreditsController {
 	@auditCreditTemplate
 	async creditMemoTemplatePreview(@Session() session: UserSession | undefined) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return new StreamableFile(await renderCreditMemoTemplatePreview(), {
+		return new StreamableFile(await renderCreditMemoTemplatePreview(session.user.id), {
 			type: "application/pdf",
 			disposition: 'inline; filename="credit-memo-template.pdf"',
 		})

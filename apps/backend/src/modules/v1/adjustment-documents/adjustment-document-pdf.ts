@@ -3,6 +3,8 @@ import PDFDocument from "pdfkit"
 
 import { PRODUCT_NAME } from "@repo/contracts/product-identity"
 
+import { loadCreditMemoLogo } from "./credit-memo-logo"
+
 export type CreditMemoPdfDocument = {
 	documentNo: string
 	documentType: string
@@ -11,22 +13,28 @@ export type CreditMemoPdfDocument = {
 	originalSnapshot: unknown
 	adjustmentSnapshot: unknown
 	printCount?: number
+	/** Both only locate the company's logo. The caller has already authorized the document. */
+	companyId?: string | null
+	originalSalesInvoiceId?: number | null
 }
 
-const margin = 42
-const ink = "#152235"
-const quanbyBlue = "#204888"
-const quanbyRed = "#D72F35"
+// The invoice form is drawn at 536 CSS pixels over A4's 190 mm printable width,
+// so its stylesheet sizes (RECEIPT_DOCUMENT_CSS) carry over here as points.
+const margin = 28
+const gutter = 20
+const footerBand = 22
+const ink = "#000000"
+const headerGrey = "#E5E5E5"
 const muted = "#48576A"
-const border = "#CCD4DF"
-const tint = "#EFF3F8"
 const assetDirectory = resolve(__dirname, "../../../assets")
-const brandMark = resolve(assetDirectory, "quanby-e-invoicing-mark.png")
 const inputTaxNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX."
-const manilaDateTime = new Intl.DateTimeFormat("en-PH", {
+const manilaDate = new Intl.DateTimeFormat("en-PH", {
 	timeZone: "Asia/Manila",
-	dateStyle: "medium",
-	timeStyle: "short",
+	month: "2-digit",
+	day: "2-digit",
+	year: "numeric",
+	hour: "numeric",
+	minute: "2-digit",
 })
 
 function record(value: unknown): Record<string, unknown> {
@@ -49,7 +57,14 @@ function currency(value: unknown) {
 	})}`
 }
 
-/** Render the captured adjustment and original invoice facts into the credit memo layout. */
+/** "2026-11-01..." as the invoice prints its dates. A calendar date is never moved by a time zone. */
+function calendarDate(value: unknown) {
+	const captured = capturedText(value)
+	const parts = captured?.match(/^(\d{4})-(\d{2})-(\d{2})/)
+	return parts ? `${parts[2]}/${parts[3]}/${parts[1]}` : (captured ?? "Not recorded")
+}
+
+/** Render the captured adjustment and original invoice facts in the invoice form's layout. */
 export async function renderCreditMemoPdf(document: CreditMemoPdfDocument): Promise<Buffer> {
 	const original = record(document.originalSnapshot)
 	const adjustment = record(document.adjustmentSnapshot)
@@ -58,14 +73,19 @@ export async function renderCreditMemoPdf(document: CreditMemoPdfDocument): Prom
 	const tax = record(adjustment.taxBreakdown)
 	const amountOnly = adjustment.memoKind === "price_reduction"
 	const lines: unknown[] = Array.isArray(adjustment.creditedLines) ? adjustment.creditedLines : []
+	const identity = capturedText(adjustment.softwareIdentity)
+	const logo = await loadCreditMemoLogo(document)
 
 	const pdf = new PDFDocument({
 		size: "A4",
-		margin,
+		margins: { top: margin, left: margin, right: margin, bottom: margin + footerBand + 10 },
 		info: { Title: `Credit Memo ${document.documentNo}`, Creator: PRODUCT_NAME },
 	})
-	const width = pdf.page.width - 2 * margin
-	const pageBottom = pdf.page.height - margin
+	const formWidth = pdf.page.width - 2 * margin
+	const formBottom = pdf.page.height - margin - footerBand
+	const left = margin + gutter
+	const width = formWidth - 2 * gutter
+	const pageBottom = formBottom - 10
 	const bytes: Buffer[] = []
 	pdf.registerFont("Regular", resolve(assetDirectory, "fonts/LiberationSans-Regular.ttf"))
 	pdf.registerFont("Bold", resolve(assetDirectory, "fonts/LiberationSans-Bold.ttf"))
@@ -75,156 +95,239 @@ export async function renderCreditMemoPdf(document: CreditMemoPdfDocument): Prom
 		pdf.on("error", reject)
 	})
 
-	const write = (value: string, { size = 10, bold = false, color = ink } = {}) => {
-		pdf
-			.font(bold ? "Bold" : "Regular")
-			.fontSize(size)
-			.fillColor(color)
-		pdf.text(value, margin, pdf.y, { width })
+	type Face = { size?: number; font?: "Regular" | "Bold" | "Times-Roman"; color?: string }
+	let face: Required<Face> = { size: 10, font: "Regular", color: ink }
+	const use = ({ size = 10, font = "Regular", color = ink }: Face = {}) => {
+		face = { size, font, color }
+		pdf.font(font).fontSize(size).fillColor(color)
 	}
-	const rule = () => {
-		pdf.rect(margin, pdf.y, width, 0.7).fill(border)
-		pdf.y += 10
+	type Align = "left" | "right" | "center"
+	const put = (value: string, x: number, y: number, w: number, style?: Face, align?: Align) => {
+		use(style)
+		pdf.text(value, x, y, { width: w, align: align ?? "left" })
+		return pdf.y
+	}
+	const heightOf = (value: string, w: number, style?: Face) => {
+		use(style)
+		return pdf.heightOfString(value, { width: w })
+	}
+	/** Keeps a number or amount on one line by stepping its size down, never below 7 points. */
+	const oneLine = (value: string, w: number, style: Face = {}): Face => {
+		let size = style.size ?? 10
+		const wraps = () =>
+			heightOf(value, w, { ...style, size }) > heightOf("0", w, { ...style, size }) * 1.5
+		while (size > 7 && wraps()) size -= 0.5
+		return { ...style, size }
+	}
+	const write = (value: string, style?: Face) => put(value, left, pdf.y, width, style)
+	const line = (x: number, y: number, w: number, h: number) => pdf.rect(x, y, w, h).fill(ink)
+	const box = (x: number, y: number, w: number, h: number) => {
+		line(x, y, w, 0.75)
+		line(x, y + h - 0.75, w, 0.75)
+		line(x, y, 0.75, h)
+		line(x + w - 0.75, y, 0.75, h)
 	}
 	const ensureRoom = (height: number) => {
 		if (pdf.y + height > pageBottom) pdf.addPage()
 	}
-	const section = (label: string) => {
-		ensureRoom(44)
-		write(label, { size: 9, bold: true, color: muted })
-		pdf.y += 4
-	}
-	const writeIfCaptured = (value: unknown, prefix = "") => {
-		const captured = capturedText(value)
-		if (captured) write(prefix + captured)
-	}
 	const originalReference = `Reference Invoice No. ${document.originalDocumentNo}`
 
-	function heading(continued: boolean) {
-		const ruleTop = pdf.y
-		pdf.rect(margin, ruleTop, width, 3).fill(quanbyBlue)
-		pdf.rect(margin + width - 38, ruleTop, 38, 3).fill(quanbyRed)
-		pdf.y += 12
-		const brandTop = pdf.y
-		const markSize = continued ? 20 : 30
-		pdf.image(brandMark, margin, brandTop, { width: markSize, height: markSize })
-		pdf
-			.font("Bold")
-			.fontSize(continued ? 9 : 12)
-			.fillColor(quanbyBlue)
-		pdf.text(PRODUCT_NAME, margin + markSize + 8, brandTop + (continued ? 5 : 8), {
-			width: width - markSize - 8,
-		})
-		pdf.y = brandTop + markSize + 8
-		write(continued ? "CREDIT MEMO - CONTINUED" : "CREDIT MEMO", {
-			size: continued ? 14 : 27,
-			bold: true,
-		})
-		write(`Credit Memo No. ${document.documentNo}`, { size: 12, bold: true })
-		if (continued) write(originalReference)
-		pdf.y += 8
-		const noticeTop = pdf.y
-		pdf.rect(margin, noticeTop, width, 24).fill(tint)
-		pdf.font("Bold").fontSize(9.5).fillColor(ink)
-		pdf.text(inputTaxNotice, margin + 8, noticeTop + 6, { width: width - 16 })
-		pdf.y = noticeTop + 30
-	}
-
-	pdf.on("pageAdded", () => heading(true))
-	heading(false)
-	const issued = new Date(document.issuedAt)
-	const issuedDate = Number.isFinite(issued.getTime())
-		? `${manilaDateTime.format(issued)} (Philippine time)`
-		: "Not recorded"
-	write(`Date issued: ${issuedDate}`, { color: muted })
-	pdf.y += 12
-	rule()
-
-	section("SELLER")
 	const registeredName = capturedText(seller.registeredName)
 	const tradeName = capturedText(seller.tradeName)
-	const sellerName = registeredName ?? tradeName
-	if (sellerName) write(sellerName, { bold: true, size: 12 })
-	if (registeredName && tradeName && registeredName !== tradeName) write(tradeName)
-	writeIfCaptured(seller.tin, "TIN: ")
-	writeIfCaptured(seller.address)
-	if (!registeredName && !tradeName && !seller.tin && !seller.address) {
-		write("Seller identity was not captured in this legacy document.", { color: muted })
+	const sellerTin = capturedText(seller.tin)
+	const sellerAddress = capturedText(seller.address)
+	const titleWidth = 190
+	const titleX = left + width - titleWidth
+
+	/** The page frame, accent bar and software line every page of the form carries. */
+	function frame() {
+		box(margin, margin, formWidth, formBottom - margin)
+		line(margin, margin, formWidth, 12)
+		if (identity) {
+			use({ size: 9, color: muted })
+			pdf.text(`Generated by ${identity}`, margin, formBottom + 8, { lineBreak: false })
+		}
 	}
-	pdf.y += 12
 
-	section("CUSTOMER")
-	write(capturedText(customer.name) ?? "Not recorded", { bold: true })
-	writeIfCaptured(customer.tin, "TIN: ")
-	writeIfCaptured(customer.address)
-	pdf.y += 12
+	function sellerBlock(top: number) {
+		const logoSpace = logo ? 52 : 0
+		if (logo) {
+			try {
+				pdf.image(logo, left, top, { fit: [42, 42], align: "center", valign: "center" })
+			} catch {
+				// An unreadable logo never withholds the document.
+			}
+		}
+		const x = left + logoSpace
+		const w = width - titleWidth - 14 - logoSpace
+		let y = top
+		const brand = tradeName ?? registeredName
+		if (brand) y = put(brand, x, y, w, { size: 15 }) + 2
+		if (registeredName)
+			y = put(registeredName.toUpperCase(), x, y, w, { size: 9, font: "Bold" }) + 1
+		if (sellerTin) y = put(`TIN: ${sellerTin}`, x, y, w, { size: 8 }) + 1
+		if (sellerAddress) y = put(sellerAddress.toUpperCase(), x, y, w, { size: 8 })
+		if (!brand && !sellerTin && !sellerAddress)
+			y = put("Seller identity was not captured in this legacy document.", x, y, w, {
+				size: 8,
+				color: muted,
+			})
+		return Math.max(y, logo ? top + 42 : y)
+	}
 
-	section("ORIGINAL INVOICE")
-	write(originalReference, { bold: true })
-	const invoiceDate = capturedText(original.transactionDate)
-	write(`Invoice date: ${invoiceDate?.slice(0, 10) ?? "Not recorded"}`)
-	writeIfCaptured(original.sourceReference, "Original source reference: ")
-	writeIfCaptured(original.transactionNo, "Original transaction reference: ")
-	pdf.y += 12
+	function firstHeading() {
+		frame()
+		const top = margin + 32
+		const sellerBottom = sellerBlock(top)
+		put("CREDIT", titleX, top + 4, titleWidth, { size: 14 }, "right")
+		put("MEMO", titleX, top + 18, titleWidth, { size: 28, font: "Bold" }, "right")
+		const number = `Credit Memo No. ${document.documentNo}`
+		const numberStyle = oneLine(number, titleWidth, { size: 14, font: "Times-Roman" })
+		const numberBottom = put(number, titleX, top + 70, titleWidth, numberStyle, "right")
+		pdf.y = Math.max(sellerBottom, numberBottom) + 12
+	}
 
-	section("ADJUSTMENT")
-	const memoKind = amountOnly
-		? "Amount reduction — no goods returned"
-		: adjustment.memoKind === "quantity_return"
-			? "Quantity return"
-			: "Recorded invoice credit"
-	write(memoKind, { bold: true })
-	write(`Reason: ${capturedText(adjustment.reason) ?? "Not recorded"}`)
-	pdf.y += 10
+	function continuedHeading() {
+		// A page added by flowing text resumes in the style that text had.
+		const resume = face
+		frame()
+		const top = margin + 24
+		put("CREDIT MEMO - CONTINUED", left, top, width / 2, { size: 12, font: "Bold" })
+		put(
+			`Credit Memo No. ${document.documentNo}`,
+			left + width / 2,
+			top,
+			width / 2,
+			{ size: 12, font: "Times-Roman" },
+			"right"
+		)
+		put(originalReference, left, top + 18, width, { size: 9 })
+		put(inputTaxNotice, left, top + 31, width, { size: 9, font: "Bold" })
+		use(resume)
+		pdf.y = top + 52
+	}
 
-	const columnWidths = [width - 328, 72, 86, 78, 92]
-	const headers = [
-		"Description",
-		"Qty. returned",
-		"Original unit price",
-		"VAT credited",
-		"Amount credited",
+	pdf.on("pageAdded", continuedHeading)
+	firstHeading()
+
+	// What was adjusted, beside the issue date: the invoice's sale type row.
+	const rowTop = pdf.y
+	const dateWidth = 190
+	const checks: Array<[string, boolean]> = [
+		["Quantity return", adjustment.memoKind === "quantity_return"],
+		["Amount reduction — no goods returned", amountOnly],
 	]
-	const cellOptions = (index: number) => ({
-		width: columnWidths[index]! - 16,
-		align: index === 0 ? ("left" as const) : ("right" as const),
+	if (!checks.some(([, checked]) => checked)) checks.push(["Recorded invoice credit", true])
+	const rowHeight = Math.max(29, checks.length * 13 + 3)
+	checks.forEach(([label, checked], index) => {
+		const y = rowTop + rowHeight - (checks.length - index) * 13 - 1
+		box(left + 20, y, 9, 9)
+		if (checked) put("x", left + 22, y - 1.6, 8, { size: 9 })
+		put(label, left + 33, y, width - dateWidth - 40, { size: 9 })
 	})
+	box(left + width - dateWidth, rowTop, dateWidth, rowHeight)
+	line(left + width - dateWidth + 46, rowTop, 0.75, rowHeight)
+	const issued = new Date(document.issuedAt)
+	const dateY = rowTop + rowHeight / 2 - 5.5
+	put("Date:", left + width - dateWidth + 7, dateY, 38)
+	put(
+		Number.isFinite(issued.getTime()) ? manilaDate.format(issued) : "Not recorded",
+		left + width - dateWidth + 53,
+		dateY,
+		dateWidth - 58
+	)
+	pdf.y = rowTop + rowHeight
+
+	/** The invoice's bordered SOLD TO block: a ruled heading over label and value rows. */
+	const factBox = (label: string, rows: Array<[string, string]>, gap: number) => {
+		const valueWidth = width - 158
+		const heights = rows.map(([, value]) => heightOf(value, valueWidth) + 6)
+		const headingHeight = heightOf(label, width - 12, { size: 11, font: "Bold" }) + 7
+		const height = headingHeight + heights.reduce((sum, value) => sum + value, 0) + 8
+		// Only an exceptionally long captured value flows across pages, unboxed.
+		const boxed = height <= pageBottom - margin - 80
+		if (boxed) ensureRoom(height)
+		const top = pdf.y
+		if (boxed) box(left, top, width, height)
+		put(label, left + 6, top + 4, width - 12, { size: 11, font: "Bold" })
+		if (boxed) line(left, top + headingHeight, width, 0.75)
+		let y = top + headingHeight + 6
+		rows.forEach(([name, value], index) => {
+			put(name, left + 18, y, 110)
+			put(":", left + 128, y, 12)
+			const end = put(value, left + 140, y, valueWidth)
+			y = boxed ? y + heights[index]! : end + 6
+		})
+		pdf.y = (boxed ? top + height : y) + gap
+	}
+	factBox(
+		"SOLD TO:",
+		[
+			["Registered Name", capturedText(customer.name) ?? "Not recorded"],
+			["TIN", capturedText(customer.tin) ?? "-"],
+			["Business Address", capturedText(customer.address) ?? "-"],
+		],
+		8
+	)
+	factBox(
+		originalReference,
+		[
+			["Invoice Date", calendarDate(original.transactionDate)],
+			["Reason for Credit", capturedText(adjustment.reason) ?? "Not recorded"],
+		],
+		4
+	)
+	const sourceReference = capturedText(original.sourceReference)
+	const transactionReference = capturedText(original.transactionNo)
+	if (sourceReference) write(`Original source reference: ${sourceReference}`, { size: 8 })
+	if (transactionReference)
+		write(`Original transaction reference: ${transactionReference}`, { size: 8 })
+	pdf.y += 6
+
+	const columnWidths = [width - 310, 72, 78, 76, 84]
+	const headers = ["Description", "Qty. returned", "Unit Price", "VAT credited", "Amount credited"]
+	const columnAlign: Align[] = ["left", "center", "right", "right", "right"]
+	const cellWidth = (index: number) => columnWidths[index]! - 10
+	const cellStyle = (value: string, index: number) =>
+		index > 1 ? oneLine(value, cellWidth(index)) : {}
 	const tableRow = (values: string[], height: number, header = false) => {
 		const y = pdf.y
-		pdf.rect(margin, y, width, height).fill(header ? quanbyBlue : "#FFFFFF")
-		pdf.font(header ? "Bold" : "Regular").fontSize(header ? 8 : 9)
-		pdf.fillColor(header ? "#FFFFFF" : ink)
-		let x = margin
+		if (header) pdf.rect(left, y, width, height).fill(headerGrey)
+		let x = left
 		values.forEach((value, index) => {
-			pdf.text(value, x + 8, y + 7, cellOptions(index))
+			box(x, y, columnWidths[index]! + (index < values.length - 1 ? 0.75 : 0), height + 0.75)
+			if (value) {
+				const w = cellWidth(index)
+				const style = header ? {} : cellStyle(value, index)
+				const textY = y + Math.max(3, (height - heightOf(value, w, style)) / 2 + 1)
+				put(value, x + 5, textY, w, style, header ? "center" : columnAlign[index])
+			}
 			x += columnWidths[index]!
 		})
-		pdf.rect(margin, y + height - 0.5, width, 0.5).fill(border)
 		pdf.y = y + height
 	}
 	const tableHeaderHeight = 24
 	let needsTableHeader = true
 	for (const entry of lines) {
-		const line = record(entry)
-		const lineNo = capturedText(line.lineNo)
-		const description = capturedText(line.description) ?? "Description not recorded"
-		const quantity = capturedText(line.quantity)
-		const unit = capturedText(line.unit)
+		const credited = record(entry)
+		const lineNo = capturedText(credited.lineNo)
+		const description = capturedText(credited.description) ?? "Description not recorded"
+		const quantity = capturedText(credited.quantity)
+		const unit = capturedText(credited.unit)
 		const values = [
 			lineNo ? `${lineNo}. ${description}` : description,
 			amountOnly ? "0" : [quantity ?? "Not recorded", unit].filter(Boolean).join(" "),
-			currency(line.unitPrice),
-			currency(line.outputVatAmount),
-			currency(line.netAmount),
+			currency(credited.unitPrice),
+			currency(credited.outputVatAmount),
+			currency(credited.netAmount),
 		]
-		const measureRow = () => {
-			pdf.font("Regular").fontSize(9)
-			return (
+		const measureRow = () =>
+			Math.max(
+				24,
 				Math.ceil(
-					Math.max(...values.map((value, i) => pdf.heightOfString(value, cellOptions(i))))
-				) + 14
+					Math.max(...values.map((value, i) => heightOf(value, cellWidth(i), cellStyle(value, i))))
+				) + 8
 			)
-		}
 		// Exceptionally long captured labels flow across pages at full width.
 		if (measureRow() > pageBottom - margin - 160) {
 			write(`Item ${lineNo ?? "description"}: ${description}`)
@@ -246,49 +349,65 @@ export async function renderCreditMemoPdf(document: CreditMemoPdfDocument): Prom
 		}
 		tableRow(values, height)
 	}
-	if (!lines.length) {
+	if (!lines.length)
 		write("Credited line allocation was not captured in this legacy document.", { color: muted })
-	}
-	pdf.y += 16
-
-	const summary = [
+	const taxRows: Array<[string, string]> = [
 		...(capturedText(tax.vatable) !== undefined
-			? [["VATable amount credited", currency(tax.vatable)]]
-			: []),
-		...(capturedText(tax.exempt) !== undefined
-			? [["VAT-exempt amount credited", currency(tax.exempt)]]
-			: []),
-		...(capturedText(tax.zeroRated) !== undefined
-			? [["Zero-rated amount credited", currency(tax.zeroRated)]]
+			? [["VATable amount credited", currency(tax.vatable)] as [string, string]]
 			: []),
 		["VAT credited", currency(adjustment.vatReversal ?? tax.vat)],
+		...(capturedText(tax.exempt) !== undefined
+			? [["VAT-exempt amount credited", currency(tax.exempt)] as [string, string]]
+			: []),
+		...(capturedText(tax.zeroRated) !== undefined
+			? [["Zero-rated amount credited", currency(tax.zeroRated)] as [string, string]]
+			: []),
+	]
+	const totalRows: Array<[string, string]> = [
 		["TOTAL CREDIT", currency(adjustment.adjustmentAmount)],
 		["Resulting invoice balance", currency(adjustment.resultingBalance)],
 	]
+	const halfWidth = (width - 16) / 2
+	const summaryRow = 21
+	const noticeHeight = 46
+	const summaryHeight =
+		Math.max(taxRows.length * summaryRow, totalRows.length * summaryRow + noticeHeight) + 8
 	const notes = capturedText(adjustment.notes)
-	const identity = capturedText(adjustment.softwareIdentity)
-	// Keep the footer with the totals when no optional notes follow the table.
-	const footerHeight = identity && !notes ? 32 : 0
-	ensureRoom(30 + summary.length * 23 + footerHeight)
-	section("CREDIT SUMMARY")
-	for (const [label, amount] of summary) {
-		const y = pdf.y
-		const isTotal = label === "TOTAL CREDIT"
-		pdf.rect(margin, y, width, 22).fill(isTotal ? quanbyBlue : tint)
-		pdf
-			.font(isTotal ? "Bold" : "Regular")
-			.fontSize(10)
-			.fillColor(isTotal ? "#FFFFFF" : ink)
-		pdf.text(label!, margin + 8, y + 6, { width: width - 165 })
-		pdf.text(amount!, margin + width - 148, y + 6, { width: 140, align: "right" })
-		pdf.y = y + 23
+	// As on the invoice, a short memo's ruled rows fill the form down to its totals.
+	const blankRows = lines.length ? Math.max(4 - lines.length, 0) : 0
+	if (blankRows) {
+		const notesHeight = notes ? heightOf(`Notes: ${notes}`, width, { size: 9 }) : 0
+		const free = pageBottom - pdf.y - 14 - summaryHeight - notesHeight
+		const height = Math.floor(free / blankRows)
+		for (let row = 0; height >= 12 && row < blankRows; row++) tableRow(["", "", "", "", ""], height)
 	}
-	pdf.y += 12
-	if (notes) write(`Notes: ${notes}`)
-	if (identity) {
-		ensureRoom(25)
-		pdf.y += 5
-		write(`Generated by ${identity}`, { size: 9, color: muted })
+	pdf.y += 14
+	ensureRoom(summaryHeight)
+	const summaryTop = pdf.y
+	const summaryTable = (x: number, rows: Array<[string, string]>, bold: boolean) =>
+		rows.forEach(([label, amount], index) => {
+			const y = summaryTop + index * summaryRow
+			const style: Face = bold && index === 0 ? { font: "Bold" } : { size: 9 }
+			box(x, y, halfWidth, summaryRow + 0.75)
+			line(x + halfWidth * 0.58, y, 0.75, summaryRow)
+			put(label, x + 4, y + 6, halfWidth * 0.58 - 8, style, "right")
+			const w = halfWidth * 0.42 - 9
+			put(amount, x + halfWidth * 0.58 + 4, y + 6, w, oneLine(amount, w, style), "right")
+		})
+	summaryTable(left, taxRows, false)
+	summaryTable(left + halfWidth + 16, totalRows, true)
+	put(
+		inputTaxNotice,
+		left + halfWidth + 16,
+		summaryTop + totalRows.length * summaryRow + 12,
+		halfWidth,
+		{ size: 11, font: "Bold" },
+		"center"
+	)
+	pdf.y = summaryTop + summaryHeight
+	if (notes) {
+		ensureRoom(24)
+		write(`Notes: ${notes}`, { size: 9 })
 	}
 	pdf.end()
 	return output

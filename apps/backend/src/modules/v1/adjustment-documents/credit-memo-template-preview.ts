@@ -1,19 +1,44 @@
+import { eq } from "drizzle-orm"
+
 import { PRODUCT_IDENTITY } from "@repo/contracts/product-identity"
+import { createDBClient } from "@repo/db/client"
+import { companies } from "@repo/db/schema"
+
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import { renderCreditMemoPdf } from "./adjustment-document-pdf"
 
-export function renderCreditMemoTemplatePreview() {
+const exampleSeller = {
+	registeredName: "Example Trading Company",
+	tin: "000-000-000-00000",
+	address: "100 Example Avenue, Quezon City, Philippines",
+}
+
+/** The signed-in workspace's own letterhead, so the preview shows the document it will issue. */
+async function workspaceSeller(companyId: string) {
+	const [company] = await createDBClient()
+		.select({
+			registeredName: companies.legalName,
+			tradeName: companies.tradeName,
+			tin: companies.tin,
+			address: companies.businessAddress,
+		})
+		.from(companies)
+		.where(eq(companies.id, companyId))
+		.limit(1)
+	return company?.registeredName ? company : exampleSeller
+}
+
+export async function renderCreditMemoTemplatePreview(actorId?: string) {
+	const companyId = getWorkspaceActor(actorId)?.companyId
 	return renderCreditMemoPdf({
+		companyId,
 		documentNo: "TEMPLATE-CM-000001",
 		documentType: "sales_return",
 		originalDocumentNo: "TEMPLATE-SI-000042",
 		issuedAt: "2026-12-07T02:30:00Z",
 		originalSnapshot: {
-			seller: {
-				registeredName: "Example Trading Company",
-				tin: "000-000-000-00000",
-				address: "100 Example Avenue, Quezon City, Philippines",
-			},
+			seller: companyId ? await workspaceSeller(companyId) : exampleSeller,
 			customer: {
 				name: "Example Retail Company",
 				tin: "000-000-000-00000",

@@ -1,10 +1,12 @@
 # Credit memos
 
-Open **Credit Memo** in the sidebar to see the register for the current company and branch workspace. Search by memo reference, original invoice number, or customer. Use **Open invoice** on a row to review that invoice’s credits and refunds. To start an adjustment, choose **New credit memo**, select the original issued invoice, and select **Request credit memo**. Posting saves a separately numbered adjustment linked to the original invoice and makes its PDF available for download.
+Open **Credit Memo** in the sidebar to see the register for the current company and branch workspace. Search by memo reference, original invoice number, or customer. Use **Open invoice** on a row to review that invoice’s credits and refunds. To start an adjustment, choose **New credit memo**. It opens in a window over the register, like the invoice editor: select the original issued invoice, then **Request credit memo**. Posting saves a separately numbered adjustment linked to the original invoice and makes its PDF available for download.
 
 For example, on an unpaid PHP 1,120 invoice containing PHP 1,000 sales and PHP 120 VAT, a PHP 112 sales credit reverses PHP 100 sales and PHP 12 VAT. With no other credits, settlements or withholding, the remaining collectible amount is PHP 1,008. The original invoice number and issued copy stay unchanged.
 
 From the posted memo, select **Download credit memo JSON**. The Quanby file includes the original invoice number and expresses credits as exact decimal strings. The example exports `totalCredit` as `"-112.00"` and `vatReversal` as `"-12.00"`. Zero-valued components use `"0.00"`. Downloads require a saved audit entry that identifies the memo and records the file checksum. BIR EIS reporting is subject to the [standalone integration gate](bir-standalone-integration-gate.md).
+
+The PDF uses the invoice's layout. It shows the company's logo: the one on the original invoice's issued copy, else the saved invoice template's, else Company Profile's. A company without a logo gets none. **View template** shows the same layout with your company's name and logo and example transaction data. Every page keeps the original invoice reference and "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX."
 
 ## Supported actions
 

@@ -528,3 +528,23 @@ test("empty and failed reads offer explicit recovery without selecting or creati
 	await f.button("Retry selected invoice").props.onClick()
 	assert.deepEqual(f.refetches, ["list", "detail"])
 })
+
+test("a new credit memo opens in a window over the register, and closing it clears the selection", () => {
+	const f = fixture()
+	const dialog = () => f.nodes().find(node => node.type === "Dialog")
+	assert.equal(dialog().props.open, false)
+	f.openPicker()
+	assert.equal(dialog().props.open, true)
+	assert.ok(f.registerView(), "the register stays behind the window")
+	f.pick(42)
+	assert.ok(f.panel())
+	dialog().props.onOpenChange(false)
+	f.render()
+	assert.equal(dialog().props.open, false)
+	assert.equal(f.panel(), undefined)
+	f.openPicker()
+	assert.equal(f.panel(), undefined)
+	f.online = false
+	f.render()
+	assert.equal(dialog().props.open, false)
+})
