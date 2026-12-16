@@ -1544,7 +1544,7 @@ test("a verified firm administrator can recover through the client directory", a
 	assert.deepEqual(fixture.calls, [])
 })
 
-test("branch selection is in the workspace header and follows seller selection during setup", async () => {
+test("branch selection is in the workspace sidebar and follows seller selection during setup", async () => {
 	const selectorTypes = subtree =>
 		nodes(subtree)
 			.map(node => node.type)
@@ -1574,11 +1574,15 @@ test("branch selection is in the workspace header and follows seller selection d
 				)
 			} else {
 				assert.ok(sidebar)
-				assert.deepEqual(selectorTypes(header), ["BranchWorkspaceSwitcher"])
-				assert.deepEqual(
-					selectorTypes(sidebar.props.workspaceSwitcher),
-					isFirmAdmin ? ["ClientWorkspaceSwitcher"] : []
+				assert.deepEqual(selectorTypes(header), [])
+				assert.ok(
+					nodes(header).some(
+						node => node.type?.name === "ThemeToggle" || node.type === "ThemeToggle"
+					)
 				)
+				assert.deepEqual(selectorTypes(sidebar.props.workspaceSwitcher), [
+					"BranchWorkspaceSwitcher",
+				])
 			}
 		}
 	}

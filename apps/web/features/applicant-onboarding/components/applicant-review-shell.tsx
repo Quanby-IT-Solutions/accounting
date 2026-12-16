@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 
 import { BRANCH_REQUESTS_ROUTE, SUPERADMIN_LABEL } from "@repo/contracts"
 
+import { ThemeToggle } from "@/core/components/header/theme-toggle"
 import { Badge } from "@/core/components/ui/badge"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
 import { SessionActivity } from "@/features/auth/components/session-activity"
@@ -55,9 +56,12 @@ export function ApplicantReviewShell({
 							<SidebarTrigger className={styles.sidebarTrigger} />
 							<span className="truncate text-xs font-semibold">{title}</span>
 						</div>
-						<Badge variant="secondary">
-							{showPlatformTools ? "Platform Admin" : SUPERADMIN_LABEL}
-						</Badge>
+						<div className={styles.actions}>
+							<Badge variant="secondary">
+								{showPlatformTools ? "Platform Admin" : SUPERADMIN_LABEL}
+							</Badge>
+							<ThemeToggle />
+						</div>
 					</div>
 				</header>
 				<div id="workspace-content" tabIndex={-1} className={styles.content}>

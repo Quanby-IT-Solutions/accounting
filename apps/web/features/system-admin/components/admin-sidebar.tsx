@@ -8,17 +8,14 @@ import {
 	DashboardSquare01Icon,
 	Invoice01Icon,
 	LogoutIcon,
-	Moon02Icon,
 	Settings01Icon,
 	Store01Icon,
-	Sun03Icon,
 	TaskDone01Icon,
 	UnfoldMoreIcon,
 	UserGroupIcon,
 	UserMultiple02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useTheme } from "next-themes"
 
 import { BRANCH_REQUESTS_ROUTE, ONBOARDING_APPLICATIONS_ROUTE } from "@repo/contracts"
 import { BRAND_IDENTITY } from "@repo/contracts/product-identity"
@@ -31,7 +28,6 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/core/components/ui/dropdown-menu"
 import {
@@ -126,9 +122,7 @@ export function AdminSidebar({
 
 function AdminAccountMenu({ account }: { account: AdminAccount }) {
 	const { isMobile } = useSidebar()
-	const { resolvedTheme, setTheme } = useTheme()
 	const signOut = useSignOutMutation()
-	const dark = resolvedTheme === "dark"
 
 	return (
 		<SidebarMenu>
@@ -166,11 +160,6 @@ function AdminAccountMenu({ account }: { account: AdminAccount }) {
 						align="end"
 						sideOffset={4}
 					>
-						<DropdownMenuItem onClick={() => setTheme(dark ? "light" : "dark")}>
-							<HugeiconsIcon icon={dark ? Sun03Icon : Moon02Icon} strokeWidth={2} />
-							{dark ? "Switch to light mode" : "Switch to dark mode"}
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
 						<DropdownMenuItem onClick={() => signOut.mutate()} disabled={signOut.isPending}>
 							<HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
 							{signOut.isPending ? "Signing out…" : "Sign out"}
