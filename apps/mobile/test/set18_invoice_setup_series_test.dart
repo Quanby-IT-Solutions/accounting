@@ -13,6 +13,7 @@ import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
+import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -214,9 +215,10 @@ Future<void> _fill(WidgetTester tester, String key, String value) async {
 }
 
 Future<void> _fillRange(WidgetTester tester) async {
-  await _fill(tester, 'series-startNo', '00001');
-  await _fill(tester, 'series-nextNo', '2');
-  await _fill(tester, 'series-endNo', '500');
+  // RON-403: the web's number length applies here too.
+  await _fill(tester, 'series-startNo', '000001'); // RON-403
+  await _fill(tester, 'series-nextNo', '000002'); // RON-403
+  await _fill(tester, 'series-endNo', '000500'); // RON-403
 }
 
 void main() {
@@ -305,9 +307,9 @@ void main() {
         _facts(_routes),
         const InvoiceSetupScreen(),
       );
-      await _fill(tester, 'series-startNo', '9');
-      await _fill(tester, 'series-nextNo', '9');
-      await _fill(tester, 'series-endNo', '1');
+      await _fill(tester, 'series-startNo', '000009'); // RON-403
+      await _fill(tester, 'series-nextNo', '000009'); // RON-403
+      await _fill(tester, 'series-endNo', '000001'); // RON-403
       await _tap(tester, find.text('Save invoice numbering'));
       expect(setup.server.writes, isEmpty);
       expect(
@@ -350,15 +352,24 @@ void main() {
 
     testWidgets('saves a branch series with the web body', (tester) async {
       final setup = _Setup();
+      final facts = _facts(_routes);
       await _pump(
         tester,
         setup.server,
-        _facts(_routes),
-        const InvoiceSetupScreen(),
+        facts,
+        // RON-403: as on the web, the page shows the range only; the widget
+        // still has its branch form.
+        SingleChildScrollView(
+          child: InvoiceSeriesSetup(
+            documentType: 'sales_invoice',
+            branchSeries: const BranchSeriesList(ready: true, series: []),
+            branchSeriesFailed: false,
+            canEdit: true,
+            access: Access(facts, computeCapabilities(facts)),
+            onSaved: () {},
+          ),
+        ),
       );
-      // The branch series reads start after the footer's own read.
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
       expect(find.text('No branch series is saved yet.'), findsOneWidget);
       await _fill(tester, 'branch-series-code', '00001');
       await _fill(tester, 'branch-series-start', '101');

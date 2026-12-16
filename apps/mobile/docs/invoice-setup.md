@@ -43,8 +43,8 @@ commercial), as the web's Invoice Template page does.
   issued and can't be earlier than it.
 - A branch series supplies its own permit: the screen says so and links to
   Branch & Numbering when the account may open it.
-- No series (404/409): a sentence says none is configured. Creating a series
-  stays in Branch & Numbering (the web's inline series form is not ported).
+- No series (404/409): the section is the three number fields instead, with no
+  footer heading (see "Set up invoice numbering").
 - The save's answer has no valid-until (the column is outside the Drizzle
   schema); the app keeps the value it sent.
 - The route is marked `@AuditPageDenial({ module: "receipt-template",
@@ -57,11 +57,27 @@ commercial), as the web's Invoice Template page does.
   (`/accounting/receipt-template`), which the server checks on save.
 - A refused save answers 403 and is audited (module `receipt-template`).
 
-## Set up invoice numbering (SET-18)
+## Set up invoice numbering (SET-18, RON-403)
 
-When the invoice type on screen has no series, the footer section offers the
-web's "Set up … invoice numbering": the branch series form and, with template
-write, the company series form. See the SET-18 ticket for the rules. The
-company write is `series.create` (not replay-safe: a lost answer is shown and
-the next tap sends the same key). Covered by
+When the invoice type on screen has no series, the screen shows the web's
+"Set up … invoice numbering" card: starting, next unused and last allowed
+number, each with the web's digit counter. It has no branch series, prefix or
+BIR reference fields; those stay in Branch & Numbering. The write is
+`series.create` (not replay-safe: a lost answer is shown and the next tap
+sends the same key).
+
+- Typed numbers are kept per document type while the title or layout changes,
+  and count as unsaved changes.
+- A new "Invoice number digits" choice rewrites complete entries to the new
+  length. It is saved before the range, because the server checks the range
+  against the saved length; if that fails, no range is sent.
+- On the normal page the card has its own "Save invoice numbering" button.
+- In setup it has none: "Save and Open Invoices" saves the numbers, then the
+  template (unless it already went with a new length, or is saved and
+  unchanged), then finishes onboarding. A wrong number stays on the page with
+  the reason on its field. Empty fields are left for later. A saved range is
+  confirmed as "Invoice numbering is saved" and never created again, and the
+  "Current numbering" card is not shown.
+
+Covered by `test/ron_403_setup_numbering_test.dart` and
 `test/set18_invoice_setup_series_test.dart`.

@@ -67,6 +67,16 @@ String? serialError(String label, String value, int digits) {
   return null;
 }
 
+/// [value] after the chosen length changed from [previous]: a complete entry
+/// is rewritten, so 000001 becomes 00000001. Anything else stays as typed.
+String resizeSerial(String value, int previous, int digits) {
+  if (value.length != previous || !RegExp(r'^\d+$').hasMatch(value)) {
+    return value;
+  }
+  final next = '${BigInt.parse(value)}'.padLeft(digits, '0');
+  return next.length == digits ? next : value;
+}
+
 /// [typeSerial] as a field's input rule.
 class SerialInputFormatter extends TextInputFormatter {
   const SerialInputFormatter(this.digits);

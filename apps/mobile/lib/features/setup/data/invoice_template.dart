@@ -541,10 +541,13 @@ sealed class FooterSeries {
 
 /// A company series: its permit can be edited here.
 class CompanyFooterSeries extends FooterSeries {
-  const CompanyFooterSeries(this.id, this.fields);
+  const CompanyFooterSeries(this.id, this.fields, {this.range});
 
   final int id;
   final FooterFields fields;
+
+  /// The saved numbers, when the answer carried all three (RON-403).
+  final ({int start, int next, int end})? range;
 }
 
 /// The branch's own series supplies the permit; it is edited in Branch &
@@ -582,6 +585,11 @@ CompanyFooterSeries parseFooterSeries(
     throw const MalformedInvoiceTemplate();
   }
   final permit = series['looseLeafPermitNo'];
+  final (start, next, end) = (
+    series['startNo'],
+    series['nextNo'],
+    series['endNo'],
+  );
   return CompanyFooterSeries(
     id,
     FooterFields(
@@ -591,6 +599,9 @@ CompanyFooterSeries parseFooterSeries(
           ? _dayOf(series['looseLeafPermitValidUntil'])
           : sentValidUntil,
     ),
+    range: start is int && next is int && end is int
+        ? (start: start, next: next, end: end)
+        : null,
   );
 }
 
@@ -681,6 +692,9 @@ class CompanySeriesDraft {
   final String permitValidUntil;
   final String ptuNo;
   final String dateIssued;
+
+  /// No number is typed yet (RON-403).
+  bool get numbersBlank => '$startNo$nextNo$endNo'.trim().isEmpty;
 
   /// The `POST /workspace-data/document-series` body, as the web sends it
   /// (blank references are left out). Call only after

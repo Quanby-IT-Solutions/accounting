@@ -19,7 +19,8 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_detail_scr
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
-import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
+import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
@@ -53,6 +54,10 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
   /// `null` until the user picks: the company's default layout.
   InvoiceFormat? _format;
 
+  /// RON-403: numbers typed and not saved yet, by document type. They
+  /// survive another title or layout, as the web keeps them.
+  final _numbers = <String, CompanySeriesDraft>{};
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -68,9 +73,15 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
       return const StateView(ViewState.denied);
     }
     ref.listen(currentWorkspaceProvider, (previous, next) {
-      if (previous?.companyId != next?.companyId) _format = null;
+      if (previous?.companyId != next?.companyId) {
+        _format = null;
+        _numbers.clear();
+      }
     });
     final data = ref.watch(invoiceTemplateProvider(_format));
+    // RON-333: the wizard has its own step navigation; RON-403: the web's
+    // setup step has no numbering overview.
+    final wizard = SetupStepScope.maybeOf(context) != null;
     final header = <Widget>[
       ShellHeading(
         child: Semantics(
@@ -79,16 +90,17 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
         ),
       ),
       const SizedBox(height: AppSpacing.s16),
-      _Overview(
-        workspace: workspace,
-        numberDigits: data.value?.template.numberDigits,
-      ),
-      const SizedBox(height: AppSpacing.s24),
+      if (!wizard) ...[
+        _Overview(
+          workspace: workspace,
+          numberDigits: data.value?.template.numberDigits,
+        ),
+        const SizedBox(height: AppSpacing.s24),
+      ],
     ];
-    // RON-333: the wizard has its own step navigation.
-    final links = SetupStepScope.maybeOf(context) == null
-        ? _SetupLinks(access: access)
-        : const SizedBox.shrink();
+    final links = wizard
+        ? const SizedBox.shrink()
+        : _SetupLinks(access: access);
 
     Widget scroll(Widget state) => ListView(
       padding: AppLayout.scrollPadding(
@@ -111,6 +123,7 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
         data: value,
         header: header,
         links: links,
+        numbers: _numbers,
         onFormat: (format) => setState(() => _format = format),
         onSaved: () => ref.invalidate(invoiceTemplateProvider(_format)),
       ),
@@ -302,6 +315,7 @@ class _TemplateForm extends ConsumerStatefulWidget {
     required this.data,
     required this.header,
     required this.links,
+    required this.numbers,
     required this.onFormat,
     required this.onSaved,
   });
@@ -311,6 +325,9 @@ class _TemplateForm extends ConsumerStatefulWidget {
   /// What the screen shows above and below the template sections.
   final List<Widget> header;
   final Widget links;
+
+  /// Numbers typed and not saved yet, by document type.
+  final Map<String, CompanySeriesDraft> numbers;
   final ValueChanged<InvoiceFormat> onFormat;
   final VoidCallback onSaved;
 
@@ -345,6 +362,12 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
   /// Rebuilds the layout dropdown after a switch is cancelled.
   int _formatResets = 0;
 
+  /// RON-403: how the wizard's button saves the typed number range.
+  final _numbering = NumberingSaver();
+
+  /// The template went with a new number length, before the range.
+  bool _savedWithNumbers = false;
+
   final _scroll = ScrollController();
 
   InvoiceSeller get _seller => widget.data.seller;
@@ -360,7 +383,14 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     for (final controller in _controllers) {
       controller.addListener(_changed);
     }
+    if (_numbersTyped) {
+      Future.microtask(() {
+        if (mounted) _sync();
+      });
+    }
   }
+
+  bool get _numbersTyped => widget.numbers.values.any((d) => !d.numbersBlank);
 
   List<TextEditingController> get _controllers => [
     _brandName,
@@ -407,7 +437,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
   }
 
   void _sync() {
-    final dirty = _dirty;
+    final dirty = _dirty || _numbersTyped;
     if (dirty == _marked) return;
     _marked = dirty;
     dirty ? _unsaved.mark(this) : _unsaved.clear(this);
@@ -463,6 +493,52 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       ),
     );
     return ok == true;
+  }
+
+  /// The numbers of [type] as typed; null once they are saved.
+  void _typedNumbers(String type, CompanySeriesDraft? draft) {
+    if (!mounted) return;
+    setState(() {
+      draft == null
+          ? widget.numbers.remove(type)
+          : widget.numbers[type] = draft;
+    });
+    _sync();
+  }
+
+  /// The server checks a range against the saved length, so a new length is
+  /// saved before it (the web's `saveChosenDigits`).
+  Future<bool> _saveChosenDigits() async {
+    if (_digits == _saved.numberDigits) return true;
+    return _savedWithNumbers = await _save();
+  }
+
+  /// RON-403, the wizard's button (the web's `handleOnboardingContinue`):
+  /// the numbers first, then the template.
+  Future<bool> _saveStep() async {
+    _savedWithNumbers = false;
+    final typed = widget.numbers[documentTypeForTitle(_title)];
+    final saveNumbers = _numbering.save;
+    if (saveNumbers != null) {
+      if (!await saveNumbers() || !mounted) return false;
+    } else if (typed != null && !typed.numbersBlank) {
+      setState(
+        () => _banner =
+            'Invoice numbering is still loading. Please try again in a '
+            'moment.',
+      );
+      _showBanner();
+      return false;
+    }
+    final status = ref
+        .read(setupReadinessProvider)
+        .value
+        ?.steps[OnboardingStep.template];
+    if (_savedWithNumbers ||
+        (!_dirty && _loaded.id != null && status == StepStatus.saved)) {
+      return true;
+    }
+    return _save();
   }
 
   /// True once the server has taken the template.
@@ -700,9 +776,9 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     // template that was never saved counts as unsaved, as on the web.
     final wizard = SetupStepScope.maybeOf(context);
     wizard
-      ?..save = _save
+      ?..save = _saveStep
       ..canSave = canEdit && !_uploading
-      ..dirty = dirty || _loaded.id == null;
+      ..dirty = dirty || _numbersTyped || _loaded.id == null;
     return ActionFooterLayout(
       actions: [
         if (canChange && wizard == null)
@@ -923,6 +999,11 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               documentType: documentTypeForTitle(_title),
               canEdit: availability == ActionAvailability.enabled,
               access: access,
+              digits: _digits,
+              numbers: widget.numbers[documentTypeForTitle(_title)],
+              onNumbers: _typedNumbers,
+              saveDigits: _saveChosenDigits,
+              saver: wizard == null ? null : _numbering,
             ),
           ],
         ],
@@ -935,23 +1016,45 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
 /// loose-leaf permit printed on invoices of one document type. Only a
 /// company series is edited here, and only its permit: its numbers never
 /// change. A branch series supplies its own permit (Branch & Numbering).
+/// RON-403: without a series the section is the web's three number fields;
+/// in setup ([saver]) a saved range is confirmed instead of its permit.
 class _FooterSettings extends ConsumerStatefulWidget {
   const _FooterSettings({
     super.key,
     required this.documentType,
     required this.canEdit,
     required this.access,
+    required this.digits,
+    required this.numbers,
+    required this.onNumbers,
+    required this.saveDigits,
+    required this.saver,
   });
 
   final String documentType;
   final bool canEdit;
   final Access access;
 
+  /// The number length on screen.
+  final int digits;
+
+  /// Numbers typed for this type and not saved yet.
+  final CompanySeriesDraft? numbers;
+  final void Function(String type, CompanySeriesDraft? draft) onNumbers;
+  final Future<bool> Function() saveDigits;
+
+  /// Only in setup, where the wizard's button saves the range.
+  final NumberingSaver? saver;
+
   @override
   ConsumerState<_FooterSettings> createState() => _FooterSettingsState();
 }
 
-class _FooterSettingsState extends ConsumerState<_FooterSettings> {
+class _FooterSettingsState extends ConsumerState<_FooterSettings>
+    with AutomaticKeepAliveClientMixin {
+  // Typed numbers and a kept key outlive a scroll out of view.
+  @override
+  bool get wantKeepAlive => true;
   final _permitNo = TextEditingController();
   final _issuedAt = TextEditingController();
   final _validUntil = TextEditingController();
@@ -959,10 +1062,6 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
   FooterSeries? _series;
   bool _loadFailed = false;
 
-  /// SET-18: the branch series shown beside the inline set-up, read in the
-  /// same load as the footer's series (null with [_branchSeriesFailed]).
-  BranchSeriesList? _branchSeries;
-  bool _branchSeriesFailed = false;
   bool _busy = false;
   bool _saved = false;
   bool _marked = false;
@@ -1038,29 +1137,12 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
       final series = await ref
           .read(invoiceTemplateRepositoryProvider)
           .footerSeries(widget.documentType);
-      BranchSeriesList? branchSeries;
-      var branchSeriesFailed = false;
-      if (series is MissingFooterSeries && !series.branch) {
-        // SET-18: the inline set-up lists the saved branch series, as the
-        // web's `BranchSeriesSetup` does.
-        try {
-          branchSeries = await ref
-              .read(branchRegistryRepositoryProvider)
-              .seriesList();
-        } on Object catch (error) {
-          if (error is DioException && error.error is StaleContextResponse) {
-            return;
-          }
-          branchSeriesFailed = true;
-        }
-      }
       if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
-      setState(() {
-        _series = series;
-        _branchSeries = branchSeries;
-        _branchSeriesFailed = branchSeriesFailed;
-      });
-      if (series is CompanyFooterSeries) _show(series.fields);
+      setState(() => _series = series);
+      if (series is CompanyFooterSeries) {
+        _show(series.fields);
+        widget.onNumbers(widget.documentType, null);
+      }
     } on Object catch (error) {
       if (error is DioException && error.error is StaleContextResponse) return;
       if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
@@ -1140,8 +1222,81 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final series = _series;
+    final setup = widget.saver != null;
+    Widget card(List<Widget> children) => Container(
+      decoration: AppSurfaces.card(theme.colorScheme),
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+    // The web's inline `InvoiceSeriesSetup`; once the server has the series,
+    // this section reads it again.
+    if (series is MissingFooterSeries && !series.branch) {
+      return card([
+        InvoiceSeriesSetup(
+          documentType: widget.documentType,
+          branchSeries: null,
+          branchSeriesFailed: false,
+          canEdit: widget.canEdit,
+          access: widget.access,
+          rangeOnly: true,
+          digits: widget.digits,
+          draft: widget.numbers,
+          onDraftChange: (draft) =>
+              widget.onNumbers(widget.documentType, draft),
+          saveDigits: widget.saveDigits,
+          saver: widget.saver,
+          onSaved: () {
+            widget.onNumbers(widget.documentType, null);
+            _load();
+          },
+        ),
+      ]);
+    }
+    if (setup && series is CompanyFooterSeries) {
+      final range = series.range;
+      String serial(int value) => formatSerial(value, widget.digits);
+      return Semantics(
+        liveRegion: true,
+        container: true,
+        child: card([
+          Text(
+            'Invoice numbering is saved',
+            style: AppTypography.rowTitle(theme),
+          ),
+          if (range != null) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(
+              'Numbers ${serial(range.start)} to ${serial(range.end)}. Next '
+              'unused number: ${serial(range.next)}.',
+              style: AppTypography.helper(theme),
+            ),
+          ],
+        ]),
+      );
+    }
+    if (setup && series == null) {
+      return card([
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            _loadFailed
+                ? 'Invoice numbering couldn’t be loaded.'
+                : 'Loading invoice numbering…',
+          ),
+        ),
+        if (_loadFailed)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(onPressed: _load, child: const Text('Retry')),
+          ),
+      ]);
+    }
     final branchLink = shellDestinations
         .where((d) => d.id == 'branch-numbering' && d.visible(widget.access))
         .firstOrNull;
@@ -1192,7 +1347,7 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
             ),
           ),
         ],
-        if (branch && branchLink != null)
+        if (branch && branchLink != null && !setup)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
@@ -1202,17 +1357,7 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings> {
               ),
             ),
           ),
-        // SET-18: the web's inline `InvoiceSeriesSetup`; once the server has
-        // the series, the footer reads it again.
-        if (series is MissingFooterSeries && !series.branch)
-          InvoiceSeriesSetup(
-            documentType: widget.documentType,
-            branchSeries: _branchSeries,
-            branchSeriesFailed: _branchSeriesFailed,
-            canEdit: widget.canEdit,
-            access: widget.access,
-            onSaved: _load,
-          ),
+
         if (series is CompanyFooterSeries) ...[
           TextFormField(
             key: const ValueKey('footer-permit-no'),
