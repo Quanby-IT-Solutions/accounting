@@ -363,8 +363,8 @@ void cpTests() {
         );
       }
       for (final title in [
-        'Invoice template',
-        'Printed seller details',
+        'Invoice design', // RON-404
+        'Seller details', // RON-404
         'Numbering and company setup',
       ]) {
         await tester.scrollUntilVisible(
@@ -376,13 +376,13 @@ void cpTests() {
       // SET-12 (owner decision 2026-12-14): the Layout list moves the
       // selects up; scroll back to them first.
       await tester.scrollUntilVisible(
-        find.text('Document title'),
+        find.text('Document Title'),
         -300,
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.byIcon(Icons.arrow_drop_down), findsWidgets);
-      await tester.ensureVisible(cpField('Registered name'));
-      await tester.enterText(cpField('Registered name'), 'Changed');
+      await tester.ensureVisible(cpField('Registered Name'));
+      await tester.enterText(cpField('Registered Name'), 'Changed');
       await tester.pump();
       expect(container.read(unsavedChangesProvider), isNotEmpty);
       expect(

@@ -154,3 +154,34 @@ Future<InvoiceNumbering> loadInvoiceNumbering(
     );
   }
 }
+
+/// RON-404: what a number length of [digits] means for the saved invoice
+/// ranges that still have unused numbers (the web's `numberTooShort` and
+/// `numberLengthNote`): a problem that stops the save, or a note.
+(String? problem, String? note) numberLengthProblem(
+  Iterable<({int next, int end})> ranges,
+  int digits,
+) {
+  var next = 0;
+  var end = 0;
+  for (final range in ranges) {
+    if (range.next > range.end) continue;
+    if (range.next > next) next = range.next;
+    if (range.end > end) end = range.end;
+  }
+  final needed = '$next'.length;
+  if (needed > digits) {
+    return (
+      'Your next invoice number is $next, so choose at least $needed digits.',
+      null,
+    );
+  }
+  if ('$end'.length > digits) {
+    return (
+      null,
+      'Your saved range ends at $end. With $digits digits, you can issue only '
+          'up to ${'9' * digits}.',
+    );
+  }
+  return (null, null);
+}

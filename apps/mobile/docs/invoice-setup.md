@@ -24,6 +24,11 @@ invoice template (M17).
   web's five layouts (VAT, Non-VAT, VAT Exempt Sales, Zero-Rated Sale, Non-VAT
   Mixed Sales), as the web's template editor offers them; the default follows
   the registration (VAT or Non-VAT).
+- The form is the web's "Invoice design" card (RON-404): Document, Branding
+  and Seller details, with the web's labels and help, a Draft or Saved badge,
+  the logo as a picture and the company name read-only. The TIN label follows
+  the chosen format. A number length that the next saved number doesn't fit
+  is explained under the field and not saved.
 - Fields the screen does not edit (subtitle, footer, VAT breakdown, draft
   badge) are saved as loaded.
 - Saving writes the template and the company's invoice number length only. It

@@ -22,7 +22,10 @@ enum InvoiceFormat {
     'vat_zero_rated_invoice',
     'VAT Invoice - Zero-Rated Sale (0% VAT)',
   ),
-  nonVatMixed('non_vat_mixed_invoice', 'Non-VAT Invoice - Mixed Sales');
+  nonVatMixed(
+    'non_vat_mixed_invoice',
+    'Non-VAT Invoice - Mixed Sales Transaction',
+  );
 
   const InvoiceFormat(this.key, this.label);
 
