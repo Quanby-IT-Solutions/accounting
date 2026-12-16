@@ -12,6 +12,7 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -32,7 +33,11 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// `invoiceReports.overview`; nothing is summed on the device (P05), and no
 /// number is shown unless the server just answered with it (no cache).
 class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.tools});
+
+  /// Shown under the metric cards (RON-369: `DashboardTools`), also while the
+  /// report loads or after it failed. It asks the server on its own.
+  final Widget? tools;
 
   @override
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
@@ -254,7 +259,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
-      onRefresh: () => ref.refresh(dashboardReportProvider.future),
+      onRefresh: () {
+        if (widget.tools != null) ref.invalidate(setupReadinessProvider);
+        return ref.refresh(dashboardReportProvider.future);
+      },
       child: _Page(
         children: [
           Row(
@@ -392,6 +400,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ? 'All branches (reporting)'
                 : branchName ?? 'One branch',
             search: search,
+            tools: widget.tools,
             onClearFilters:
                 activeFilterCount(sections) > 0 || filters.search.isNotEmpty
                 ? _clearFilters
@@ -482,14 +491,23 @@ class _ReportView extends ConsumerWidget {
     required this.scope,
     required this.search,
     required this.onClearFilters,
+    this.tools,
   });
 
   final String scope;
+  final Widget? tools;
 
   /// The search field, shown with the invoices it finds in every state,
   /// so a search can be changed while the report loads or after it failed.
   final Widget search;
   final VoidCallback? onClearFilters;
+
+  List<Widget> get _tools => [
+    if (tools case final tools?) ...[
+      tools,
+      const SizedBox(height: AppSpacing.s24),
+    ],
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -503,6 +521,7 @@ class _ReportView extends ConsumerWidget {
             onRetry: () => ref.invalidate(dashboardReportProvider),
           ),
           const SizedBox(height: AppSpacing.s24),
+          ..._tools,
           _SearchSection(search: search),
         ],
       );
@@ -516,6 +535,7 @@ class _ReportView extends ConsumerWidget {
         children: [
           const AppLoadingSkeleton(layout: SkeletonLayout.dashboard),
           const SizedBox(height: AppSpacing.s24),
+          ..._tools,
           _SearchSection(search: search),
         ],
       );
@@ -538,6 +558,7 @@ class _ReportView extends ConsumerWidget {
                 report: value,
               ),
               const SizedBox(height: AppSpacing.s24),
+              ..._tools,
               if (value.payment != null) ...[
                 PaymentSummaryCard(report: value),
                 const SizedBox(height: AppSpacing.s24),

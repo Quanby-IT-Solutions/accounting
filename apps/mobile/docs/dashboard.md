@@ -100,6 +100,26 @@ Below the metric cards, "Payment summary — for invoices dated in this period",
   expanded one.
 - Tests: `test/ron_376_dashboard_test.dart`.
 
+## Setup status and quick actions (RON-369)
+
+Below the metric cards, as on the web dashboard (`dashboard_tools.dart`). They
+show in every report state except a refusal.
+
+- **Setup status** reads `GET /setup/state` through `setupReadinessProvider`:
+  Company profile, Tax settings and Invoice template, each "Ready" or "Needs
+  setup" (a skipped step needs setup, as on the web). While it loads it says
+  "Checking". A failed read, or an answer for another company, says "Not
+  loaded" with Retry, never an earlier answer. Pulling the dashboard down reads
+  it again.
+- **Quick actions** are the web's: Create invoice, Credit memo, Invoice
+  template (opens Invoice Setup), Branches and numbering, and Paper invoices
+  (opens Downtime Records). Each shows only when the user may open its screen,
+  by the same rule as the tab or More entry. The server still decides.
+- **Create invoice** is off, with the reason, in "All branches" (P04), in a
+  read-only workspace, while access is rechecked, and until setup is confirmed.
+- `DashboardScreen` takes the section as `tools`; the router passes it.
+- Tests: `test/ron_369_dashboard_tools_test.dart`.
+
 ## Daily chart (DSH-3)
 
 The hero shows one bar per Philippine day of the selected period, from `analytics.daily` in the same `invoiceReports.overview` answer as the totals. There is no second request and no new period control.
