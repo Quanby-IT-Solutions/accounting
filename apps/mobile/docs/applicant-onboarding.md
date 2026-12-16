@@ -122,13 +122,25 @@ the form until **Reload saved application**.
 | Status | Shown |
 | ------ | ----- |
 | Draft | the form |
-| Changes requested | the form, under the reviewer's note ("Changes requested by our team") |
+| Changes requested | the form, under "Changes requested by our team": the marked items with their remarks, then the note (RON-395, below) |
 | Under review (`submitted`) | read-only; Refresh status; read again every 30 seconds; the submitted details and documents behind "View submitted details and documents" |
 | Approved | "Your application was approved. Your accounting workspace is ready." and **Open your workspace**, which reads the session again; the router then opens workspace selection |
 | No application | "There's no onboarding application for this account." and **Go to your workspace** (the same session re-read) |
 | Load failed | "We couldn't load your application." with Retry |
 
 There is no "rejected" status in the contract.
+
+### Corrections (RON-395)
+
+A reviewer can mark details and documents (`corrections`: an item and an
+optional remark) with or without a note. As on the web, "Your application
+needs corrections" opens by itself with the items and the note, each marked
+field or document says "Needs correction." with its remark, and **Start
+correcting** opens the step of the first item and moves to it (**Update my
+application**, the top of the form, when there is only a note). Items are in
+the order this form shows them, details first. A kind the form no longer asks
+for is still named. `test/ron_395_onboarding_corrections_test.dart` covers
+this.
 
 ## Errors
 

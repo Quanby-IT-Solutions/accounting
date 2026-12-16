@@ -756,6 +756,8 @@ void main() {
       server = _Server(status: 'changes_requested')
         ..app['reviewNote'] = 'Upload a clearer ID.';
       await pump(tester);
+      // RON-395: the note also opens in a message first, as on the web.
+      await tap(tester, 'Update my application');
       expect(find.text('Changes requested'), findsOneWidget);
       expect(find.text('Changes requested by our team'), findsOneWidget);
       expect(find.text('Upload a clearer ID.'), findsOneWidget);

@@ -125,6 +125,16 @@ class ApplicantDocument {
   final String mimeType;
 }
 
+/// One business detail or document the reviewer marked for correction
+/// (`ApplicantCorrectionSchema`, RON-395).
+class ApplicantCorrection {
+  const ApplicantCorrection(this.item, {this.remark});
+
+  /// A detail key or a document kind's wire value.
+  final String item;
+  final String? remark;
+}
+
 /// The application. [details] keeps every key the server sent (older
 /// applications may carry fields the form no longer shows), so a save sends
 /// them back unchanged.
@@ -138,6 +148,7 @@ class ApplicantApplication {
     required this.details,
     required this.documents,
     required this.reviewNote,
+    this.corrections = const [],
     this.updatedAt,
   });
 
@@ -149,6 +160,10 @@ class ApplicantApplication {
   final Map<String, Object?> details;
   final List<ApplicantDocument> documents;
   final String? reviewNote;
+
+  /// Set only while corrections are requested for specific items, in the
+  /// server's order.
+  final List<ApplicantCorrection> corrections;
 
   /// When the server last saved the application (RON-374); `null` when the
   /// answer has no readable time.
@@ -225,6 +240,18 @@ class ApplicantApplication {
       details: Map<String, Object?>.from(details),
       documents: parsed,
       reviewNote: note is String && note.isNotEmpty ? note : null,
+      corrections: [
+        if (json['corrections'] case final List<Object?> items)
+          for (final item in items)
+            if (item case {'item': final String id} when id.isNotEmpty)
+              ApplicantCorrection(
+                id,
+                remark: switch (item['remark']) {
+                  final String text when text.trim().isNotEmpty => text.trim(),
+                  _ => null,
+                },
+              ),
+      ],
       updatedAt: switch (json['updatedAt']) {
         final String at => DateTime.tryParse(at),
         _ => null,
@@ -328,6 +355,10 @@ const applicantNotesField = ApplicantField(
   optional: true,
   multiline: true,
 );
+
+/// The categories' key and the web's question over them.
+const applicantCategoriesItem = 'categories';
+const applicantCategoriesLabel = 'Which of these apply to your business?';
 
 /// The web's `categories`, sent as given (at most five, each up to 100).
 const applicantCategories = [

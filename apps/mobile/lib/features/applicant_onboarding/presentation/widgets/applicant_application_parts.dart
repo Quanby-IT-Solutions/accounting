@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_corrections.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -38,12 +39,19 @@ class ApplicantStatusLine extends StatelessWidget {
   );
 }
 
-/// The reviewer's request for changes, in their own words (it is the
-/// application's data, shown as the web shows it).
+/// The reviewer's request for changes: what they marked, then their note in
+/// their own words (it is the application's data, shown as the web shows it).
 class ApplicantReviewNote extends StatelessWidget {
-  const ApplicantReviewNote({super.key, required this.note});
+  const ApplicantReviewNote({
+    super.key,
+    required this.note,
+    this.corrections = const [],
+  });
 
-  final String note;
+  final String? note;
+
+  /// In form order (RON-395).
+  final List<ApplicantCorrection> corrections;
 
   @override
   Widget build(BuildContext context) {
@@ -67,8 +75,29 @@ class ApplicantReviewNote extends StatelessWidget {
               'Changes requested by our team',
               style: theme.textTheme.titleSmall?.copyWith(color: ink),
             ),
-            const SizedBox(height: AppSpacing.s4),
-            Text(note, style: theme.textTheme.bodyMedium?.copyWith(color: ink)),
+            for (final correction in corrections) ...[
+              const SizedBox(height: AppSpacing.s4),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: applicantCorrectionLabel(correction),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (correction.remark case final remark?)
+                      TextSpan(text: ': $remark'),
+                  ],
+                ),
+                style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+              ),
+            ],
+            if (note case final note?) ...[
+              const SizedBox(height: AppSpacing.s4),
+              Text(
+                note,
+                style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+              ),
+            ],
           ],
         ),
       ),
@@ -224,6 +253,7 @@ class ApplicantDocumentRow extends StatelessWidget {
     required this.kind,
     required this.state,
     required this.documents,
+    this.correction,
     this.error,
     this.onAdd,
     this.onRemove,
@@ -232,6 +262,9 @@ class ApplicantDocumentRow extends StatelessWidget {
   final ApplicantDocumentKind kind;
   final ApplicantDocumentState state;
   final List<ApplicantDocument> documents;
+
+  /// The reviewer asked for another copy (RON-395).
+  final ApplicantCorrection? correction;
 
   /// Why the last upload failed and what to do next.
   final String? error;
@@ -268,6 +301,14 @@ class ApplicantDocumentRow extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.s8),
           StatusPill(label, tone: state.tone),
+          if (correction case final correction?)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                top: AppSpacing.s8,
+                end: AppSpacing.s8,
+              ),
+              child: ApplicantCorrectionMark(correction),
+            ),
           if (problem != null) ...[
             const SizedBox(height: AppSpacing.s8),
             Padding(
