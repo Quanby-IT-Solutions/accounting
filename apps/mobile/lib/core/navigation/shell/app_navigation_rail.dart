@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// The shell's navigation on medium and expanded widths (RON-382): the same
 /// tabs as [FloatingPillBottomNav], down the left side. It scrolls when the
@@ -62,13 +63,16 @@ class AppNavigationRail extends StatelessWidget {
                 destinations: [
                   for (final item in items)
                     NavigationRailDestination(
-                      icon: Icon(item.icon),
+                      icon: TourTarget(item.path, child: Icon(item.icon)),
                       padding: const EdgeInsets.symmetric(
                         vertical: AppSpacing.s4,
                       ),
                       label: SizedBox(
                         width: AppLayout.navRailWidth - AppSpacing.s8,
-                        child: Text(item.label, textAlign: TextAlign.center),
+                        child: TourTarget(
+                          item.path,
+                          child: Text(item.label, textAlign: TextAlign.center),
+                        ),
                       ),
                     ),
                 ],

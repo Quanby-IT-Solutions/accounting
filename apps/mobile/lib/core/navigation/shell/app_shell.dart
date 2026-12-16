@@ -36,6 +36,7 @@ import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/page_tour/presentation/page_tour_host.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -188,14 +189,18 @@ class _AppShellState extends ConsumerState<AppShell> {
             NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
             PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
           },
-          child: _scaffold(
-            context,
-            access,
-            location,
-            current,
-            items,
-            selected,
-            body,
+          // RON-370: the welcome after setup, and a new account's tour.
+          child: PageTourHost(
+            location: location,
+            child: _scaffold(
+              context,
+              access,
+              location,
+              current,
+              items,
+              selected,
+              body,
+            ),
           ),
         ),
       ),
@@ -985,6 +990,12 @@ class MoreScreen extends ConsumerWidget {
       _MoreGroup(
         label: 'About',
         rows: [
+          // RON-370: the web's "Take a tour".
+          EntityRowTile(
+            icon: LucideIcons.compass,
+            title: 'Take a tour',
+            onTap: () => showPageTour(context, ref),
+          ),
           // PUB-1, PUB-2: the web's public pages and Ask Assistant.
           EntityRowTile(
             icon: LucideIcons.lifeBuoy,

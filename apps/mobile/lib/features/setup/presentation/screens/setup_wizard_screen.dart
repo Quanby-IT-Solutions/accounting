@@ -12,6 +12,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/account_deletion/presentation/screens/delete_account_screen.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
+import 'package:mobile/features/page_tour/data/welcome_progress.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
@@ -139,6 +140,8 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
     await ref.read(setupRepositoryProvider).finishOnboarding(key: key);
     // The server said so: the router lets go before the next screen opens.
     ref.read(setupRequiredProvider.notifier).set(null);
+    // RON-370: the welcome waits in the workspace.
+    queueWelcome(ref);
   });
 
   Future<void> _run(Future<void> Function() action) async {
