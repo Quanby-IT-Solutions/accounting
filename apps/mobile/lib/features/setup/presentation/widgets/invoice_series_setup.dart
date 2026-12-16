@@ -7,6 +7,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
@@ -35,9 +36,18 @@ class InvoiceSeriesSetup extends StatelessWidget {
     required this.canEdit,
     required this.access,
     required this.onSaved,
+    this.rangeOnly = false,
+    this.digits,
   });
 
   final String documentType;
+
+  /// The web's `rangeOnly` (RON-414): the three numbers alone. Prefix, BIR
+  /// references and branch series are entered elsewhere.
+  final bool rangeOnly;
+
+  /// The invoice number length every number is typed at, when known.
+  final int? digits;
 
   /// The saved branch series, read with the footer's series; null when that
   /// read failed ([branchSeriesFailed]).
@@ -67,20 +77,31 @@ class InvoiceSeriesSetup extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.s4),
         Text(
-          'No active numbering series is configured for this invoice type.',
+          rangeOnly
+              ? 'You need a saved number range before you can issue this type '
+                    'of invoice.'
+              : 'No active numbering series is configured for this invoice '
+                    'type.',
           style: AppTypography.helper(theme),
         ),
         const SizedBox(height: AppSpacing.s16),
-        _BranchSeriesSetup(
-          documentType: documentType,
-          initial: branchSeries,
-          initialFailed: branchSeriesFailed,
-          canEdit: canEdit,
-          access: access,
-        ),
-        const SizedBox(height: AppSpacing.s24),
+        if (!rangeOnly) ...[
+          _BranchSeriesSetup(
+            documentType: documentType,
+            initial: branchSeries,
+            initialFailed: branchSeriesFailed,
+            canEdit: canEdit,
+            access: access,
+          ),
+          const SizedBox(height: AppSpacing.s24),
+        ],
         if (canEdit)
-          _CompanySeriesForm(documentType: documentType, onSaved: onSaved)
+          _CompanySeriesForm(
+            documentType: documentType,
+            onSaved: onSaved,
+            rangeOnly: rangeOnly,
+            digits: digits,
+          )
         else
           Text(
             'Ask your company administrator to configure invoice numbering '
@@ -356,7 +377,15 @@ class _BranchSeriesSetupState extends ConsumerState<_BranchSeriesSetup> {
 /// The web's `InvoiceSeriesSetupForm`: the company's own range for this
 /// invoice type, created with `POST /workspace-data/document-series`.
 class _CompanySeriesForm extends ConsumerStatefulWidget {
-  const _CompanySeriesForm({required this.documentType, required this.onSaved});
+  const _CompanySeriesForm({
+    required this.documentType,
+    required this.onSaved,
+    required this.rangeOnly,
+    required this.digits,
+  });
+
+  final bool rangeOnly;
+  final int? digits;
 
   final String documentType;
   final VoidCallback onSaved;
@@ -411,10 +440,37 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
 
   String get _title => documentTitleForType(widget.documentType);
 
+  /// The web's `serialError` on each number, when the length is known.
+  (String, String)? _lengthError() {
+    final digits = widget.digits;
+    if (digits == null) return null;
+    for (final (key, label) in const [
+      ('startNo', 'Starting number'),
+      ('nextNo', 'Next unused number'),
+      ('endNo', 'Last allowed number'),
+    ]) {
+      final message = serialError(label, _text[key]!.text, digits);
+      if (message != null) return (key, message);
+    }
+    return null;
+  }
+
+  /// What the starting number was before this change.
+  String _lastStart = '';
+
+  /// A new range starts unused, so the next number follows the first while
+  /// the two are equal.
+  void _startChanged() {
+    final start = _text['startNo']!.text;
+    final next = _text['nextNo']!;
+    if (widget.digits != null && next.text == _lastStart) next.text = start;
+    _lastStart = start;
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     final draft = _draft;
-    final invalid = companySeriesError(draft);
+    final invalid = _lengthError() ?? companySeriesError(draft);
     if (invalid != null) {
       setState(() {
         _error = invalid;
@@ -509,17 +565,28 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
 
   Widget _field(String key, String label, String help, {bool number = false}) {
     final error = _error;
+    final digits = number ? widget.digits : null;
     return TextFormField(
       key: ValueKey('series-$key'),
       controller: _text[key],
       enabled: !_busy,
       keyboardType: number ? TextInputType.number : null,
-      inputFormatters: [LengthLimitingTextInputFormatter(60)],
-      onChanged: (_) => setState(() => _error = null),
+      inputFormatters: [
+        if (digits != null)
+          SerialInputFormatter(digits)
+        else
+          LengthLimitingTextInputFormatter(60),
+      ],
+      onChanged: (_) => setState(() {
+        if (key == 'startNo') _startChanged();
+        _error = null;
+      }),
       decoration: InputDecoration(
         labelText: label,
-        helperText: help,
-        helperMaxLines: 3,
+        helperText: digits == null
+            ? help
+            : '$help ${serialCount(_text[key]!.text, digits)}',
+        helperMaxLines: 4,
         errorText: error?.$1 == key ? error!.$2 : null,
         errorMaxLines: 3,
         border: const OutlineInputBorder(),
@@ -548,6 +615,7 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
     final theme = Theme.of(context);
     final error = _error;
     const gap = SizedBox(height: AppSpacing.s12);
+    if (widget.rangeOnly) return _rangeOnly(theme, gap);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -649,6 +717,75 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
             'different document.',
             style: AppTypography.helper(theme),
           ),
+        ],
+        if (error != null && error.$1 == null) ...[
+          gap,
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error.$2,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        ],
+        gap,
+        Text(
+          'Saving these settings does not register the client or grant BIR '
+          'approval.',
+          style: AppTypography.helper(theme),
+        ),
+        gap,
+        OutlinedButton(
+          onPressed: _busy ? null : _save,
+          child: Text(_busy ? 'Saving numbering…' : 'Save invoice numbering'),
+        ),
+      ],
+    );
+  }
+
+  /// The web's `rangeOnly` form: the three numbers, their help and the save.
+  Widget _rangeOnly(ThemeData theme, Widget gap) {
+    final digits = widget.digits;
+    final start = _text['startNo']!.text.trim();
+    final end = _text['endNo']!.text.trim();
+    final ready =
+        digits != null &&
+        serialError('Number', start, digits) == null &&
+        serialError('Number', end, digits) == null &&
+        start.compareTo(end) <= 0;
+    final error = _error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Enter the ${_title.toLowerCase()} range registered to your company.'
+          '${digits == null ? '' : ' ${serialGuide(digits)}'}',
+          style: AppTypography.helper(theme),
+        ),
+        gap,
+        _field(
+          'startNo',
+          'Starting number',
+          'First number in your registered range.',
+          number: true,
+        ),
+        gap,
+        _field(
+          'nextNo',
+          'Next unused number',
+          'For a new range, the same as the starting number.',
+          number: true,
+        ),
+        gap,
+        _field(
+          'endNo',
+          'Last allowed number',
+          'The end of the range, not the last invoice issued.',
+          number: true,
+        ),
+        if (ready) ...[
+          gap,
+          Text('Your invoices will be numbered $start to $end.'),
         ],
         if (error != null && error.$1 == null) ...[
           gap,

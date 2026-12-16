@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
-import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
@@ -32,13 +31,6 @@ const setupWizardRoute = '/setup';
 /// Where the web sends a finished or fully skipped wizard.
 const _homeRoute = '/';
 const _invoicesRoute = '/invoices';
-
-/// Who the web puts through onboarding: a company administrator who may
-/// change setup. Everyone else only reads what is missing.
-bool mayRunSetupWizard(Access access) =>
-    access.facts.administrator &&
-    access.can(Capability.setupCompanyManage) &&
-    !access.readOnly;
 
 const taxNotReadyMessage =
     'Tax Configuration is not ready. Create or activate the sales tax codes '

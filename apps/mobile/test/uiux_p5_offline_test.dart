@@ -244,7 +244,6 @@ Future<void> _pump(
           ready: true,
           onboardingFinished: true,
           steps: {},
-          missing: [],
         ),
       ),
       offlineLeaseProvider.overrideWith(

@@ -147,10 +147,6 @@ void main() {
         expect(readiness.steps[OnboardingStep.tax], StepStatus.skipped);
         expect(StepStatus.skipped.label, 'Skipped');
         expect(readiness.steps[OnboardingStep.template], StepStatus.saved);
-        expect(readiness.missing, [
-          SetupRequirement.taxConfiguration,
-          SetupRequirement.documentSeries,
-        ]);
         expect(readiness.canFinishOnboarding, isTrue);
       },
     );
@@ -475,9 +471,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Open Company Profile'), findsNothing);
+        // RON-414: only the three steps are asked for.
         expect(
           find.text('Branch and numbering (document series)'),
-          findsOneWidget,
+          findsNothing,
         );
         await tester.tap(find.text('Open Tax Settings'));
         await tester.pumpAndSettle();
@@ -485,39 +482,33 @@ void main() {
       },
     );
 
-    testWidgets(
-      'AC2: staff see what an administrator must finish, with no setup links',
-      (tester) async {
-        await pump(
-          tester,
-          facts: _facts(admin: false, routes: {'/accounting/sales-invoice'}),
-        );
-        expect(find.text('Invoicing is not set up yet'), findsOneWidget);
-        expect(
-          find.text(
-            'An administrator must finish: Tax settings, Branch and numbering (document series).',
-          ),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Open '), findsNothing);
-        expect(find.text('Skip'), findsNothing);
-        expect(find.text('Finish onboarding'), findsNothing);
-        expect(find.byType(TextButton), findsNothing);
-        expect(button(tester, 'New invoice').onPressed, isNull);
-      },
-    );
-
-    testWidgets('AC3: a skipped step reads Skipped, and issuing stays blocked', (
+    testWidgets('AC2 (RON-414): setup never holds staff, as on the web', (
       tester,
     ) async {
-      server.state = _state(skipped: ['tax'], steps: {'template': true});
-      await pump(tester);
-      expect(find.bySemanticsLabel('Tax Settings: Skipped'), findsOneWidget);
-      expect(button(tester, 'New invoice').onPressed, isNull);
-      expect(find.text(setupIncompleteReason), findsWidgets);
-      // Finishing onboarding is offered, and still does not make the seller ready.
-      expect(find.text('Finish onboarding'), findsOneWidget);
+      await pump(
+        tester,
+        facts: _facts(admin: false, routes: {'/accounting/sales-invoice'}),
+      );
+      expect(find.text('Invoicing is not set up yet'), findsNothing);
+      expect(find.textContaining('Open '), findsNothing);
+      expect(find.text('Skip'), findsNothing);
+      expect(find.text('Finish onboarding'), findsNothing);
+      expect(find.byType(TextButton), findsNothing);
+      expect(button(tester, 'New invoice').onPressed, isNotNull);
     });
+
+    testWidgets(
+      'AC3: a skipped step reads Skipped, and issuing stays blocked',
+      (tester) async {
+        server.state = _state(skipped: ['tax'], steps: {'template': true});
+        await pump(tester);
+        expect(find.bySemanticsLabel('Tax Settings: Skipped'), findsOneWidget);
+        expect(button(tester, 'New invoice').onPressed, isNull);
+        expect(find.text(setupIncompleteReason), findsWidgets);
+        // RON-414: finishing onboarding is what starts issuing.
+        expect(find.text('Finish onboarding'), findsOneWidget);
+      },
+    );
 
     testWidgets('a ready seller: no panel, and issuing is enabled', (
       tester,
@@ -558,7 +549,7 @@ void main() {
     );
 
     testWidgets(
-      'AC5: a read-only workspace sees the readiness view read-only',
+      'AC5 (RON-414): a read-only workspace gets its own reason, no setup card',
       (tester) async {
         await pump(tester, facts: _facts(readOnly: true));
         expect(find.text(readOnlyReason), findsWidgets);

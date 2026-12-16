@@ -1,15 +1,14 @@
-# Setup readiness (WSP-3)
+# Setup readiness (WSP-3, RON-414)
 
-Invoices shows what setup is missing before anyone tries to issue (F1 step 5,
-F2). Onboarding and operational readiness are separate, as on the server:
+Setup is the web's three steps: Company Profile → Tax Settings → Invoice
+Template (`SETUP_FLOW_STEPS`). Each reads **Saved**, **Skipped** or **Needs
+setup**. A company administrator who has not finished them is kept in setup,
+and creating and posting stay off for them until `onboardingFinished`.
 
-- **Onboarding:** three steps, Company Profile → Tax Settings → Invoice
-  Template (the web's `SETUP_FLOW_STEPS`). Each reads **Saved**, **Skipped**
-  or **Needs setup**.
-- **Operational readiness:** the server's `isComplete`, meaning every
-  requirement it checks before issuing is met: company profile, tax
-  settings, document series, products and services, customers, and users
-  and roles. Skipping or finishing onboarding never makes a seller ready.
+Nothing else blocks an invoice. What the server still lists in `requirements`
+(number range, products, customers, users) is not shown and gates nothing, as
+on the web. Staff are never asked about setup: the phone does not read
+`/setup/state` for their actions.
 
 ## Where it comes from
 
@@ -25,21 +24,32 @@ F2). Onboarding and operational readiness are separate, as on the server:
 
 | Who                                                                                                       | Sees                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A ready seller (anyone)                                                                                   | Nothing; issuing follows the user's keys.                                                                                                                                                                                                                                                                                                |
-| An administrator who may change setup (`setup.company.manage` and administrator authority, not read-only) | "Finish invoice setup": each step with its status, an **Open** link to its screen (`/more/company-profile`, `/more/tax-settings`, `/more/invoice-setup`; SET-1, SET-4, SET-3), **Skip** (confirmed) and **Finish onboarding**, then "Still required before issuing", with links to the screens for what the server still reports missing |
-| Staff, or anyone in a read-only workspace (G08)                                                           | "Invoicing is not set up yet" and "An administrator must finish: …", naming the missing requirements, with each step's status; no links and no actions. A read-only workspace also shows its read-only reason.                                                                                                                           |
+| Setup finished, or anyone who may not run setup                                                           | Nothing |
+| An administrator who may change setup (`mayRunSetupWizard`) and has not finished it                       | "Finish invoice setup": each step with its status, an **Open** link to its screen, **Skip** (confirmed), "Set up step by step" and **Finish onboarding** |
+
+## The number range
+
+The new-invoice form (`InvoiceNumberingSection`) reads
+`GET /workspace-data/resolve-document-series` for the invoice type. With no
+range (404 or 409):
+
+| Who | Sees |
+| --- | --- |
+| An administrator, company series | The server's reason and the web's `rangeOnly` form: starting, next unused and last allowed number, typed at the template's number length. Saving it (`series.create`) removes the form and the invoice goes on |
+| Anyone else | The reason and "Ask your company administrator to configure invoice numbering before saving an invoice." |
+| A branch with its own series | The reason and a link to Branch & Numbering |
 
 ## Issuing actions
 
-Create and post (`invoice.draft.write`, `invoice.post.write`) are enabled only
-when the server says the seller is ready. `actionAvailability(…, readiness:)`
-keeps them disabled with a reason:
+For that administrator, create and post (`invoice.draft.write`,
+`invoice.post.write`) wait for finished onboarding (`watchIssueReadiness`).
+`actionAvailability(…, readiness:)` keeps them disabled with a reason:
 
 | Readiness | Reason shown                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------- |
 | loading   | "Checking invoice setup. Creating and posting start once it is confirmed."                                    |
 | failed    | "Invoice setup could not be checked. Creating and posting stay off until it loads." (with Retry on the panel) |
-| not ready | "Invoice setup is not finished. Creating and posting start once it is."                                       |
+| not finished | "Invoice setup is not finished. Creating and posting start once it is."                                       |
 
 None of these claims a denial or an administrator refusal (P11). Other
 actions are not affected.

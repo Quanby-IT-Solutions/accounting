@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -41,10 +42,14 @@ class InvoiceTemplate {
     required this.sellerRegisteredName,
     required this.sellerTin,
     required this.sellerAddress,
+    this.numberDigits,
   });
 
   final String companyId;
   final String templateType;
+
+  /// `invoiceNumberDigits`: the length every invoice number prints at.
+  final int? numberDigits;
 
   /// `vat`, `non_vat` or `unconfigured`.
   final String sellerVatRegistrationType;
@@ -76,6 +81,7 @@ InvoiceTemplate parseInvoiceTemplate(Object? json) {
     sellerRegisteredName: text('sellerRegisteredName'),
     sellerTin: text('sellerTin'),
     sellerAddress: text('sellerAddress'),
+    numberDigits: normalizeInvoiceNumberDigits(json['invoiceNumberDigits']),
   );
 }
 

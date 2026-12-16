@@ -536,7 +536,7 @@ class TabRootTitleSlot extends ConsumerWidget {
               issuingCapabilities.contains(action.capability) &&
               access.can(action.capability),
         )
-        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        ? watchIssueReadiness(ref, access)
         : IssueReadiness.notApplicable;
     final items = <PopupMenuEntry<String>>[];
     for (final action in actions) {
@@ -833,7 +833,7 @@ class DestinationActions extends ConsumerWidget {
           access.can(action.capability),
     );
     final readiness = issues
-        ? issueReadinessOf(ref.watch(setupReadinessProvider))
+        ? watchIssueReadiness(ref, access)
         : IssueReadiness.notApplicable;
     final theme = Theme.of(context);
     final shown = [

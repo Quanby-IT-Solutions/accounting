@@ -24,6 +24,7 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_sec
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_layout_preview_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
@@ -526,6 +527,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
             template != null && template.companyId == workspace.companyId
             ? template
             : null;
+        // RON-414: a new invoice without a number range asks for it here.
+        final numbering = editing
+            ? null
+            : InvoiceNumberingSection(
+                documentType: _draft.documentType.wire,
+                digits: brand?.numberDigits,
+              );
         final scanResult = InvoiceScanSection(
           showButton: false,
           onScan: _scan,
@@ -624,6 +632,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                   submit: submit,
                   entries: entries,
                   first: [
+                    ?numbering,
                     InvoiceHeaderSection(workspace: workspace, template: brand),
                     scanResult,
                     const SizedBox(height: AppSpacing.s8),
@@ -659,6 +668,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                     ),
                     children: [
                       entries([
+                        ?numbering,
                         // The seller and branch are one compact context
                         // block; Scan is a quiet action beside the heading,
                         // so the form opens on the customer.

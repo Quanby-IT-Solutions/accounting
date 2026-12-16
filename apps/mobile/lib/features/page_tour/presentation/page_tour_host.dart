@@ -9,7 +9,6 @@ import 'package:mobile/features/page_tour/data/welcome_progress.dart';
 import 'package:mobile/features/page_tour/presentation/workspace_tour.dart';
 import 'package:mobile/features/page_tour/presentation/workspace_welcome.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
-import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 
 /// Opens the page tour, and remembers for this user that it was seen.

@@ -75,7 +75,7 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
       Capability.invoiceDraftWrite,
       revalidation: ref.watch(resumeRevalidationProvider),
       readiness: granted
-          ? issueReadinessOf(ref.watch(setupReadinessProvider))
+          ? watchIssueReadiness(ref, access)
           : IssueReadiness.notApplicable,
     );
     // No connection in All branches without what capture needs: say so.

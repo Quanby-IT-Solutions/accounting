@@ -258,7 +258,7 @@ void main() {
 
   testWidgets(
     'AC1, AC3: the business administrator of a seller that is not ready sees '
-    'the missing step and requirement with links; skipping the step '
+    'the missing step with links; skipping the step '
     '(confirmed) reads Skipped and issuing stays blocked',
     (tester) async {
       await launch(tester);
@@ -278,10 +278,8 @@ void main() {
       expect(newInvoice(tester)?.onPressed, isNull);
       expect(find.text(setupIncompleteReason), findsWidgets);
       expect(find.text('Open Invoice Template'), findsOneWidget);
-      expect(
-        find.text('Branch and numbering (document series)'),
-        findsOneWidget,
-      );
+      // RON-414: only the three steps are asked for.
+      expect(find.text('Still required before issuing'), findsNothing);
 
       // Skip the first step that needs setup, after confirming.
       final skip = find.widgetWithText(OutlinedButton, 'Skip').first;
@@ -304,25 +302,14 @@ void main() {
   );
 
   testWidgets(
-    'AC2: branch staff of that seller see what an administrator must finish, '
-    'with no setup links or actions, and cannot create',
+    'AC2 (RON-414): setup never holds branch staff of that seller',
     (tester) async {
       await launch(tester);
       await signIn(tester, 'branch-staff');
       await enterNorth(tester);
       await openInvoices(tester);
-      await until(tester, find.text('Invoicing is not set up yet'));
-      expect(
-        find.textContaining('An administrator must finish'),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          'An administrator must finish: Branch and numbering (document series).',
-        ),
-        findsOneWidget,
-      );
-      expect(newInvoice(tester)?.onPressed, isNull);
+      expect(find.text('Invoicing is not set up yet'), findsNothing);
+      expect(find.text(setupIncompleteReason), findsNothing);
       expect(find.text('Skip'), findsNothing);
       expect(find.text('Finish onboarding'), findsNothing);
       expect(find.textContaining('Open '), findsNothing);

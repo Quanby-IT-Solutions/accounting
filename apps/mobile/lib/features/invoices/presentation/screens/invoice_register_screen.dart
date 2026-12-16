@@ -333,7 +333,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         action.capability,
         revalidation: ref.watch(resumeRevalidationProvider),
         readiness: access.can(action.capability)
-            ? issueReadinessOf(ref.watch(setupReadinessProvider))
+            ? watchIssueReadiness(ref, access)
             : IssueReadiness.notApplicable,
       ),
     );

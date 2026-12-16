@@ -240,7 +240,6 @@ Future<_Harness> _pump(
           ready: true,
           onboardingFinished: true,
           steps: {},
-          missing: [],
         ),
       ),
       offlineLeaseProvider.overrideWith(

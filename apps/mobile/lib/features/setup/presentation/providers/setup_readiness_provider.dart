@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -38,11 +39,30 @@ class SetupRequired extends Notifier<String?> {
   void set(String? key) => state = key;
 }
 
-/// What the issuing actions wait for.
+/// Who the web puts through onboarding: a company administrator who may
+/// change setup. Setup never holds anyone else.
+bool mayRunSetupWizard(Access access) =>
+    access.facts.administrator &&
+    access.can(Capability.setupCompanyManage) &&
+    !access.readOnly;
+
+/// What the issuing actions of [access] wait for (RON-414): as on the web,
+/// only an administrator who still has to finish onboarding waits. Nobody
+/// else is asked about setup, so nothing is read for them.
+IssueReadiness watchIssueReadiness(WidgetRef ref, Access access) =>
+    mayRunSetupWizard(access)
+    ? issueReadinessOf(ref.watch(setupReadinessProvider))
+    : IssueReadiness.notApplicable;
+
+/// The readiness of a seller: onboarding was finished. What the server still
+/// lists as missing (numbers, products, customers) never blocks an invoice;
+/// the server checks each invoice itself (RON-414).
 IssueReadiness issueReadinessOf(AsyncValue<SetupReadiness> value) =>
     switch (value) {
       AsyncData(:final value) =>
-        value.ready ? IssueReadiness.ready : IssueReadiness.incomplete,
+        value.onboardingFinished
+            ? IssueReadiness.ready
+            : IssueReadiness.incomplete,
       AsyncError() => IssueReadiness.failed,
       _ => IssueReadiness.checking,
     };

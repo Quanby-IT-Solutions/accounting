@@ -7,6 +7,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
+import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -262,7 +264,11 @@ class _Fixed extends ResumeRevalidation {
 
 AccessFacts _facts({bool invoiceGrant = true, bool concreteBranch = true}) =>
     AccessFacts(
-      allowedRoutes: {if (invoiceGrant) GrantRoutes.salesInvoice},
+      // RON-414: setup holds only an administrator who may change it.
+      allowedRoutes: {
+        GrantRoutes.companyProfile,
+        if (invoiceGrant) GrantRoutes.salesInvoice,
+      },
       isReadOnlyWorkspace: false,
       isFirmAdmin: false,
       isAdmin: true,
@@ -587,6 +593,10 @@ void main() {
       final f = facts ?? _facts();
       container = ProviderContainer(
         overrides: [
+          // RON-414: this seller has a number range.
+          invoiceNumberingProvider.overrideWith(
+            (ref, _) async => const InvoiceNumberingSaved(),
+          ),
           dioProvider.overrideWithValue(
             Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
               ..httpClientAdapter = server,
