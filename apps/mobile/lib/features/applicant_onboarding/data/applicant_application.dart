@@ -131,6 +131,7 @@ class ApplicantApplication {
     required this.details,
     required this.documents,
     required this.reviewNote,
+    this.updatedAt,
   });
 
   final String userId;
@@ -141,6 +142,10 @@ class ApplicantApplication {
   final Map<String, Object?> details;
   final List<ApplicantDocument> documents;
   final String? reviewNote;
+
+  /// When the server last saved the application (RON-374); `null` when the
+  /// answer has no readable time.
+  final DateTime? updatedAt;
 
   List<ApplicantDocument> documentsOf(ApplicantDocumentKind kind) =>
       documents.where((document) => document.kind == kind).toList();
@@ -205,6 +210,10 @@ class ApplicantApplication {
       details: Map<String, Object?>.from(details),
       documents: parsed,
       reviewNote: note is String && note.isNotEmpty ? note : null,
+      updatedAt: switch (json['updatedAt']) {
+        final String at => DateTime.tryParse(at),
+        _ => null,
+      },
     );
   }
 }

@@ -145,6 +145,7 @@ class StickyFormFooter extends StatelessWidget {
     this.busy = false,
     this.secondaryLabel,
     this.onSecondary,
+    this.quietSecondary = false,
   });
 
   final String primaryLabel;
@@ -154,17 +155,42 @@ class StickyFormFooter extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
+  /// The secondary is a text button beside the status line, so the primary
+  /// keeps the whole width (RON-374). The line is then read where it is, not
+  /// announced when it changes. Both leave while the keyboard is up.
+  final bool quietSecondary;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final line = status;
-    final secondary = secondaryLabel;
+    final quiet = quietSecondary ? secondaryLabel : null;
+    final secondary = quietSecondary ? null : secondaryLabel;
     return StickyActionBar(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (line != null)
+          if (quiet != null)
+            HiddenWithKeyboard(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s4),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.s8,
+                  children: [
+                    if (line != null)
+                      Text(line, style: AppTypography.helper(theme)),
+                    TextButton(
+                      onPressed: busy ? null : onSecondary,
+                      child: Text(quiet),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (line != null)
             HiddenWithKeyboard(
               label: line,
               child: Padding(
@@ -205,7 +231,7 @@ class StickyFormFooter extends StatelessWidget {
                             semanticsLabel: 'Saving',
                           ),
                         )
-                      : Text(primaryLabel),
+                      : Text(primaryLabel, textAlign: TextAlign.center),
                 ),
               ),
             ],
