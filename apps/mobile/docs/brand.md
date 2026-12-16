@@ -258,6 +258,11 @@ How a screen adopts it:
      `isOpenBeside(context, path)` (a tint and `selected` semantics);
    - the record's title is a `ShellHeading`: the bar shows it on a phone,
      the pane itself beside the list.
+   - a record that is a form with its own app bar (a customer, an item) has no
+     route: open it with `openFormPane` (`form_pane.dart`, RON-379). It covers
+     the right pane on an expanded window and is a full screen otherwise, and
+     it asks before a second record replaces unsaved input;
+   - a list under More passes `tabRoot: false` to `ListPanePage`.
 
    The paths, redirects and Back stay as they are. Invoices are the example.
 6. **A layout that differs by width** asks `AppWidthClass.of(context)`;
@@ -374,3 +379,14 @@ Things to know:
   `apple-touch-icon-180.png` are a lighter drawing (smaller receipt,
   thinner peso) than `favicon.svg`. The app uses `favicon.svg`, as the
   ticket says.
+
+## Lists with figures and segments (RON-379)
+
+- `CountCardRow` (`lib/shared/widgets/cards/count_card_row.dart`) is the row of
+  summary figures above a list. Give it a figure only when the server sent it
+  for the whole list, or the app loads the whole list; never total one loaded
+  page. Money is added in exact cents.
+- `CountedSegments` switches between views of one list, and `ChoiceFilterChips`
+  is a one-of-several filter whose choices stay in view.
+- `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
+  record is open beside the list.
