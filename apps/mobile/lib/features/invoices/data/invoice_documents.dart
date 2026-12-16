@@ -259,24 +259,29 @@ class SavedDocument {
   final DocumentStatus status;
   final String documentNumber;
   final DateTime createdAt;
+}
 
-  /// The web's wording for the event that saved this version.
-  String get eventLabel => switch (event) {
-    'posted' || 'invoice_posted' => 'Issued',
-    'invoice_qr_updated' => 'Updated copy with QR',
-    'created' => 'Created',
-    'draft_created' => 'Draft created',
-    'updated' => 'Edited',
-    'draft_updated' => 'Draft edited',
-    'current_record_preserved' => 'Current record preserved',
-    'payment_recorded' => 'Payment recorded',
-    'payment_reversed' => 'Payment reversed',
-    'discount_updated' => 'Discount updated',
-    'invoice_voided' => 'Voided',
-    'invoice_refunded' => 'Refunded',
-    'sales_return' => 'Sales return',
-    _ => 'Saved snapshot',
-  };
+/// RON-420: the one saved PDF an invoice opens, by the web's rule
+/// (`selected` in `stored-document-viewer.tsx`): the updated copy with QR,
+/// then the issued PDF, then the first version that is not a payment event.
+/// [documents] are in the server's order, newest first.
+SavedDocument? selectInvoicePdf(List<SavedDocument> documents) {
+  for (final event in const [
+    'invoice_qr_updated',
+    'invoice_posted',
+    'posted',
+  ]) {
+    for (final document in documents) {
+      if (document.event == event) return document;
+    }
+  }
+  for (final document in documents) {
+    if (document.event != 'payment_recorded' &&
+        document.event != 'payment_reversed') {
+      return document;
+    }
+  }
+  return documents.firstOrNull;
 }
 
 final _uuid = RegExp(
@@ -288,7 +293,8 @@ final _uuid = RegExp(
 /// attempt failed (an error code) is shown as failed, still awaiting retry.
 ///
 /// [kind] picks the archive's documents of one kind: `invoice` (INV-2) or a
-/// collection's `payment-receipt` (COL-2).
+/// collection's `payment-receipt` (COL-2). The server's order is kept, newest
+/// first (RON-420).
 List<SavedDocument> parseSavedDocuments(
   Object? body, {
   String kind = 'invoice',
@@ -324,8 +330,6 @@ List<SavedDocument> parseSavedDocuments(
       ),
     );
   }
-  // The original first, then later versions, as saved.
-  out.sort((a, b) => a.createdAt.compareTo(b.createdAt));
   return out;
 }
 
@@ -417,14 +421,16 @@ class InvoiceDocumentsRepository {
   }
 
   /// A collection's archived receipts (COL-2): `?paymentId=`, the archive's
-  /// `payment-receipt` documents, each with its own document status.
+  /// `payment-receipt` documents, oldest first, each with its own document
+  /// status.
   Future<List<SavedDocument>> receiptDocuments(int paymentId) async {
     final response = await _dio.get<Object?>(
       ApiConstants.documents,
       queryParameters: {'paymentId': '$paymentId'},
       options: _noStore,
     );
-    return parseSavedDocuments(response.data, kind: 'payment-receipt');
+    return parseSavedDocuments(response.data, kind: 'payment-receipt')
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   /// `GET /accounting/documents/{id}/content`: the archived bytes, as the

@@ -608,7 +608,6 @@ void main() {
       final order = [
         top(strip),
         top(note),
-        top(find.text('Saved PDF versions')),
         top(find.text('Buyer')),
         top(find.text('Details')),
         top(find.text('Lines (2)')),
@@ -616,19 +615,13 @@ void main() {
         top(find.text('Email history')),
       ];
       expect(order, [...order]..sort());
-      expect(find.byType(GroupedListCard), findsNWidgets(5));
+      expect(find.byType(GroupedListCard), findsNWidgets(4)); // RON-420
       expect(find.text('NB'), findsOneWidget, reason: 'the buyer avatar');
       expect(find.text('North Trading Demo Sample Buyer'), findsOneWidget);
 
-      // A document's status is its own pill, apart from the invoice's.
-      expect(
-        find.widgetWithText(StatusPill, 'Document: PDF ready'),
-        findsOneWidget,
-      );
-      expect(
-        find.widgetWithText(StatusPill, 'Document: PDF being prepared'),
-        findsOneWidget,
-      );
+      // RON-420: the issued PDF is ready, so no document status shows.
+      expect(find.textContaining('PDF being prepared'), findsNothing);
+      expect(find.text('Saved PDF versions'), findsNothing);
       // A line: its name, "quantity × price" under it, the amount.
       expect(find.text('1 × ₱500.00'), findsNWidgets(2));
       expect(find.text('₱500.00'), findsNWidgets(2));
@@ -653,7 +646,7 @@ void main() {
         const InvoiceDetailScreen(id: 1),
         size: const Size(390, 3200),
       );
-      final totals = find.byType(GroupedListCard).at(3);
+      final totals = find.byType(GroupedListCard).at(2); // RON-420
       Finder inTotals(String text) =>
           find.descendant(of: totals, matching: find.text(text));
       for (final label in ['Gross', 'Discount', 'VAT', 'Net', 'Paid']) {

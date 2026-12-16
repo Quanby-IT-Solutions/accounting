@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:mobile/features/delivery/presentation/invoice_qr_action.dart';
@@ -12,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
-import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
@@ -59,8 +59,8 @@ const _refusedMessage =
     'or your account does not have access to them.';
 
 /// Invoice detail (INV-2, M11): the saved facts from `salesInvoices.get`,
-/// loaded fresh, and its saved PDF versions from the archive, original first,
-/// each with its own document status (P13).
+/// loaded fresh, and the one saved PDF the web opens too (RON-420), with its
+/// own document status when it is not ready (P13).
 class InvoiceDetailScreen extends ConsumerWidget {
   const InvoiceDetailScreen({super.key, required this.id, this.buyerHint});
 
@@ -204,11 +204,9 @@ class InvoiceDetailScreen extends ConsumerWidget {
                     ),
                 ] else
                   InvoiceEditEntry(invoice: invoice),
-                // The PDFs stay on the first screen, above the facts.
-                if (!invoice.isDraft) ...[
-                  gap,
-                  _Versions(invoiceId: invoice.id),
-                ],
+                // Only while the saved PDF can't open yet (RON-420).
+                if (!invoice.isDraft)
+                  _SavedPdf(key: ValueKey(invoice.id), invoiceId: invoice.id),
                 gap,
                 _Buyer(name: invoice.buyer ?? buyerHint),
                 gap,
@@ -363,8 +361,8 @@ class _DataDownloads extends ConsumerWidget {
   }
 }
 
-/// "View PDF": opens the original saved version once its PDF is ready.
-/// The versions and their document statuses are listed right under it.
+/// "View PDF": opens the same saved PDF as the web (RON-420), once it is
+/// ready. [_SavedPdf] under it says why when it is not.
 class _ViewPdfAction extends ConsumerWidget {
   const _ViewPdfAction({required this.invoiceId});
 
@@ -372,16 +370,14 @@ class _ViewPdfAction extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final versions = ref.watch(invoiceDocumentsProvider(invoiceId)).value;
-    final original = versions == null || versions.isEmpty
-        ? null
-        : versions.first;
-    final ready = original != null && original.status == DocumentStatus.ready;
+    final saved = selectInvoicePdf(
+      ref.watch(invoiceDocumentsProvider(invoiceId)).value ?? const [],
+    );
     return QuickAction(
       icon: Icons.picture_as_pdf_outlined,
       label: 'View PDF',
-      onPressed: ready
-          ? () => context.push('/invoices/$invoiceId/documents/${original.id}')
+      onPressed: saved?.status == DocumentStatus.ready
+          ? () => context.push('/invoices/$invoiceId/documents/${saved!.id}')
           : null,
     );
   }
@@ -616,101 +612,107 @@ class _LineRow extends StatelessWidget {
   }
 }
 
-class _Versions extends ConsumerWidget {
-  const _Versions({required this.invoiceId});
+/// How the one saved PDF stands (RON-420), and nothing while it is ready:
+/// "View PDF" opens it then. Being prepared, it is read again every five
+/// seconds for a minute, as the web does; reading never retries (P13). A
+/// failure shows only for this document, with its own retry.
+class _SavedPdf extends ConsumerStatefulWidget {
+  const _SavedPdf({super.key, required this.invoiceId});
 
   final int invoiceId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final documents = ref.watch(invoiceDocumentsProvider(invoiceId));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const AppGroupLabel('Saved PDF versions'),
-        documents.when(
-          loading: () => const StateView(ViewState.loading),
-          error: (error, _) => isRefusal(error)
-              ? const StateView(ViewState.denied, message: _refusedMessage)
-              : StateView(
-                  viewStateForError(error),
-                  onRetry: () =>
-                      ref.invalidate(invoiceDocumentsProvider(invoiceId)),
-                ),
-          data: (versions) => versions.isEmpty
-              ? const StateView(
-                  ViewState.empty,
-                  message: 'No PDF has been saved for this invoice yet.',
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // One notice for every version still being prepared.
-                    if (versions.any(
-                      (v) => v.status == DocumentStatus.pending,
-                    )) ...[
-                      const _Preparing(),
-                      const SizedBox(height: 8),
-                    ],
-                    GroupedListCard(
-                      dividerIndent:
-                          AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
-                      children: [
-                        for (final (index, version) in versions.indexed)
-                          _VersionTile(
-                            invoiceId: invoiceId,
-                            version: version,
-                            original: index == 0,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-        ),
-      ],
+  ConsumerState<_SavedPdf> createState() => _SavedPdfState();
+}
+
+class _SavedPdfState extends ConsumerState<_SavedPdf> {
+  static const _pause = Duration(seconds: 5);
+  static const _maxPolls = 12;
+
+  Timer? _timer;
+  int _polls = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(
+      invoiceDocumentsProvider(widget.invoiceId),
+      (_, next) => _plan(next),
+      fireImmediately: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _plan(AsyncValue<List<SavedDocument>> next) {
+    if (next.isLoading) return;
+    _timer?.cancel();
+    if (next.hasError || _polls >= _maxPolls) return;
+    final saved = selectInvoicePdf(next.value ?? const []);
+    if (saved == null || saved.status == DocumentStatus.ready) return;
+    _timer = Timer(_pause, () {
+      _polls++;
+      ref.invalidate(invoiceDocumentsProvider(widget.invoiceId));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final documents = ref.watch(invoiceDocumentsProvider(widget.invoiceId));
+    final child = documents.when<Widget?>(
+      loading: () => null,
+      error: (error, _) => isRefusal(error)
+          ? const StateView(ViewState.denied, message: _refusedMessage)
+          : StateView(
+              viewStateForError(error),
+              onRetry: () =>
+                  ref.invalidate(invoiceDocumentsProvider(widget.invoiceId)),
+            ),
+      data: (versions) {
+        final saved = selectInvoicePdf(versions);
+        if (saved == null) {
+          return const StateView(
+            ViewState.empty,
+            message: 'No saved invoice PDF is available for this record.',
+          );
+        }
+        return saved.status == DocumentStatus.ready
+            ? null
+            : _UnreadyPdf(invoiceId: widget.invoiceId, document: saved);
+      },
+    );
+    if (child == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s16),
+      child: child,
     );
   }
 }
 
-class _VersionTile extends ConsumerWidget {
-  const _VersionTile({
-    required this.invoiceId,
-    required this.version,
-    required this.original,
-  });
+/// The saved PDF while it can't open: being prepared, or failed with a retry.
+class _UnreadyPdf extends ConsumerWidget {
+  const _UnreadyPdf({required this.invoiceId, required this.document});
 
   final int invoiceId;
-  final SavedDocument version;
-  final bool original;
+  final SavedDocument document;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final retry = ref.watch(documentRetryProvider(invoiceId));
     // The archive keeps a failed version's error code until its PDF is ready,
     // so a retry the server accepted shows as "being prepared" meanwhile.
-    final status =
-        version.status != DocumentStatus.ready &&
-            retry.requested.contains(version.id)
-        ? DocumentStatus.pending
-        : version.status;
-    final ready = status == DocumentStatus.ready;
-    final title = original
-        ? '${version.eventLabel} (original)'
-        : version.eventLabel;
-    final saved = 'Saved ${formatManilaInstant(version.createdAt)}';
-    final note = switch (status) {
-      DocumentStatus.ready => 'Open to view, share or print.',
-      DocumentStatus.pending =>
-        'The record is saved. Its PDF is still being prepared.',
-      DocumentStatus.failed =>
-        'The record is saved. Preparing its PDF failed and will be retried.',
-    };
+    final failed =
+        document.status == DocumentStatus.failed &&
+        !retry.requested.contains(document.id);
     final access = ref.watch(accessProvider).value;
     // Hidden unless the capability is granted (INV-3 AC3): a read-only
     // workspace or a missing grant shows no Retry at all.
-    final availability = access == null || status != DocumentStatus.failed
+    final availability = access == null || !failed
         ? ActionAvailability.hidden
         : actionAvailability(
             access,
@@ -721,173 +723,100 @@ class _VersionTile extends ConsumerWidget {
         availability == ActionAvailability.enabled ||
         availability == ActionAvailability.checking ||
         availability == ActionAvailability.offline;
-    final busy = retry.busy.contains(version.id);
-    final notice = retry.notices[version.id];
-    final helper = AppTypography.helper(theme);
-    final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
-    // UIUX-P5: a flat row of the documents group. The document's own
-    // status is a pill here, apart from the invoice's status up top (P13).
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.s16,
-        vertical: AppSpacing.s12,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!large) ...[
-            AppAvatar(
-              icon: ready
-                  ? Icons.picture_as_pdf_outlined
-                  : status == DocumentStatus.failed
-                  ? Icons.error_outline
-                  : Icons.hourglass_empty,
-            ),
-            const SizedBox(width: AppSpacing.s12),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title, style: AppTypography.rowTitle(theme)),
-                const SizedBox(height: 2),
-                Text(saved, style: helper),
-                Text(note, style: helper),
-                const SizedBox(height: AppSpacing.s8),
-                StatusPill(
-                  'Document: ${status.label}',
-                  tone: ready
-                      ? StatusTone.info
-                      : status == DocumentStatus.failed
-                      ? StatusTone.danger
-                      : StatusTone.outlined,
-                ),
-              ],
-            ),
-          ),
-          if (ready)
-            ExcludeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.only(left: AppSpacing.s8, top: 10),
-                child: Icon(
-                  Icons.chevron_right,
-                  size: 20,
-                  color: colors.outline,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          container: true,
-          button: ready,
-          label: '$title, $saved, document status ${status.label}. $note',
-          excludeSemantics: true,
-          onTap: ready ? () => _open(context) : null,
-          child: InkWell(
-            onTap: ready ? () => _open(context) : null,
-            child: row,
-          ),
-        ),
-        if (canRetry || notice != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              large
-                  ? AppSpacing.s16
-                  : AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
-              0,
-              AppSpacing.s16,
-              AppSpacing.s12,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (canRetry)
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, AppSizes.controlSmall),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed:
-                        busy || availability != ActionAvailability.enabled
-                        ? null
-                        : () => ref
-                              .read(documentRetryProvider(invoiceId).notifier)
-                              .retry(version.id),
-                    icon: busy
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh),
-                    label: Text(busy ? 'Retrying…' : 'Retry PDF preparation'),
-                  ),
-                if (canRetry && availability != ActionAvailability.enabled)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.s8),
-                    child: ActionNote(disabledReason(availability) ?? ''),
-                  ),
-                if (notice != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.s8),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(notice.message, style: helper),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  void _open(BuildContext context) =>
-      context.push('/invoices/$invoiceId/documents/${version.id}');
-}
-
-/// The one "still being prepared" notice over the versions.
-class _Preparing extends StatelessWidget {
-  const _Preparing();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final busy = retry.busy.contains(document.id);
+    final notice = retry.notices[document.id];
     // The amber of "pending": a PDF on its way is not a failure (P13).
     final (wash, ink) = BrandColors.status(
       theme.colorScheme,
-      StatusHue.caution,
+      failed ? StatusHue.danger : StatusHue.caution,
     );
-    return Semantics(
-      container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: wash,
-          borderRadius: AppRadii.mediumRadius,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              ExcludeSemantics(
-                child: Icon(Icons.hourglass_empty, size: 20, color: ink),
+    final body = theme.textTheme.bodyMedium?.copyWith(color: ink);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: wash,
+              borderRadius: AppRadii.mediumRadius,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s12),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      failed ? Icons.error_outline : Icons.hourglass_empty,
+                      size: 20,
+                      color: ink,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s12),
+                  Expanded(
+                    child: failed
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                DocumentStatus.failed.label,
+                                style: body?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                'The record is saved. Preparing its PDF '
+                                'failed and will be retried.',
+                                style: body,
+                              ),
+                            ],
+                          )
+                        : Text(
+                            'The saved invoice PDF is being prepared.',
+                            style: body,
+                          ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'PDFs are being prepared. Pull down to check again.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: ink),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        if (canRetry) ...[
+          const SizedBox(height: AppSpacing.s8),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, AppSizes.controlSmall),
+              shape: const StadiumBorder(),
+            ),
+            onPressed: busy || availability != ActionAvailability.enabled
+                ? null
+                : () => ref
+                      .read(documentRetryProvider(invoiceId).notifier)
+                      .retry(document.id),
+            icon: busy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            label: Text(busy ? 'Retrying…' : 'Retry PDF preparation'),
+          ),
+          if (availability != ActionAvailability.enabled)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: ActionNote(disabledReason(availability) ?? ''),
+            ),
+        ],
+        if (notice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.s8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(notice.message, style: AppTypography.helper(theme)),
+            ),
+          ),
+      ],
     );
   }
 }

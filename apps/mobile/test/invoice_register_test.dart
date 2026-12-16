@@ -485,7 +485,11 @@ void main() {
       server.openStatus = 200;
       await pump(tester, location: '/invoices/5');
       expect(find.text('Invoice 000005'), findsOneWidget);
-      expect(find.text('Saved PDF versions'), findsOneWidget);
+      // RON-420
+      expect(
+        find.text('No saved invoice PDF is available for this record.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('AC5: without invoice.register.view the server is still asked; '

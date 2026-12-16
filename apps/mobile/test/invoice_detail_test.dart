@@ -188,38 +188,35 @@ void main() {
   });
 
   group('saved versions', () {
-    test(
-      'AC3: ready, pending and failed are document statuses, original first',
-      () {
-        final versions = parseSavedDocuments({
-          'documents': [
-            _doc(
-              _v2,
-              event: 'invoice_qr_updated',
-              createdAt: '2026-11-16T01:00:00.000Z',
-            ),
-            _doc(_v1),
-            _doc(_v3, status: 'pending', createdAt: '2026-11-17T00:00:00.000Z'),
-            _doc(
-              _v4,
-              status: 'pending',
-              error: 'RENDER_FAILED',
-              createdAt: '2026-11-18T00:00:00.000Z',
-            ),
-            _doc('6f1b6a8e-1d2c-4a5b-9c3d-000000000009', kind: 'payment'),
-          ],
-        });
-        expect(versions.map((v) => v.id), [_v1, _v2, _v3, _v4]);
-        expect(versions.map((v) => v.status), [
-          DocumentStatus.ready,
-          DocumentStatus.ready,
-          DocumentStatus.pending,
-          DocumentStatus.failed,
-        ]);
-        expect(versions.first.eventLabel, 'Issued');
-        expect(versions[1].eventLabel, 'Updated copy with QR');
-      },
-    );
+    test('AC3: ready, pending and failed are document statuses, in the server '
+        'order (RON-420)', () {
+      final versions = parseSavedDocuments({
+        'documents': [
+          _doc(
+            _v2,
+            event: 'invoice_qr_updated',
+            createdAt: '2026-11-16T01:00:00.000Z',
+          ),
+          _doc(_v1),
+          _doc(_v3, status: 'pending', createdAt: '2026-11-17T00:00:00.000Z'),
+          _doc(
+            _v4,
+            status: 'pending',
+            error: 'RENDER_FAILED',
+            createdAt: '2026-11-18T00:00:00.000Z',
+          ),
+          _doc('6f1b6a8e-1d2c-4a5b-9c3d-000000000009', kind: 'payment'),
+        ],
+      });
+      expect(versions.map((v) => v.id), [_v2, _v1, _v3, _v4]); // RON-420
+      expect(versions.map((v) => v.status), [
+        DocumentStatus.ready,
+        DocumentStatus.ready,
+        DocumentStatus.pending,
+        DocumentStatus.failed,
+      ]);
+      expect(versions.first.event, 'invoice_qr_updated'); // RON-420
+    });
 
     test('an unknown status or a bad id is refused, never guessed', () {
       for (final bad in [
@@ -509,44 +506,44 @@ void main() {
       return router;
     }
 
-    testWidgets('AC1, AC3: saved facts and versions, each with its own '
-        'document status apart from the invoice status', (tester) async {
+    // RON-420: the page shows one saved PDF's status, not every version.
+    testWidgets('AC1, AC3: saved facts, and the PDF’s own document status '
+        'apart from the invoice status', (tester) async {
+      server.qrStatus = 'pending';
       await pump(tester);
       expect(find.text('Invoice 0000770001'), findsOneWidget);
       expect(find.text('Sales Invoice'), findsOneWidget);
       expect(find.text('Invoice: Posted'), findsOneWidget);
       expect(find.text('ACME Trading'), findsOneWidget);
       expect(find.text('₱12,345,678,901,234,567,890.10'), findsOneWidget);
-      expect(find.text('Issued (original)'), findsOneWidget);
-      expect(find.text('Updated copy with QR'), findsOneWidget);
-      expect(find.text('Document: PDF ready'), findsNWidgets(2));
-      expect(find.text('Document: PDF being prepared'), findsOneWidget);
-      expect(find.text('Document: PDF preparation failed'), findsOneWidget);
+      // RON-420
       expect(
-        find.textContaining('The record is saved. Its PDF is still being'),
+        find.text('The saved invoice PDF is being prepared.'),
         findsOneWidget,
       );
+      expect(find.text('PDF preparation failed'), findsNothing);
     });
 
-    testWidgets('AC2: a ready version opens every page, with share and print', (
+    testWidgets('AC2: the ready PDF opens every page, with share and print', (
       tester,
     ) async {
       final router = await pump(tester);
-      await tester.tap(find.text('Issued (original)'));
+      await tester.tap(find.text('View PDF')); // RON-420
       await tester.pumpAndSettle();
-      expect(router.state.matchedLocation, '/invoices/1/documents/$_v1');
-      expect(platform.rendered.single, server.content[_v1]);
+      expect(router.state.matchedLocation, '/invoices/1/documents/$_v2');
+      expect(platform.rendered.single, server.content[_v2]);
       expect(find.bySemanticsLabel('Page 1 of 3'), findsOneWidget);
       expect(find.bySemanticsLabel('Page 3 of 3'), findsOneWidget);
       await tester.tap(find.byTooltip('Share or save'));
       await tester.tap(find.byTooltip('Print'));
-      expect(platform.shared.single, server.content[_v1]);
-      expect(platform.printed.single, server.content[_v1]);
+      expect(platform.shared.single, server.content[_v2]);
+      expect(platform.printed.single, server.content[_v2]);
     });
 
-    testWidgets('pending and failed versions do not open', (tester) async {
+    testWidgets('a PDF being prepared does not open', (tester) async {
+      server.qrStatus = 'pending'; // RON-420
       final router = await pump(tester);
-      await tester.tap(find.textContaining('PDF being prepared').first);
+      await tester.tap(find.text('View PDF'), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(router.state.matchedLocation, '/invoices/1');
       expect(
@@ -583,7 +580,7 @@ void main() {
       await pump(tester);
       expect(find.text('Invoice 0000770001'), findsOneWidget);
       expect(find.text('You don’t have access'), findsOneWidget);
-      expect(find.textContaining('Document:'), findsNothing);
+      expect(find.textContaining('PDF preparation'), findsNothing); // RON-420
     });
 
     testWidgets('a pending PDF opened by link says so, with retry; never '
@@ -626,18 +623,18 @@ void main() {
     ) async {
       server.lineCount = 60;
       await pump(tester, size: const Size(400, 900));
-      expect(find.text('Issued (original)').hitTestable(), findsOneWidget);
+      expect(find.text('View PDF').hitTestable(), findsOneWidget); // RON-420
+      // RON-420: without the versions list the lines start on the first screen.
       expect(
-        find.text('Lines (60)'),
-        findsNothing,
-        reason: 'below, built lazily',
+        tester.getBottomLeft(find.text('View PDF')).dy,
+        lessThan(tester.getTopLeft(find.text('Lines (60)')).dy),
       );
     });
 
     testWidgets('narrow phone at 200% text: no overflow', (tester) async {
       await pump(tester, size: const Size(360, 4000), textScale: 2);
       expect(tester.takeException(), isNull);
-      expect(find.text('Issued (original)'), findsOneWidget);
+      expect(find.text('View PDF'), findsOneWidget); // RON-420
     });
 
     testWidgets('320 px wide at 200% text: detail and viewer do not overflow', (
@@ -645,8 +642,8 @@ void main() {
     ) async {
       await pump(tester, size: const Size(320, 6000), textScale: 2);
       expect(tester.takeException(), isNull);
-      expect(find.text('Issued (original)'), findsOneWidget);
-      await tester.tap(find.text('Issued (original)'));
+      expect(find.text('View PDF'), findsOneWidget); // RON-420
+      await tester.tap(find.text('View PDF')); // RON-420
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byTooltip('Share or save'), findsOneWidget);
@@ -673,12 +670,12 @@ void main() {
       return false;
     }
 
-    testWidgets('Tab reaches a version, then share and print in the viewer', (
+    testWidgets('Tab reaches View PDF, then share and print in the viewer', (
       tester,
     ) async {
       await pump(tester);
-      expect(await tabReaches(tester, find.text('Issued (original)')), isTrue);
-      await tester.tap(find.text('Issued (original)'));
+      expect(await tabReaches(tester, find.text('View PDF')), isTrue);
+      await tester.tap(find.text('View PDF')); // RON-420
       await tester.pumpAndSettle();
       expect(await tabReaches(tester, find.byTooltip('Share or save')), isTrue);
       expect(await tabReaches(tester, find.byTooltip('Print')), isTrue);
@@ -731,6 +728,9 @@ class _Server implements HttpClientAdapter {
   String detailStatusValue = 'posted';
   int lineCount = 2;
   int listStatus = 200;
+
+  /// RON-420: the version "View PDF" opens, `ready` or `pending`.
+  String qrStatus = 'ready';
   int contentStatus = 200;
   bool offline = false;
 
@@ -787,6 +787,7 @@ class _Server implements HttpClientAdapter {
           _doc(
             _v2,
             event: 'invoice_qr_updated',
+            status: qrStatus,
             createdAt: '2026-11-16T01:00:00.000Z',
           ),
           _doc(_v3, status: 'pending', createdAt: '2026-11-17T00:00:00.000Z'),
