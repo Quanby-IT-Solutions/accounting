@@ -198,6 +198,10 @@ and "Layout, status and motion" differ, this one wins.
   `AuthHeading` (30, Parkinsans Bold) with one sentence under it. Group
   labels are sentence case, 14 / 600, muted (`AppGroupLabel`); upper-case
   kickers are gone.
+- **Dashboard hero** (RON-376, mockup 03): the one gradient in the app, from
+  forest to a lighter forest (`BrandColors.heroGradient`). Its text, lines and
+  chart read `BrandColors.onHero`; the bars are sage and today's bar is white.
+  Its button is a pill in the page's colours. Don't put a gradient elsewhere.
 - **Sign-in and workspace** (RON-375, mockups 01 and 02): the sign-in
   heading, fields and both ways to sign in share one hairline card
   (`AuthCard(framed: true)`) under the centred logo. The workspace steps

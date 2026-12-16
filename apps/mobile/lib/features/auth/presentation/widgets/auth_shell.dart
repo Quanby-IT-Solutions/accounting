@@ -93,12 +93,13 @@ class AuthHeading extends StatelessWidget {
 }
 
 /// The fields of a signed-out form, straight on the page (UIUX-P5): no
-/// slab behind them. [framed] puts them, with the heading and the actions,
-/// in one hairline card (RON-375, mockup 01).
+/// slab behind them.
 class AuthCard extends StatelessWidget {
   const AuthCard({super.key, required this.children, this.framed = false});
 
   final List<Widget> children;
+
+  /// Draws the app's hairline card around the fields (mockup 01, RON-373).
   final bool framed;
 
   @override
@@ -110,7 +111,6 @@ class AuthCard extends StatelessWidget {
     );
     if (!framed) return column;
     final colors = Theme.of(context).colorScheme;
-    // Material, not a plain box: the switch inside paints its ink on it.
     return Material(
       color: AppSurfaces.cardFill(colors),
       shape: AppSurfaces.cardShape(colors),

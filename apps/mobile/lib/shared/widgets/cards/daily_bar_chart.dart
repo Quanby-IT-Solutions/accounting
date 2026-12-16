@@ -35,6 +35,7 @@ class DailyBarChart extends StatelessWidget {
     this.selected,
     this.onSelected,
     this.today,
+    this.barColor,
     this.title = 'Net invoiced by day',
     this.emptyText = 'No invoices issued in this period',
   });
@@ -55,6 +56,9 @@ class DailyBarChart extends StatelessWidget {
 
   /// Drawn in the full colour while nothing is selected.
   final BusinessDate? today;
+
+  /// The colour of a bar that is not marked; a soft primary by default.
+  final Color? barColor;
 
   /// What screen readers hear the chart is.
   final String title;
@@ -189,7 +193,8 @@ class DailyBarChart extends StatelessWidget {
     // marked by its rule, never by colour alone.
     final dark = colors.brightness == Brightness.dark;
     final full = colors.primary;
-    final soft = colors.primary.withValues(alpha: dark ? 0.65 : 0.55);
+    final soft =
+        barColor ?? colors.primary.withValues(alpha: dark ? 0.65 : 0.55);
     final faint = colors.onSurfaceVariant.withValues(alpha: 0.4);
     final small = (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
       fontSize: 11,
