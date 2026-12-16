@@ -183,6 +183,7 @@ class _OverviewState extends ConsumerState<_Overview> {
             label: 'Issued invoices',
             icon: Icons.receipt_long_outlined,
             value: data['issuedInvoices'] as int?,
+            path: systemPagePath('invoices'),
           ),
           _Figure(
             label: 'Users',
@@ -195,6 +196,7 @@ class _OverviewState extends ConsumerState<_Overview> {
       const SizedBox(height: AppSpacing.s24),
       GroupedListCard(
         title: 'Latest invoices',
+        trailing: const _ViewAll('invoices', 'invoices'),
         children: [
           if (invoices.isEmpty) const _Nothing('No invoices yet.'),
           for (final invoice in invoices) _RecentInvoice(invoice),
@@ -271,6 +273,20 @@ class _Figure extends StatelessWidget {
       onTap: target == null ? null : () => context.go(target),
     );
   }
+}
+
+class _ViewAll extends StatelessWidget {
+  const _ViewAll(this.segment, this.what);
+
+  final String segment;
+  final String what;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    onPressed: () => context.go(systemPagePath(segment)),
+    child: Text('View all', semanticsLabel: 'View all $what'),
+  );
 }
 
 class _Nothing extends StatelessWidget {

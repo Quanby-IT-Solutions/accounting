@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/admin/presentation/system_companies_screen.dart';
 import 'package:mobile/features/admin/presentation/system_customers_screen.dart';
+import 'package:mobile/features/admin/presentation/system_invoices_screen.dart';
 import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
 import 'package:mobile/features/admin/presentation/system_users_screen.dart';
 
@@ -28,6 +29,12 @@ final systemPages = <SystemPage>[
     title: 'Companies',
     icon: Icons.business_outlined,
     screen: (_) => const SystemCompaniesScreen(),
+  ),
+  (
+    segment: 'invoices',
+    title: 'Invoices',
+    icon: Icons.receipt_long_outlined,
+    screen: (company) => SystemInvoicesScreen(companyId: company),
   ),
   (
     segment: 'customers',

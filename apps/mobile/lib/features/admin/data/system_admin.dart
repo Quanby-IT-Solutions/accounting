@@ -135,6 +135,29 @@ final systemRecordsProvider = FutureProvider.autoDispose
       return (items: items, total: answer['total']! as int);
     }, retry: (_, _) => null);
 
+/// One invoice with its items and totals, by its ID.
+final systemInvoiceProvider = FutureProvider.autoDispose.family<Json, int>((
+  ref,
+  id,
+) async {
+  final invoice = asJson(await _read(ref, '/system-admin/invoices/$id'));
+  _checkMoney(invoice, const [
+    'netAmount',
+    'balanceDue',
+    'discountAmount',
+    'vatableAmount',
+    'vatExemptAmount',
+    'zeroRatedAmount',
+    'outputVatAmount',
+    'withholdingTax',
+    'amountPaid',
+  ]);
+  for (final line in asJsonList(invoice['lines'])) {
+    _checkMoney(line, const ['quantity', 'unitPrice', 'netAmount']);
+  }
+  return invoice;
+}, retry: (_, _) => null);
+
 /// The web's dash for a value that is not there.
 const systemNoValue = '—';
 
