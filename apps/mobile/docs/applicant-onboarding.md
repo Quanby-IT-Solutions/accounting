@@ -128,12 +128,22 @@ the form until **Reload saved application**.
 | ------ | ----- |
 | Draft | the form |
 | Changes requested | the form, under "Changes requested by our team": the marked items with their remarks, then the note (RON-395, below) |
-| Under review (`submitted`) | read-only; Refresh status; read again every 30 seconds; the submitted details and documents behind "View submitted details and documents" |
-| Approved | "Your application was approved. Your accounting workspace is ready." and **Open your workspace**, which reads the session again; the router then opens workspace selection |
+| Under review (`submitted`) | read-only: the message card, "What happens next", "Submitted details and documents" and "Contact support" (RON-398, below) |
+| Approved | the same page with "Congratulations, you're approved!", every step done and **Open your workspace**, which reads the session again; the router then opens workspace selection |
 | No application | "There's no onboarding application for this account." and **Go to your workspace** (the same session re-read) |
 | Load failed | "We couldn't load your application." with Retry |
 
 There is no "rejected" status in the contract.
+
+### Submitted and approved (RON-398)
+
+`ApplicantStatusView` has the web's parts, order and words. The date submitted
+is Manila time. A submitted application is read again 4 seconds after the last
+answer, as on the web, only while this page is on top and the app is in the
+foreground (`appForegroundProvider`), and at once when the applicant returns
+to the app; there is no "Refresh status". A failed check is ignored and the
+next one follows. The web's confetti is left out: the app has no decorative
+motion.
 
 ### Corrections (RON-395)
 

@@ -640,7 +640,8 @@ void main() {
       expect((submit.method, submit.uri.path), ('POST', '$_base/submit'));
       expect(submit.data, {'version': 8, 'consent': true});
       expect(find.text('Under review'), findsWidgets);
-      expect(find.text('Refresh status'), findsOneWidget);
+      // RON-398: the page updates by itself.
+      expect(find.text('Refresh status'), findsNothing);
       expect((await saved()).map((record) => record.kind).toSet(), {
         'applicant.save',
         'applicant.uploadDocument',
@@ -762,18 +763,22 @@ void main() {
       expect(find.text('Save draft'), findsOneWidget);
     });
 
-    testWidgets('submitted is read-only, with Refresh status', (tester) async {
+    testWidgets('submitted is read-only and is read again by itself', (
+      tester,
+    ) async {
       server = _Server(
         status: 'submitted',
         documents: [_doc('d1', 'bir-registration', name: 'cor.pdf')],
       );
       await pump(tester);
       expect(find.text('Save draft'), findsNothing);
-      expect(find.textContaining('Our team is reviewing'), findsOneWidget);
+      // RON-398: the web's words and its 4 seconds.
+      expect(find.textContaining('Our team is checking'), findsOneWidget);
       final reads = server.reads;
-      await tap(tester, 'Refresh status');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
       expect(server.reads, reads + 1);
-      await tap(tester, 'View submitted details and documents');
+      await tap(tester, 'Submitted details and documents');
       expect(find.text('cor.pdf'), findsOneWidget);
       expect(find.byTooltip('Remove cor.pdf'), findsNothing);
     });
@@ -782,10 +787,8 @@ void main() {
         'again', (tester) async {
       server = _Server(status: 'approved');
       await pump(tester);
-      expect(
-        find.textContaining('Your application was approved'),
-        findsOneWidget,
-      );
+      // RON-398: the web's words.
+      expect(find.text('Congratulations, you’re approved!'), findsOneWidget);
       await tap(tester, 'Open your workspace');
       expect(auth.refreshes, 1);
     });

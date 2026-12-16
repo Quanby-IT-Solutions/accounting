@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_document_picker.dart';
@@ -21,6 +22,9 @@ import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/content_width.dart';
+
+/// Stands for the public Contact page.
+const applicantContactStub = 'The Contact page';
 
 const applicantSmallPhone = Size(360, 640);
 const applicantTablet = Size(1280, 800);
@@ -190,10 +194,25 @@ Future<ProviderContainer> pumpApplicant(
     ],
   );
   addTearDown(container.dispose);
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) =>
+            const CentredPage(child: ApplicantOnboardingScreen()),
+      ),
+      GoRoute(
+        path: '/info/contact',
+        builder: (_, _) => const Scaffold(body: Text(applicantContactStub)),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(
+      child: MaterialApp.router(
+        routerConfig: router,
         theme: dark
             ? FlexThemeConfig.dark(AppColorScheme.brand)
             : FlexThemeConfig.light(AppColorScheme.brand),
@@ -203,7 +222,6 @@ Future<ProviderContainer> pumpApplicant(
           ).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
-        home: const CentredPage(child: ApplicantOnboardingScreen()),
       ),
     ),
   );

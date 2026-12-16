@@ -149,6 +149,7 @@ class ApplicantApplication {
     required this.documents,
     required this.reviewNote,
     this.corrections = const [],
+    this.submittedAt,
     this.updatedAt,
   });
 
@@ -164,6 +165,9 @@ class ApplicantApplication {
   /// Set only while corrections are requested for specific items, in the
   /// server's order.
   final List<ApplicantCorrection> corrections;
+
+  /// When the application was last submitted (RON-398).
+  final DateTime? submittedAt;
 
   /// When the server last saved the application (RON-374); `null` when the
   /// answer has no readable time.
@@ -240,6 +244,10 @@ class ApplicantApplication {
       details: Map<String, Object?>.from(details),
       documents: parsed,
       reviewNote: note is String && note.isNotEmpty ? note : null,
+      submittedAt: switch (json['submittedAt']) {
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
       corrections: [
         if (json['corrections'] case final List<Object?> items)
           for (final item in items)
