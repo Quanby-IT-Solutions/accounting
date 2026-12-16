@@ -28,8 +28,12 @@ invoice template (M17).
   badge) are saved as loaded.
 - Saving writes the template and the company's invoice number length only. It
   never issues or resets a number, and saved invoice PDFs are not rewritten.
-- The preview prints the saved seller details and logo. The document title and
-  number length shown are the ones on screen.
+- The "Preview" section below the form is always open (RON-402) and is drawn
+  on the phone from the entries on screen, saved or not, with the web's sample
+  sale (`InvoicePaper`, after the web's `buildReceiptDocumentMarkup`). A tap
+  opens it larger. A logo that can't be loaded is said in words.
+- "Preview PDF" is the server's PDF of the saved template. With unsaved
+  changes it offers to save first, or to show the saved version.
 
 ## Invoice footer details (SET-13)
 

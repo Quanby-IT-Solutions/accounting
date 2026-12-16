@@ -21,6 +21,7 @@ import 'package:mobile/features/setup/presentation/providers/invoice_template_pr
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
+import 'package:mobile/features/setup/presentation/widgets/invoice_paper.dart';
 import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
@@ -370,6 +371,24 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
 
   final _scroll = ScrollController();
 
+  /// The saved series of one document type, printed in the preview.
+  (String, CompanyFooterSeries)? _footerSeries;
+
+  PaperSeries? get _paperSeries {
+    final found = _footerSeries;
+    if (found == null || found.$1 != documentTypeForTitle(_title)) return null;
+    final range = found.$2.range;
+    final permit = found.$2.fields.permitNo;
+    return (
+      permitNo: permit,
+      permitIssuedAt: permit.isEmpty ? '' : found.$2.fields.issuedAt,
+      range: range == null
+          ? ''
+          : '${'${range.start}'.padLeft(_digits, '0')} to '
+                '${'${range.end}'.padLeft(_digits, '0')}',
+    );
+  }
+
   InvoiceSeller get _seller => widget.data.seller;
 
   @override
@@ -541,8 +560,13 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     return _save();
   }
 
-  /// True once the server has taken the template.
-  Future<bool> _save() async {
+  static const _saveConsequence =
+      'New invoices will print these details. Issued invoices keep their '
+      'saved copies, and no invoice number is changed.';
+
+  /// True once the server has taken the template. [confirmed] when the user
+  /// already agreed to it in another dialog.
+  Future<bool> _save({bool confirmed = false}) async {
     if (_busy) return false;
     final workspace = ref.read(currentWorkspaceProvider);
     if (_brandName.text.trim().isEmpty) {
@@ -553,12 +577,8 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       _showBanner();
       return false;
     }
-    final ok = await _confirm(
-      'Save template?',
-      'New invoices will print these details. Issued invoices keep their '
-          'saved copies, and no invoice number is changed.',
-      'Save',
-    );
+    final ok =
+        confirmed || await _confirm('Save template?', _saveConsequence, 'Save');
     if (!ok || !_stillHere(workspace)) return false;
     final draft = _current;
     setState(() {
@@ -681,8 +701,40 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     }
   }
 
-  void _preview() {
+  /// The server prints the saved template, so unsaved changes are never
+  /// left out silently (RON-402).
+  Future<void> _preview() async {
     final workspace = ref.read(currentWorkspaceProvider)!;
+    if (_dirty) {
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Save before you preview?'),
+          content: const Text(
+            'The PDF prints the saved template. Your unsaved changes, such as '
+            'a new logo, are not on it yet. $_saveConsequence',
+          ),
+          scrollable: true,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Preview saved version'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save and preview'),
+            ),
+          ],
+        ),
+      );
+      if (save == null || !_stillHere(workspace)) return;
+      if (save && !await _save(confirmed: true)) return;
+      if (!mounted || !_stillHere(workspace)) return;
+    }
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => _TemplatePreviewScreen(
@@ -955,27 +1007,38 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                 _ => 'REG TIN',
               }, max: 60),
               text(_address, 'Registered address', max: 300, lines: null),
-              // RON-334: the web's live preview, from the entries as typed.
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          // RON-402: the web's preview, always open, from the entries as
+          // typed. Preview PDF stays (owner's decision).
+          FormSection(
+            title: 'Preview',
+            description:
+                'A sample ${_title.toLowerCase()}, as it will print and '
+                'download.',
+            children: [
               TemplateLivePreview(
                 draft: _current,
                 format: widget.data.format,
                 vatRegistration: registration,
                 footer: _loaded.text('footerHtml'),
+                showVatBreakdown: _loaded.record['showVatBreakdown'] != false,
+                series: _paperSeries,
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: previewBlocked == null ? _preview : null,
+                    onPressed: previewBlocked == null && !_busy && !_uploading
+                        ? _preview
+                        : null,
                     icon: const Icon(Icons.picture_as_pdf_outlined),
                     label: const Text('Preview PDF'),
                   ),
                   const SizedBox(height: AppSpacing.s8),
                   Text(
-                    previewBlocked ??
-                        'The preview is an example invoice with the saved '
-                            'seller details and logo. Save first to see changes '
-                            'to them.',
+                    previewBlocked ?? 'The PDF prints the saved template.',
                     style: AppTypography.helper(theme),
                   ),
                 ],
@@ -1002,6 +1065,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               digits: _digits,
               numbers: widget.numbers[documentTypeForTitle(_title)],
               onNumbers: _typedNumbers,
+              onSeries: (series) => setState(() => _footerSeries = series),
               saveDigits: _saveChosenDigits,
               saver: wizard == null ? null : _numbering,
             ),
@@ -1027,6 +1091,7 @@ class _FooterSettings extends ConsumerStatefulWidget {
     required this.digits,
     required this.numbers,
     required this.onNumbers,
+    required this.onSeries,
     required this.saveDigits,
     required this.saver,
   });
@@ -1041,6 +1106,9 @@ class _FooterSettings extends ConsumerStatefulWidget {
   /// Numbers typed for this type and not saved yet.
   final CompanySeriesDraft? numbers;
   final void Function(String type, CompanySeriesDraft? draft) onNumbers;
+
+  /// The saved series of this type, as read or saved.
+  final ValueChanged<(String, CompanyFooterSeries)> onSeries;
   final Future<bool> Function() saveDigits;
 
   /// Only in setup, where the wizard's button saves the range.
@@ -1141,6 +1209,7 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings>
       setState(() => _series = series);
       if (series is CompanyFooterSeries) {
         _show(series.fields);
+        widget.onSeries((widget.documentType, series));
         widget.onNumbers(widget.documentType, null);
       }
     } on Object catch (error) {
@@ -1180,6 +1249,7 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings>
         _saved = true;
       });
       _show(saved.fields);
+      widget.onSeries((widget.documentType, saved));
       _changed();
     } on DioException catch (error) {
       if (error.error is StaleContextResponse ||

@@ -28,6 +28,12 @@ class BrandColors {
   /// reads it.
   static const Color qrInk = Color(0xFF000000);
 
+  /// The printed invoice drawn in the template preview: black on [white] in
+  /// both themes, the item table's heading and the draft watermark.
+  static const Color paperInk = Color(0xFF000000);
+  static const Color paperShade = Color(0xFFE5E5E5);
+  static const Color paperMark = Color(0x2464748B);
+
   /// The explicit light scheme: crisp neutral greys on white, no green
   /// bias. Forest is the only accent (hero, primary buttons, tab indicator);
   /// the error colours are Material's.

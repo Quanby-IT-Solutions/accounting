@@ -862,6 +862,19 @@ Future<bool> createCompanySeries(
   return isCompanySeriesOf(response.data, documentType);
 }, key: key);
 
+/// The example sale's item (the web's `sampleReceiptForTitle`).
+String sampleItemName(InvoiceFormat format, String documentTitle) =>
+    switch (format) {
+      InvoiceFormat.vatExempt => 'VAT-Exempt Retail Item',
+      InvoiceFormat.vatZeroRated => 'Zero-Rated Retail Item',
+      InvoiceFormat.nonVatMixed => 'Mixed Sales Transaction',
+      _ => switch (documentTitle) {
+        'Service Invoice' => 'Professional Service Fee',
+        'Commercial Invoice' => 'Commercial goods',
+        _ => 'Product / Service Line',
+      },
+    };
+
 /// The example sale the preview prints (the web editor's example). These are
 /// fixed sample figures, not a calculation. The server replaces the seller
 /// details with the saved template's.
@@ -876,13 +889,10 @@ Map<String, Object?> sampleReceipt({
   final vat = format == InvoiceFormat.vat;
   final exempt = format == InvoiceFormat.vatExempt;
   final zeroRated = format == InvoiceFormat.vatZeroRated;
+  final item = sampleItemName(format, documentTitle);
   final lines = [
     {
-      'description': exempt
-          ? 'VAT-Exempt Retail Item'
-          : zeroRated
-          ? 'Zero-Rated Retail Item'
-          : 'Sample item',
+      'description': item,
       'quantity': 1,
       'unitPrice': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
       'amount': format == InvoiceFormat.nonVatMixed ? 800 : 1600,
@@ -896,7 +906,7 @@ Map<String, Object?> sampleReceipt({
     },
     if (format == InvoiceFormat.nonVatMixed)
       {
-        'description': 'Sample exempt item',
+        'description': '$item (exempt)',
         'quantity': 1,
         'unitPrice': 800,
         'amount': 800,
@@ -911,10 +921,10 @@ Map<String, Object?> sampleReceipt({
     'customerName': 'Customer name',
     'customerAddress': 'Customer address',
     'transactionDate': today,
-    'salesType': 'cash',
+    'salesType': 'credit',
     'documentLabel': documentTitle,
     'isDraft': true,
-    'description': 'Sample item',
+    'description': item,
     'quantity': 1,
     'unitPrice': 1600,
     'grossAmount': 1600,

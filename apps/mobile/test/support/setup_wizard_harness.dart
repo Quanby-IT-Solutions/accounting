@@ -13,6 +13,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -64,6 +65,9 @@ class SetupServer implements HttpClientAdapter {
 
   /// The saved company number range, once there is one.
   Map<String, Object?>? series;
+
+  /// The stored logo can't be read.
+  bool logoFails = false;
 
   /// The next answers by path suffix, each used once.
   final next = <String, (int, Object?)>{};
@@ -174,7 +178,8 @@ class SetupServer implements HttpClientAdapter {
             '/upload/file?key=companies%2Fc1%2Freceipt-template-logos%2Fa.png',
       }, 201);
     }
-    if (path.endsWith('/upload/file') && options.method == 'GET') {
+    if (path.endsWith('/upload/content') && options.method == 'GET') {
+      if (logoFails) return _json({'message': 'Not found'}, 404);
       return ResponseBody.fromBytes(
         onePixelPng,
         200,
@@ -204,6 +209,13 @@ class SetupServer implements HttpClientAdapter {
 class IdleRevalidation extends ResumeRevalidation {
   @override
   RevalidationState build() => RevalidationState.idle;
+}
+
+/// The phone's photos with one picture in them.
+class OnePixelPicker implements LogoPicker {
+  @override
+  Future<({String name, List<int> bytes})?> pick() async =>
+      (name: 'brand.png', bytes: onePixelPng);
 }
 
 Access setupAccess() {
@@ -275,6 +287,7 @@ Future<ProviderContainer> pumpSetup(
           canSwitchBranch: false,
         ),
       ),
+      logoPickerProvider.overrideWithValue(OnePixelPicker()),
       appRouterProvider.overrideWithValue(router),
       ...overrides,
     ],
