@@ -354,6 +354,8 @@ void main() {
           // RON-366 (standing decision; approved append).
           WriteOperation.branchRequestSubmit,
           WriteOperation.branchRequestCancel,
+          // RON-367 (standing decision; approved append).
+          WriteOperation.branchRequestDecide,
         ]);
       },
     );

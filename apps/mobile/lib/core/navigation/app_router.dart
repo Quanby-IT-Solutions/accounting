@@ -47,6 +47,7 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
 import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
+import 'package:mobile/features/admin/presentation/branch_review_screens.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
 import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
 import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
@@ -924,6 +925,40 @@ List<RouteBase> onboardingReviewRoutes(
   String basePath, {
   Widget Function(String title, Widget body)? wrap,
 }) => [
+  // RON-367: the branch requests, before `:applicant` takes the segment.
+  GoRoute(
+    path: 'branches',
+    builder: (context, state) {
+      final screen = BranchReviewScreen(basePath: basePath);
+      return wrap?.call('Branch requests', screen) ?? screen;
+    },
+    routes: [
+      GoRoute(
+        path: ':request',
+        builder: (context, state) {
+          final id = state.pathParameters['request']!;
+          final screen = BranchRequestReviewScreen(
+            key: ValueKey(id),
+            requestId: id,
+            basePath: basePath,
+          );
+          return wrap?.call('Branch request', screen) ?? screen;
+        },
+        routes: [
+          GoRoute(
+            path: 'documents/:document',
+            builder: (context, state) {
+              final screen = BranchReviewDocumentScreen(
+                requestId: state.pathParameters['request']!,
+                documentId: state.pathParameters['document']!,
+              );
+              return wrap?.call('Branch document', screen) ?? screen;
+            },
+          ),
+        ],
+      ),
+    ],
+  ),
   GoRoute(
     path: ':applicant',
     builder: (context, state) {

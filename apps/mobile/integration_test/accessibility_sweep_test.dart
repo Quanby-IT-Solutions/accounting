@@ -591,6 +591,9 @@ void main() {
         '/more/tax-settings',
         '/more/branch-numbering',
         '/more/branch-numbering/request', // RON-366
+        // RON-367: this account may not review, so it sees denied.
+        '/more/onboarding-applications/branches',
+        '/more/onboarding-applications/branches/00000000-0000-4000-8000-000000000000',
         '/more/terminals',
         '/more/customers',
         '/more/products-services',

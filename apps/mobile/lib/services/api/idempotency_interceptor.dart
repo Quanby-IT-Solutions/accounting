@@ -308,7 +308,16 @@ enum WriteOperation {
   /// `operation_record` UUID is the key. Never resent automatically: after a
   /// lost answer the open requests are re-read, and only the user's Try again
   /// resends the same UUID and payload.
-  branchRequestCancel('branchRequest.cancel', replaySafe: false);
+  branchRequestCancel('branchRequest.cancel', replaySafe: false),
+
+  /// RON-367: approves a branch request or asks for corrections
+  /// (`POST /onboarding/branch-requests/{id}/decision`, with the version that
+  /// was read). The `operation_record` UUID is the key. Never resent
+  /// automatically: a dedicated reviewer has no company, so the server keeps
+  /// no receipt. After a lost answer the request is re-read, and only the
+  /// user's Try again resends the same UUID and payload; the server refuses a
+  /// version that was already decided.
+  branchRequestDecide('branchRequest.decide', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

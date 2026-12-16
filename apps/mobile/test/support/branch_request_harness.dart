@@ -14,6 +14,9 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_document_picker.dart';
+import 'package:mobile/features/auth/data/models/session_model.dart';
+import 'package:mobile/features/auth/data/models/user_model.dart';
+import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -247,6 +250,21 @@ class _Idle extends ResumeRevalidation {
   RevalidationState build() => RevalidationState.idle;
 }
 
+class _Auth extends AuthState {
+  _Auth(this.user);
+
+  final UserModel? user;
+
+  @override
+  Future<SessionModel?> build() async => switch (user) {
+    final user? => SessionModel(
+      session: const SessionData(token: 't'),
+      user: user,
+    ),
+    null => null,
+  };
+}
+
 Access branchAccess({bool admin = true, bool reviewer = false}) {
   final facts = AccessFacts(
     allowedRoutes: const {'/accounting/company-profile'},
@@ -277,6 +295,7 @@ class BranchHarness {
     required String at,
     Access? access,
     HttpClientAdapter? adapter,
+    UserModel? user,
     Size size = const Size(800, 3200),
     double textScale = 1,
     bool dark = false,
@@ -295,6 +314,7 @@ class BranchHarness {
         ),
         accessProvider.overrideWith((ref) async => access ?? branchAccess()),
         resumeRevalidationProvider.overrideWith(_Idle.new),
+        authStateProvider.overrideWith(() => _Auth(user)),
         currentWorkspaceProvider.overrideWithValue(branchWorkspace),
         operationRecordStoreProvider.overrideWithValue(records),
         applicantDocumentPickerProvider.overrideWithValue(picker),

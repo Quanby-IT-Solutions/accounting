@@ -1098,6 +1098,11 @@ String? routeTitle(String location) {
     ['more', 'about'] => 'About this app',
     ['more', 'account', 'security'] => 'Security',
     ['more', 'branch-numbering', 'request'] => 'Branch request', // RON-366
+    // RON-367: reviewing branch requests.
+    ['more', 'onboarding-applications', 'branches'] => 'Branch requests',
+    ['more', 'onboarding-applications', 'branches', _] => 'Branch request',
+    ['more', 'onboarding-applications', 'branches', _, 'documents', _] =>
+      'Branch document',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
     ['more', 'offline-queue', 'records'] => 'Saved records',
