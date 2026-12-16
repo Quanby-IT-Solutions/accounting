@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
@@ -30,6 +31,7 @@ import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
@@ -884,8 +886,9 @@ class DestinationActions extends ConsumerWidget {
 
 /// More (UIUX-P5; the settings hubs of SAP Fiori, Revolut and Monzo): who
 /// is signed in, then Setup, offline and downtime, and Account, each entry
-/// shown only when allowed; the licences; and Sign out on its own. Pull to
-/// re-read grants.
+/// shown only when allowed; the licences; and Sign out on its own. A short
+/// row of shortcuts sits above the groups, and an expanded window puts the
+/// groups in two columns (RON-380). Pull to re-read grants.
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
@@ -897,6 +900,14 @@ class MoreScreen extends ConsumerWidget {
 
   /// SUP-1, SUP-2: after the destinations and before About.
   static const _helpSection = 'Support and notices';
+
+  /// RON-380: the destinations opened most, with the short label of their
+  /// shortcut. They keep their row in their group.
+  static const _shortcuts = {
+    'products-services': 'Products',
+    'offline-queue': 'Offline',
+    'support': 'Support',
+  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -914,6 +925,95 @@ class MoreScreen extends ConsumerWidget {
     final account = shellDestinations
         .where((d) => d.id == 'account' && d.visible(access))
         .firstOrNull;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    // The drafts waiting in this workspace; unknown says nothing.
+    final waiting = waitingDraftCount(
+      ref.watch(offlineDraftsProvider).value ?? const [],
+    );
+    final shortcuts = [
+      for (final entry in _shortcuts.entries)
+        for (final destination in shellDestinations)
+          if (destination.id == entry.key && destination.visible(access))
+            (destination, entry.value),
+    ];
+
+    Widget? group(DestinationGroup key, String label) {
+      final destinations = [
+        for (final d in shellDestinations)
+          if (d.group == key &&
+              d.visible(access) &&
+              // The identity card is the way to Account.
+              !(user != null && d == account))
+            d,
+      ];
+      if (destinations.isEmpty) return null;
+      return _MoreGroup(
+        label: label,
+        rows: [
+          for (final destination in destinations)
+            EntityRowTile(
+              icon: destination.icon,
+              title: destination.label,
+              status: destination.id == 'offline-queue' && waiting > 0
+                  ? '$waiting waiting'
+                  : null,
+              statusTone: StatusTone.outlined,
+              showChevron: true,
+              onTap: () => context.go(destination.path),
+            ),
+        ],
+      );
+    }
+
+    final setup = group(DestinationGroup.setup, _sections.values.first);
+    final rest = <Widget>[
+      for (final section in _sections.entries.skip(1))
+        ?group(section.key, section.value),
+      // SUP-1, SUP-2: help sits with the other destinations, above About;
+      // Sign out stays the last row.
+      ?group(DestinationGroup.support, _helpSection),
+      // REL-7: what is installed and the registered software.
+      // BRAND-3: the fonts' licence (and every package's), for every
+      // signed-in user. Over the shell: the page has its own app bar.
+      _MoreGroup(
+        label: 'About',
+        rows: [
+          // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+          EntityRowTile(
+            icon: LucideIcons.lifeBuoy,
+            title: publicInfoTitle,
+            showChevron: true,
+            onTap: () => context.push(PublicInfoRoutes.hub),
+          ),
+          EntityRowTile(
+            icon: LucideIcons.monitorSmartphone,
+            title: 'About this app',
+            showChevron: true,
+            onTap: () => context.go(aboutRoute),
+          ),
+          EntityRowTile(
+            icon: LucideIcons.scrollText,
+            title: 'Open-source licences',
+            showChevron: true,
+            onTap: () =>
+                showAppLicences(context, ref.read(installedAppProvider)),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      GroupedListCard(
+        children: [
+          EntityRowTile(
+            icon: LucideIcons.logOut,
+            title: 'Sign out',
+            foreground: theme.colorScheme.error,
+            onTap: () => signOutWithDraftCheck(context, ref),
+          ),
+        ],
+      ),
+    ];
+    final twoColumns =
+        setup != null && AppWidthClass.of(context) == AppWidthClass.expanded;
     // Its own (transparent) Material: the page transition paints a
     // ColoredBox between the shell's Material and these rows, which would
     // hide their ink.
@@ -940,101 +1040,46 @@ class MoreScreen extends ConsumerWidget {
               _IdentityCard(
                 name: user.name,
                 email: user.email,
+                workspace: workspace == null
+                    ? null
+                    : '${workspace.companyName} · '
+                          '${workspace.branchBannerLabel}',
                 onTap: account == null ? null : () => context.go(account.path),
               ),
-              const SizedBox(height: AppSpacing.s16),
+              const SizedBox(height: AppSpacing.s12),
             ],
-            for (final section in _sections.entries)
-              if (shellDestinations
-                      .where(
-                        (d) =>
-                            d.group == section.key &&
-                            d.visible(access) &&
-                            // The identity card above is the way to Account.
-                            !(user != null && d == account),
-                      )
-                      .toList()
-                  case final destinations when destinations.isNotEmpty) ...[
-                AppGroupLabel(section.value),
-                GroupedListCard(
-                  dividerIndent: 68,
-                  children: [
-                    for (final destination in destinations)
-                      EntityRowTile(
-                        icon: destination.icon,
-                        title: destination.label,
-                        showChevron: true,
-                        onTap: () => context.go(destination.path),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.s16),
-              ],
-            // SUP-1, SUP-2: help sits with the other destinations, above
-            // About; Sign out stays the last row.
-            if (shellDestinations
-                    .where(
-                      (d) =>
-                          d.group == DestinationGroup.support &&
-                          d.visible(access),
-                    )
-                    .toList()
-                case final help when help.isNotEmpty) ...[
-              const AppGroupLabel(_helpSection),
-              GroupedListCard(
-                dividerIndent: 68,
+            // One is no row. At large text the labels would not fit, and the
+            // same destinations are listed right below.
+            if (shortcuts.length > 1 &&
+                MediaQuery.textScalerOf(context).scale(1) <= 1.3) ...[
+              _ShortcutRow([
+                for (final (destination, label) in shortcuts)
+                  _Shortcut(
+                    destination: destination,
+                    label: label,
+                    onTap: () => context.go(destination.path),
+                  ),
+              ]),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            if (twoColumns)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final destination in help)
-                    EntityRowTile(
-                      icon: destination.icon,
-                      title: destination.label,
-                      showChevron: true,
-                      onTap: () => context.go(destination.path),
+                  Expanded(child: setup),
+                  const SizedBox(width: AppSpacing.s16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rest,
                     ),
+                  ),
                 ],
-              ),
-              const SizedBox(height: AppSpacing.s16),
+              )
+            else ...[
+              ?setup,
+              ...rest,
             ],
-            // REL-7: what is installed and the registered software.
-            // BRAND-3: the fonts' licence (and every package's), for every
-            // signed-in user. Over the shell: the page has its own app bar.
-            const AppGroupLabel('About'),
-            GroupedListCard(
-              dividerIndent: 68,
-              children: [
-                // PUB-1, PUB-2: the web's public pages and Ask Assistant.
-                EntityRowTile(
-                  icon: LucideIcons.lifeBuoy,
-                  title: publicInfoTitle,
-                  showChevron: true,
-                  onTap: () => context.push(PublicInfoRoutes.hub),
-                ),
-                EntityRowTile(
-                  icon: LucideIcons.monitorSmartphone,
-                  title: 'About this app',
-                  showChevron: true,
-                  onTap: () => context.go(aboutRoute),
-                ),
-                EntityRowTile(
-                  icon: LucideIcons.scrollText,
-                  title: 'Open-source licences',
-                  showChevron: true,
-                  onTap: () =>
-                      showAppLicences(context, ref.read(installedAppProvider)),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s24),
-            GroupedListCard(
-              children: [
-                EntityRowTile(
-                  icon: LucideIcons.logOut,
-                  title: 'Sign out',
-                  foreground: theme.colorScheme.error,
-                  onTap: () => signOutWithDraftCheck(context, ref),
-                ),
-              ],
-            ),
           ],
         ),
       ),
@@ -1042,17 +1087,118 @@ class MoreScreen extends ConsumerWidget {
   }
 }
 
-/// Who is signed in, at the top of More: initials, name and email. With
-/// the Account destination allowed it opens Account.
+/// One labelled group of More's rows.
+class _MoreGroup extends StatelessWidget {
+  const _MoreGroup({required this.label, required this.rows});
+
+  final String label;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppGroupLabel(label),
+        GroupedListCard(dividerIndent: 68, children: rows),
+      ],
+    ),
+  );
+}
+
+/// The shortcuts, sharing the width evenly.
+class _ShortcutRow extends StatelessWidget {
+  const _ShortcutRow(this.shortcuts);
+
+  final List<Widget> shortcuts;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final (index, shortcut) in shortcuts.indexed) ...[
+        if (index > 0) const SizedBox(width: AppSpacing.s8),
+        Expanded(child: shortcut),
+      ],
+    ],
+  );
+}
+
+/// A destination's icon over a short label, in a small card. Screen readers
+/// hear the destination's full name.
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.destination,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Destination destination;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      container: true,
+      button: true,
+      label: destination.label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: AppSurfaces.cardFill(colors),
+        shape: AppSurfaces.cardShape(colors),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.s12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  destination.icon,
+                  size: 22,
+                  color: BrandColors.avatar(colors).$2,
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Who is signed in, at the top of More: initials, name, email and the
+/// workspace they are in. With the Account destination allowed it opens
+/// Account.
 class _IdentityCard extends StatelessWidget {
   const _IdentityCard({
     required this.name,
     required this.email,
+    required this.workspace,
     required this.onTap,
   });
 
   final String name;
   final String email;
+
+  /// "Company · branch", once a workspace is open. Not in the spoken label:
+  /// the header above already says it.
+  final String? workspace;
   final VoidCallback? onTap;
 
   @override
@@ -1087,6 +1233,40 @@ class _IdentityCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.helper(theme),
+                  ),
+                ],
+                if (workspace case final workspace?) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s8,
+                      vertical: AppSpacing.s4,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadii.smallRadius,
+                      border: Border.fromBorderSide(
+                        AppSurfaces.hairline(colors),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.building2,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppSpacing.s4),
+                        Flexible(
+                          child: Text(
+                            workspace,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.helper(theme),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ],
