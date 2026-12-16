@@ -383,7 +383,7 @@ void main() {
     test('the two audit trails have names users can tell apart', () {
       String label(String id) =>
           shellDestinations.firstWhere((d) => d.id == id).label;
-      expect(label('accounting-audit'), 'Accounting Audit Trail');
+      expect(label('accounting-audit'), 'Audit Trail'); // RON-416
       expect(label('audit-trail'), 'Offline Audit Trail');
       expect(routeTitle('$accountingAuditPath/x'), 'Audit entry');
     });

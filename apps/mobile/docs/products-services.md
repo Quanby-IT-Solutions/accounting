@@ -1,6 +1,6 @@
 # Products and Services (SET-8)
 
-More › Products and Services (`/more/products-services`) lists the company's
+Setup › Products and Services (`/more/products-services`) lists the company's
 catalog as Products, Services and (legacy) Fees tabs, and adds, edits,
 archives and restores items (M22, G06). Inventory movement is out of scope
 (gated, guide §8). Tax treatment is chosen on invoice lines, not stored on

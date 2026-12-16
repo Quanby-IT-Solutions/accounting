@@ -244,7 +244,8 @@ void main() {
   );
 
   group('destinations', () {
-    test('a tab shows only with its *.view key; More is always there', () {
+    // RON-416
+    test('a tab shows only with its *.view key; Setup is always there', () {
       final dashboardOnly = _access(
         _facts(routes: {'/dashboard'}, admin: false),
       );
@@ -274,12 +275,12 @@ void main() {
           'Invoice Setup',
           'Tax Settings',
           'Branch & Numbering',
-          'Terminals',
+          // RON-416: Terminals is found by search only.
           'Customers',
           'Products and Services',
           'User Management',
           'Taxpayer Data Export', // SET-17 (approved append)
-          'Accounting Audit Trail', // RON-364 (approved append)
+          // RON-416: the audit trail (RON-364) is a tab.
           'Client Workspaces', // RON-320 (approved append)
           'Onboarding Applications', // RON-321 (approved append)
           'Operations Report', // RON-322 (approved append)
@@ -442,7 +443,7 @@ void main() {
       expect(tab('Invoices'), findsOneWidget);
       // CRD-1: the invoice grant opens Credit Memos, as on the server.
       expect(tab('Credit Memos'), findsOneWidget);
-      expect(tab('More'), findsOneWidget);
+      expect(tab('Setup'), findsOneWidget); // RON-416
       expect(router.routeInformationProvider.value.uri.path, '/dashboard');
     });
 
@@ -508,7 +509,8 @@ void main() {
       expect(find.text(readOnlyReason), findsNothing);
     });
 
-    testWidgets('More lists only allowed setup and offline destinations', (
+    // RON-416
+    testWidgets('Setup lists only allowed setup and offline destinations', (
       tester,
     ) async {
       await pump(

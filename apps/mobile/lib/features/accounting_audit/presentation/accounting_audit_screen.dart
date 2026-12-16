@@ -20,11 +20,11 @@ import 'package:mobile/shared/widgets/lists/list_footer.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The screen's own route (More → Accounting Audit Trail, RON-364). An
-/// entry opens at `<path>/<entry>`.
+/// The Audit Trail tab's route (RON-364, a tab since RON-416). An entry
+/// opens at `<path>/<entry>`.
 const accountingAuditPath = '/more/accounting-audit';
 
-const _deniedMessage = 'Your account can’t view the accounting audit trail.';
+const _deniedMessage = 'Your account can’t view the audit trail.';
 
 /// No automatic retry: a refused or failed read shows its state and Retry.
 Duration? _noRetry(int retryCount, Object error) => null;
@@ -329,13 +329,18 @@ class _EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final when = formatManilaInstant(entry.createdAt);
     final source = '${entry.moduleLabel} · ${entry.actionLabel}';
+    // RON-416: every entry says its reference, as the web's column does.
+    final reference = entry.reference;
     return EntityRowTile(
       icon: Icons.history,
       title: entry.activity,
       subtitle: '$source · ${entry.user}',
-      thirdLine: when,
+      thirdLine: 'Ref: ${reference ?? '—'} · $when',
       showChevron: true,
-      semanticsLabel: '${entry.activity}, $source, by ${entry.user}, $when',
+      semanticsLabel:
+          '${entry.activity}, $source, by ${entry.user}, '
+          '${reference == null ? 'no reference' : 'reference $reference'}, '
+          '$when',
       onTap: () => context.go('$accountingAuditPath/${entry.routeId}'),
     );
   }
@@ -373,7 +378,7 @@ class AccountingAuditEntryScreen extends ConsumerWidget {
     return const StateView(
       ViewState.empty,
       title: 'Entry not in the list',
-      message: 'Go back to the Accounting Audit Trail and open it from there.',
+      message: 'Go back to the Audit Trail and open it from there.',
     );
   }
 }

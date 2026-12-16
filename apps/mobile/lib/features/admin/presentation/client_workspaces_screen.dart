@@ -11,7 +11,7 @@ import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Client Workspaces screen's route (More → Client Workspaces).
+/// The Client Workspaces screen's route (Setup → Client Workspaces).
 const clientWorkspacesPath = '/more/client-workspaces';
 
 /// RON-320: firm and platform administrators only, as on the web. The list,

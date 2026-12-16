@@ -11,7 +11,7 @@ import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Release Log screen's route (More → Release Log).
+/// The Release Log screen's route (Setup → Release Log).
 const releaseLogPath = '/more/release-log';
 
 /// `materialChangeImpactLabels`.

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -8,6 +10,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/admin/presentation/platform_support_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/support/data/support_tickets.dart';
+import 'package:mobile/features/support/presentation/service_notices_screen.dart';
 import 'package:mobile/features/support/presentation/support_writes.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -15,11 +18,12 @@ import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
-/// The Support screen's route (More → Support).
+/// The Support screen's route (Setup → Support).
 const supportPath = '/more/support';
 
 /// One page of tickets for the current workspace: the latest (`null`) or
@@ -156,6 +160,19 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               style: AppTypography.helper(theme),
             ),
             const SizedBox(height: AppSpacing.s16),
+            // RON-416: the menu no longer lists the notices. Pushed, so Back
+            // returns here with what was typed.
+            GroupedListCard(
+              children: [
+                EntityRowTile(
+                  icon: LucideIcons.megaphone,
+                  title: 'Service Notices',
+                  showChevron: true,
+                  onTap: () => context.push(serviceNoticesPath),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.s24),
             if (banner != null) ...[
               banner,
               const SizedBox(height: AppSpacing.s16),

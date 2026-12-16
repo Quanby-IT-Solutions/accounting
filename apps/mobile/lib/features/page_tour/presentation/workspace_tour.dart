@@ -9,10 +9,11 @@ import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 /// One step of the page tour: its words and the [TourTarget] it points at.
 typedef TourStep = ({String title, String body, String target});
 
-const _more = '/more';
+/// The Setup tab.
+const _setup = '/more';
 
 /// The web's `tourSteps`, in the phone's words: what the sidebar holds there
-/// is a tab or under More here. Only pages this person can open are part of
+/// is a tab or under Setup here. Only pages this person can open are part of
 /// their tour.
 List<TourStep> tourSteps(Access access) {
   bool shows(String id) =>
@@ -42,13 +43,12 @@ List<TourStep> tourSteps(Access access) {
             'a credit memo for it here.',
         target: '/credit-memos',
       ),
-    if (shows('audit-trail'))
+    // RON-416: the Audit Trail tab, the web's page.
+    if (shows('accounting-audit'))
       (
         title: 'Audit trail',
-        body:
-            'See who did what, and when, under More. Records there can’t be '
-            'changed.',
-        target: _more,
+        body: 'See who did what, and when. Records here can’t be changed.',
+        target: '/more/accounting-audit',
       ),
     if (shellDestinations.any(
       (d) => d.group == DestinationGroup.setup && d.visible(access),
@@ -57,8 +57,8 @@ List<TourStep> tourSteps(Access access) {
         title: 'Setup',
         body:
             'Change your company details, invoice design, tax codes, branches, '
-            'customers and products under More.',
-        target: _more,
+            'customers and products here.',
+        target: _setup,
       ),
     (
       title: 'Choose your branch',
@@ -69,8 +69,8 @@ List<TourStep> tourSteps(Access access) {
     ),
     (
       title: 'Take this tour again',
-      body: 'Open the tour from More any time.',
-      target: _more,
+      body: 'Open the tour from Setup any time.',
+      target: _setup,
     ),
   ];
 }

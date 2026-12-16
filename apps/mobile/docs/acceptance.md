@@ -104,7 +104,7 @@ tree.
 
 - **VoiceOver on a physical iPhone, with larger text at maximum:** sign-in,
   the invoice list, an invoice and its PDF, a credit memo and its PDF, and
-  More → Downtime Report.
+  Setup → Downtime Report.
   - Swipe through every element.
   - Each is read with a clear name, in top-to-bottom order.
   - Double-tap works.

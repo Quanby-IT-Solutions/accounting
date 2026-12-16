@@ -1,4 +1,4 @@
-/// The saves waiting on this phone, in the Offline Queue and under More.
+/// The saves waiting on this phone, in the Offline Queue and in Setup.
 library;
 
 import 'dart:async';

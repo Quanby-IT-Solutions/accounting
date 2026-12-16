@@ -26,7 +26,7 @@ import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 const accountViewOnlyReason =
     'Your account can view these details but not change them.';
 
-/// More › Account: the signed-in user's own profile, photo and signature
+/// Setup › Account: the signed-in user's own profile, photo and signature
 /// (ACC-6, M03). It offers no way to pick another user.
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key, this.appearance});
@@ -142,7 +142,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 }
 
-/// More › Account › Appearance: the theme in use, and the sheet that changes
+/// Setup › Account › Appearance: the theme in use, and the sheet that changes
 /// it (RON-381).
 class ThemeRow extends ConsumerWidget {
   const ThemeRow({super.key});

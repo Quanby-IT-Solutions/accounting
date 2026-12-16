@@ -611,9 +611,9 @@ void main() {
       final router = await pump(tester, theme: _themes['light']!);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
-        top(find.text('Sam Staff')),
-        top(find.text('Setup')),
+        // RON-416: the items first, then Account.
         top(find.text('Customers')),
+        top(find.text('Sam Staff')),
         top(find.text('About')),
         top(find.text('Open-source licences')),
         top(find.text('Sign out')),
@@ -625,8 +625,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('SETUP'), findsNothing);
-      // The card is the way to Account, so no second Account row.
-      expect(find.text('Account'), findsNothing);
+      // The card is the way to Account, so no second Account row: only the
+      // group's label (RON-416).
+      expect(find.text('Account'), findsOneWidget);
       expect(
         find.semantics.byLabel('Account, Sam Staff, ${_user.email}'),
         findsOne,

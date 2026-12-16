@@ -1,7 +1,7 @@
 # Taxpayer data export (SET-17)
 
 The web's Taxpayer Data Export page (`apps/web/features/taxpayer-export/`),
-under More → Setup → Taxpayer Data Export (`/more/taxpayer-export`).
+under Setup → Taxpayer Data Export (`/more/taxpayer-export`).
 
 ## Who
 
