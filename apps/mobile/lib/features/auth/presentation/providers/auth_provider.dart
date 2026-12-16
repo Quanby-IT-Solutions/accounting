@@ -1,8 +1,11 @@
 import 'package:mobile/services/local_db/workspace_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/features/auth/data/google_id_token_source.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/services/analytics/analytics_service.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/session_interceptor.dart';
@@ -40,7 +43,20 @@ class AuthState extends _$AuthState {
   /// A restored session identifies like a sign-in. A [SessionCheckFailed]
   /// changes nothing: no answer is not a sign-out (P01).
   Future<SessionModel?> _checkSession() async {
-    final session = await ref.read(authRepositoryProvider).getSession();
+    final kept = ref.read(offlineSessionStoreProvider);
+    final SessionModel? session;
+    try {
+      session = await ref.read(authRepositoryProvider).getSession();
+    } on SessionCheckFailed {
+      // No answer: open with what the server last confirmed, if it is still
+      // in its lease (owner decision, 2026-12-14).
+      final saved = await kept.read();
+      if (saved == null) rethrow;
+      kept.usingKept = true;
+      _syncIdentity(saved.session);
+      return saved.session;
+    }
+    if (session == null) await kept.clear();
     _syncIdentity(session);
     if (session != null) _sessionEvents.markSignedIn();
     return session;
@@ -96,6 +112,7 @@ class AuthState extends _$AuthState {
     // Server access lost: this user's cached data goes first (WSP-2); their
     // unsynced drafts stay (PRD D3, OFF-4).
     await _purgeCachedData(state.value?.user.id, keepDrafts: true);
+    await ref.read(offlineSessionStoreProvider).clear();
     _syncIdentity(null);
     try {
       await ref.read(authRepositoryProvider).clearRevokedSession();
@@ -149,6 +166,30 @@ class AuthState extends _$AuthState {
     });
     _syncIdentity(state.hasValue ? state.value : null);
     if (state.value != null) _sessionEvents.markSignedIn();
+  }
+
+  /// Google sign-in from the login screen (ACC-8). Google's own sheet comes
+  /// first, while the state is untouched: closing it changes nothing and
+  /// returns `false`. A failure on the phone throws [GoogleAccountFailure]
+  /// for the screen to explain. Then the ID token goes to the server once,
+  /// as a sign-in: a session continues on the same router path as a password
+  /// sign-in (required password change, workspace); a refusal or no answer
+  /// leaves the user signed out with a [GoogleSignInFailure] in the state.
+  Future<bool> signInWithGoogle() async {
+    final source = ref.read(googleIdTokenSourceProvider);
+    if (source == null) return false;
+    final idToken = await source.obtainIdToken();
+    if (idToken == null || !ref.mounted) return false;
+    ref.read(secondFactorChallengeProvider.notifier).clear();
+    // A purge an earlier sign-out left unfinished completes first (WSP-2).
+    await ref.read(workspacePurgeProvider).completePending();
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+      () => ref.read(authRepositoryProvider).signInWithGoogle(idToken),
+    );
+    _syncIdentity(state.hasValue ? state.value : null);
+    if (state.value != null) _sessionEvents.markSignedIn();
+    return true;
   }
 
   /// Verifies the emailed code. Success activates the session; the router
@@ -220,6 +261,23 @@ class AuthState extends _$AuthState {
     }
   }
 
+  /// Reads the session again and makes it the current one (ACC-9: after an
+  /// application is approved, the server gives the account its company, and
+  /// the router then opens workspace selection). Returns `false` when the
+  /// server ended the session ([handleRevoked] ran). No answer throws
+  /// [SessionCheckFailed] and changes nothing (P01).
+  Future<bool> refreshSession() async {
+    if (state.value == null) return false;
+    final session = await ref.read(authRepositoryProvider).getSession();
+    if (session == null) {
+      await handleRevoked();
+      return false;
+    }
+    _sessionEvents.markSignedIn();
+    if (ref.mounted) state = AsyncData(session);
+    return true;
+  }
+
   /// Leaves the code screen without a session. Drafts are kept (PRD D3).
   Future<void> cancelSecondFactor() async {
     ref.read(secondFactorChallengeProvider.notifier).clear();
@@ -235,7 +293,9 @@ class AuthState extends _$AuthState {
     // Everything this user cached goes before the next screen renders
     // (WSP-2). The purge is recorded first, so an app killed half-way
     // finishes it at the next start.
+    final kept = ref.read(offlineSessionStoreProvider);
     await _purgeCachedData(state.value?.user.id, keepDrafts: !discardDrafts);
+    await kept.clear();
     // Identity first: the router shows /login on the loading state below, and
     // nothing after sign-out may carry the previous user (MOB-4).
     _syncIdentity(null);
@@ -259,6 +319,10 @@ class AuthState extends _$AuthState {
     required bool keepDrafts,
   }) async {
     if (userId == null) return;
+    // "Discard" drops the queued saves with the drafts (PRD D3).
+    if (!keepDrafts) {
+      await ref.read(queuedWriteStoreProvider).clear(cacheEnvironment, userId);
+    }
     try {
       final purge = ref.read(workspacePurgeProvider);
       if (keepDrafts) {
@@ -314,6 +378,35 @@ SessionStatus sessionStatus(Ref ref) =>
 @riverpod
 bool passwordChangeRequired(Ref ref) =>
     ref.watch(authStateProvider).value?.user.mustChangePassword ?? false;
+
+/// The applicant path the server stores (`APPLICANT_ONBOARDING_PATH`).
+const applicantOnboardingPath = '/onboarding';
+
+/// Whether [user] is an applicant who must finish the onboarding
+/// application before any workspace (ACC-9). The session check carries the
+/// server's `onboardingRequired`; a sign-in answer carries the stored path it
+/// is derived from. A reviewer and a required password change come first.
+bool needsApplicantOnboarding(UserModel? user) =>
+    user != null &&
+    !user.mustChangePassword &&
+    !user.isOnboardingAdmin &&
+    (user.onboardingRequired ||
+        user.restrictedRedirectPath == applicantOnboardingPath);
+
+/// Whether [user] is a dedicated onboarding reviewer (ACC-9). The server
+/// lets them review applications only, which the app does not offer.
+bool isOnboardingReviewerOnly(UserModel? user) =>
+    user != null && !user.mustChangePassword && user.isOnboardingAdmin;
+
+/// ACC-9: the signed-in account must finish its onboarding application.
+@riverpod
+bool applicantOnboardingRequired(Ref ref) =>
+    needsApplicantOnboarding(ref.watch(authStateProvider).value?.user);
+
+/// ACC-9: the signed-in account may only review onboarding applications.
+@riverpod
+bool onboardingReviewerOnly(Ref ref) =>
+    isOnboardingReviewerOnly(ref.watch(authStateProvider).value?.user);
 
 @riverpod
 bool isAuthenticated(Ref ref) {

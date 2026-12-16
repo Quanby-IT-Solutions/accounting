@@ -24,6 +24,8 @@ Flutter/app.flx
 Flutter/app.zip
 Flutter/flutter_assets/
 Flutter/flutter_export_environment.sh
+# ACC-8: per-environment Google sign-in build settings (docs/google-sign-in.md).
+Flutter/GoogleSignIn.xcconfig
 ServiceDefinitions.json
 Runner/GeneratedPluginRegistrant.*
 

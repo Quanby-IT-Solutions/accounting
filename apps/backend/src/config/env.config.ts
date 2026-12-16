@@ -115,6 +115,8 @@ export const env = createEnv({
 		MOBILE_MIN_VERSION_IOS: z.string().optional(),
 		// Applicant review: unset retains platform review, an explicit empty list grants nobody.
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
+		// Applicant document storage time limit in ms (5000 to 300000); unset keeps 20 seconds.
+		APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS: z.string().optional(),
 		// Unset = nobody views records across companies. Also requires ONBOARDING_ADMIN_USER_IDS.
 		SYSTEM_ADMIN_USER_IDS: z.string().optional(),
 		// New branches and branch registration changes need review. Only "false" turns it off.
@@ -135,6 +137,31 @@ export const env = createEnv({
 		// Transactional email (optional)
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_FROM_EMAIL: z.string().optional(),
+
+		// ACC-8: unset/blank = no Google ID-token sign-in (today); comma list of the mobile app's
+		// Android and iOS OAuth client IDs. Used only while web Google sign-in is on.
+		GOOGLE_MOBILE_CLIENT_IDS: z
+			.string()
+			.refine(
+				value =>
+					value
+						.split(",")
+						.map(id => id.trim())
+						.filter(Boolean)
+						.every(id => /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(id)),
+				"Expected comma-separated Google OAuth client IDs (…apps.googleusercontent.com)"
+			)
+			.optional(),
+
+		// RON-340: unset = offline number reservation stays gated (the same 409 as today);
+		// "true" lets a phone reserve 20 official numbers for its concrete branch.
+		OFFLINE_NUMBER_RESERVATION_ENABLED: z.string().optional(),
+
+		// RON-355: hours a synced offline draft's phone creation time may differ from the
+		// server's receive time before it is ignored (the draft then counts as created when
+		// received). Unset = 24 (owner decision 2026-12-15); a blank or invalid value counts as unset.
+		OFFLINE_CREATED_AT_MAX_SKEW_HOURS: z.string().optional(),
+
 		// Where links in emails open. Unset = FRONTEND_URL.
 		EMAIL_LINK_URL: z.union([z.literal(""), z.url({ protocol: /^https?$/ })]).optional(),
 	},

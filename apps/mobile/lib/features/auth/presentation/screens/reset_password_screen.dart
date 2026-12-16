@@ -188,6 +188,10 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     }
 
     // UIUX-P5: no title in the bar; the heading names the screen.
-    return AuthShell(appBar: authBar(implyLeading: false), children: children);
+    return AuthShell(
+      appBar: authBar(implyLeading: false),
+      showAssistant: true,
+      children: children,
+    );
   }
 }

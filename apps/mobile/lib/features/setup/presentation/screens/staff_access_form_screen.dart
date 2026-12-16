@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -107,6 +110,9 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
   /// answers (P08, P09).
   String? _key;
   String? _keyBody;
+
+  /// RON-318: "Find a page or category".
+  String _pageSearch = '';
   final _branchAnchor = GlobalKey();
   final _bannerAnchor = GlobalKey();
 
@@ -192,6 +198,11 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
       Navigator.of(context).pop('Access saved');
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !stillHere()) return;
+      if (error.error is QueuedOffline) {
+        _keyBody = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = staffUserRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _keyBody = null;
@@ -237,10 +248,10 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupUserManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final fixed = _fixed;
     final canEdit =
@@ -347,10 +358,45 @@ class _AccessFormState extends ConsumerState<_AccessForm> {
         ),
         const SizedBox(height: AppSpacing.s4),
         Text(
-          'The pages this person can open.',
+          'The pages this person can open. ${_pages.length} selected.',
           style: AppTypography.helper(theme),
         ),
-        for (final (category, pages) in staffPageGroups) ...[
+        const SizedBox(height: AppSpacing.s8),
+        TextField(
+          key: const ValueKey('page-search'),
+          decoration: const InputDecoration(
+            labelText: 'Find a page or category',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) => setState(() => _pageSearch = value),
+        ),
+        Wrap(
+          spacing: AppSpacing.s8,
+          children: [
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: canEdit
+                  ? () => setState(() => _pages.addAll(allStaffPages))
+                  : null,
+              child: const Text('Select all'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: canEdit
+                  ? () => setState(
+                      () => _pages
+                        ..clear()
+                        ..add(dashboardPage),
+                    )
+                  : null,
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        if (findStaffPages(_pageSearch).isEmpty)
+          _note('No pages match this search.'),
+        for (final (category, pages) in findStaffPages(_pageSearch)) ...[
           const SizedBox(height: AppSpacing.s8),
           AppGroupLabel(category),
           GroupedListCard(

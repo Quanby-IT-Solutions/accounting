@@ -26,17 +26,22 @@ RF-3 (write safety), F3, P08-P10.
 
 ## Which drafts are eligible
 
-Only drafts the editor can show completely, so a save can't drop anything:
-`status` draft, not historical (INV-14), no manual paper serial, no offline
-reference (OFF tickets), the current company and branch, a cash sale, a
-`sales_invoice`, no due date, terms, SC/PWD or statutory benefit, withholding
-or additional VAT, and every line a catalog item with no line discount. Any
-other draft shows why it can't be edited here.
+INV-16 widened the list to every draft the web edits (`draftEditBlock`):
+`status` draft, not historical (INV-19 edits those in their own form), no
+manual paper serial, no offline reference or provisional number, the current
+company and branch. Since INV-20 a group discount (`groupDiscountAllocation`
+with allocations) opens too (`editorDraftBlock`), with the web's form.
+Charge sales with due date and terms, line discounts and tax codes, free-text
+lines, withholding and its split (INV-18), a statutory benefit, and every
+invoice type (INV-17) open in the editor. INV-8's stricter `draftEditBlockOf`
+is kept for its tests but no longer used. The full rules, including how a
+recorded SC/PWD benefit is kept or reviewed, are in `invoice-draft-parity.md`.
 
-The server's update replaces the invoice from the body (absent adjustments
-default to zero and the sale type to cash), which is why the list is strict.
-Later tickets (INV-7, INV-9, INV-10, INV-11) widen it as the editor gains
-those fields.
+The server's update replaces the invoice from the body, so the editor sends
+back every fact it loaded: the sale, due date and terms, each line's tax
+code, discount, VAT-inclusive flag and benefit exclusion, and the record's
+terminal, business style, buyer email, send-on-post flag and cardholder
+signature, which the editor does not show.
 
 ## Writes
 

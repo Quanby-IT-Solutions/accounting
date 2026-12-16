@@ -298,8 +298,9 @@ void main() {
       expect(textOf(tester, 'VAT REG TIN'), '123-456-789');
       expect(find.text('All changes saved'), findsOneWidget);
       expect(button(tester, 'Save Template').onPressed, isNull);
-      // A VAT seller prints one layout.
-      expect(find.text('Layout'), findsNothing);
+      // SET-12 (owner decision 2026-12-14): every seller picks from the
+      // web's five layouts.
+      expect(find.text('Layout'), findsOneWidget);
     },
   );
 

@@ -4,7 +4,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
 /// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
-enum DestinationGroup { tab, setup, offline, account }
+enum DestinationGroup { tab, setup, offline, support, account }
 
 /// One action on a placeholder screen, gated by a capability key. Feature
 /// tickets replace the placeholders; the gating rule stays (FND-4 AC3).
@@ -236,6 +236,74 @@ const shellDestinations = <Destination>[
       GatedActionSpec('Add user', Capability.setupUserManage, Icons.person_add),
     ],
   ),
+  // SET-17: the company's taxpayer data export, from All branches.
+  Destination(
+    id: 'taxpayer-export',
+    label: 'Taxpayer Data Export',
+    icon: LucideIcons.fileDown,
+    path: '/more/taxpayer-export',
+    group: DestinationGroup.setup,
+    visible: _taxpayerExport,
+    ticket: 'SET-17',
+  ),
+  // RON-364: the web's Audit Trail. The offline one is under Offline.
+  Destination(
+    id: 'accounting-audit',
+    label: 'Accounting Audit Trail',
+    icon: LucideIcons.bookOpenCheck,
+    path: '/more/accounting-audit',
+    group: DestinationGroup.setup,
+    visible: _accountingAudit,
+    ticket: 'RON-364',
+  ),
+  // RON-320: firm and platform administrators only, as on the web.
+  Destination(
+    id: 'client-workspaces',
+    label: 'Client Workspaces',
+    icon: LucideIcons.briefcaseBusiness,
+    path: '/more/client-workspaces',
+    group: DestinationGroup.setup,
+    visible: _clientWorkspaces,
+    ticket: 'RON-320',
+  ),
+  // RON-321: onboarding reviewers only, as on the web.
+  Destination(
+    id: 'onboarding-applications',
+    label: 'Onboarding Applications',
+    icon: LucideIcons.userCheck,
+    path: '/more/onboarding-applications',
+    group: DestinationGroup.setup,
+    visible: _onboardingApplications,
+    ticket: 'RON-321',
+  ),
+  // RON-322: platform administrators only, as on the web.
+  Destination(
+    id: 'operations-report',
+    label: 'Operations Report',
+    icon: LucideIcons.activity,
+    path: '/more/operations-report',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
+  Destination(
+    id: 'incident-reports',
+    label: 'Incident Reports',
+    icon: LucideIcons.triangleAlert,
+    path: '/more/incident-reports',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
+  Destination(
+    id: 'release-log',
+    label: 'Release Log',
+    icon: LucideIcons.rocket,
+    path: '/more/release-log',
+    group: DestinationGroup.setup,
+    visible: _platformAdmin,
+    ticket: 'RON-322',
+  ),
   // More → offline and downtime.
   Destination(
     id: 'offline-queue',
@@ -283,6 +351,16 @@ const shellDestinations = <Destination>[
     ticket: 'OFF-6',
   ),
   Destination(
+    id: 'audit-trail',
+    // RON-364: named apart from the Accounting Audit Trail.
+    label: 'Offline Audit Trail',
+    icon: LucideIcons.scrollText,
+    path: '/more/audit-trail',
+    group: DestinationGroup.offline,
+    visible: _auditTrail,
+    ticket: 'RON-360',
+  ),
+  Destination(
     id: 'downtime-report',
     label: 'Downtime Report',
     icon: LucideIcons.fileText,
@@ -297,6 +375,26 @@ const shellDestinations = <Destination>[
         Icons.note_add,
       ),
     ],
+  ),
+  // More → Support (SUP-1, SUP-2): always reachable on the web
+  // (`isRouteAllowedByUser`); the server says what an account may do.
+  Destination(
+    id: 'support',
+    label: 'Support',
+    icon: LucideIcons.lifeBuoy,
+    path: '/more/support',
+    group: DestinationGroup.support,
+    visible: _companyWorkspace,
+    ticket: 'SUP-1',
+  ),
+  Destination(
+    id: 'service-notices',
+    label: 'Service Notices',
+    icon: LucideIcons.megaphone,
+    path: '/more/service-notices',
+    group: DestinationGroup.support,
+    visible: _companyWorkspace,
+    ticket: 'SUP-2',
   ),
   // More → Account.
   Destination(
@@ -354,12 +452,24 @@ bool _userManagement(Access a) => a.grant(GrantRoutes.userManagement);
 bool _offlineQueue(Access a) =>
     a.can(Capability.invoiceDraftWrite) || a.facts.hasWorkspace;
 bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
-// OFF-6: the screen shows the number history, the mappings, or both.
+// OFF-6: the screen shows the number history, the mappings, or both;
+// RON-365 adds the local invoice checks.
 bool _reconciliation(Access a) =>
     a.can(Capability.downtimeReconciliationView) ||
-    a.can(Capability.downtimeNumbersView);
+    a.can(Capability.downtimeNumbersView) ||
+    a.can(Capability.downtimeArchiveView);
+// RON-360: administrators only; the server still decides and audits.
+bool _auditTrail(Access a) => a.can(Capability.auditTrailView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
+bool _accountingAudit(Access a) => a.can(Capability.accountingAuditView);
+bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
+bool _clientWorkspaces(Access a) =>
+    a.facts.isPlatformAdmin || a.facts.isFirmAdmin;
+bool _onboardingApplications(Access a) => a.facts.canReviewOnboarding;
+bool _platformAdmin(Access a) => a.facts.isPlatformAdmin;
+// The web opens Support and Service Notices in any company workspace.
+bool _companyWorkspace(Access a) => a.facts.hasWorkspace;
 
 /// The destination a location belongs to, if any.
 Destination? destinationFor(String location) {

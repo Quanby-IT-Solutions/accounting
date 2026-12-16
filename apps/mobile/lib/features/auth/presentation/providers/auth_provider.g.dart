@@ -33,7 +33,7 @@ final class AuthStateProvider
   AuthState create() => AuthState();
 }
 
-String _$authStateHash() => r'2ad6af660e8f11e66e737bbd068b8951d02b5dd0';
+String _$authStateHash() => r'e18ba148cbf4aed09b50712fdfea1a1428b9fbd6';
 
 abstract class _$AuthState extends $AsyncNotifier<SessionModel?> {
   FutureOr<SessionModel?> build();
@@ -212,6 +212,101 @@ final class PasswordChangeRequiredProvider
 
 String _$passwordChangeRequiredHash() =>
     r'faa36b73c75aaa03dfdf83016ab630dc02bb309f';
+
+/// ACC-9: the signed-in account must finish its onboarding application.
+
+@ProviderFor(applicantOnboardingRequired)
+const applicantOnboardingRequiredProvider =
+    ApplicantOnboardingRequiredProvider._();
+
+/// ACC-9: the signed-in account must finish its onboarding application.
+
+final class ApplicantOnboardingRequiredProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// ACC-9: the signed-in account must finish its onboarding application.
+  const ApplicantOnboardingRequiredProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'applicantOnboardingRequiredProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$applicantOnboardingRequiredHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return applicantOnboardingRequired(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$applicantOnboardingRequiredHash() =>
+    r'efe9e91294059344d3ffa0310506ee3ab017e923';
+
+/// ACC-9: the signed-in account may only review onboarding applications.
+
+@ProviderFor(onboardingReviewerOnly)
+const onboardingReviewerOnlyProvider = OnboardingReviewerOnlyProvider._();
+
+/// ACC-9: the signed-in account may only review onboarding applications.
+
+final class OnboardingReviewerOnlyProvider
+    extends $FunctionalProvider<bool, bool, bool>
+    with $Provider<bool> {
+  /// ACC-9: the signed-in account may only review onboarding applications.
+  const OnboardingReviewerOnlyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'onboardingReviewerOnlyProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$onboardingReviewerOnlyHash();
+
+  @$internal
+  @override
+  $ProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  bool create(Ref ref) {
+    return onboardingReviewerOnly(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(bool value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<bool>(value),
+    );
+  }
+}
+
+String _$onboardingReviewerOnlyHash() =>
+    r'28415058340fefa8f103c4f922aaf2a8910ad7a2';
 
 @ProviderFor(isAuthenticated)
 const isAuthenticatedProvider = IsAuthenticatedProvider._();

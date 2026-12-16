@@ -11,7 +11,9 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
+import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
@@ -34,25 +36,45 @@ Future<LeaseCheck> offlineLease(Ref ref) async {
       .check(CacheContext.of(workspace));
 }
 
-/// Whether offline capture (OFF-2) may run now: signed in, with
-/// `invoice.draft.write` in a concrete branch, and a live lease for exactly
-/// this user, company and branch. Off when the lease expired or the session
+/// Whether [access] may capture offline drafts in [workspace]:
+/// `invoice.draft.write` in a branch. In "All branches" (offered to
+/// administrators only) the same grant in a workspace that is not read-only;
+/// each draft then names its branch and the server checks it at sync.
+bool mayCaptureOffline(Access access, Workspace workspace) =>
+    workspace.branchId != null
+    ? access.can(Capability.invoiceDraftWrite)
+    : workspace.canSwitchBranch &&
+          computeCapabilities(
+            access.facts.copyWith(concreteBranch: true),
+          ).contains(Capability.invoiceDraftWrite);
+
+/// Whether this phone holds what offline capture needs: signed in,
+/// [mayCaptureOffline], and a live lease for exactly this user, company and
+/// branch (or "All branches"). Off when the lease expired or the session
 /// ended, until prepared again online (AC3, P12).
-@riverpod
-bool offlineCaptureReady(Ref ref) {
+final offlineCapturePreparedProvider = Provider.autoDispose<bool>((ref) {
   final signedIn = ref.watch(authStateProvider).value != null;
   final access = ref.watch(accessProvider).value;
   final workspace = ref.watch(currentWorkspaceProvider);
   final lease = ref.watch(offlineLeaseProvider).value?.snapshot;
   return signedIn &&
       access != null &&
-      access.can(Capability.invoiceDraftWrite) &&
       workspace != null &&
-      workspace.branchHeader != 'all' &&
+      mayCaptureOffline(access, workspace) &&
       lease != null &&
       lease.userId == workspace.userId &&
       lease.companyId == workspace.companyId &&
       lease.branchId == workspace.branchHeader;
+});
+
+/// Whether offline capture (OFF-2) may start now: prepared, and in "All
+/// branches" only while the server can't be reached (online, creating stays
+/// off there, P04).
+@riverpod
+bool offlineCaptureReady(Ref ref) {
+  if (!ref.watch(offlineCapturePreparedProvider)) return false;
+  return ref.watch(currentWorkspaceProvider)?.branchId != null ||
+      ref.watch(serverUnreachableProvider);
 }
 
 enum OfflinePrepareFailure {

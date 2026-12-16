@@ -533,6 +533,9 @@ void main() {
         keys: SecureStorageService(),
         currentGeneration: () => 0,
         requireCipher: false,
+        // The test's clock, not the wall clock: the lease ends at `_lease`
+        // (2026-12-12), so with the real date the saved list read as expired.
+        clock: () => _now,
       );
       addTearDown(cache.close);
       final context = CacheContext.of(_workspace());

@@ -1,14 +1,19 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/shared/widgets/display/qr_code_view.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
+import 'package:mobile/core/navigation/app_links.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
+import 'package:mobile/features/delivery/data/public_buyer_invoice.dart';
+import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -32,8 +37,9 @@ enum BuyerLinkFailure {
 
   /// No answer, or the answer was lost: nothing is confirmed. Never resent.
   unconfirmed(
-    'No link was confirmed. Check your connection and try again. Each try '
-    'makes a new link that expires in 7 days.',
+    'No link was confirmed. Check your connection and try again. A try '
+    'shows the invoice’s active link again, or makes a new one that '
+    'expires in 7 days.',
   ),
 
   /// 5xx or an unusable answer.
@@ -75,15 +81,25 @@ class BuyerLinkCreation extends _$BuyerLinkCreation {
     return const BuyerLinkState();
   }
 
-  /// One request per tap; a tap while one is on its way does nothing.
+  /// One tap: the invoice's active link again if the server still has one
+  /// to show (DLV-5, the web's `getBuyerShare` reuse), otherwise one new
+  /// link. A tap while one is on its way does nothing.
   Future<BuyerLink?> create() async {
     if (state.creating) return null;
     state = const BuyerLinkState(creating: true);
     try {
-      final link = await ref
-          .read(buyerLinkRepositoryProvider)
-          .create(invoiceId);
+      final repository = ref.read(buyerLinkRepositoryProvider);
+      final link =
+          await activeBuyerLink(
+            invoiceId,
+            history: ref.read(buyerDeliveryRepositoryProvider).history,
+            reveal: repository.reveal,
+            now: ref.read(buyerLinkClockProvider),
+          ) ??
+          await repository.create(invoiceId);
       if (!ref.mounted) return null;
+      // The history now names this share (and any opening since).
+      ref.invalidate(buyerDeliveryHistoryProvider(invoiceId));
       state = BuyerLinkState(link: link);
       return link;
     } catch (error) {
@@ -92,6 +108,33 @@ class BuyerLinkCreation extends _$BuyerLinkCreation {
       return null;
     }
   }
+}
+
+/// The clock a share's expiry is checked against (tests move it).
+@riverpod
+DateTime Function() buyerLinkClock(Ref ref) => DateTime.now;
+
+/// The invoice's active buyer link, as the web finds it before making one
+/// (`findActiveBuyerQrShare`): the newest recorded QR share the server can
+/// still show and that has not expired is asked for again
+/// (`getBuyerShare`); the first answer with a QR link that has not expired
+/// is used. Null when there is none: the caller then makes a new link.
+/// Reading the fresh history first is part of the tap; a failure fails it.
+Future<BuyerLink?> activeBuyerLink(
+  int invoiceId, {
+  required Future<BuyerHistory> Function(int invoiceId) history,
+  required Future<BuyerLink?> Function(int invoiceId, int shareId) reveal,
+  required DateTime Function() now,
+}) async {
+  final shares = (await history(invoiceId)).shares;
+  for (final share in shares) {
+    if (share.channel != 'qr' || !share.revealableAt(now())) continue;
+    final link = await reveal(invoiceId, share.id);
+    if (link != null && link.qrUrl != null && link.expiresAt.isAfter(now())) {
+      return link;
+    }
+  }
+  return null;
 }
 
 /// "Create buyer link" for an issued electronic invoice (DLV-1): shown only
@@ -218,7 +261,18 @@ Future<void> createAndShowBuyerLink(
   );
 }
 
-/// The link, its expiry, Copy and Share (OS share sheet).
+/// The in-app buyer view of [url] (DLV-4): `/buyer-invoice/<token>`, or null
+/// when the link holds no usable token. The location holds the bearer token:
+/// never log or keep it (P14).
+String? buyerViewLocation(String url) {
+  final token = Uri.tryParse(url)?.pathSegments.lastOrNull;
+  return token != null && buyerTokenPattern.hasMatch(token)
+      ? '$buyerInvoiceLinkPrefix$token'
+      : null;
+}
+
+/// The link, its expiry, Copy, Share (OS share sheet) and, as on the web,
+/// "Open buyer invoice".
 class BuyerLinkSheet extends ConsumerWidget {
   const BuyerLinkSheet({super.key, required this.link});
 
@@ -339,6 +393,23 @@ class BuyerLinkSheet extends ConsumerWidget {
               icon: const Icon(Icons.copy),
               label: const Text('Copy link'),
             ),
+            // RON-330: the web's "Open buyer invoice". The app's own buyer
+            // view shows what the buyer sees, so the token never reaches a
+            // browser's history.
+            if (buyerViewLocation(link.url) case final location?) ...[
+              const SizedBox(height: AppSpacing.s8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+                  foregroundColor: colors.onSurface,
+                  side: AppSurfaces.hairline(colors),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => GoRouter.of(context).push(location),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Open buyer invoice'),
+              ),
+            ],
           ],
         ),
       ),

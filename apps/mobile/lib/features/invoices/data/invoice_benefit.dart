@@ -46,7 +46,7 @@ const statutoryCategoryCodes = {
 
 /// The programme codes [item]'s reviewed classification lists. Empty when
 /// it is unclassified or reviewed as not eligible. Read-only: the
-/// classification is reviewed on the web.
+/// classification is reviewed in Products and Services.
 Set<String> itemStatutoryCodes(CatalogItem item) {
   final value = item.record['statutoryDiscountClassification'];
   if (value is! Map) return const {};
@@ -60,7 +60,9 @@ Set<String> itemStatutoryCodes(CatalogItem item) {
 
 /// Every programme code the editor's lines carry.
 Set<String> lineStatutoryCodes(Iterable<LinePick> lines) => {
-  for (final line in lines) ...itemStatutoryCodes(line.item),
+  // RON-311: an excluded line asks for no programme, as on the web.
+  for (final line in lines)
+    if (!line.excludedFromBenefit) ...itemStatutoryCodes(line.item),
 };
 
 /// Verification keys, as the contract nests them (`bnpc.bookletVerified` is

@@ -1,5 +1,8 @@
+import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/features/workspace/data/branch_preference_store.dart';
+import 'package:mobile/features/workspace/data/platform_account.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/data/workspace_repository.dart';
 import 'package:mobile/features/workspace/data/workspace_rules.dart';
@@ -7,6 +10,7 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workspace_provider.g.dart';
@@ -19,6 +23,36 @@ sealed class WorkspaceStep {
 /// Nobody is signed in.
 class NoWorkspace extends WorkspaceStep {
   const NoWorkspace();
+}
+
+/// A platform administrator whose account has no company: there is no
+/// workspace to open, only the screens the web opens without one (client
+/// workspaces, release log, incident and operations notices, and onboarding
+/// review). No workspace header is sent.
+class NoCompany extends WorkspaceStep {
+  const NoCompany({
+    required this.canReviewOnboarding,
+    this.clientWithoutBranch = false,
+  });
+
+  final bool canReviewOnboarding;
+
+  /// The session is in a client that has no branch to open yet.
+  final bool clientWithoutBranch;
+
+  /// The server facts the admin screens' gates read.
+  AccessFacts get facts => AccessFacts(
+    allowedRoutes: const {},
+    isReadOnlyWorkspace: false,
+    isFirmAdmin: false,
+    isAdmin: false,
+    workspaceRole: null,
+    isClientWorkspace: false,
+    hasWorkspace: false,
+    concreteBranch: false,
+    isPlatformAdmin: true,
+    canReviewOnboarding: canReviewOnboarding,
+  );
 }
 
 /// A firm user picks the seller company.
@@ -154,7 +188,16 @@ class WorkspaceController extends _$WorkspaceController {
     final user = ref.watch(currentUserProvider);
     // A required password change comes first (ACC-2): the server refuses
     // workspace calls until it is done, so nothing is loaded.
-    final userId = user == null || user.mustChangePassword ? null : user.id;
+    // An applicant (ACC-9) has no company until approval, and an onboarding
+    // reviewer may only review: the server refuses their workspace calls, so
+    // none is made and no workspace header is ever sent.
+    final userId =
+        user == null ||
+            user.mustChangePassword ||
+            needsApplicantOnboarding(user) ||
+            isOnboardingReviewerOnly(user)
+        ? null
+        : user.id;
     final run = ++_run;
     _companies = null;
     _leaveContext();
@@ -167,15 +210,53 @@ class WorkspaceController extends _$WorkspaceController {
       _rejected = false;
       return const NoWorkspace();
     }
-    final step = await _resolve(userId);
+    final WorkspaceStep step;
+    try {
+      step = await _resolve(userId);
+    } on WorkspaceLoadFailed {
+      // No answer: the workspace the server last confirmed for this user.
+      // Its headers are still checked by the server on every request.
+      final kept = ref.read(offlineSessionStoreProvider);
+      final saved = (await kept.read(userId: userId))?.workspace;
+      if (saved == null || run != _run) rethrow;
+      kept.usingKept = true;
+      final workspace = saved.rebound(_context.generation);
+      _interceptor.bind(
+        WorkspaceHeaders(
+          userId: workspace.userId,
+          companyId: workspace.companyId,
+          branch: workspace.branchHeader,
+        ),
+      );
+      return WorkspaceReady(workspace);
+    }
     if (run != _run) throw const WorkspaceLoadFailed();
     return step;
   }
 
   String? get _userId => ref.read(currentUserProvider)?.id;
 
+  /// RON-368: the sign-in answer does not say that an account is a dedicated
+  /// onboarding reviewer; only the session check does. The server refuses
+  /// their companies (403), so a refusal reads the session again. When it
+  /// names a reviewer, the changed user rebuilds this controller to
+  /// [NoWorkspace] and the router opens their screens. Anyone else sees the
+  /// refusal as before.
+  Future<ClientWorkspaceDirectory> _loadCompanies() async {
+    try {
+      return await _repository.loadCompanies();
+    } on WorkspaceUnavailable {
+      try {
+        await ref.read(authStateProvider.notifier).refreshSession();
+      } catch (_) {
+        // No answer: the refusal stands.
+      }
+      rethrow;
+    }
+  }
+
   Future<WorkspaceStep> _resolve(String userId) async {
-    final directory = await _repository.loadCompanies();
+    final directory = await _loadCompanies();
     _companies = directory;
     final companies = selectableCompanies(directory);
     if (companies.isNotEmpty) {
@@ -185,17 +266,46 @@ class WorkspaceController extends _$WorkspaceController {
         rejected: _rejected,
       );
     }
-    return _branchStep(
-      userId,
-      expectedCompanyId: directory.currentCompanyId,
-      canSwitchCompany: false,
-    );
+    // Only an account with no company of its own is asked about here, so
+    // everyone else resolves exactly as before.
+    final platform = directory.homeCompanyId == null
+        ? await ref.read(platformAccountRepositoryProvider).load()
+        : null;
+    if (platform != null && directory.currentCompanyId == null) {
+      _rejected = false;
+      return NoCompany(canReviewOnboarding: platform.canReviewOnboarding);
+    }
+    try {
+      return await _branchStep(
+        userId,
+        expectedCompanyId: directory.currentCompanyId,
+        canSwitchCompany: false,
+        // Only an account with a company of its own (never a platform one).
+        setupWhenNoBranch: platform == null,
+      );
+    } on WorkspaceUnavailable {
+      if (platform == null) rethrow;
+      _rejected = false;
+      return NoCompany(
+        canReviewOnboarding: platform.canReviewOnboarding,
+        clientWithoutBranch: true,
+      );
+    }
+  }
+
+  /// "Open workspace" for an account with no company of its own: the server
+  /// session moves to [companyId] and the workspace is resolved again. The
+  /// server decides whether it may (403 is [WorkspaceUnavailable]).
+  Future<void> openClientWorkspace(String companyId) async {
+    await _repository.switchCompany(companyId);
+    switchWorkspace();
   }
 
   Future<WorkspaceStep> _branchStep(
     String userId, {
     required String? expectedCompanyId,
     required bool canSwitchCompany,
+    bool setupWhenNoBranch = false,
   }) async {
     final directory = await _repository.loadBranches();
     if (expectedCompanyId != null && directory.companyId != expectedCompanyId) {
@@ -203,6 +313,19 @@ class WorkspaceController extends _$WorkspaceController {
     }
     final companyName =
         _companies?.byId(directory.companyId)?.displayName ?? 'Your company';
+    // A new company owner (an approved applicant) has no branch yet. As on
+    // the web, they open the company to set it up and create the first
+    // branch; with no branch there is nothing to issue (P04).
+    if (setupWhenNoBranch && directory.isAdmin && directory.branches.isEmpty) {
+      return _ready(
+        userId,
+        directory,
+        companyName,
+        _allBranches,
+        canSwitchCompany: canSwitchCompany,
+        setupOnly: true,
+      );
+    }
     final automatic =
         automaticBranch(directory) ??
         (_rejected ? null : _preferredBranch(userId, directory));
@@ -246,6 +369,7 @@ class WorkspaceController extends _$WorkspaceController {
     String companyName,
     int? branchId, {
     required bool canSwitchCompany,
+    bool setupOnly = false,
   }) {
     if (branchId == _allBranches) branchId = null;
     final branch = branchId == null ? null : directory.byId(branchId);
@@ -256,7 +380,9 @@ class WorkspaceController extends _$WorkspaceController {
       branchId: branch?.id,
       branchName: branch?.label ?? 'All branches',
       canSwitchCompany: canSwitchCompany,
-      canSwitchBranch: directory.isAdmin && directory.branches.length > 1,
+      // In setup the owner switches to the first branch once it exists.
+      canSwitchBranch:
+          setupOnly || (directory.isAdmin && directory.branches.length > 1),
       generation: _context.generation,
     );
     _rejected = false;
@@ -547,6 +673,14 @@ bool workspaceRoutable(AsyncValue<WorkspaceStep> state) {
   final step = state.value;
   return step is WorkspaceReady || step is SwitchingWorkspace;
 }
+
+/// The [NoCompany] step, or `null` while the account has a workspace path.
+final noCompanyProvider = Provider.autoDispose<NoCompany?>((ref) {
+  final state = ref.watch(workspaceControllerProvider);
+  if (state.isLoading || state.hasError) return null;
+  final step = state.value;
+  return step is NoCompany ? step : null;
+});
 
 /// The resolved workspace, or `null` while none is.
 @riverpod

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
+import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -45,6 +49,8 @@ class AccessRepository {
       isClientWorkspace: user?.isClientWorkspace ?? false,
       hasWorkspace: true,
       concreteBranch: workspace.canIssue,
+      isPlatformAdmin: userJson?['isPlatformAdmin'] == true,
+      canReviewOnboarding: userJson?['canReviewOnboarding'] == true,
     );
     return Access(facts, computeCapabilities(facts));
   }
@@ -66,5 +72,33 @@ AccessRepository accessRepository(Ref ref) =>
 Future<Access?> access(Ref ref) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   if (workspace == null) return null;
-  return ref.watch(accessRepositoryProvider).load(workspace);
+  final repository = ref.watch(accessRepositoryProvider);
+  final kept = ref.read(offlineSessionStoreProvider);
+  final Access loaded;
+  try {
+    loaded = await repository.load(workspace);
+  } on DioException catch (error) {
+    if (!noServerAnswer(error)) rethrow;
+    // No answer: the grants the server last confirmed for this workspace.
+    final saved = await kept.read(userId: workspace.userId);
+    final facts = saved?.facts;
+    final of = saved?.workspace;
+    if (facts == null ||
+        of == null ||
+        of.companyId != workspace.companyId ||
+        of.branchHeader != workspace.branchHeader) {
+      rethrow;
+    }
+    kept.usingKept = true;
+    return Access(facts, computeCapabilities(facts));
+  }
+  if (!ref.mounted) return loaded;
+  kept.usingKept = false;
+  final session = ref.read(authStateProvider).value;
+  if (session != null && session.user.id == workspace.userId) {
+    unawaited(
+      kept.save(session: session, workspace: workspace, facts: loaded.facts),
+    );
+  }
+  return loaded;
 }

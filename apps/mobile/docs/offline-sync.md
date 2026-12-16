@@ -89,3 +89,14 @@ operation:
 - `test/offline_sync_test.dart`
 - `integration_test/offline_sync_test.dart` (sandbox only, no seed)
 - `apps/backend/test/offline-sync-replay.e2e-spec.ts` (harness only)
+
+## Removing a draft (OFF-9)
+
+As on the web ("Remove local draft"), a draft that is not synced and not being
+synced can be removed from the phone after a confirmation ("Remove this
+unsynced draft from this phone? This cannot be undone. Sync first to preserve
+it on the server."). `OfflineDraftStore.remove` deletes only the current
+user's, company's and branch's row, and never a `synced` or `syncing` one. The
+button is disabled while a sync runs. Nothing is sent to the server: an
+`unconfirmed` draft the server may already hold stays there as a draft, and
+the dialog says so. Tests: `test/offline_draft_remove_test.dart`.

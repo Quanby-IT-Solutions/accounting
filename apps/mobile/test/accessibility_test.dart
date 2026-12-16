@@ -27,7 +27,9 @@ Map<String, String> _sources() => {
     if (file is File &&
         file.path.endsWith('.dart') &&
         !file.path.endsWith('.g.dart'))
-      file.path: file.readAsStringSync(),
+      // Forward slashes on every platform, so lookups by path work on
+      // Windows too.
+      file.path.replaceAll(r'\', '/'): file.readAsStringSync(),
 };
 
 /// The 360x640 phone at 200 % text.
@@ -329,7 +331,14 @@ void main() {
           .map((e) => e.key.replaceAll(r'\', '/'))
           .toList();
       expect(builds, [
+        // RON-364 (approved append): the printed audit trail list, as on the
+        // web. Not an invoice.
+        'lib/features/accounting_audit/presentation/accounting_audit_output.dart',
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
+        // RON-339: provisional slip, marked "Not an official invoice".
+        'lib/features/offline/presentation/offline_draft_slip.dart',
+        // RON-358: the official offline invoice PDF is gone; only the
+        // provisional slip is built on the phone.
       ]);
     });
 

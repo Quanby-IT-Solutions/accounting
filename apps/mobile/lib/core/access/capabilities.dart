@@ -28,6 +28,9 @@ abstract final class GrantRoutes {
   static const offlineReconciliation = '/accounting/offline-reconciliation';
   static const downtimeReport =
       '/accounting/reports/invoices-issued-during-downtime';
+
+  /// The web's Audit Trail page (RON-364).
+  static const auditTrail = '/accounting/audit-trail';
 }
 
 /// Every capability key in the DOMAIN-MODEL table.
@@ -41,6 +44,10 @@ abstract final class Capability {
   static const invoicePostWrite = 'invoice.post.write';
   static const invoiceDocumentRetry = 'invoice.document.retry';
   static const invoiceDeliverySend = 'invoice.delivery.send';
+
+  /// INV-15: download an issued invoice's audit history
+  /// (`POST /invoice-audit/{id}`).
+  static const invoiceAuditDownload = 'invoice.audit.download';
   static const creditMemoView = 'credit.memo.view';
   static const creditMemoRequest = 'credit.memo.request';
   static const creditMemoApprove = 'credit.memo.approve';
@@ -57,12 +64,26 @@ abstract final class Capability {
   static const downtimeManualView = 'downtime.manual.view';
   static const downtimeNumbersView = 'downtime.numbers.view';
   static const downtimeReconciliationView = 'downtime.reconciliation.view';
+  static const downtimeArchiveView = 'downtime.archive.view';
   static const downtimeReportView = 'downtime.report.view';
   static const downtimePaperRecord = 'downtime.paper.record';
 
   /// COL-1: record a collection on an issued invoice (`payments.create`),
   /// on the scope approved in `docs/collections-scope.md`.
   static const collectionPaymentRecord = 'collection.payment.record';
+
+  /// SET-17: download the company's taxpayer data export
+  /// (`POST /taxpayer-export`), from "All branches" only.
+  static const setupTaxpayerExport = 'setup.taxpayer.export';
+
+  /// RON-360: the administrator-only offline and numbering audit trail
+  /// (`GET /offline-audit-trail`).
+  static const auditTrailView = 'audit.trail.view';
+
+  /// RON-364: the general accounting audit trail
+  /// (`GET /accounting-audit-entries`), and its CSV, print and PDF outputs.
+  static const accountingAuditView = 'accounting.audit.view';
+  static const accountingAuditExport = 'accounting.audit.export';
 
   static const all = {
     dashboardReportView,
@@ -74,6 +95,7 @@ abstract final class Capability {
     invoicePostWrite,
     invoiceDocumentRetry,
     invoiceDeliverySend,
+    invoiceAuditDownload,
     creditMemoView,
     creditMemoRequest,
     creditMemoApprove,
@@ -90,9 +112,14 @@ abstract final class Capability {
     downtimeManualView,
     downtimeNumbersView,
     downtimeReconciliationView,
+    downtimeArchiveView,
     downtimeReportView,
     downtimePaperRecord,
     collectionPaymentRecord,
+    setupTaxpayerExport,
+    auditTrailView,
+    accountingAuditView,
+    accountingAuditExport,
   };
 }
 
@@ -108,6 +135,8 @@ class AccessFacts {
     required this.isClientWorkspace,
     required this.hasWorkspace,
     required this.concreteBranch,
+    this.isPlatformAdmin = false,
+    this.canReviewOnboarding = false,
   });
 
   final Set<String> allowedRoutes;
@@ -127,6 +156,11 @@ class AccessFacts {
   /// The resolved branch is a branch, not "All branches" (P04).
   final bool concreteBranch;
 
+  /// RON-320 to RON-322: the server's session flags for the admin screens
+  /// (`isPlatformAdmin`, `canReviewOnboarding`). Never derived from a role.
+  final bool isPlatformAdmin;
+  final bool canReviewOnboarding;
+
   /// These facts with some changed (to ask "what if").
   AccessFacts copyWith({bool? isReadOnlyWorkspace, bool? concreteBranch}) =>
       AccessFacts(
@@ -138,6 +172,8 @@ class AccessFacts {
         isClientWorkspace: isClientWorkspace,
         hasWorkspace: hasWorkspace,
         concreteBranch: concreteBranch ?? this.concreteBranch,
+        isPlatformAdmin: isPlatformAdmin,
+        canReviewOnboarding: canReviewOnboarding,
       );
 
   bool grant(String route) => allowedRoutes.contains(route);
@@ -173,6 +209,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.invoicePostWrite: draft,
     Capability.invoiceDocumentRetry: f.write(GrantRoutes.salesInvoice),
     Capability.invoiceDeliverySend: f.write(GrantRoutes.salesInvoice),
+    // INV-15, the server's rule for `POST /invoice-audit/{id}`: the invoice
+    // grant, accounting write authority (a POST) and a company
+    // administrator who is not a viewer.
+    Capability.invoiceAuditDownload:
+        f.write(GrantRoutes.salesInvoice) && f.administrator,
     // The server's rule (CRD-1): the credit histories and memo PDF are
     // checked against `/accounting/sales-invoice`, which `isRouteAllowedByUser`
     // opens for either invoice grant; the web opens its Credit Memo page the
@@ -222,6 +263,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.downtimeReconciliationView:
         f.grant(GrantRoutes.salesInvoice) ||
         f.grant(GrantRoutes.offlineReconciliation),
+    // RON-365: the server's rule for GET /einvoice/local-archive-checks:
+    // either invoice grant; the reconciliation grant alone is refused.
+    Capability.downtimeArchiveView:
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.salesInvoiceOfficialReceipt),
     // OFF-7: the server's rule for the downtime report and its export
     // (`REPORT_PAGES`): the report, invoice or manual-invoices grant.
     Capability.downtimeReportView:
@@ -242,6 +288,25 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.concreteBranch &&
         (f.write(GrantRoutes.salesInvoice) ||
             f.write(GrantRoutes.salesInvoiceOfficialReceipt)),
+    // SET-17, the server's rule for `POST /taxpayer-export`: the invoice
+    // grant (`@RequireAnyPage`), accounting write authority (a POST), and a
+    // company administrator who is not a viewer. The "All branches"
+    // workspace is checked by the screen, which offers the switch, and by
+    // the server (403). The web's Taxpayer Data Export grant alone opens
+    // nothing on the server (grant mismatch, standing decision).
+    // RON-360, the server's rule for `GET /offline-audit-trail`: a company
+    // administrator holding `/accounting/offline-reconciliation` (an
+    // administrator always does). Read-only, so a read-only workspace is
+    // fine. The server rechecks and audits a refusal.
+    Capability.auditTrailView:
+        f.administrator && f.grant(GrantRoutes.offlineReconciliation),
+    Capability.setupTaxpayerExport:
+        f.write(GrantRoutes.salesInvoice) && f.administrator,
+    // RON-364, the server's rule (`@RequireAnyPage("/accounting/audit-trail")`,
+    // the web's own grant). The outputs are POSTs, so they need write
+    // authority too.
+    Capability.accountingAuditView: f.grant(GrantRoutes.auditTrail),
+    Capability.accountingAuditExport: f.write(GrantRoutes.auditTrail),
   };
   return {
     for (final row in rows.entries)

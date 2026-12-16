@@ -1,3 +1,6 @@
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -25,7 +28,11 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/shared/widgets/cards/count_card_row.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/layout/form_pane.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
+import 'package:mobile/shared/widgets/lists/choice_filter_chips.dart';
 
 /// The web form's rules (Customers page `validateDraft`), checked before
 /// sending. The server checks them again (SET-7 AC1); its answer wins.
@@ -64,6 +71,16 @@ class CustomersScreen extends ConsumerStatefulWidget {
 class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
+
+  /// RON-379: one customer type, or `null` for every type.
+  String? _type;
+
+  /// The count cards are put away while the list is scrolled, as a tab's
+  /// title is, or narrowed, so the rows get the room.
+  bool _scrolled = false;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<Customer>();
 
@@ -77,8 +94,13 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   Future<void> _open(Customer? customer) async {
     // An earlier "saved" snackbar must not cover the form's pinned footer.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    final saved = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => CustomerFormScreen(customer: customer)),
+    // RON-379: beside the list on a wide window, full screen otherwise.
+    final saved = await openFormPane<String>(
+      context,
+      ref,
+      location: _location(customer),
+      builder: (_) =>
+          CustomerFormScreen(key: ValueKey(customer?.id), customer: customer),
     );
     if (saved != null && mounted) {
       ScaffoldMessenger.of(
@@ -98,10 +120,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     if (!access.grant(GrantRoutes.customers)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupCustomerManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final customers = ref.watch(customersProvider);
     return switch (customers) {
@@ -114,7 +136,21 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     };
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  static String _location(Customer? customer) =>
+      '/more/customers/${customer?.id ?? 'new'}';
+
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty ||
+      _showArchived ||
+      _status != null ||
+      _type != null;
+
+  /// Whether the chips, the switch and the status filter list [customer].
+  bool _listed(Customer customer) =>
+      (_type == null || customer.type == _type) &&
+      (_status == null
+          ? _showArchived || customer.active
+          : customer.status == _status);
 
   void _toTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -130,16 +166,20 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
+      _type = null;
     });
     _toTop();
   }
 
   bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis == Axis.vertical &&
-        notification.metrics.extentAfter < 400 &&
-        _chunks.hasMore) {
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    if (metrics.extentAfter < 400 && _chunks.hasMore) {
       setState(_chunks.showMore);
     }
+    final scrolled = CountCardRow.collapses(metrics, collapsed: _scrolled);
+    if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
     return false;
   }
 
@@ -153,14 +193,14 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   ) {
     final query = _search.text.trim().toLowerCase();
     final matching = all.where((c) {
-      if (!_showArchived && !c.active) return false;
+      if (!_listed(c)) return false;
       if (query.isEmpty) return true;
       return c.name.toLowerCase().contains(query) ||
           c.customerNo.toLowerCase().contains(query) ||
           c.text('tin').toLowerCase().contains(query);
-    }).toList();
-    final listed = all.where((c) => _showArchived || c.active).length;
-    _chunks.update(matching, resetKey: (query, _showArchived));
+    }).toList()..sort(_byName);
+    final listed = all.where(_listed).length;
+    _chunks.update(matching, resetKey: (query, _showArchived, _status, _type));
     final shown = _chunks.visible;
     final offered =
         availability != ActionAvailability.hidden &&
@@ -208,20 +248,74 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               kind: EmptyKind.noMatch,
               message: 'No customers match.',
               onClearFilters: _filtered ? _clearFilters : null,
-            ),
+            )
+          else if (!_filtered)
+            AppGroupLabel('${countNoun(matching.length, 'customer')} · A–Z'),
         ];
+        // RON-318: the web's summary figures, over the whole loaded list.
+        // They stay above the list when the window is tall enough. On a short
+        // phone they scroll with the rows; at large text they follow them.
+        final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final pinCards = !largeText && MediaQuery.sizeOf(context).height >= 700;
+        final cards = noData
+            ? null
+            : CountCardRow([
+                CountCard('Total', '${all.length}'),
+                CountCard(
+                  'Active',
+                  '${all.where((c) => c.active).length}',
+                  hue: StatusHue.positive,
+                ),
+                CountCard(
+                  'Cash only',
+                  '${all.where((c) => c.active && c.arStatus == 'Cash Only').length}',
+                  hue: StatusHue.info,
+                ),
+                CountCard(
+                  'Blocked',
+                  '${all.where((c) => c.arStatus == 'Blocked').length}',
+                  hue: StatusHue.danger,
+                ),
+              ], collapsed: pinCards && (_scrolled || _filtered));
+        if (cards != null && !pinCards && !largeText && !_filtered) {
+          header.insertAll(inline.length, [
+            cards,
+            const SizedBox(height: AppSpacing.s8),
+          ]);
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListFilterBar(
+              top: [if (cards != null && pinCards) cards],
               search: ListSearchField(
                 controller: _search,
                 labelText: 'Search customers',
+                hintText: 'Name, number or TIN',
                 onChanged: (_) => _onSearchChanged(),
               ),
               below: [
+                ChoiceFilterChips<String?>(
+                  value: _type,
+                  options: const [
+                    (null, 'All'),
+                    ('Company', 'Companies'),
+                    ('Individual', 'Individuals'),
+                  ],
+                  onChanged: (value) {
+                    setState(() => _type = value);
+                    _toTop();
+                  },
+                ),
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived and inactive',
                       value: _showArchived,
@@ -248,6 +342,9 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       return ref.refresh(customersProvider.future);
                     },
                     child: ListView.builder(
+                      // A new list, from its top, when the label above the rows
+                      // comes or goes.
+                      key: ValueKey(_filtered),
                       controller: _scroll,
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
@@ -271,14 +368,20 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                             child: _tile(shown[index]),
                           );
                         }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            if (largeText) ?cards,
+                          ],
                         );
                       },
                     ),
@@ -292,19 +395,40 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     );
   }
 
-  /// A flat row (UIUX-P5): initials, the name, one muted line of its
-  /// number and TIN, then its type and AR standing with the credit limit
-  /// at the right of the same line. The limit drops to a line of its own
-  /// when both don't fit: it is never cut short (UX-016).
+  static int _byName(Customer a, Customer b) {
+    final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return name != 0 ? name : a.customerNo.compareTo(b.customerNo);
+  }
+
+  /// How a customer may buy, as a tone: the word still says it.
+  static StatusTone _standingTone(String arStatus) => switch (arStatus) {
+    'Good Standing' => StatusTone.strong,
+    'Watchlist' => StatusTone.outlined,
+    'Blocked' => StatusTone.danger,
+    _ => StatusTone.neutral,
+  };
+
+  /// A flat row (UIUX-P5, RON-379): initials, the name, one muted line of
+  /// its number and TIN, its type and credit limit, then its AR standing as
+  /// a pill. The limit wraps rather than being cut short (UX-016).
   Widget _tile(Customer customer) {
     final theme = Theme.of(context);
     final helper = AppTypography.helper(theme);
     final tin = customer.text('tin');
-    final standing = [
-      if (customer.type.trim().isNotEmpty) customer.type,
-      if (customer.arStatus.trim().isNotEmpty) 'AR: ${customer.arStatus}',
+    final type = customer.type.trim();
+    final standing = customer.arStatus.trim();
+    final limit = customer.creditLimit.isEmpty
+        ? 'No credit limit'
+        : 'Limit ${formatMoney(customer.creditLimit)}';
+    final pills = [
+      if (standing.isNotEmpty)
+        StatusPill(standing, tone: _standingTone(standing)),
+      if (customer.protected && !customer.active)
+        const StatusPill('Protected', tone: StatusTone.tag),
     ];
     return EntityRowTile(
+      selected: isOpenBeside(context, _location(customer)),
+      showChevron: true,
       initials: AppAvatar.initialsOf(customer.name),
       title: customer.name,
       subtitle: tin.isEmpty
@@ -324,28 +448,26 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                 : AppSizes.avatar + AppSpacing.s12,
             top: 2,
           ),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: AppSpacing.s12,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (standing.isNotEmpty)
-                Text(standing.join(' · '), style: helper),
               Text(
-                customer.creditLimit.isEmpty
-                    ? 'No credit limit'
-                    : 'Credit limit ${formatMoney(customer.creditLimit)}',
+                type.isEmpty ? limit : '$type · $limit',
                 style: helper.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              if (pills.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s4),
+                Wrap(
+                  spacing: AppSpacing.s8,
+                  runSpacing: AppSpacing.s4,
+                  children: pills,
+                ),
+              ],
             ],
           ),
         ),
-        if (customer.protected && !customer.active)
-          const Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: StatusPill('Protected', tone: StatusTone.tag),
-          ),
       ],
       onTap: () => _open(customer),
     );
@@ -457,6 +579,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = customerRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -557,10 +684,10 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupCustomerManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
@@ -572,7 +699,9 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'customer',
-          child: const BackButton(),
+          child: isFormBesideList(context)
+              ? const CloseButton()
+              : const BackButton(),
         ),
         title: saved == null ? 'Add customer' : 'Customer',
       ),

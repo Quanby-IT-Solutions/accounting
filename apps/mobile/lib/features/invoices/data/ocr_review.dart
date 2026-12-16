@@ -237,7 +237,11 @@ class OcrApplyChoice {
   /// the user picks, so they wait in the review.
   static OcrApplyChoice auto(OcrInvoiceProposal proposal) => OcrApplyChoice(
     buyer: proposal.buyerName.found
-        ? BuyerPick(name: proposal.buyerName.value!)
+        ? BuyerPick(
+            name: proposal.buyerName.value!,
+            tin: proposal.buyerTin.value ?? '',
+            address: proposal.buyerAddress.value ?? '',
+          )
         : null,
     notes: proposal.sourceNote,
   );

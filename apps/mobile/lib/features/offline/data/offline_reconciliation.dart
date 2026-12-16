@@ -46,6 +46,7 @@ class OfflineMapping {
     this.syncedAt,
     this.renumberedAt,
     this.reason,
+    this.reviewReasons = const [],
   });
 
   final int id;
@@ -58,6 +59,9 @@ class OfflineMapping {
   final DateTime? syncedAt;
   final DateTime? renumberedAt;
   final String? reason;
+
+  /// Why the server says this invoice needs review, in its words.
+  final List<String> reviewReasons;
 }
 
 /// An Offline Sync Adjustment Notice.
@@ -165,6 +169,10 @@ OfflineReconciliation parseOfflineReconciliation(Object? data) {
           syncedAt: _instant(row['syncedAt']),
           renumberedAt: _instant(row['renumberedAt']),
           reason: _text(row['reason']),
+          reviewReasons: [
+            if (row['reviewReasons'] case final List<Object?> reasons)
+              ...reasons.whereType<String>(),
+          ],
         ),
     ],
     notices: [

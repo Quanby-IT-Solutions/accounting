@@ -47,7 +47,7 @@ final class DashboardFiltersProvider
   }
 }
 
-String _$dashboardFiltersHash() => r'8bd1d26ce4f0220e0cdea266682302f3f20be604';
+String _$dashboardFiltersHash() => r'3730ed117aa7eed91298ff3eccb080004419fd4e';
 
 /// The dashboard filters for the current workspace. A new workspace (a switch,
 /// or a resume that rebinds it) starts again from this month in Manila.

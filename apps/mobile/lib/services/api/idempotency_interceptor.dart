@@ -127,6 +127,13 @@ enum WriteOperation {
   /// and an unconfirmed draft is sent again on the next sync.
   offlineSync('offline.sync', replaySafe: true),
 
+  /// RON-339: delivers the offline draft audit trail (created, edited,
+  /// printed, removed; `POST /offline/audit-events`). Replay-safe: the server
+  /// writes each event ID once, the same key and body give the same answer,
+  /// and a changed body under the key is 409
+  /// (`offline-draft-audit.e2e-spec.ts`).
+  offlineAuditEvents('offline.auditEvents', replaySafe: true),
+
   /// OFF-8: records one paper original in the downtime register
   /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
   /// and body return the same record and one row exists, and a changed body
@@ -179,7 +186,138 @@ enum WriteOperation {
   /// the app offers "Check again", which re-reads the delivery history.
   /// Only the user's Send again resends the same UUID and payload; the
   /// server keeps a sent answer under that key (`buyer-email.e2e-spec.ts`).
-  invoiceEmail('invoice.email', replaySafe: false);
+  invoiceEmail('invoice.email', replaySafe: false),
+
+  /// ACC-9: saves the applicant's business details
+  /// (`PUT /onboarding/application`, `{version, details}`). Never resent
+  /// automatically. An applicant has no company, so the server keeps no
+  /// receipt for the key; the `version` stops a second save instead (409).
+  /// After a lost answer the app re-reads the application first.
+  applicantSave('applicant.save', replaySafe: false),
+
+  /// ACC-9: uploads one applicant document
+  /// (`POST /onboarding/application/documents`, multipart `file`, `kind`,
+  /// `version`). Never resent automatically; guarded by `version` as above.
+  applicantUploadDocument('applicant.uploadDocument', replaySafe: false),
+
+  /// ACC-9: removes one applicant document
+  /// (`DELETE /onboarding/application/documents/{id}`, `{version}`). Never
+  /// resent automatically; guarded by `version` as above.
+  applicantRemoveDocument('applicant.removeDocument', replaySafe: false),
+
+  /// ACC-9: submits the application for review
+  /// (`POST /onboarding/application/submit`, `{version, consent: true}`).
+  /// Never resent automatically: after a lost answer the app re-reads the
+  /// application status first, and only the user's Try again resends the
+  /// same UUID and payload; guarded by `version` as above.
+  applicantSubmit('applicant.submit', replaySafe: false),
+
+  /// SET-13: saves the loose-leaf permit printed in the invoice footer on
+  /// one company series (`PATCH /workspace-data/document-series`,
+  /// `{id, looseLeafPermitNo, looseLeafPermitIssuedAt,
+  /// looseLeafPermitValidUntil}`). Not resent automatically: no replay test
+  /// has run for this route; a lost answer is shown, and the next Save tap
+  /// sends the same key.
+  seriesFooterSave('series.footerSave', replaySafe: false),
+
+  /// SET-14: applies the company's VAT or Non-VAT tax preset
+  /// (`POST /setup/initialize-records`, `{module: "tax"}`). It only adds the
+  /// missing codes (`ON CONFLICT DO NOTHING`), but it is not resent
+  /// automatically: a lost answer is shown, and the next tap sends the same
+  /// key. Once the server answered, it is never sent again for that intent;
+  /// only the saved codes are re-read.
+  taxPreset('tax.preset', replaySafe: false),
+
+  /// SET-16: deletes one tax configuration during onboarding
+  /// (`DELETE /setup/records/tax/{id}`). Not resent automatically.
+  taxDelete('tax.delete', replaySafe: false),
+
+  /// SUP-1: opens one support ticket (`POST /support-tickets`,
+  /// `{subject, body}`). The `operation_record` UUID is the key. Never
+  /// resent automatically: after a lost answer the app re-reads the list,
+  /// and only the user's Try again resends the same UUID and payload. The
+  /// server also returns the open ticket it already has for the same
+  /// subject and description instead of a second one.
+  supportTicketOpen('support.open', replaySafe: false),
+
+  /// SUP-1: acknowledges another user's open ticket
+  /// (`PATCH /support-tickets/{id}/acknowledge`). Never resent
+  /// automatically; a re-read that shows it acknowledged settles it.
+  supportTicketAcknowledge('support.acknowledge', replaySafe: false),
+
+  /// SUP-1: resolves an open ticket (`PATCH /support-tickets/{id}/resolve`).
+  /// Never resent automatically; a re-read that shows it resolved settles
+  /// it.
+  supportTicketResolve('support.resolve', replaySafe: false),
+
+  /// SUP-2: acknowledges one active service notice
+  /// (`POST /service-notices/{id}/acknowledge`). Never resent
+  /// automatically; a second acknowledgement returns the first receipt.
+  serviceNoticeAcknowledge('notice.acknowledge', replaySafe: false),
+
+  /// SET-18: creates the company's primary series for one invoice type from
+  /// Invoice Setup (`POST /workspace-data/document-series`, the web's inline
+  /// "Save invoice numbering"). Not resent automatically: no replay test has
+  /// run for this route; a lost answer is shown, and the next Save tap sends
+  /// the same key.
+  seriesCreate('series.create', replaySafe: false),
+
+  /// RON-320: the client workspace writes (`/client-workspaces`): add,
+  /// archive or restore, delete, assign and remove staff. Online only, never
+  /// resent automatically: no replay test has run for these routes.
+  clientCreate('client.create', replaySafe: false),
+  clientStatus('client.status', replaySafe: false),
+  clientDelete('client.delete', replaySafe: false),
+  clientMemberSave('client.memberSave', replaySafe: false),
+  clientMemberRemove('client.memberRemove', replaySafe: false),
+
+  /// RON-321: approves an onboarding application or asks for corrections
+  /// (`POST /onboarding/review/{userId}/decision`). Online only, never resent
+  /// automatically: the application's `version` stops a second decision
+  /// (409), and after a lost answer the reviewer refreshes first.
+  onboardingDecide('onboarding.decide', replaySafe: false),
+
+  /// RON-322: the platform administration writes (operations report,
+  /// incident reports, release log, support contacts, service notices).
+  /// Online only, never resent automatically: no replay test has run for
+  /// them. Where the server takes a `requestId`, it is the key.
+  operationsProbe('operations.probe', replaySafe: false),
+  operationsExercise('operations.exercise', replaySafe: false),
+  filingPrepare('filing.prepare', replaySafe: false),
+  filingReceipt('filing.receipt', replaySafe: false),
+  filingPublish('filing.publish', replaySafe: false),
+  incidentCreate('incident.create', replaySafe: false),
+  incidentProgress('incident.progress', replaySafe: false),
+  incidentResolve('incident.resolve', replaySafe: false),
+  releaseCreate('release.create', replaySafe: false),
+  supportContacts('support.contacts', replaySafe: false),
+  noticePublish('notice.publish', replaySafe: false),
+  noticeWithdraw('notice.withdraw', replaySafe: false),
+
+  /// RON-366: sends a branch request, or a corrected one, with its documents
+  /// (`POST /branch-requests`, multipart). The `operation_record` UUID is the
+  /// key. Never resent automatically: the server's receipt is taken before
+  /// the parts are read, so it cannot tell a changed body. After a lost
+  /// answer the app re-reads the open requests first, and only the user's
+  /// Try again resends the same UUID and payload. The server also allows one
+  /// open request per branch code and per branch.
+  branchRequestSubmit('branchRequest.submit', replaySafe: false),
+
+  /// RON-366: cancels one open branch request
+  /// (`POST /branch-requests/{id}/cancel`, `{version}`). The
+  /// `operation_record` UUID is the key. Never resent automatically: after a
+  /// lost answer the open requests are re-read, and only the user's Try again
+  /// resends the same UUID and payload.
+  branchRequestCancel('branchRequest.cancel', replaySafe: false),
+
+  /// RON-367: approves a branch request or asks for corrections
+  /// (`POST /onboarding/branch-requests/{id}/decision`, with the version that
+  /// was read). The `operation_record` UUID is the key. Never resent
+  /// automatically: a dedicated reviewer has no company, so the server keeps
+  /// no receipt. After a lost answer the request is re-read, and only the
+  /// user's Try again resends the same UUID and payload; the server refuses a
+  /// version that was already decided.
+  branchRequestDecide('branchRequest.decide', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 
@@ -240,6 +378,15 @@ bool responseLost(DioException error) => switch (error.type) {
   DioExceptionType.unknown => error.response == null,
   _ => false,
 };
+
+/// Whether the API at [baseUrl] passes `Idempotency-Key` on to the backend.
+/// The web proxy in front of the production API (`invoices.ph/api`) drops it,
+/// so there a resend is only safe where the server has its own duplicate
+/// check.
+bool forwardsIdempotencyKey(String baseUrl) => !const {
+  'invoices.ph',
+  'www.invoices.ph',
+}.contains(Uri.tryParse(baseUrl)?.host.toLowerCase());
 
 /// Sends a registered write. If its answer is lost and [operation] is
 /// replay-safe, sends it once more with the same key; the server then

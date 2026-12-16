@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/setup/data/customers.dart';
@@ -103,8 +104,23 @@ Future<Customer?> pickCustomer(BuildContext context, WidgetRef ref) =>
     _pick(context, ref, const CustomerPickerSheet());
 
 /// Opens the item picker (INV-4), with the same rules as [pickCustomer].
-Future<CatalogItem?> pickItem(BuildContext context, WidgetRef ref) =>
-    _pick(context, ref, const ItemPickerSheet());
+/// INV-17: [documentType] is the invoice's type, and [documentTypeChosen]
+/// whether it was picked (otherwise the company's default type filters).
+Future<CatalogItem?> pickItem(
+  BuildContext context,
+  WidgetRef ref, {
+  InvoiceDocumentType? documentType,
+  bool documentTypeChosen = false,
+  void Function(String issuingScope)? onIssuingScope,
+}) => _pick(
+  context,
+  ref,
+  ItemPickerSheet(
+    documentType: documentType,
+    documentTypeChosen: documentTypeChosen,
+    onIssuingScope: onIssuingScope,
+  ),
+);
 
 Future<T?> _pick<T>(BuildContext context, WidgetRef ref, Widget sheet) async {
   final openedIn = ref.read(currentWorkspaceProvider);
@@ -251,7 +267,19 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
 /// `GET /workspace-data/products-services`, with the SKU and the unit price
 /// as the server's decimal string (INV-4 AC3).
 class ItemPickerSheet extends ConsumerStatefulWidget {
-  const ItemPickerSheet({super.key});
+  const ItemPickerSheet({
+    super.key,
+    this.documentType,
+    this.documentTypeChosen = false,
+    this.onIssuingScope,
+  });
+
+  /// INV-17: the invoice's type; `null` offers every sellable item.
+  final InvoiceDocumentType? documentType;
+  final bool documentTypeChosen;
+
+  /// INV-17: told the company's issuing scope once the catalog is read.
+  final void Function(String issuingScope)? onIssuingScope;
 
   @override
   ConsumerState<ItemPickerSheet> createState() => _ItemPickerSheetState();
@@ -291,7 +319,21 @@ class _ItemPickerSheetState extends ConsumerState<ItemPickerSheet> {
   }
 
   Widget _results(Catalog catalog) {
-    final shown = searchItems(catalog, _search.text);
+    final type = widget.documentType;
+    if (catalog.issuingScope.isNotEmpty) {
+      widget.onIssuingScope?.call(catalog.issuingScope);
+    }
+    final shown = searchItems(
+      catalog,
+      _search.text,
+      documentType: type == null
+          ? null
+          : pickerDocumentType(
+              catalog,
+              current: type,
+              chosen: widget.documentTypeChosen,
+            ),
+    );
     if (shown.isEmpty) {
       return const _NoMatch('No sellable items match.');
     }

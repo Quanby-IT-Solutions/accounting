@@ -15,7 +15,36 @@ final securityOverviewProvider = FutureProvider.autoDispose<SecurityOverview>((
 ) async {
   // A different user never sees the previous one's state (P03).
   ref.watch(currentUserProvider.select((user) => user?.id));
-  final overview = await ref.watch(securityRepositoryProvider).loadOverview();
-  if (overview == null) throw const SessionEnded();
-  return overview;
+  // Kept for the Account screen (RON-381). A check with no answer leaves the
+  // state unknown: it may have just been changed.
+  final known = ref.read(twoFactorStateProvider.notifier);
+  try {
+    final overview = await ref.watch(securityRepositoryProvider).loadOverview();
+    if (overview == null) throw const SessionEnded();
+    if (ref.mounted) known.note(overview.twoFactorEnabled);
+    return overview;
+  } on Object {
+    if (ref.mounted) known.note(null);
+    rethrow;
+  }
 }, retry: (_, _) => null);
+
+/// Whether email two-factor is on, as the server last said it: in the
+/// session, then in the Security screen's checks. Null when it is not known.
+/// It asks the server nothing itself (RON-381).
+final twoFactorStateProvider = NotifierProvider<TwoFactorState, bool?>(
+  TwoFactorState.new,
+);
+
+class TwoFactorState extends Notifier<bool?> {
+  @override
+  bool? build() {
+    // Another user, or a new session answer, starts over (P03).
+    final (_, isOn) = ref.watch(
+      currentUserProvider.select((u) => (u?.id, u?.twoFactorEnabled)),
+    );
+    return isOn;
+  }
+
+  void note(bool? isOn) => state = isOn;
+}

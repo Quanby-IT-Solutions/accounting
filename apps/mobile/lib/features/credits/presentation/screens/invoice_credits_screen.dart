@@ -17,7 +17,10 @@ import 'package:mobile/features/credits/presentation/providers/credit_decision_p
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_post_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/invoices/data/invoice_data_download.dart';
+import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/data_downloads_group.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -609,6 +612,11 @@ class _MemoDetail extends ConsumerWidget {
           const SizedBox(height: AppSpacing.s16),
           const AppGroupLabel('Credited line'),
           CreditFacts(line),
+          // CRD-7: a posted memo's data file, as on the web.
+          if (memo.posted) ...[
+            const SizedBox(height: AppSpacing.s16),
+            CreditMemoDataDownload(memo: memo),
+          ],
           if (!memo.hasPdf) ...[
             const SizedBox(height: AppSpacing.s16),
             const ReasonLine(
@@ -620,6 +628,42 @@ class _MemoDetail extends ConsumerWidget {
           ...inline,
         ],
       ),
+    );
+  }
+}
+
+/// CRD-7: a posted memo's JSON (`GET /invoice-credits/{id}/json`), with
+/// `credit.memo.view` (the server's rule, as for its PDF). It waits while
+/// access is being checked again (WSP-4).
+class CreditMemoDataDownload extends ConsumerWidget {
+  const CreditMemoDataDownload({super.key, required this.memo});
+
+  final CreditMemo memo;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null || !memo.posted) return const SizedBox.shrink();
+    final availability = actionAvailability(
+      access,
+      Capability.creditMemoView,
+      revalidation: ref.watch(resumeRevalidationProvider),
+    );
+    if (availability == ActionAvailability.hidden) {
+      return const SizedBox.shrink();
+    }
+    return DataDownloadsGroup(
+      record: 'memo-${memo.id}',
+      items: [
+        (
+          DataDownloadRequest(
+            kind: DataDownloadKind.creditMemoJson,
+            id: memo.id,
+            number: memo.displayNo,
+          ),
+          availability,
+        ),
+      ],
     );
   }
 }

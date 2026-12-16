@@ -11,7 +11,9 @@ These features must stay **unavailable** in the app (guide §8). A contract, an 
 | 5   | Unapproved commercial automation                              | No mobile subscription prices, cancellation timetable, archive retrieval entitlement or automatic termination or purge.                                                   | No billing or subscription screens; nothing is purged automatically.                                                |
 | 6   | An assumed independent approver or warehouse automation       | Credit approval doesn't force a second person; restock evidence isn't a stock movement module.                                                                            | Show approval as the server reports it; never claim two-person approval or a stock movement.                        |
 
-Also out of scope (guide §1): retired procurement, purchasing, payroll, general-ledger workspaces, tax-return filing, subscription billing and platform operations. Platform and client lifecycle controls need a separately approved administrator scope.
+Row 1 is not the record's own data files. INV-15 and CRD-7 (owner decision, 2026-12-14: parity with the web) download an issued invoice's JSON, sales-data JSON and audit history, and a posted credit memo's JSON (`invoice-data-downloads.md`). They are labelled "Download … (JSON)", never "Export JSON". The BIR preview downloads (`/invoice-json/{id}/eis-preview`, `/files`) and `bir-eis` stay gated and are never asked for.
+
+Also out of scope (guide §1): retired procurement, purchasing, payroll, general-ledger workspaces, tax-return filing, subscription billing and platform operations. Platform and client lifecycle controls need a separately approved administrator scope: client workspaces, onboarding review and the operations report, incident, release log, support contact and service notice tools were approved for web parity (RON-320 to RON-322).
 
 ## Gated backlog
 

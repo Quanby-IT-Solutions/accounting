@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// One tab of the [FloatingPillBottomNav].
 typedef PillNavItem = ({String path, String label, IconData icon});
@@ -99,6 +100,18 @@ class FloatingPillBottomNav extends StatelessWidget {
                   final cell = box.maxWidth / items.length;
                   return Stack(
                     children: [
+                      // RON-370: where the page tour finds each tab.
+                      for (final (index, item) in items.indexed)
+                        PositionedDirectional(
+                          start: cell * index + _tabInset,
+                          top: _tabInset,
+                          bottom: _tabInset,
+                          width: cell - 2 * _tabInset,
+                          child: TourTarget(
+                            item.path,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
                       AnimatedPositionedDirectional(
                         duration: AppMotion.of(
                           context,

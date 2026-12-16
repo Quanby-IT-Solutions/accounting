@@ -162,6 +162,7 @@ class CreditRequest extends _$CreditRequest {
     final records = ref.read(operationRecordStoreProvider);
     final uuid = operation.operationUuid;
     void refreshHistories() => ref
+      ..invalidate(creditMemoRegisterProvider)
       ..invalidate(invoiceCreditMemosProvider(invoiceId))
       ..invalidate(invoiceRefundsProvider(invoiceId));
 

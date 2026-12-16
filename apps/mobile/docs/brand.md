@@ -164,7 +164,11 @@ Motion explains where something came from. It never decorates.
 - **Reduced motion:** when the system asks for it, nothing animates: screens
   and states are simply there (`AppMotion.reduced`, `AppMotion.of`).
 - Nothing loops, bounces or plays for its own sake, and nothing runs longer
-  than 300 ms.
+  than 300 ms. One exception (owner, 2026-12-16): the loading screen
+  (`StartupScreen`) shows the reversed logo on black with the web loader's
+  letter wave (`BrandLogo(wave: true)`, 1.65 s loop). The wait after sign-in
+  (`ProfileCheckView`) is the same loader with its words under the logo. Use
+  it nowhere else. The phone's bars take the page's colour (`systemBarsOn`).
 
 ## The P5 look (UIUX-P5)
 
@@ -196,6 +200,16 @@ and "Layout, status and motion" differ, this one wins.
   `AuthHeading` (30, Parkinsans Bold) with one sentence under it. Group
   labels are sentence case, 14 / 600, muted (`AppGroupLabel`); upper-case
   kickers are gone.
+- **Dashboard hero** (RON-376, mockup 03): the one gradient in the app, from
+  forest to a lighter forest (`BrandColors.heroGradient`). Its text, lines and
+  chart read `BrandColors.onHero`; the bars are sage and today's bar is white.
+  Its button is a pill in the page's colours. Don't put a gradient elsewhere.
+- **Sign-in and workspace** (RON-375, mockups 01 and 02): the sign-in
+  heading, fields and both ways to sign in share one hairline card
+  (`AuthCard(framed: true)`) under the centred logo. The workspace steps
+  open on `StepProgressBar`; the firm stands apart from its client
+  companies. A row opens its company; "Continue with" opens the one the
+  session is already in.
 - **Record screens:** `SummaryHeader` (status, the figure, a caption, a
   progress line when part is settled), then round quick actions
   (`QuickActionRow`), then facts, lines and documents as hairline groups.
@@ -220,6 +234,111 @@ and "Layout, status and motion" differ, this one wins.
 `test/uiux_p5_*_test.dart` cover each area's layouts at 360x640 with
 200 % text, in light and dark.
 
+### The invoice screens (RON-377)
+
+Pieces other screens may use:
+
+- **`SummaryHeader(hero: true)`**: the record's card in the brand's deep
+  forest (`BrandColors.hero`) with light ink; the pills keep their own
+  tints. `progressNote` ("Paid ₱400.00") and `caption` share the line under
+  the bar. Without `hero` the card keeps the status's wash.
+- **`QuickFilterRow`**: one sideways row of quick choices above a list. The
+  chosen one is filled and has a check. Give a chip a count only when the
+  server sends it for the whole filtered list, never from a loaded page.
+- **The round "+"** over a list: only while the action can be used. When it
+  can't, the labelled button stays in the page with its reason.
+- **The open row** beside its record has a bar at its start as well as the
+  tint and the `selected` semantics.
+
+### The new invoice steps (RON-378)
+
+`/invoices/new` shows the editor's sections as Buyer, Items and Review
+(`InvoiceDraftScreen(steps: true)`). Editing a saved draft keeps the one page.
+
+- The steps only arrange: one controller, one preview, one send. Every step
+  can be opened at any time, and all three stay built, so nothing typed is
+  lost. A step the server refused something on is marked with "!" and says
+  "needs a correction".
+- `InvoiceStepHeader` numbers the steps because they can be opened again;
+  a task that only goes forward uses `StepProgressBar`.
+- The bar's figure is the server's preview and is gone while the entries are
+  ahead of it. Only Review has Create & Post.
+- Expanded: the buyer and the totals stand at the right, at
+  `AppLayout.listPaneWidth`, and the shell gives the page
+  `AppLayout.formWithPanelWidth`.
+
+## Tablets and wide windows (RON-382)
+
+Only the window's width counts, never the device, so split screen and
+rotation need nothing extra. `test/ron_382_tablet_layout_test.dart` covers
+this section at 360x640, 600x960, 800x1280 and 1280x800.
+
+| `AppWidthClass` | Width      | Navigation                      | Page                                  |
+| --------------- | ---------- | ------------------------------- | ------------------------------------- |
+| `compact`       | under 600  | `FloatingPillBottomNav`         | One screen, full width                |
+| `medium`        | 600 to 839 | `AppNavigationRail` at the side | One screen, centred                   |
+| `expanded`      | 840 and up | `AppNavigationRail` at the side | A list beside its open record, or one centred screen |
+
+How a screen adopts it:
+
+1. **Most screens: nothing to do.** The shell centres every page at
+   `AppLayout.contentWidth` (720). Write the phone layout from the shared
+   widgets.
+2. **A full-screen route outside the shell:** wrap the screen in
+   `CentredPage` in `app_router.dart`, not inside the screen. A PDF, the
+   camera and the loading screen keep the whole window.
+3. **A pinned action** goes in `StickyActionBar`, `StickyFormFooter` or
+   `ActionFooterLayout`: its content lines up with the page. For any other
+   bar or row, use `ContentWidth.bar`.
+4. **A form in its own route** uses `SectionedFormLayout`, which centres
+   itself and still scrolls from its margins.
+5. **A list and its record** (`lib/shared/widgets/layout/list_detail.dart`):
+   - the list's `GoRoute` returns a `ListPanePage` from `pageBuilder`, with
+     the words for the empty right pane;
+   - the record's `GoRoute`, a child of the list's, returns a
+     `DetailPanePage` with `location: state.matchedLocation` and a child
+     keyed by the record's ID. Both pages take `key: state.pageKey`;
+   - add the two paths to `listPaneRoot`;
+   - rows open the record with `context.go`, and mark the open one with
+     `isOpenBeside(context, path)` (a bar, a tint and `selected` semantics);
+   - the record's title is a `ShellHeading`: the bar shows it on a phone,
+     the pane itself beside the list.
+   - a record that is a form with its own app bar (a customer, an item) has no
+     route: open it with `openFormPane` (`form_pane.dart`, RON-379). It covers
+     the right pane on an expanded window and is a full screen otherwise, and
+     it asks before a second record replaces unsaved input;
+   - a list under More passes `tabRoot: false` to `ListPanePage`.
+
+   The paths, redirects and Back stay as they are. Invoices are the example.
+6. **A layout that differs by width** asks `AppWidthClass.of(context)`;
+   never compare a width with a number. Inside a pane it answers for the
+   pane, so a list in the left pane is `compact`.
+7. **Keep the State when the layout switches:** build the same widgets at
+   every width and change only their sizes. Where a subtree has to move, give
+   it a `GlobalKey` (REL-2), or typed text, focus and scroll are lost.
+
+**Steps of a task:** `StepProgressBar(step: 1, total: 2)`
+(`lib/shared/widgets/display/step_progress_bar.dart`), above the heading;
+`label` adds the step's name. It is the one place with an upper-case line
+(mockup 02); screen readers hear "Step 1 of 2".
+
+## Offline Queue, More and Search (RON-380)
+
+- **Offline Queue:** the status card (on the positive wash while ready, with
+  "Details" to the preparation), `OfflineCountCards` (Waiting, Failed,
+  Synced), "Sync now" as the 56 dp bar, then the drafts. "New offline draft"
+  floats over the page's end; above 130 % text it sits in the page instead.
+  `QuickAction.shape` draws both.
+- **More:** the groups come from `destinations.dart`. The shortcut row
+  (`MoreScreen._shortcuts`) is a short label per destination ID, shown only
+  when the destination is visible; a shortcut never replaces its row, and
+  above 130 % text the row is left out. An expanded window puts Setup in one
+  column and the other groups in the next.
+- **Search:** the field is the header, with the back button beside it. Results
+  are grouped by kind, each row with its type as a `StatusTone.tag` pill. The
+  Invoices group opens the register searched for the same words: the search
+  itself reads no invoices.
+
 ## Logo
 
 Use `BrandLogo` (`lib/shared/widgets/brand_logo.dart`). Never write the
@@ -241,8 +360,9 @@ name in a typeface as a logo.
   inside the form card, below the subtitle.
 - **Screen readers:** one node, "invoices.ph". Pass `header: true` where
   the logo is the screen's title.
-- **Used on:** the sign-in screen (horizontal, as the heading) and the
-  startup screen (icon).
+- **Used on:** the sign-in screen (horizontal, as the heading), the
+  startup screen, and the bar of the workspace steps (horizontal at its
+  smallest, 120 px; left out above 150 % text).
 
 ## Launcher and launch screen
 
@@ -257,16 +377,18 @@ name in a typeface as a logo.
   - **Older Android:** the rounded tile, in `mipmap-*dpi/ic_launcher.png`.
   - **iOS:** the square tile at every `AppIcon.appiconset` size, with no
     alpha channel.
-- **Launch screen:** the receipt icon, centred: full colour on white, and
-  reversed (mint) on near-black `#0A1F19` in dark mode.
+- **Launch screen:** the receipt icon, centred. Android: mint on black in
+  light and dark, so it runs into the black loading screen (owner,
+  2026-12-16). iOS: full colour on white, and mint on near-black `#0A1F19`
+  in dark mode.
   - **Android 12+ (BRAND-2):** the system splash. `values-v31/styles.xml`
     and `values-night-v31/styles.xml` set `windowSplashScreenBackground`
     and `windowSplashScreenAnimatedIcon` (`@drawable/splash_icon`). The
     icon is the receipt alone, 140 dp high on the 288 dp canvas, inside the
-    192 dp circle: forest in `drawable-*dpi`, mint in `drawable-night-*dpi`.
-    There is no forest disc on the dark splash.
+    192 dp circle: mint in `drawable-*dpi` and `drawable-night-*dpi`.
+    There is no forest disc.
   - **Android 11 and older:** `drawable/` and `drawable-v21/`
-    `launch_background.xml` (white) and `drawable-night/` (`#0A1F19`),
+    `launch_background.xml` and `drawable-night/`, all black,
     through `values/` and `values-night/styles.xml`, as in BRAND-1.
   - **iOS (BRAND-2):** `LaunchScreen.storyboard` uses the named colour
     `LaunchBackground` (white; dark `#0A1F19`) and `LaunchImage`, which has
@@ -297,7 +419,7 @@ committed. After a run, look at the pictures and run
 | `android/…/res/mipmap-*dpi/ic_launcher.png`, `ic_launcher_foreground.png`            | `assets/brand/launcher/tile-rounded.svg`, `foreground.svg`                                                                                      | CairoSVG                         |
 | `android/…/res/drawable-*dpi/launch_icon.png`, `drawable-night-*dpi/launch_icon.png` | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
 | `android/…/res/mipmap-*dpi/ic_launcher_monochrome.png`                               | `assets/brand/launcher/foreground.svg`, made one colour                                                                                         | CairoSVG, Pillow                 |
-| `android/…/res/drawable-*dpi/splash_icon.png`, `drawable-night-*dpi/splash_icon.png` | `assets/brand/launcher/splash.svg`, made one colour (forest; mint at night)                                                                     | CairoSVG, Pillow                 |
+| `android/…/res/drawable-*dpi/splash_icon.png`, `drawable-night-*dpi/splash_icon.png` | `assets/brand/launcher/splash.svg`, made one colour (mint)                                                                                      | CairoSVG, Pillow                 |
 | `ios/…/AppIcon.appiconset/*.png`                                                     | `assets/brand/launcher/tile-square.svg` at 1024 px                                                                                              | CairoSVG, Pillow (alpha removed) |
 | `ios/…/LaunchImage.imageset/LaunchImage*.png`, `LaunchImageDark*.png`                | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
 
@@ -320,3 +442,31 @@ Things to know:
   `apple-touch-icon-180.png` are a lighter drawing (smaller receipt,
   thinner peso) than `favicon.svg`. The app uses `favicon.svg`, as the
   ticket says.
+
+## Lists with figures and segments (RON-379)
+
+- `CountCardRow` (`lib/shared/widgets/cards/count_card_row.dart`) is the row of
+  summary figures above a list. Give it a figure only when the server sent it
+  for the whole list, or the app loads the whole list; never total one loaded
+  page. Money is added in exact cents.
+- `CountedSegments` switches between views of one list, and `ChoiceFilterChips`
+  is a one-of-several filter whose choices stay in view.
+- `EntityRowTile(selected: isOpenBeside(context, path))` marks the row whose
+  record is open beside the list.
+
+## Collect payment and Account (RON-381)
+
+- **Collect payment**: the form is two blocks, what was received and "How it is
+  applied". They stack on compact and medium windows and sit side by side on an
+  expanded one. Each block has a `GlobalKey`, so turning the window keeps the
+  typed text, the focus and the keyboard, and sends nothing.
+- "Pay full balance" fills the server's balance, less the withholding typed, in
+  exact cents. The button names the amount **applied to the invoice**, never the
+  cash handed over.
+- Tenders are `ChoiceChip` tiles with an icon and a word: five on a line, two on
+  a line above 1.3x text. The chosen one has a `primary` outline.
+- **Account**: the badge on the avatar leads to the photo's controls. A saved
+  signature keeps the ways to replace it behind "Update".
+- The Security row reads `twoFactorStateProvider`: the session's answer, then
+  the Security screen's checks. It calls nothing itself, and shows no pill when
+  the state is not known.

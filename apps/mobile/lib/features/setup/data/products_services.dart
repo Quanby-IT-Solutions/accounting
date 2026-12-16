@@ -18,9 +18,9 @@ const itemTypes = ['Product', 'Service', 'Fee'];
 const newItemTypes = ['Product', 'Service'];
 const itemStatuses = ['Active', 'Draft', 'For Review'];
 
-/// Keys a save never sends back. The web leaves them out too: the account
-/// mappings are kept as saved when omitted, and the statutory classification
-/// is reviewed on the web (an omitted one is kept as saved).
+/// Keys a save never copies from the loaded record. The account mappings are
+/// kept as saved when omitted, as on the web; so is the statutory
+/// classification, which is sent only when its review changed (RON-317).
 const _keptAsSaved = {
   'salesAccount',
   'inventoryAccount',
@@ -53,8 +53,12 @@ class CatalogItem {
   String get status => text('status');
   bool get active => status == 'Active';
 
+  /// The code of the item's tax ("VAT12" of the server's "VAT12 - Output
+  /// VAT"), empty when the item names none.
+  String get taxLabel => text('taxCode').split(' - ').first.trim();
+
   /// The reviewed statutory classification, as a label: "Unclassified",
-  /// "Not eligible", or the reviewed categories. Read-only on the phone.
+  /// "Not eligible", or the reviewed categories.
   String get statutoryLabel {
     final value = record['statutoryDiscountClassification'];
     if (value is! Map) return 'Unclassified';
@@ -74,10 +78,14 @@ class CatalogItem {
 
 /// The catalog and the item types the company's issuing scope allows.
 class Catalog {
-  const Catalog(this.items, this.allowedItemTypes);
+  const Catalog(this.items, this.allowedItemTypes, {this.issuingScope = ''});
 
   final List<CatalogItem> items;
   final List<String> allowedItemTypes;
+
+  /// INV-17: the company's issuing scope (`goods_and_services`,
+  /// `goods_only` or `services_only`), empty when the server did not say.
+  final String issuingScope;
 
   /// Types a new item may have: allowed by the scope, never Fee.
   List<String> get newTypes => [
@@ -103,6 +111,9 @@ Catalog parseCatalog(Object? json) {
               if (t is String && itemTypes.contains(t)) t,
           ]
         : itemTypes,
+    issuingScope: json['issuingScope'] is String
+        ? json['issuingScope'] as String
+        : '',
   );
 }
 

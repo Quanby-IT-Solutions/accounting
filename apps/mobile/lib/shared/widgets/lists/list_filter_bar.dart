@@ -170,9 +170,14 @@ class ListFilterChip extends StatelessWidget {
     required this.value,
     required this.onTap,
     this.semanticsLabel,
+    this.showValue = true,
   });
 
   final String label;
+
+  /// False keeps just the label and the check when set, where the value is
+  /// written next to the chip (RON-377).
+  final bool showValue;
 
   /// The chosen value's text, or null when unset.
   final String? value;
@@ -200,7 +205,7 @@ class ListFilterChip extends StatelessWidget {
         fontWeight: FontWeight.w600,
         color: set ? ink : colors.onSurface,
       ),
-      label: Text(set ? '$label: $value' : label),
+      label: Text(set && showValue ? '$label: $value' : label),
       onSelected: (_) => onTap(),
     );
     if (semanticsLabel == null) return chip;
@@ -210,6 +215,60 @@ class ListFilterChip extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: chip,
+    );
+  }
+}
+
+/// One row of quick choices above a list, one of them on (RON-377): the
+/// chosen chip is filled and has a check, so it is never colour only. The
+/// row scrolls sideways when it is wider than the list.
+class QuickFilterRow<T> extends StatelessWidget {
+  const QuickFilterRow({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<(T, String)> options;
+
+  /// Null when the list's filter is none of the [options].
+  final T? selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (fill, ink) = BrandColors.hero(colors);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (index, (value, label)) in options.indexed) ...[
+            if (index > 0) const SizedBox(width: AppSpacing.s8),
+            ChoiceChip(
+              materialTapTargetSize: MaterialTapTargetSize.padded,
+              selected: value == selected,
+              checkmarkColor: ink,
+              backgroundColor: AppSurfaces.cardFill(colors),
+              selectedColor: fill,
+              shape: const StadiumBorder(),
+              side: value == selected
+                  ? BorderSide.none
+                  : AppSurfaces.hairline(colors),
+              labelStyle: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: value == selected ? ink : colors.onSurface,
+              ),
+              label: Text(label),
+              onSelected: (_) {
+                if (value != selected) onSelected(value);
+              },
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

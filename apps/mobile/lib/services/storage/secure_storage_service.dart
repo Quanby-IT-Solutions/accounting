@@ -46,7 +46,11 @@ class SecureStorageService {
   /// kept here belongs to unsynced drafts kept for that user (PRD D3).
   Future<void> clearSessionData() async {
     for (final key in [...(await _storage.readAll()).keys]) {
-      if (key.startsWith('local_db_key.') || key == 'workspace_purge.pending') {
+      // `queued_writes.` holds a user's unsent offline saves, kept like
+      // their unsynced drafts (PRD D3).
+      if (key.startsWith('local_db_key.') ||
+          key.startsWith('queued_writes.') ||
+          key == 'workspace_purge.pending') {
         continue;
       }
       await _storage.delete(key: key);

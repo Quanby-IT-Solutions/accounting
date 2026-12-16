@@ -12,6 +12,13 @@ const withholdingHelpText =
     'Withheld by the buyer. It lowers the amount to collect; sales and VAT '
     'stay the same.';
 
+/// INV-18: the heading and help of the CWT split, as the web words them.
+const withholdingAllocationTitle = 'Withholding by tax class';
+const withholdingAllocationHelpText =
+    'This invoice has sales in more than one tax class. Optionally enter how '
+    'much of the CWT applies to each class; the amounts must add up to the '
+    'total withholding tax.';
+
 /// Shown while the company's tax treatments load.
 const taxOptionsLoadingText = 'Loading the tax treatments\u2026';
 
@@ -137,6 +144,8 @@ class InvoiceTaxReviewSection extends StatelessWidget {
             ),
           ),
         ),
+        if (controller.withholdingAllocation.applies)
+          _AllocationFields(controller: controller),
       ],
     );
   }
@@ -303,6 +312,84 @@ class _LineTaxState extends State<_LineTax> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// INV-18: the CWT amount per tax class, shown only when the invoice has
+/// sales in two or more classes and a CWT (the web's
+/// `resolveInvoiceWithholdingAllocation`). Amounts stay the strings typed;
+/// the check is in exact cents.
+class _AllocationFields extends StatefulWidget {
+  const _AllocationFields({required this.controller});
+
+  final InvoiceDraftController controller;
+
+  @override
+  State<_AllocationFields> createState() => _AllocationFieldsState();
+}
+
+class _AllocationFieldsState extends State<_AllocationFields> {
+  final _fields = <String, TextEditingController>{};
+
+  TextEditingController _field(String taxType) => _fields.putIfAbsent(
+    taxType,
+    () => TextEditingController(text: widget.controller.allocationFor(taxType)),
+  );
+
+  @override
+  void dispose() {
+    for (final field in _fields.values) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final controller = widget.controller;
+    final allocation = controller.withholdingAllocation;
+    final errors = [
+      if (allocation.error != null) allocation.error!,
+      ...controller.allocationErrors,
+    ];
+    return Padding(
+      key: const ValueKey('invoice-withholding-allocation'),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        0,
+        AppSpacing.s16,
+        AppSpacing.s16,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            withholdingAllocationTitle,
+            style: AppTypography.rowTitle(theme),
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            withholdingAllocationHelpText,
+            style: AppTypography.helper(theme),
+          ),
+          for (final (taxType, label) in allocation.classes) ...[
+            const SizedBox(height: AppSpacing.s12),
+            TextField(
+              key: ValueKey('invoice-withholding-$taxType'),
+              controller: _field(taxType),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: [_decimalInput],
+              onChanged: (value) => controller.setAllocation(taxType, value),
+              decoration: InputDecoration(labelText: 'CWT on $label'),
+            ),
+          ],
+          if (errors.isNotEmpty) EditorReasons(errors),
+        ],
+      ),
     );
   }
 }

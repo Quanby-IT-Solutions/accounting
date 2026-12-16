@@ -18,6 +18,8 @@ Create the issues with the ported script:
 | DLV | `mobile-delivery` | M13, M28; F7 | Buyer links, email, QR scan, verified app links. |
 | OFF | `mobile-offline` | M24–M27; F6, F7; G04 | Prepared offline drafts, sync, downtime history and paper register. |
 | REL | `mobile-release` | §8, §9 stage F, §10, §11; PRD D2 | Gate proofs, accessibility, upgrade rehearsal, acceptance matrix, store submission. |
+| SUP | `mobile-support` | Web parity (Support, Service Notices) | Support tickets and service notices, as the web offers them to company users. Contacts editing, publishing and withdrawing stay platform administration on the web. |
+| PUB | `mobile-public` | Web public pages (`apps/web/features/landing/`) | The web's How it works, Pricing, Requirements, FAQ, Contact, Help Center and Ask Assistant, open signed out. |
 | COL | `mobile-collections` | M12; F4; G03; PRD D1 | **Gated backlog.** Don't start until product approves the scope. |
 
 ## 2. Build order
@@ -100,6 +102,42 @@ Create the issues with the ported script:
 **Gated backlog (start only after product approves collection scope, PRD D1):**
 67. COL-1 Record a collection on a charge invoice
 68. COL-2 Show payment history and receipts
+
+**Parity round (2026-12-14):** owner decision: mobile reaches parity with the web, only for features the web has; BIR gate 1 stays closed.
+69. ACC-8 Sign in with Google
+70. ACC-9 Submit an applicant onboarding application
+71. ACC-10 Link the web's privacy policy and terms of use
+72. INV-15 Download an issued invoice's JSON, sales data and audit history
+73. CRD-7 Download a posted credit memo's JSON
+
+**Parity round 2 (2026-12-14):** owner decision: port only what the web already implements; platform-administration actions stay on the web.
+74. INV-16 Edit and post every draft the web can
+75. INV-17 Choose the invoice type
+76. INV-18 Split withholding across tax classes
+77. INV-19 Edit a saved historical record
+78. SET-11 Mark a catalog item as food
+79. SET-12 Choose the VAT-exempt and zero-rated invoice layouts
+80. SET-13 Edit the loose-leaf permit printed in the invoice footer
+81. SET-14 Apply the VAT or Non-VAT tax preset
+82. SET-15 Reactivate a deactivated user
+83. SET-16 Delete a tax code during onboarding
+84. DSH-4 Show the payment summary, quick periods and the ESP own-billing filter
+85. CRD-8 Browse the credit memo register with search
+86. CRD-9 Preview the credit memo template
+87. DLV-5 Show buyer access and show the active buyer link again
+88. SUP-1 Open and follow support tickets
+89. SUP-2 Read and acknowledge service notices
+90. SET-17 Download the company's taxpayer data export
+91. OFF-9 Remove an unsynced offline draft from the phone
+92. OFF-10 Copy the authenticated link to a paper record's copy
+
+**Parity round 3 (2026-12-14):** owner decision: the app shows the web's public pages and Ask Assistant, exactly as the web has them.
+93. PUB-1 Show the web's public information pages
+94. PUB-2 Ask Assistant from the help content
+
+**Parity round 4 (2026-12-14):** owner decision: build the last web features missing on mobile; stay on the merge branch.
+95. INV-20 Edit drafts with a group discount
+96. SET-18 Create a document series from Invoice Setup
 
 ## 3. Tickets
 
@@ -547,6 +585,125 @@ ACC-1
 
 ---
 
+**Title:** [ACC-8] Sign in with Google
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+The web offers "Continue with Google" (Better Auth redirect flow, `/sign-in/social` then `/callback/google`); the app offers only email and password. Owner decision (2026-12-14): the app signs in with Google's native SDK, gets a Google ID token on the phone, and the backend verifies it. Only what the web has is ported: the same account rules (an account already linked to the Google identity signs in; where the web allows Google sign-up, a new applicant with a verified Google email starts onboarding; no linking by email), the same two-factor refusal, the same `successful_login` event and "Signed in with Google" session audit, off on premise and with `GOOGLE_OAUTH_ENABLED`.
+
+**User story:**
+As a user whose account signs in with Google on the web, I want to continue with Google in the app so that I don't need a separate password on my phone.
+
+**Acceptance criteria:**
+- *Given* a build without the Google client IDs (`GOOGLE_SERVER_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID` on iOS), *when* the login screen opens, *then* no Google button is shown.
+- *Given* a configured build, *when* the user taps "Continue with Google" and picks an account, *then* the app posts the ID token once to `POST /api/v1/auth/sign-in/social` (`{ provider: "google", idToken: { token } }`) through the shared Dio, the session cookie lands in the secure cookie jar, and the app continues exactly as after a password sign-in (required password change, workspace).
+- *Given* the user closes Google's sheet, *when* it closes, *then* nothing is sent and no error is shown.
+- *Given* no answer (timeout, no connection) or a 5xx, *when* the sign-in fails, *then* the app says to try again and never that the account is wrong; nothing stored on the device changes (P01).
+- *Given* an account with two-factor, *when* it signs in with Google, *then* the server refuses (`PASSWORD_SIGN_IN_REQUIRED`) and the app says to sign in with email, password and code, as the web does.
+- *Given* a Google account the web would refuse (not linked, sign-up closed, unverified email, suspended or locked), *when* it signs in, *then* the server refuses and the app shows one fixed sentence that doesn't say which rule applied.
+- *Given* `GOOGLE_MOBILE_CLIENT_IDS` unset or blank, on premise, or web Google sign-in off, *when* the app sends an ID token, *then* the server refuses it (404) and nothing else changes for the web (default = today).
+- *Given* a token issued to the web client or to another app, *when* it is sent, *then* the server refuses it: only a Google-signed token issued to a listed mobile client is accepted.
+
+**In scope:**
+- Backend: `packages/auth/src/google-mobile-sign-in.ts` (opt-in module, installed by `apps/backend/src/config/auth-google-mobile-hook.ts`), the one-line wiring in `config.ts`, `GOOGLE_MOBILE_CLIENT_IDS` in `env.config.ts` and `.env.example`.
+- Mobile: `google_sign_in`, the button on the login screen, `AuthRepository.signInWithGoogle`, fixed messages, Android and iOS setup, `apps/mobile/docs/google-sign-in.md`.
+
+**Out of scope:**
+- Linking or unlinking Google from the account screen (the web has no linking either: `/link-social` stays disabled).
+- Google sign-in on the web (unchanged), other providers, Google API scopes or access tokens.
+
+**Technical notes:**
+- Better Auth 1.7.15: the Google provider checks an ID token's audience against `clientId` (`verifyGoogleIdToken`). With the hook, the provider keeps `clientId = GOOGLE_CLIENT_ID` for the web and gets `disableIdTokenSignIn: false` and a `verifyIdToken` that checks Google's signature, issuer and expiry with the audience `GOOGLE_CLIENT_ID` or a listed mobile client, then requires `azp` (or `aud`) to be a listed mobile client.
+- `config.ts` cannot gain a runtime import (tests load it with a fixed import list), so the backend installs the hook on `globalThis` like AUTH-4 and RED-1; `config.ts` reads it only when web Google sign-in is on (`googleOrigin`).
+- `isGoogleSignIn(ctx)` (callback or ID-token request) replaces `isGoogleCallback(ctx)` in the user-create rule and the after-hook audit; the two-factor refusal already covers `/sign-in/social`.
+- The app sends its API host as `Origin`, which must be in `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`, as for the password sign-in.
+- No new data type for the privacy manifest: the ID token carries the email, name, photo URL and Google account ID, already declared. `google_sign_in` ships its own manifest (no collection, no tracking).
+- Standing decision: Google's "G" mark is the web's `public/brand/google-g.png`, copied to `apps/mobile/assets/third_party/`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-1, ACC-2, ACC-4
+
+---
+
+**Title:** [ACC-9] Submit an applicant onboarding application
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+Parity round (owner decision, 2026-12-14): the web's `/onboarding` lets a signed-in applicant with no company fill in and save the business details, upload or remove the required documents, and submit with consent; an onboarding reviewer approves or asks for changes on `/accounting/onboarding-applications`, and approval gives the applicant a company. On mobile, a new account (ACC-4) or an applicant signing in had nowhere to go: every workspace call is refused with "Complete onboarding before accessing the workspace."
+
+**User story:**
+As an applicant who registered in the app, I want to complete and submit my onboarding application on my phone so that my business can be approved without the web.
+
+**Acceptance criteria:**
+- *Given* a session whose user has `onboardingRequired` (or a sign-in answer with `restrictedRedirectPath: "/onboarding"`), *when* sign-in, registration or the launch check completes, *then* the router opens `/onboarding` and every other route returns there; no workspace call is made and no `x-workspace-*` header is sent. A required password change (ACC-2) still comes first.
+- *Given* a draft or a returned application, *when* it opens, *then* it shows the web's three steps (Business details, Documents, Review and submit) with the web's fields, options, categories, limits and help texts; the contact person starts from the account name.
+- *Given* the details, *when* "Next: documents" is tapped, *then* the required fields, the TIN (nine digits or `123-456-789`) and the branch code (five digits or empty) are checked on the phone first, and only then saved. "Save draft" saves without checking, as on the web.
+- *Given* the documents step, *when* a file or photo is added, *then* a non-empty PDF, JPG or PNG up to 5 MB is uploaded to `POST /onboarding/application/documents` with `kind` and `version`; at most 3 per category and 20 in all; Remove sends `DELETE …/documents/{id}` with `version`. Both required documents (BIR Form 2303, representative's ID) are needed to continue.
+- *Given* the review step, *when* the consent box is ticked and "Submit application" tapped, *then* `POST /onboarding/application/submit` is sent with `{version, consent: true}`, and the app shows "Under review".
+- *Given* any write, *when* it is sent, *then* its `operation_record` is saved first and its UUID is the `Idempotency-Key`; no write is resent automatically. A lost answer re-reads the application: a change it shows is settled, another version means reload, the same version offers Try again with the same UUID and payload. A 409 locks the form until "Reload saved application".
+- *Given* a submitted application, *when* shown, *then* it is read-only with Refresh status and is read again every 30 seconds. *Given* changes requested, *then* the reviewer's note shows above the form. *Given* approved, *then* "Open your workspace" reads the session again and the router opens workspace selection.
+- *Given* a dedicated onboarding reviewer, *when* signed in, *then* the app says review is done on the web and offers sign-out only.
+- Errors are the app's fixed sentences, never the server's text; no document bytes or URLs are logged.
+
+**In scope:**
+- `apps/mobile/lib/features/applicant_onboarding/`; router rules (`appRedirect`), `UserModel` fields, `WorkspaceController`; four `WriteOperation` rows.
+
+**Out of scope:**
+- The admin review page (`/accounting/onboarding-applications`); downloading a saved document; Google sign-in; the "Contact support" link.
+
+**Technical notes:**
+- oRPC `applicantOnboarding.current`, `save`, `submit`, `removeDocument`; the multipart document route in `apps/backend/src/modules/v1/applicant-onboarding/applicant-onboarding.controller.ts`. No backend change.
+- An applicant has no company, so the backend's `IdempotencyInterceptor` keeps no receipt: the application `version` is what stops a second write (409). All four writes are not replay-safe (standing decision).
+- The consent's "privacy policy" link is wired by ACC-10.
+- Docs: `apps/mobile/docs/applicant-onboarding.md`, `apps/mobile/docs/write-operations.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-4
+
+---
+
+**Title:** [ACC-10] Link the web's privacy policy and terms of use
+
+**Epic:** `mobile-access`
+
+**Problem / context:**
+Parity round (owner decision, 2026-12-14): the web links **Privacy Policy** and **Terms of Use** in its public footer (`marketing-frame.tsx`) and from the onboarding consent; the app had neither. The stores also expect both to be reachable in the app.
+
+**User story:**
+As a person signing in, registering or applying, I want to open the privacy policy and terms of use so that I know what I agree to.
+
+**Acceptance criteria:**
+- *Given* a build with `APP_LINK_HOSTS`, *when* sign-in, registration or More → About is shown, *then* "Privacy Policy" and "Terms of Use" are offered and open `https://<first app link host>/privacy-policy` and `/terms-of-use` in the browser.
+- *Given* the applicant consent (ACC-9), *when* "privacy policy" is tapped, *then* the same web page opens.
+- *Given* no `APP_LINK_HOSTS`, *when* those screens are shown, *then* no link is offered (the app can't know the web address).
+- *Given* no browser can open it, *when* tapped, *then* one fixed sentence says so; the address is never shown or logged (P14).
+
+**In scope:**
+- `lib/core/navigation/legal_links.dart` (`legalPageUrl`, `linkOpenerProvider`, `LegalLinksFooter`, `legalLinkRows`), `url_launcher`, `apps/mobile/docs/legal-links.md`.
+- **Superseded (2026-12-14, merge of `mobile-app`):** STR-3 links the same pages from sign-in, registration and About. ACC-10's footer, More rows and host-based address were removed; every privacy and terms link now opens STR-3's configured address (`apps/mobile/docs/legal-links.md`).
+
+**Out of scope:**
+- A copy of either text inside the app; the other marketing pages.
+
+**Technical notes:**
+- The host is the one the staff QR uses (QR-1); no new define.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-4, ACC-9
+
+---
+
 ## Epic: mobile-workspace
 
 **Title:** [WSP-1] Switch seller and branch with stale-response protection
@@ -767,6 +924,40 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 DSH-1
+
+---
+
+**Title:** [DSH-4] Show the payment summary, quick periods and the ESP own-billing filter
+
+**Epic:** `mobile-dashboard`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's invoice report panel shows a "Payment summary" (payments applied, the share of net invoiced applied, invoices with no balance due and with an open balance), quick periods (Month to date, Last month, Last 90 days) and, where the company may bill for itself, an "ESP own billing" filter. The mobile dashboard had none of them. The daily chart is DSH-3's and is not part of this ticket.
+
+**User story:**
+As a user with `dashboard.report.view` permission, I want the same payment summary, quick periods and own-billing filter as the web so that I can read the period's collections on my phone.
+
+**Acceptance criteria:**
+- *Given* a report with `analytics`, *when* it loads, *then* "Payment summary" shows the server's payments applied (decimal string), the share of net invoiced applied worked out in exact cents (or "No net invoiced amount in this selection." at a zero net), and the server's counts with no balance due and with an open balance; with no `analytics` it shows nothing.
+- *Given* the dashboard, *when* a quick period is tapped, *then* its Manila dates (month to date; last month; the last 90 days, today included) are applied at once and the matching chip is marked.
+- *Given* `ownBillingAvailable: true`, *when* Filters opens, *then* "ESP own billing only" is offered and sends `ownBillingOnly=true`; the CSV file is `invoice-report-own-billing-<from>-to-<to>.csv`; without it the filter is not offered.
+- *Given* the server refuses own billing (403), *when* the report loads, *then* only the web's notice and "Clear ESP own-billing filter" are shown, with no numbers; clearing returns to the standard report.
+
+**In scope:**
+- Payment summary section; quick period chips; own-billing filter, refusal notice and CSV name.
+
+**Out of scope:**
+- The daily chart and its hero line (DSH-3); the web's net-outstanding fallback when `analytics` is missing (the phone computes no money the server didn't send).
+
+**Technical notes:**
+- Same `invoiceReports.overview` answer (`analytics`, `ownBillingAvailable`); no second request, never cached (DSH-1). P05, P06.
+- No backend change: the overview and CSV routes are already audited (`@AuditPageDenial` on `InvoiceReportsController`).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+DSH-1, DSH-2
 
 ---
 
@@ -1283,6 +1474,221 @@ INV-6
 
 ---
 
+**Title:** [INV-15] Download an issued invoice's JSON, sales data and audit history
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): mobile gets parity with the web, only for features the web has. The web's sales invoice page downloads an issued invoice as JSON (`GET /invoice-json/{id}`), its sales data as JSON (`/sales-data`) and, for an administrator, its audit history (`POST /invoice-audit/{id}`). The web also offers BIR JSON previews; BIR gate 1 stays closed, so those are not ported.
+
+**User story:**
+As a user with `invoice.register.view` permission, I want to download an issued invoice's data files from its detail so that I can keep or pass on the record without the web.
+
+**Acceptance criteria:**
+- *Given* an invoice that is posted, paid, partly paid or refunded, not historical, and posted (`postingStatus` absent or `posted`), *when* its detail opens, *then* "Download invoice data (JSON)" and "Download sales data (JSON)" are offered; a draft, historical, voided or unposted invoice offers none (the web's `canExportJson`).
+- *Given* a company administrator with write authority (`invoice.audit.download`), *when* the detail opens, *then* "Download audit history (JSON)" is offered too; nobody else sees it.
+- *Given* a tap, *when* the server answers JSON, *then* the exact bytes are shared under a name the app builds from the invoice number, and the file is deleted afterwards.
+- *Given* 403/404, 409, no connection or a non-JSON answer, *when* the download ends, *then* a fixed message says denied, needs review, offline or failed safety check; no server text is shown and nothing is shared.
+- *Given* the app, *when* any download runs, *then* no gated operation, `/invoice-json/{id}/eis-preview` path or `bir-eis` path is requested, and no visible text matches "Export JSON" (REL-1).
+- *Given* a user without the grant, *when* forcing a download, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The three downloads on the invoice detail; the shared share-and-delete pipeline.
+
+**Out of scope:**
+- BIR JSON preview and files (gate 1); any change to the exports.
+
+**Technical notes:**
+- `GET /invoice-json/{id}`, `GET /invoice-json/{id}/sales-data`, `POST /invoice-audit/{id}`; capabilities `invoice.register.view`, `invoice.audit.download`.
+- Write register: the audit POST is an export, not a `WriteOperation`; sent without an `Idempotency-Key`, never resent (`apps/mobile/docs/write-operations.md`).
+- Backend: opt-in page-denial audit on the three handlers (`module document-archive`, "Invoice data download"; `module sales-invoice`, "Invoice audit history").
+- Docs: `apps/mobile/docs/invoice-data-downloads.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-2
+
+---
+
+**Title:** [INV-16] Edit and post every draft the web can
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): mobile gets parity with the web, only for features the web has. INV-8 opens only cash sales invoices with catalog lines and no adjustments; the web edits every draft of the workspace (charge sales, terms, line discounts and tax codes, free-text lines, withholding, statutory benefits), posts a complete draft from its page (`canPost`), and filters the register by "Incomplete drafts" and "Submitted".
+
+**User story:**
+As a user with `invoice.post.write` permission, I want to edit and post any draft the web can from the phone so that I don't need the web to finish one.
+
+**Acceptance criteria:**
+- *Given* a draft of the current company and branch that is not historical, paper, offline or a group discount, *when* I open Edit, *then* the create editor opens with every saved fact: sale type, due date, terms, invoice type, withholding and its split, statutory benefit, each line's tax code, discount and VAT-inclusive flag, and free-text lines.
+- *Given* an edited draft, *when* I save, *then* the update body carries back every loaded fact, including those the editor doesn't show (terminal, business style, buyer email, send-on-post flag, cardholder signature, line benefit exclusion), and names the statutory benefit verification and withholding split as the web does.
+- *Given* a draft with a recorded SC/PWD benefit, *when* it opens, *then* buyer, lines, tax and benefit are locked and a save keeps the recorded benefit; "Reverify / Recalculate benefits" or "Review without statutory benefits" unlocks it, restoring each line's original tax and discount, and review without needs the ordinary-inputs confirmation and sends `statutoryBenefitClearConfirmed`.
+- *Given* a draft's detail, *when* the web's `canPost` holds and I have `invoice.post.write`, *then* "Post invoice" is offered with a confirmation; otherwise the detail lists the missing fields with the web's words.
+- *Given* a post, *when* it is sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key` (`invoice.post`, not replay-safe); a lost answer shows Outcome unknown and Try again resends the same key and payload.
+- *Given* the register, *when* I filter by "Incomplete drafts" or "Submitted", *then* the server is asked for drafts or posted invoices and the rows are narrowed like the web (review finds fields missing; `paymentStatus` unpaid).
+- *Given* a user without the grant, *when* forcing an update or post, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The editor's edit mode for every eligible draft; recorded-benefit review; Post from the detail; the two register filters.
+
+**Out of scope:**
+- Group discount drafts (no group discount form on the phone); historical drafts (INV-19); offline drafts (OFF-3).
+
+**Technical notes:**
+- `salesInvoices.get`, `update`, `post`; `draftEditBlock`, `incompleteDraftFields`, `draftPostAllowed` (ports of the web's rules). INV-8's `draftEditBlockOf` is kept unchanged for its tests.
+- Write register: `invoice.update`, `invoice.post` (existing rows).
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`, `invoice-draft-edit.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-8, INV-9, INV-10, INV-11
+
+---
+
+**Title:** [INV-17] Choose the invoice type
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web lets a user pick Sales Invoice, Service Invoice or Commercial Invoice, limited by the company's issuing scope, and shows the original's type on a historical record.
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to choose the invoice type so that the invoice prints the right title.
+
+**Acceptance criteria:**
+- *Given* the editor, *when* I open Invoice type, *then* only the types the company's issuing scope allows are offered (`goods_only`: sales and commercial; `services_only`: service; `goods_and_services`: all) with the web's help text.
+- *Given* a type, *when* I pick items, *then* a service invoice offers services and fees and the others products and fees; changing the type turns lines the new type doesn't take into free-text lines with the same description and price.
+- *Given* a numbered draft or a recorded benefit, *when* the editor opens, *then* the type is shown locked with the reason.
+- *Given* a historical record, *when* its evidence is an original invoice, *then* the type can be picked; for a ledger extract it shows "Unconfirmed" with the web's text.
+- *Given* the preview, save and post, *when* they are sent, *then* `documentType` carries the type; the server refuses a type outside the scope.
+
+**In scope:**
+- The type row and sheet in the editor and historical form; item filtering.
+
+**Out of scope:**
+- Changing the company's issuing scope (setup).
+
+**Technical notes:**
+- Scope from `/workspace-data/products-services` (`issuingScope`), read only when the sheet or item picker opens.
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-5, INV-14
+
+---
+
+**Title:** [INV-18] Split withholding across tax classes
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. On an invoice whose lines span two or more tax classes, the web lets the user say how much of the withholding tax falls on each class (`withholdingTaxAllocation`).
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to split the withholding tax across tax classes so that the 2307 figures match the buyer's.
+
+**Acceptance criteria:**
+- *Given* a VAT seller's invoice with withholding and priced lines in two or more classes, *when* the server preview returns, *then* "Withholding by tax class" shows one field per class.
+- *Given* the amounts, *when* one is outside its class's sales net of VAT and discounts, or they don't add up to the withholding, *then* the web's message is shown and the invoice can't be saved or posted.
+- *Given* a valid split, *when* the preview, save or post is sent, *then* `withholdingTaxAllocation` carries two-place strings; left blank nothing is sent, and on an edited draft a blank split clears the saved one.
+- *Given* the amounts, *when* they are checked, *then* the sums use exact cents, never a `double` (P05).
+
+**In scope:**
+- The split fields and their validation in the editor.
+
+**Out of scope:**
+- Any change to how the server computes withholding.
+
+**Technical notes:**
+- Port of the web's `resolveInvoiceWithholdingAllocation` (`invoice_withholding.dart`).
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-10
+
+---
+
+**Title:** [INV-19] Edit a saved historical record
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web opens a saved historical draft in its historical form and saves changes to the same record; INV-14 only creates one.
+
+**User story:**
+As a user with `invoice.draft.write` permission, I want to correct a saved historical record so that its evidence matches the source.
+
+**Acceptance criteria:**
+- *Given* a historical draft of the current company, *when* its detail opens, *then* "Edit historical record" opens `/invoices/historical/:id/edit` with the record read fresh.
+- *Given* any other record, *when* the route is forced, *then* it says why it can't be edited and sends nothing.
+- *Given* the form, *when* nothing changed, *then* Save changes is disabled; after a change it sends `salesInvoices.update` with the INV-14 body plus `id`, `terminalId` and `customerId`.
+- *Given* the save, *when* it is sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key` (`invoice.update`, not replay-safe); a lost answer shows Outcome unknown and Try again resends the same key and payload.
+- *Given* a user without the grant, *when* forcing a save, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The edit route and form; the detail action.
+
+**Out of scope:**
+- Evidence confirmation (no web feature for it in this flow); offline capture.
+
+**Technical notes:**
+- `GET`/`PATCH /sales-invoice-official-receipt/invoices/{id}`; `historicalEditBlock`, `parseHistoricalDraft`, `historicalUpdateBody`.
+- Docs: `apps/mobile/docs/historical-records.md`.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+INV-14
+
+---
+
+**Title:** [INV-20] Edit drafts with a group discount
+
+**Epic:** `mobile-invoices`
+
+**Problem / context:**
+Owner decision (2026-12-14): build the last web features missing on mobile. The web's sales invoice editor has a "Shared-bill statutory discount" (RMC 38-2012) for several qualified diners sharing a food bill, and edits drafts that carry one. The phone refused those drafts (INV-16, "Group discount drafts are edited on the web") and new invoices could not take one.
+
+**User story:**
+As a user with `invoice.draft.write` and `invoice.post.write` permissions, I want to create and edit an invoice with a group discount on the phone so that a shared food bill is handled as on the web.
+
+**Acceptance criteria:**
+- *Given* a draft with a group discount, *when* I open Edit draft, *then* it opens with the web's form loaded (computation, head count, each beneficiary's category, name, ID, signature and share).
+- *Given* a food line (the catalog's `isFood`), *when* the editor shows, *then* the group section offers the web's fields and words; without a food line the group is cleared, as on the web.
+- *Given* a save, *when* it is sent, *then* the body carries every loaded fact and the web's group fields (`groupHeadCount`, `groupDiscountMode`, `groupBeneficiaries` with complete rows only, `exclusiveShare` only for exclusive items) and the remarks in the notes, through the existing `invoice.update` write (`operation_record` first, its UUID the `Idempotency-Key`).
+- *Given* an unfinished beneficiary row, a group with one verified beneficiary, or a saved group prepared for another Manila day not yet reverified, *when* saving, *then* it is refused with the web's words; "Reverify group discount for today" sends `groupDiscountReviewedForDate` and any later change asks again.
+- *Given* the totals, *when* shown, *then* they are the server's preview (statutory discount digit for digit); the phone computes no share or amount (P05).
+
+**In scope:**
+- The group section in the editor (new invoices and edited drafts); opening group drafts; the save and preview fields.
+
+**Out of scope:**
+- The web's "Amount due for the qualified shares" line (a client-side figure the preview does not return); offline capture; backend or contract changes (none needed).
+
+**Technical notes:**
+- `POST /sales-invoice-official-receipt/totals-preview`, `salesInvoices.get`, `update`, `create`; `editorDraftBlock`, `GroupDiscountDraft`, `groupDiscountPayload`, `groupDiscountRemarks` (port of the contract's), `InvoiceGroupDiscountSection`. INV-16's `draftEditBlock` is kept unchanged for its tests.
+- Docs: `apps/mobile/docs/invoice-draft-parity.md`, `invoice-draft-edit.md`.
+
+**Definition of done:**
+Code + tests committed · acceptance criteria pass · docs updated.
+
+**Dependencies:**
+INV-16, SET-11
+
+---
+
 ## Epic: mobile-setup
 
 **Title:** [SET-1] Edit the company identity and registration
@@ -1654,6 +2060,278 @@ SET-9
 
 ---
 
+**Title:** [SET-11] Mark a catalog item as food
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Products and Services form has a "Food / restaurant meal" checkbox (`products-services-manager.tsx`, `isFood`, "Yes"/"No"); a shared-bill statutory discount is available only when the invoice includes a food item. The app always sent `isFood: "No"` and had no control.
+
+**User story:**
+As a user who manages the catalog, I want to mark an item as food so that a shared-bill statutory discount can apply to invoices that include it.
+
+**Acceptance criteria:**
+- *Given* the item form, *when* it opens, *then* a "Food / restaurant meal" switch shows the saved flag (off for a new item), with the web's help text, for every item type.
+- *Given* the switch is changed, *when* the item is saved, *then* `POST /workspace-data/products-services` carries `isFood: "Yes"` or `"No"`; an archive or restore keeps the saved flag.
+- *Given* a read-only workspace or no `setup.catalog.manage`, *when* the form is shown, *then* the switch is disabled.
+- *Given* the database has no food column, *when* "Yes" is saved, *then* the server's 400 is shown as the refusal.
+
+**In scope:**
+- `ItemFormScreen` (`products_services_screen.dart`).
+
+**Out of scope:**
+- The statutory classification review (web only).
+
+**Technical notes:**
+- Same write as SET-8 (`catalog.save`); no new route.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-8
+
+---
+
+**Title:** [SET-12] Choose the VAT-exempt and zero-rated invoice layouts
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's template editor offers five layouts (`receipt-template-editor.tsx` `receiptTemplateTypeOptions`): VAT, Non-VAT, VAT Exempt Sales, Zero-Rated Sale and Non-VAT Mixed Sales. The app offered three, filtered by registration.
+
+**User story:**
+As a user who manages the invoice template, I want to edit every layout the web offers so that exempt and zero-rated invoices print as set up.
+
+**Acceptance criteria:**
+- *Given* Invoice Setup, *when* the Layout list opens, *then* it lists the five web layouts in the web order, whatever the registration; the default still follows the registration (VAT or Non-VAT).
+- *Given* the VAT-exempt or zero-rated layout, *when* it is loaded, saved or previewed, *then* `templateType` is `vat_exempt_invoice` or `vat_zero_rated_invoice`, and the preview's example sale carries the web's sample figures (`vatExemptSales` or `vatZeroRatedSales` 1600, no output VAT).
+
+**In scope:**
+- `InvoiceFormat`, `formatsFor`, `sampleReceipt` (`invoice_template.dart`).
+
+**Out of scope:**
+- Payment receipt titles (web payment mode).
+
+**Technical notes:**
+- The Mixed Sales label stays "Non-VAT Invoice - Mixed Sales" (an existing test taps it); the web says "… Mixed Sales Transaction".
+- **Status (2026-12-14): done.** Owner decision (2026-12-14): offer all five layouts to every seller, as the web does. `formatsFor` returns the five layouts; the `invoice_setup_test` assertion "A VAT seller prints one layout" was changed with the owner's approval to expect the Layout list.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-3
+
+---
+
+**Title:** [SET-13] Edit the loose-leaf permit printed in the invoice footer
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Invoice Template page has "Invoice footer details" (`invoice-series-setup.tsx` `InvoiceFooterSettings`): the loose-leaf permit number, date issued and valid until of the company series the on-screen document title issues under, read from `/api/setup/document-series/resolve` and saved with `PATCH /api/setup/document-series`. The app had none (a branch series' ATP number is a different field).
+
+**User story:**
+As a user who manages the invoice template, I want to record the loose-leaf permit so that it prints in the invoice footer.
+
+**Acceptance criteria:**
+- *Given* the Invoice Template grant, *when* Invoice Setup opens, *then* "Invoice footer details" loads `GET /workspace-data/resolve-document-series?documentType=` for the title on screen (sales, service or commercial).
+- *Given* a company series, *when* the permit is edited and saved, *then* `PATCH /workspace-data/document-series` sends `{id, looseLeafPermitNo, looseLeafPermitIssuedAt, looseLeafPermitValidUntil}` with an `Idempotency-Key`; no number changes.
+- *Given* a date without a permit number, a valid-until without a date issued, or a valid-until before the date issued, *when* saved, *then* the web's message is shown on the field and nothing is sent.
+- *Given* a branch series, *when* shown, *then* the web's sentence says the branch series supplies its permit, with a link to Branch & Numbering when the account may open it; *given* no series (404/409), *then* a sentence says none is configured.
+- *Given* a refusal (400/404/409), *when* saved, *then* the server's message is shown and the entries are kept; a 403 shows the fixed refusal.
+
+**In scope:**
+- `_FooterSettings` in `invoice_setup_screen.dart`; `FooterFields`, `footerReferenceError`, `resolveFooterSeries`, `saveFooterSeries` (`invoice_template.dart`).
+
+**Out of scope:**
+- Creating a series when none exists (the web's `InvoiceSeriesSetup` form); series are set up in Branch & Numbering (SET-5).
+
+**Technical notes:**
+- Write register: `series.footerSave`, not replay-safe (no replay test run).
+- Audit marker (standing decision): `PATCH /workspace-data/document-series` is marked `@AuditPageDenial({ module: "receipt-template", entityName: "Invoice footer" })`.
+- The save's answer has no valid-until (the column is outside the Drizzle schema); the app keeps the value it sent.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-3, SET-5
+
+---
+
+**Title:** [SET-14] Apply the VAT or Non-VAT tax preset
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Tax Configuration page offers an optional preset (`setup-preset-panel.tsx` `applyPreset`): five VAT codes or three Non-VAT zero-tax codes by the Company Profile's Business Tax Registration, previewed with each code's saved status, applied with `POST /api/v1/setup/initialize-records` `{module: "tax"}`, then verified by re-reading the saved codes.
+
+**User story:**
+As a user who manages tax settings, I want to apply the standard preset so that the common tax codes exist without typing them.
+
+**Acceptance criteria:**
+- *Given* a VAT or Non-VAT registration, *when* Tax Settings opens with write access, *then* an "Optional preset" row names the web's title and count; *given* no registration, *then* the web's note asks to choose it in Company Profile.
+- *Given* a Non-VAT seller with active or default VAT codes, *when* shown, *then* the web's warning lists them.
+- *Given* the preview, *when* opened, *then* every preset code shows "Will add" or "Already saved · <status>".
+- *Given* Apply, *when* the server answers, *then* the codes are re-read; every preset code present closes the preview with the web's message ("<n> new tax codes saved. Verified <m> saved codes. …"); a missing code or a failed re-read offers "Retry saved records", which never applies again.
+- *Given* a refusal (400/409), *when* applied, *then* the server's words are shown; a 403 shows the fixed refusal; a lost answer keeps the key for the next tap.
+
+**In scope:**
+- `_PresetPanel`, `TaxPresetScreen` (`tax_settings_screen.dart`); `vatTaxPreset`, `nonVatTaxPreset`, `taxRegimeOf`, `missingPresetCodes`, `applyPreset` (`tax_settings.dart`).
+
+**Out of scope:**
+- The chart-of-accounts preset (not on the invoicing web).
+
+**Technical notes:**
+- Write register: `tax.preset`, not replay-safe; the server only adds missing codes (`ON CONFLICT DO NOTHING`).
+- Audit marker (standing decision): `POST /setup/initialize-records` is marked `@AuditPageDenial` (module `setup`, entity "Tax configuration").
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-1, SET-4
+
+---
+
+**Title:** [SET-15] Reactivate a deactivated user
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's User Management edit dialog has an "Account active" switch (`user-management/page.tsx`, `isSuspended: !form.isActive`), disabled for your own account. The app could only deactivate.
+
+**User story:**
+As a company administrator, I want to reactivate a deactivated user so that they can sign in again.
+
+**Acceptance criteria:**
+- *Given* a deactivated user who is not me, *when* their form opens with `setup.user.manage`, *then* "Reactivate user" is offered; after a confirmation `PATCH /users/{id}` sends `{isSuspended: false}` with an `Idempotency-Key`.
+- *Given* my own account, a platform administrator I can't manage, or a read-only workspace, *when* the form opens, *then* no reactivation is offered.
+- *Given* a refusal (for example the assigned branch is no longer active), *when* sent, *then* the mapped refusal is shown.
+
+**In scope:**
+- `StaffUserFormScreen` (`staff_user_form_screen.dart`).
+
+**Out of scope:**
+- Changing the password on reactivation.
+
+**Technical notes:**
+- Same write as SET-9 (`user.update`); `users.update` is already audited (`@AuditPageDenial`, SET-9).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-9
+
+---
+
+**Title:** [SET-16] Delete a tax code during onboarding
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): during onboarding (a company administrator whose onboarding is not finished), the web's Tax Configuration records table offers Delete on each row (`setup-module-page.tsx` `deleteOnboardingRecord`, `DELETE /api/v1/setup/records/{step}/{id}`). Outside onboarding there is no delete, only archive.
+
+**User story:**
+As an administrator setting up the company, I want to delete a tax code I added by mistake so that it does not stay archived forever.
+
+**Acceptance criteria:**
+- *Given* an administrator, `setup.tax.manage` and `GET /setup/state` saying onboarding is not finished, *when* a tax code opens, *then* "Delete tax code" is offered; after a confirmation `DELETE /setup/records/tax/{id}` is sent with an `Idempotency-Key`.
+- *Given* a code used by a product, an invoice or another setup record, *when* deleted, *then* the server's 409 words are shown and the code stays.
+- *Given* onboarding finished, a readiness check loading or failed, a non-administrator or a read-only workspace, *when* the form opens, *then* no Delete is offered.
+
+**In scope:**
+- `TaxFormScreen` (`tax_settings_screen.dart`), `TaxSettingsRepository.delete`.
+
+**Out of scope:**
+- Deleting a company profile; deleting outside onboarding.
+
+**Technical notes:**
+- Write register: `tax.delete`, not replay-safe.
+- The route is already marked `@AuditPageDenial` (SET-4).
+- Standing decision: the app confirms the delete (the web deletes on one click).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-4, WSP-3
+
+---
+
+**Title:** [SET-17] Download the company's taxpayer data export
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Web parity: the web's Taxpayer Data Export page lets a company administrator in the All branches workspace download the company's invoice records as JSON (`POST /taxpayer-export?mode=records`) or the full export with every archived PDF (`POST /taxpayer-export`). The web checks the attachment and compares the bytes with the server's `X-Export-Sha256` before it keeps the file.
+
+**User story:**
+As a company administrator with `setup.taxpayer.export`, I want to download the company's taxpayer data from my phone so that I can hand it over without the web.
+
+**Acceptance criteria:**
+- *Given* a company administrator with write on the invoice grant in All branches, *when* they pick "Download invoice records (JSON)" or "Download with archived PDFs", *then* the app asks once, checks the attachment as the web does (JSON file name, `application/json`, not offline data, records mode for records), compares the bytes' SHA-256 with `X-Export-Sha256`, writes the file to the workspace's export folder, shares it, deletes it and shows the SHA-256.
+- *Given* the same administrator in a concrete branch, *when* the screen opens, *then* it offers "Switch to All branches" (through the workspace switch confirmation) and no download.
+- *Given* a mismatched checksum, a non-export answer, a 403, 409, 503 or no connection, *when* the export ends, *then* nothing is shared and a fixed message is shown (never server text).
+- *Given* a workspace switch while it runs, *when* the answer arrives, *then* it is dropped (P03).
+- *Given* a user without the invoice grant or from a read-only workspace, *when* forcing the route, *then* the server returns 403 and audits it (`module taxpayer-export`, "Taxpayer data export").
+
+**In scope:**
+- More → Setup → Taxpayer Data Export screen; capability `setup.taxpayer.export`.
+
+**Out of scope:**
+- The BIR officer export (`/bir-monitoring/taxpayers/:companyId/export`, gated); exports of another company.
+
+**Technical notes:**
+- An export, not a registered write: sent without an `Idempotency-Key`, never resent automatically. File names are the app's (`taxpayer-records-<Manila date>.json`, `taxpayer-export-<date>.json`).
+- Backend: `@SetMetadata(AUDIT_PAGE_DENIAL, …)` on `TaxpayerExportController.download` with `taxpayer-export-audit.spec.ts`.
+- Standing decision (grant mismatch): the key follows the server (`/accounting/sales-invoice` write and administrator), not the web's page grant.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SET-9, WSP-2
+
+---
+
+**Title:** [SET-18] Create a document series from Invoice Setup
+
+**Epic:** `mobile-setup`
+
+**Problem / context:**
+Web parity: when the invoice type has no numbering series, the web's Invoice Setup offers "Set up … invoice numbering" inline, with the branch series form (`BranchSeriesSetup`) and the company series form (`InvoiceSeriesSetupForm`). The app only said "Set one up before printing a permit".
+
+**User story:**
+As a company administrator, I want to set up invoice numbering from Invoice Setup on my phone, as on the web.
+
+**Acceptance criteria:**
+- *Given* no company or branch series for the type on screen, *when* Invoice Setup's footer section loads, *then* both of the web's forms are shown with its words; without template write the company form is replaced by the web's administrator note.
+- *Given* a branch series, *when* "Save branch series" is tapped, *then* the web's checks run and `POST /einvoice/branch-series` is sent keyed (`branchCode`, `documentType`, `startNo`, `nextNo`, `endNo`); the list is re-read.
+- *Given* a company series, *when* "Save invoice numbering" is tapped, *then* the web's checks run and `POST /workspace-data/document-series` is sent keyed with `isPrimary: true` and only the references entered; a 409 or an answer without the series is verified by a fresh read, and the footer is read again.
+- *Given* a refusal, lost answer or 403, *then* a fixed message is shown (the web's `footerRefusalOf` words where it has them), never server text; a lost answer is never resent automatically.
+- *Given* 360x640 at 200 % text, light and dark, *then* there is no overflow.
+
+**In scope:**
+- `lib/features/setup/presentation/widgets/invoice_series_setup.dart`, Invoice Setup footer section, `test/set18_invoice_setup_series_test.dart`.
+
+**Out of scope:**
+- Server changes; editing or deleting a series (Branch & Numbering and document series screens).
+
+**Technical notes:**
+- `WriteOperation.seriesCreate` (`series.create`), not replay-safe (no harness spec).
+
+**Definition of done:**
+Code + tests committed · acceptance criteria pass · docs updated.
+
+**Dependencies:**
+SET-5, SET-13
+
+---
+
 ## Epic: mobile-credits
 
 **Title:** [CRD-1] Browse credit memos and refunds
@@ -1872,6 +2550,106 @@ CRD-5
 
 ---
 
+**Title:** [CRD-7] Download a posted credit memo's JSON
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Owner decision (2026-12-14): parity with the web. The web's credit panel downloads a posted memo as JSON (`GET /invoice-credits/{id}/json`) beside its PDF.
+
+**User story:**
+As a user with `credit.memo.view` permission, I want to download a posted credit memo's JSON so that I can keep or pass on the adjustment record.
+
+**Acceptance criteria:**
+- *Given* a posted memo (`postingStatus == posted`, the web's rule), *when* its detail opens, *then* "Download credit memo data (JSON)" is offered; an unposted memo offers none.
+- *Given* a tap, *when* the server answers JSON, *then* the exact bytes are shared as `credit-memo-<number>.json` and the file is deleted afterwards.
+- *Given* 403/404, 409 or no connection, *when* the download ends, *then* a fixed message is shown and nothing is shared.
+- *Given* a user without the grant, *when* forcing a download, *then* the server returns 403 and audits it.
+
+**In scope:**
+- The download on the credit memo detail.
+
+**Out of scope:**
+- Refund documents; any change to the export.
+
+**Technical notes:**
+- `GET /invoice-credits/{id}/json`; capability `credit.memo.view`.
+- Backend: opt-in page-denial audit (`module invoice-credits`, "Credit memo data download").
+- Reuses INV-15's download pipeline (`apps/mobile/docs/invoice-data-downloads.md`).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-4, INV-15
+
+---
+
+**Title:** [CRD-8] Browse the credit memo register with search
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Credit Memo page has a "Credit memo register" of every memo in the branch (or company), searchable by memo, invoice or customer, with "Open invoice". The mobile tab only listed memos per invoice.
+
+**User story:**
+As a user with `credit.memo.view` permission, I want the whole credit memo register with a search so that I can find a memo without knowing its invoice.
+
+**Acceptance criteria:**
+- *Given* a branch workspace, *when* the register opens, *then* it reads `GET /invoice-credits` with that `branchId` (fresh, never cached), keeps only that branch's memos and shows each memo's number, customer, original invoice, Manila date, kind, credit and status; in All branches it shows the company's.
+- *Given* a search, *when* typed, *then* rows are filtered on the phone by memo, return or invoice number or customer, ignoring case, with no new request; no match says so.
+- *Given* a row, *when* tapped, *then* its original invoice's credits open.
+- *Given* 403/404 or no `credit.memo.view`, *when* opened, *then* only denied is shown (the server audits the refusal, CRD-1).
+
+**In scope:**
+- `/credit-memos/register`, reached from the Credit Memos tab.
+
+**Out of scope:**
+- Any write; server-side search.
+
+**Technical notes:**
+- `invoiceCredits.listCreditMemos` without `salesInvoiceId`; already audited (CRD-1). Money P05, dates P06.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-1
+
+---
+
+**Title:** [CRD-9] Preview the credit memo template
+
+**Epic:** `mobile-credits`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's Credit Memo page offers "Preview template", the company's credit memo layout as a PDF with example data (`GET /adjustment-documents/credit-memo-template.pdf`).
+
+**User story:**
+As a user with `credit.memo.view` permission, I want to see the credit memo layout so that I know what a memo will look like before I request one.
+
+**Acceptance criteria:**
+- *Given* the Credit Memos tab, *when* "View template" is tapped, *then* the server's PDF is shown unchanged with share and print, and the screen says it is example data, not a credit memo.
+- *Given* an answer that is not a PDF (content type, the offline stand-in, or bytes not starting `%PDF-`), *when* it arrives, *then* failed is shown with Retry and nothing is shared.
+- *Given* a user without the grant, *when* forcing the preview, *then* the server returns 403 and audits it (`module invoice-credits`, "Credit memo template").
+
+**In scope:**
+- `/credit-memos/template`; the opt-in page-denial audit on `creditMemoTemplatePreview`.
+
+**Out of scope:**
+- Editing the template (SET-3).
+
+**Technical notes:**
+- `invoiceCredits.creditMemoTemplatePreview`; reuses INV-2's `PdfPages` and `pdfPlatformProvider`; never cached.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+CRD-1
+
+---
+
 ## Epic: mobile-delivery
 
 **Title:** [DLV-1] Create and share a buyer link
@@ -2013,6 +2791,39 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 DLV-1, ACC-3
+
+---
+
+**Title:** [DLV-5] Show buyer access and show the active buyer link again
+
+**Epic:** `mobile-delivery`
+
+**Problem / context:**
+Parity round 2 (owner decision, 2026-12-14): the web's delivery history shows when the buyer opened the invoice ("Link accessed", "QR accessed", "Email link accessed"), and "Create buyer link" first shows the invoice's active link again (`getBuyerShare`) before making a new one. The app refused such histories as malformed and always made a new link.
+
+**User story:**
+As a user with `invoice.delivery.send` permission, I want to see when the buyer opened the invoice and to get the same active link again so that I don't hand out several links.
+
+**Acceptance criteria:**
+- *Given* a history with `accessed` events, *when* it loads, *then* "Buyer access" lists them with the web's words, the format and the Manila time (10, then "Show all"); email attempts are unchanged.
+- *Given* an active, revealable QR share, *when* "Create buyer link" is tapped, *then* `GET /einvoice/buyer-shares/{invoiceId}/{shareId}` is shown with its own expiry and no new link is made.
+- *Given* no active share (expired, not revealable, or the server answers null), *when* tapped, *then* one new link is made as in DLV-1.
+- *Given* a refused reveal, *when* tapped, *then* denied is shown, no link is made and nothing holds the token; a forced reveal without the grant is 403 and audited ("Buyer invoice share").
+
+**In scope:**
+- Access events in the delivery history; reuse before create; the audit marker on `getBuyerShare`.
+
+**Out of scope:**
+- Revealing link-channel shares (the web reuses QR shares only); revoking links.
+
+**Technical notes:**
+- `buyerDeliveryHistory` `created`/`accessed` events; `einvoiceFunctional.getBuyerShare`. P14: the link stays in memory only, never cached or logged.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+DLV-1, DLV-2
 
 ---
 
@@ -2302,6 +3113,71 @@ OFF-7
 
 ---
 
+**Title:** [OFF-9] Remove an unsynced offline draft from the phone
+
+**Epic:** `mobile-offline`
+
+**Problem / context:**
+Web parity: the web's offline queue offers "Remove local draft" on every row not yet synced, after a confirmation, and refuses while a sync runs. The phone kept every draft until sign-out.
+
+**User story:**
+As a user with offline drafts, I want to remove one I no longer need so that it is never sent.
+
+**Acceptance criteria:**
+- *Given* a draft that is not synced and not being synced, *when* "Remove local draft" is confirmed, *then* the row is deleted from this phone's encrypted database and nothing is sent to the server.
+- *Given* the confirmation, *when* Cancel is chosen, *then* the draft stays.
+- *Given* a sync running, *when* the queue is shown, *then* the button is disabled; a synced draft has no button.
+- *Given* another user's, company's or branch's draft, *when* removal is asked for its ID, *then* nothing is removed (P03).
+
+**In scope:**
+- The Offline Queue row action and `OfflineDraftStore.remove`.
+
+**Out of scope:**
+- Server drafts (a synced draft is reviewed on the invoice); the sign-out discard (OFF-4).
+
+**Technical notes:**
+- No write operation: a local delete only.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+OFF-3
+
+---
+
+**Title:** [OFF-10] Copy the authenticated link to a paper record's copy
+
+**Epic:** `mobile-offline`
+
+**Problem / context:**
+Web parity: the web's downtime report offers "Copy authenticated link" to a paper record's source-record copy (`/api/v1/einvoice/downtime-paper-invoices/<id>/copy`); the recipient must sign in and have access to the record.
+
+**User story:**
+As a user who can see a paper record's copy, I want to copy its authenticated web link so that a colleague with access can open it.
+
+**Acceptance criteria:**
+- *Given* the source-record copy shown (All branches), *when* "Copy authenticated link" is tapped, *then* `https://<first APP_LINK_HOSTS host>/api/v1/einvoice/downtime-paper-invoices/<id>/copy` goes to the clipboard and the web's words are shown, never the link.
+- *Given* no `APP_LINK_HOSTS`, *when* the copy is shown, *then* the action is hidden.
+- *Given* the link, *then* it is never logged, cached or sent to analytics (P14); it grants nothing.
+
+**In scope:**
+- The action on the paper copy screen.
+
+**Out of scope:**
+- Opening the link inside the app; buyer links (DLV-1).
+
+**Technical notes:**
+- Built like the legal page links (`legal_links.dart`): the first app link host.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+OFF-5
+
+---
+
 ## Epic: mobile-release
 
 **Title:** [REL-1] Prove gated features stay unavailable
@@ -2497,6 +3373,148 @@ Code + tests committed and pushed to `mobile-app` · acceptance criteria pass ·
 
 **Dependencies:**
 REL-5, ACC-5
+
+---
+
+## Epic: mobile-support
+
+**Title:** [SUP-1] Open and follow support tickets
+
+**Epic:** `mobile-support`
+
+**Problem / context:**
+Web parity: the web's Support page (`/accounting/support-tickets`, open to every company user) lists the account's tickets (a company administrator sees the company's), opens a ticket when the server says `canSubmit`, lets a company administrator acknowledge another user's ticket and resolve open ones (`canResolve`), and shows the support contacts.
+
+**User story:**
+As a company user, I want to ask for help and follow my tickets from my phone.
+
+**Acceptance criteria:**
+- *Given* the screen, *when* it opens, *then* `GET /support-tickets` is read fresh (never cached), paged with `beforeId`, and the contacts are shown read-only.
+- *Given* `canSubmit`, *when* a subject (at most 160) and description (at most 4000) are sent, *then* the `operation_record` is saved first and its UUID is the `Idempotency-Key`; without `canSubmit` there is no form.
+- *Given* `canResolve`, *then* Acknowledge shows only on another user's open, unacknowledged ticket, and Resolve on every open ticket, each as a registered write.
+- *Given* a lost answer, *then* the outcome is unknown (never "not sent"), writes stay locked, the list is re-read and only Try again resends the same UUID and payload.
+- *Given* a 400, 403 or 404, *then* a fixed message is shown, never server text.
+
+**In scope:**
+- More → Support.
+
+**Out of scope:**
+- Editing support contacts (platform administration).
+
+**Technical notes:**
+- Writes `support.open`, `support.acknowledge`, `support.resolve`: not replay-safe (no harness spec).
+- No page-denial marker: the support routes have no page requirement, so the guard has no page refusal to audit.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+WSP-3
+
+---
+
+**Title:** [SUP-2] Read and acknowledge service notices
+
+**Epic:** `mobile-support`
+
+**Problem / context:**
+Web parity: the web's Service Notices page lists the company's notices (outage, suspension, transition), paged, and lets a user acknowledge an active one once.
+
+**User story:**
+As a company user, I want to see service notices and acknowledge them from my phone.
+
+**Acceptance criteria:**
+- *Given* the screen, *when* it opens, *then* `GET /service-notices` is read fresh, paged, each with its kind label, "Withdrawn" when inactive, and its acknowledgment.
+- *Given* an active notice not yet acknowledged, *when* Acknowledge is tapped, *then* `POST /service-notices/<id>/acknowledge` is sent as a registered write and "Acknowledgment recorded." is shown.
+- *Given* a lost answer, *then* it stays unknown until the re-read shows it or Try again resends the same UUID.
+
+**In scope:**
+- More → Service Notices, with a link to Support.
+
+**Out of scope:**
+- Publishing and withdrawing notices (platform administration).
+
+**Technical notes:**
+- Write `notice.acknowledge`: not replay-safe here (the server keeps one receipt, but no harness spec proves the key).
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+SUP-1
+
+---
+
+## Epic: mobile-public
+
+**Title:** [PUB-1] Show the web's public information pages
+
+**Epic:** `mobile-public`
+
+**Problem / context:**
+Parity round 3 (owner decision, 2026-12-14): the web's public site (`apps/web/app/(site)/(public)/(marketing)/(public-pages)/`) shows How it works, Pricing, Requirements (the home page's documents checklist), FAQ, Contact, Track a ticket, About and the Help Center with its articles and search. The app showed none of them, signed out or in. Owner rule: port only what the web implements, with the web's words.
+
+**User story:**
+As a person deciding whether to apply, or a signed-in user, I want the same help pages the web shows so that I can read them in the app.
+
+**Acceptance criteria:**
+- *Given* the sign-in screen or More → About, *when* "Help and information" is tapped, *then* a hub lists Ask Assistant, How it works, Pricing, Requirements, FAQ, Help Center, Contact, Track a ticket, Articles and About.
+- *Given* any session state (signed out, before the session check, no workspace, a required password change, an applicant or reviewer), *when* a `/info/...` page is opened, *then* `appRedirect` leaves it there, like the public buyer view.
+- *Given* the web's content modules (`marketing-information-content.ts`, `lib/marketing-knowledge.ts`), *when* the app is built, *then* its pages show the same text, generated by `apps/mobile/tool/marketing_content.mjs`; a web change that is not regenerated fails `test/public_info_test.dart` (source hash), and the words written in the web components are checked against those files.
+- *Given* the Help Center, *when* a search is run, *then* the results are the web's `searchMarketingArticles` (every term, audience filter, Partners and Businesses empty), and an unknown article is the web's "Page not found".
+- *Given* Contact or Track a ticket, *when* the live form or tracking is opened, *then* `https://invoices.ph/contact` or `/track` opens outside the app through `linkOpenerProvider` (the web's hand-off off its own host); the app takes and sends no details. `support@invoices.ph` opens as `mailto:`.
+- *Given* no browser, *when* a link is tapped, *then* one fixed sentence says so without the address (P14).
+- *Given* 360x640 at 200 % text, light and dark, *when* any page is shown, *then* there is no overflow, every target is 48 dp and labelled (REL-2).
+
+**In scope:**
+- `lib/features/public_info/` (generated content, copy, screens, routes), the sign-in link, the More → About row, `tool/marketing_content.mjs`, `test/public_info_test.dart`, `apps/mobile/docs/public-info.md`, the accessibility sweep.
+
+**Out of scope:**
+- The web home page's hero and marketing sections other than the checklist; Privacy Policy and Terms of Use (ACC-10 opens the web's); the web's contact and track form fields (they send nothing; the app opens the live pages instead); any server call.
+
+**Technical notes:**
+- Standing decision: a link inside a sentence is also a 48 dp button under it (REL-2), and the web's upper-case kicker "BIR E-INVOICING" is sentence case (UIUX-P5).
+- No REL-1 word clash: the web copy has none of the gated phrases.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+ACC-10
+
+---
+
+**Title:** [PUB-2] Ask Assistant from the help content
+
+**Epic:** `mobile-public`
+
+**Problem / context:**
+Parity round 3: the web's "Ask Assistant" chat (`marketing-assistant.tsx`) answers on the page from the Help Center content with keyword rules, in Auto, English or Filipino, and hands off to the live support form. The app had no assistant.
+
+**User story:**
+As a person with a question, I want to ask the assistant so that I am pointed to the right help page or to an agent.
+
+**Acceptance criteria:**
+- *Given* a question, *when* sent, *then* the reply is the web's `answerQuestion`: a ticket question → Track a ticket, then a price question → Pricing, then the first keyword topic → its article, else → the Help Center, with the web's English and Filipino words; Auto answers in Filipino only on the web's Filipino words.
+- *Given* a reply, *when* its link is tapped, *then* the app's page for it opens.
+- *Given* the assistant, *when* used, *then* nothing is sent to a server, stored or logged; New chat clears the conversation, and leaving the screen ends it.
+- *Given* "Talk to an agent", *when* "Connect me" is tapped, *then* the live support form opens outside the app; Cancel returns to the chat; the conversation can be shown or hidden.
+- *Given* the screen, *when* shown, *then* the web's notices ("not legal, tax or financial advice" and the privacy notice link) are shown.
+
+**In scope:**
+- `lib/features/public_info/data/assistant.dart`, `presentation/assistant_screen.dart`, tests in `test/public_info_test.dart`.
+
+**Out of scope:**
+- An AI or server-side answer; the web's handoff form fields (the web sends nothing from them).
+
+**Technical notes:**
+- The keyword patterns and replies are checked against the web source, in order.
+
+**Definition of done:**
+Code + tests committed and pushed to `mobile-app` · acceptance criteria pass · audit/permission checks verified · docs updated.
+
+**Dependencies:**
+PUB-1
 
 ---
 

@@ -12,6 +12,7 @@ import { invoiceCreditsContract } from "./invoice-credits/invoice-credits.contra
 import { invoiceReportsContract } from "./invoice-reports/invoice-reports.contract.js"
 import { mobileAppContract } from "./mobile-app/mobile-app.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
+import { offlineAuditTrailContract } from "./offline-audit-trail/offline-audit-trail.contract.js"
 import { operationsReportContract } from "./operations-report/operations-report.contract.js"
 import { releaseLogContract } from "./release-log/release-log.contract.js"
 import { salesInvoicesContract } from "./sales-invoice-official-receipt/sales-invoice-official-receipt.contract.js"
@@ -39,6 +40,7 @@ type V1FeatureContracts = {
 	releaseLog: typeof releaseLogContract
 	mobileApp: typeof mobileAppContract
 	accountDeletion: typeof accountDeletionContract
+	offlineAuditTrail: typeof offlineAuditTrailContract
 	systemAdmin: typeof systemAdminContract
 }
 
@@ -66,6 +68,7 @@ export const v1Contract: V1Contract = oc.prefix("/v1").router(
 		releaseLog: releaseLogContract,
 		mobileApp: mobileAppContract,
 		accountDeletion: accountDeletionContract,
+		offlineAuditTrail: offlineAuditTrailContract,
 		systemAdmin: systemAdminContract,
 	})
 )

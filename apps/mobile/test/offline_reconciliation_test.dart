@@ -176,6 +176,7 @@ void main() {
       expect(server.paths.toSet(), {
         '/api/v1/einvoice/offline-reconciliation',
         '/api/v1/einvoice/offline-blocks',
+        '/api/v1/einvoice/local-archive-checks', // RON-365
       });
       expect(server.noStore, everyElement(isTrue));
       expect(find.textContaining('Your assigned branch only'), findsOneWidget);

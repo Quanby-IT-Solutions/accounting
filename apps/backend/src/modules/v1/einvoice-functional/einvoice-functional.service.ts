@@ -32,6 +32,7 @@ import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
+import { firstUnreservedNumber } from "@/modules/v1/sales-controls/offline-number-reservation-policy"
 import { assertOfflineFinalIssuanceAllowed } from "@/modules/v1/sales-controls/paper-recovery-policy"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 
@@ -271,6 +272,165 @@ export class EinvoiceFunctionalService {
 				unused: input.size,
 			}
 		})
+	}
+
+	/**
+	 * RON-340: carve one device block from the tip of the counter that online
+	 * numbering uses, under the same row lock (branch_document_series for a
+	 * branch, the primary document_series row for the head office, selected
+	 * exactly as the online allocator selects it). The counter moves past the
+	 * block, so online numbering never reaches it. Call inside a transaction
+	 * after the caller's own checks; the caller binds and audits the block.
+	 */
+	async allocateReservedBlock(
+		tx: SeriesTransaction & Pick<ReturnType<typeof createDBClient>, "insert" | "update">,
+		input: {
+			companyId: string
+			seriesCode: string
+			documentType: string
+			deviceId: string
+			size: number
+		}
+	) {
+		const { companyId, seriesCode, documentType, deviceId, size } = input
+		const branchCode = fiveDigitBranchCode(seriesCode)
+		const notEnough = () =>
+			new ConflictException({
+				message: "The invoice series does not have enough unused numbers to reserve.",
+				reason: "SERIES_EXHAUSTED",
+			})
+		await this.lockSeriesConfiguration(tx, companyId)
+		const [company] = rowsOf<{ digits: number | null }>(
+			await tx.execute(sql`
+				SELECT invoice_number_digits AS digits FROM companies WHERE id = ${companyId}
+			`)
+		)
+		const digits = normalizeInvoiceNumberDigits(company?.digits)
+		const headOffice = seriesCode === HEAD_OFFICE_SERIES_CODE
+		let start: number
+		let endNo: number
+		let prefix = ""
+		let counter: { table: "branch" | "company"; id: number }
+		if (!headOffice) {
+			await this.lockSeriesBranch(tx, companyId, seriesCode)
+			const series = await this.lockBranchSeries(tx, companyId, seriesCode, documentType)
+			if (!series)
+				throw new BadRequestException({
+					message: "This branch has no active invoice series to reserve.",
+					reason: "NO_SERIES",
+				})
+			await this.assertSeriesNamespace(tx, companyId, seriesCode, series, "branch", series.id)
+			const taken = takeNextSerial({
+				startNo: Number(series.startNo),
+				nextNo: Number(series.nextNo),
+				endNo: Number(series.endNo),
+			})
+			if ("error" in taken) throw notEnough()
+			start = await firstUnreservedNumber(tx, {
+				companyId,
+				documentTypes: [documentType],
+				scope: "branch",
+				branchCodes: [seriesCode, branchCode],
+				hasCounterScope: true,
+				candidate: taken.number,
+			})
+			endNo = Number(series.endNo)
+			prefix = series.prefix.trim()
+			counter = { table: "branch", id: series.id }
+		} else {
+			// The same row, filter and order as the online head-office allocator.
+			const [series] = rowsOf<{
+				id: number
+				startNo: number | string
+				nextNo: number | string
+				endNo: number | string
+			}>(
+				await tx.execute(sql`
+					SELECT id, start_no AS "startNo", next_no AS "nextNo", end_no AS "endNo"
+					FROM document_series
+					WHERE company_id = ${companyId}
+						AND document_type IN (${documentType}, 'invoice')
+						AND is_primary = true
+						AND is_active = true
+						AND status = 'active'
+					ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
+					LIMIT 1
+					FOR UPDATE
+				`)
+			)
+			if (!series)
+				throw new BadRequestException({
+					message: "No active head office invoice series is available to reserve.",
+					reason: "NO_SERIES",
+				})
+			endNo = Number(series.endNo)
+			const nextNo = Number(series.nextNo)
+			if (!Number.isSafeInteger(nextNo) || nextNo < 1 || nextNo > endNo) throw notEnough()
+			start = await firstUnreservedNumber(tx, {
+				companyId,
+				documentTypes: [documentType, "invoice"],
+				scope: "company",
+				hasCounterScope: true,
+				candidate: nextNo,
+			})
+			counter = { table: "company", id: series.id }
+		}
+		const end = start + size - 1
+		if (end > endNo || end > 10 ** digits - 1) throw notEnough()
+		const overlapping = rowsOf<{ id: number }>(
+			await tx.execute(sql`
+				SELECT id FROM offline_number_blocks
+				WHERE company_id = ${companyId}
+					AND document_type IN (${documentType}, 'invoice')
+					AND start_no <= ${end} AND end_no >= ${start}
+					AND ${
+						headOffice
+							? sql`counter_scope = 'company'`
+							: sql`counter_scope = 'branch' AND branch_code IN (${seriesCode}, ${branchCode})`
+					}
+				LIMIT 1
+			`)
+		)
+		if (overlapping.length) throw notEnough()
+		if (!headOffice)
+			assertValidPrintedSeriesNamespace({ prefix, startNo: start, endNo: end, digits })
+		const now = new Date()
+		if (counter.table === "branch")
+			await tx
+				.update(branchDocumentSeries)
+				.set({ nextNo: end + 1, updatedAt: now })
+				.where(eq(branchDocumentSeries.id, counter.id))
+		else
+			await tx
+				.update(documentSeries)
+				.set({ nextNo: end + 1, updatedAt: now })
+				.where(eq(documentSeries.id, counter.id))
+		const [block] = await tx
+			.insert(offlineNumberBlocks)
+			.values({
+				companyId,
+				branchCode,
+				deviceId,
+				documentType,
+				prefix,
+				startNo: start,
+				endNo: end,
+				nextNo: start,
+			})
+			.returning()
+		if (!block) throw new BadRequestException("The number block was not reserved.")
+		if (!headOffice)
+			await tx.execute(sql`
+				UPDATE offline_number_blocks SET counter_scope = 'branch' WHERE id = ${block.id}
+			`)
+		await tx.insert(offlineNumberUsage).values(
+			Array.from({ length: size }, (_unused, index) => ({
+				blockId: block.id,
+				numberValue: start + index,
+				status: "unused",
+			}))
+		)
+		return { block, prefix, digits, counterScope: headOffice ? "company" : "branch" } as const
 	}
 
 	async offlineBlocks(actorId: string) {

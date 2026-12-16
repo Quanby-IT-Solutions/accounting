@@ -12,10 +12,13 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/credits/presentation/widgets/all_credit_memos.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/identifier_text.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
+import 'package:mobile/shared/widgets/lists/counted_segments.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
@@ -35,7 +38,9 @@ bool isCreditRefusal(Object? error) =>
 /// The Credit Memos tab (CRD-1, M15). Credit memos and refunds belong to an
 /// invoice (`invoiceCredits.listCreditMemos` and `listRefunds` take its ID),
 /// so the tab lists the issued invoices that can carry them, as the web's
-/// Credit Memo page does; opening one shows its two histories.
+/// Credit Memo page does; opening one shows its two histories. "All memos"
+/// (RON-379) lists the workspace's credit memos instead. There is no list of
+/// every refund: the server answers refunds for one invoice only.
 class CreditMemosScreen extends ConsumerStatefulWidget {
   const CreditMemosScreen({super.key});
 
@@ -47,6 +52,9 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   Timer? _debounce;
+
+  /// Whether the tab shows every memo instead of the invoices.
+  bool _allMemos = false;
 
   /// Pages in a row that added no issued invoice. After one, the next page
   /// loads by itself, at most [_maxEmptyPages] in a row; then the button
@@ -169,6 +177,14 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     ref.listen(creditSourceInvoicesProvider, _onSources);
     final sources = ref.watch(creditSourceInvoicesProvider);
     void reload() => ref.invalidate(creditSourceInvoicesProvider);
+    final views = CountedSegments<bool>(
+      segments: const [(false, 'By invoice', null), (true, 'All memos', null)],
+      selected: _allMemos,
+      onChanged: (all) => setState(() => _allMemos = all),
+    );
+    if (_allMemos) {
+      return AllCreditMemos(views: views, onRequest: _pickInvoice);
+    }
 
     // Scrolls with the rows; the search stays pinned above.
     // The title is the shell's AppScreenTitle (UI/UX phase 0, C3).
@@ -176,6 +192,8 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     // list; the sentence about the list sits under the list's own label.
     final header = <Widget>[
       _RequestAction(onPressed: _pickInvoice),
+      // CRD-8 and CRD-9: the web's register and template, one tap away.
+      const _RegisterLinks(),
       const AppGroupLabel('Issued invoices'),
       Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -250,6 +268,7 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListFilterBar(
+          top: [views],
           search: ListSearchField(
             controller: _search,
             labelText: 'Search invoices',
@@ -415,6 +434,45 @@ class _RequestAction extends ConsumerWidget {
   }
 }
 
+/// The credit memo register (CRD-8) and the credit memo template (CRD-9),
+/// as on the web's Credit Memo page: two quiet pill buttons under the
+/// request. Both only read; the server checks the grant again.
+class _RegisterLinks extends StatelessWidget {
+  const _RegisterLinks();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final style = OutlinedButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      foregroundColor: colors.onSurface,
+      side: AppSurfaces.hairline(colors),
+      shape: const StadiumBorder(),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+      child: Wrap(
+        spacing: AppSpacing.s8,
+        runSpacing: AppSpacing.s8,
+        children: [
+          OutlinedButton.icon(
+            style: style,
+            onPressed: () => context.push('/credit-memos/register'),
+            icon: const Icon(Icons.list_alt_outlined, size: 18),
+            label: const Text('Credit memo register'),
+          ),
+          OutlinedButton.icon(
+            style: style,
+            onPressed: () => context.push('/credit-memos/template'),
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('View template'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One issued invoice (UIUX-P5): the buyer and the total on the first line,
 /// the number, the date and the status on the second. The number is never
 /// cut (UX-002): it wraps with the date at large text.
@@ -433,8 +491,10 @@ class _SourceTile extends StatelessWidget {
     final buyer = row.buyer ?? 'No buyer name';
     final date = row.date?.label ?? 'No date';
     final total = formatMoney(row.total);
-    void open() =>
-        context.push('/credit-memos/invoices/${row.id}', extra: row.number);
+    final path = '/credit-memos/invoices/${row.id}';
+    void open() => context.go(path, extra: row.number);
+    // RON-379: open beside the list on a wide window (never in the picker).
+    final selected = onTap == null && isOpenBeside(context, path);
     // Large text: one column, no avatar, so nothing is squeezed.
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final name = Text(
@@ -529,23 +589,27 @@ class _SourceTile extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
+      selected: selected ? true : null,
       label:
           'Invoice ${row.number}, $buyer, $date, ${row.statusLabel}, '
           'total $total. Open its credit memos and refunds.',
       excludeSemantics: true,
       onTap: tap,
-      child: InkWell(
-        onTap: tap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 72),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.s16,
-              AppSpacing.s12,
-              AppSpacing.s12,
-              AppSpacing.s12,
+      child: Ink(
+        color: selected ? colors.surfaceContainerHigh : null,
+        child: InkWell(
+          onTap: tap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s12,
+                AppSpacing.s12,
+                AppSpacing.s12,
+              ),
+              child: content,
             ),
-            child: content,
           ),
         ),
       ),

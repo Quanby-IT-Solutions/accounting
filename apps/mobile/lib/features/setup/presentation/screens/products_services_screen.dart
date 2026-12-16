@@ -1,3 +1,6 @@
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -5,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/setup/data/statutory_review.dart';
 import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -23,6 +28,12 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/features/setup/presentation/widgets/statutory_review_section.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/layout/form_pane.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
+import 'package:mobile/shared/widgets/lists/counted_segments.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 final _amount = RegExp(r'^\d{1,14}(\.\d{1,2})?$');
 
@@ -70,8 +81,13 @@ class ProductsServicesScreen extends ConsumerStatefulWidget {
 class _ProductsServicesScreenState
     extends ConsumerState<ProductsServicesScreen> {
   final _search = TextEditingController();
+
+  /// An item type, or [_all].
   String _tab = 'Product';
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<CatalogItem>();
 
@@ -85,15 +101,17 @@ class _ProductsServicesScreenState
   Future<void> _open(Catalog catalog, CatalogItem? item) async {
     // An earlier "saved" snackbar must not cover the form's pinned footer.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    final saved = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => ItemFormScreen(
-          item: item,
-          newTypes: catalog.newTypes,
-          initialType: item == null && catalog.newTypes.contains(_tab)
-              ? _tab
-              : null,
-        ),
+    final type = item == null && catalog.newTypes.contains(_tab) ? _tab : null;
+    // RON-379: beside the list on a wide window, full screen otherwise.
+    final saved = await openFormPane<String>(
+      context,
+      ref,
+      location: _location(item),
+      builder: (_) => ItemFormScreen(
+        key: ValueKey(item?.id),
+        item: item,
+        newTypes: catalog.newTypes,
+        initialType: type,
       ),
     );
     if (saved != null && mounted) {
@@ -114,10 +132,10 @@ class _ProductsServicesScreenState
     if (!access.grant(GrantRoutes.productsServices)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupCatalogManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final catalog = ref.watch(catalogProvider);
     return switch (catalog) {
@@ -130,7 +148,8 @@ class _ProductsServicesScreenState
     };
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty || _showArchived || _status != null;
 
   void _toTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -146,6 +165,7 @@ class _ProductsServicesScreenState
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
     });
     _toTop();
   }
@@ -158,6 +178,18 @@ class _ProductsServicesScreenState
     }
     return false;
   }
+
+  static const _all = 'All';
+
+  /// The groups of the All view, in its order.
+  static const _groups = [
+    ('Service', 'Services'),
+    ('Product', 'Products'),
+    ('Fee', 'Fees'),
+  ];
+
+  static String _location(CatalogItem? item) =>
+      '/more/products-services/${item?.id ?? 'new'}';
 
   static const _nouns = {
     'Product': 'product',
@@ -174,16 +206,40 @@ class _ProductsServicesScreenState
     ThemeData theme,
   ) {
     final query = _search.text.trim().toLowerCase();
-    final inTab = catalog.items
-        .where((i) => i.type == _tab && (_showArchived || i.active))
+    final listed = catalog.items
+        .where(
+          (i) =>
+              _status == null ? _showArchived || i.active : i.status == _status,
+        )
         .toList();
+    int countOf(String type) => listed.where((i) => i.type == type).length;
+    final inTab = _tab == _all
+        ? [
+            for (final (type, _) in _groups)
+              ...listed.where((i) => i.type == type),
+          ]
+        : listed.where((i) => i.type == _tab).toList();
     final matching = inTab.where((i) {
       if (query.isEmpty) return true;
       return i.name.toLowerCase().contains(query) ||
           i.sku.toLowerCase().contains(query);
     }).toList();
-    _chunks.update(matching, resetKey: (_tab, query, _showArchived));
+    _chunks.update(matching, resetKey: (_tab, query, _showArchived, _status));
     final shown = _chunks.visible;
+    // The rows, in one hairline group, or one labelled group per type.
+    final rows = <Widget>[
+      for (final (type, label) in _tab == _all ? _groups : [(_tab, '')])
+        if (shown.where((i) => i.type == type).toList() case final group
+            when group.isNotEmpty) ...[
+          if (label.isNotEmpty) AppGroupLabel(label),
+          for (final (index, item) in group.indexed)
+            SetupGroupRow(
+              index: index,
+              count: group.length,
+              child: _tile(catalog, item),
+            ),
+        ],
+    ];
     final noun = _nouns[_tab] ?? 'item';
     final offered =
         availability != ActionAvailability.hidden &&
@@ -238,38 +294,37 @@ class _ProductsServicesScreenState
           children: [
             ListFilterBar(
               top: [
-                SegmentedButton<String>(
-                  style: const ButtonStyle(
-                    minimumSize: WidgetStatePropertyAll(Size(48, 48)),
-                  ),
-                  expandedInsets: EdgeInsets.zero,
+                CountedSegments<String>(
                   segments: [
-                    const ButtonSegment(
-                      value: 'Product',
-                      label: Text('Products'),
-                    ),
-                    const ButtonSegment(
-                      value: 'Service',
-                      label: Text('Services'),
-                    ),
+                    (_all, 'All', listed.length),
+                    ('Service', 'Services', countOf('Service')),
+                    ('Product', 'Products', countOf('Product')),
                     if (catalog.items.any((i) => i.type == 'Fee'))
-                      const ButtonSegment(value: 'Fee', label: Text('Fees')),
+                      ('Fee', 'Fees', countOf('Fee')),
                   ],
-                  selected: {_tab},
-                  onSelectionChanged: (s) {
-                    setState(() => _tab = s.first);
-                    if (_scroll.hasClients) _scroll.jumpTo(0);
+                  selected: _tab,
+                  onChanged: (tab) {
+                    setState(() => _tab = tab);
+                    _toTop();
                   },
                 ),
               ],
               search: ListSearchField(
                 controller: _search,
                 labelText: 'Search items',
+                hintText: 'Name or code',
                 onChanged: (_) => _onSearchChanged(),
               ),
               below: [
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived and inactive',
                       value: _showArchived,
@@ -308,25 +363,39 @@ class _ProductsServicesScreenState
                           AppSpacing.s16,
                         ),
                       ),
-                      itemCount: header.length + shown.length + 1,
+                      itemCount: header.length + rows.length + 1,
                       itemBuilder: (context, index) {
                         if (index < header.length) return header[index];
                         index -= header.length;
-                        if (index < shown.length) {
-                          return SetupGroupRow(
-                            index: index,
-                            count: shown.length,
-                            child: _tile(catalog, shown[index]),
-                          );
-                        }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        if (index < rows.length) return rows[index];
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            // RON-318: the web's summary figures, under the list.
+                            if (!noData)
+                              SetupCounts([
+                                ('Total', catalog.items.length),
+                                (
+                                  'Active',
+                                  catalog.items.where((i) => i.active).length,
+                                ),
+                                (
+                                  'For Review',
+                                  catalog.items
+                                      .where((i) => i.status == 'For Review')
+                                      .length,
+                                ),
+                              ]),
+                          ],
                         );
                       },
                     ),
@@ -340,9 +409,12 @@ class _ProductsServicesScreenState
     );
   }
 
-  /// A flat row: an icon for the kind of item, its name, its identifiers
-  /// and price, and its state as a pill when it is not active.
+  /// A flat row: an icon for the kind of item, its name, code and unit, its
+  /// price at the right, its tax code when the server names one, and its
+  /// state as a pill when it is not active.
   Widget _tile(Catalog catalog, CatalogItem item) => EntityRowTile(
+    selected: isOpenBeside(context, _location(item)),
+    showChevron: true,
     icon: switch (item.type) {
       'Service' => Icons.handyman_outlined,
       'Fee' => Icons.receipt_long_outlined,
@@ -352,9 +424,24 @@ class _ProductsServicesScreenState
     subtitle: [
       if (item.sku.isNotEmpty) item.sku,
       if (item.unit.isNotEmpty) item.unit,
-      'Price ${item.unitPrice}',
     ].join(' · '),
+    figure: 'Price ${item.unitPrice}',
     status: item.active ? null : item.status,
+    footer: [
+      if (item.taxLabel.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(
+            left: MediaQuery.textScalerOf(context).scale(1) > 1.5
+                ? 0
+                : AppSizes.avatar + AppSpacing.s12,
+            top: AppSpacing.s4,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: StatusPill(item.taxLabel, tone: StatusTone.tag),
+          ),
+        ),
+    ],
     onTap: () => _open(catalog, item),
   );
 }
@@ -394,6 +481,17 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
   late String _type;
   late String _status;
   late String _discountable;
+
+  /// SET-11: the web's "Food / restaurant meal" checkbox, as "Yes" or "No".
+  late String _isFood;
+
+  /// RON-317: the statutory classification review, as on the web.
+  late final StatutoryReview _savedReview;
+  late String _review;
+  late Set<String> _codes;
+  late final TextEditingController _evidence;
+  late final TextEditingController _lpg;
+  late final TextEditingController _kerosene;
   final _errors = <String, String>{};
   String? _banner;
   bool _busy = false;
@@ -431,6 +529,18 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ? 'Draft'
         : i.status;
     _discountable = i?.text('discountable') == 'Yes' ? 'Yes' : 'No';
+    _isFood = i?.text('isFood') == 'Yes' ? 'Yes' : 'No';
+    _savedReview = StatutoryReview.of(
+      i?.record['statutoryDiscountClassification'],
+    );
+    _review = _savedReview.review;
+    _codes = {..._savedReview.codes};
+    _evidence = TextEditingController(text: _savedReview.evidence)
+      ..addListener(_changed);
+    _lpg = TextEditingController(text: _savedReview.lpgUnitKg)
+      ..addListener(_changed);
+    _kerosene = TextEditingController(text: _savedReview.keroseneUnitLitres)
+      ..addListener(_changed);
     _workspace = ref.read(currentWorkspaceProvider);
   }
 
@@ -438,7 +548,7 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
 
   @override
   void dispose() {
-    for (final c in _text.values) {
+    for (final c in [..._text.values, _evidence, _lpg, _kerosene]) {
       c.dispose();
     }
     _formScroll.dispose();
@@ -449,10 +559,30 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     for (final entry in _text.entries) entry.key: entry.value.text.trim(),
     'type': _type,
     'discountable': _discountable,
+    'isFood': _isFood,
     if (_saved == null || _saved!.status != 'Archived') 'status': _status,
   };
 
-  Future<void> _send(Map<String, String> edits, {required String done}) async {
+  StatutoryReview get _reviewValue => StatutoryReview(
+    review: _review,
+    codes: _codes,
+    evidence: _evidence.text,
+    lpgUnitKg: _lpg.text,
+    keroseneUnitLitres: _kerosene.text,
+  );
+
+  /// The classification a save carries: none when the review is unchanged, so
+  /// the saved one (and who reviewed it) is kept.
+  Map<String, Object?> get _classificationEdit =>
+      _reviewValue.sameAs(_savedReview)
+      ? const {}
+      : {'statutoryDiscountClassification': _reviewValue.body};
+
+  Future<void> _send(
+    Map<String, String> edits, {
+    required String done,
+    Map<String, Object?> classification = const {},
+  }) async {
     if (_busy) return;
     final workspace = ref.read(currentWorkspaceProvider);
     final create = _saved == null;
@@ -463,9 +593,11 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     });
     final key = _key ??= newIdempotencyKey();
     try {
-      final draft = create
-          ? <String, Object?>{'isFood': 'No', ...edits}
-          : _saved!.draft(edits);
+      final draft = <String, Object?>{
+        if (create) 'isFood': _isFood,
+        ...create ? edits : _saved!.draft(edits),
+        ...classification,
+      };
       await ref
           .read(catalogRepositoryProvider)
           .save(draft, create: create, key: key);
@@ -475,6 +607,11 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = catalogRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -509,7 +646,12 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
 
   Future<void> _save() async {
     final values = _values;
-    final errors = validateItemDraft(values, create: _saved == null);
+    final classification = _classificationEdit;
+    final errors = {
+      ...validateItemDraft(values, create: _saved == null),
+      // A review left as saved is not sent, so it is not checked again.
+      if (classification.isNotEmpty) ..._reviewValue.validate(),
+    };
     if (errors.isNotEmpty) {
       setState(() {
         _errors
@@ -520,7 +662,11 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
       _showBanner();
       return;
     }
-    await _send(values, done: _saved == null ? 'Item added' : 'Item saved');
+    await _send(
+      values,
+      done: _saved == null ? 'Item added' : 'Item saved',
+      classification: classification,
+    );
   }
 
   Future<void> _setStatus(String status) async {
@@ -558,7 +704,9 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
   String get _guardSnapshot => [
     for (final entry in _text.entries) '${entry.key}=${entry.value.text}',
     // Choices count too: a dropdown-only edit is an edit (U2).
-    _type, _status, _discountable,
+    _type, _status, _discountable, _isFood,
+    _review, (_codes.toList()..sort()).join(','),
+    _evidence.text, _lpg.text, _kerosene.text,
   ].join('\u0001');
   bool get _guardDirty => (_guardBaseline ??= _guardSnapshot) != _guardSnapshot;
 
@@ -573,10 +721,10 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupCatalogManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
@@ -589,7 +737,9 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'item',
-          child: const BackButton(),
+          child: isFormBesideList(context)
+              ? const CloseButton()
+              : const BackButton(),
         ),
         title: saved == null ? 'Add item' : 'Item',
       ),
@@ -667,14 +817,52 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
                 canEdit,
                 (v) => _discountable = v,
               ),
-              if (saved != null)
-                Text(
-                  'Statutory benefit classification: '
-                  '${saved.statutoryLabel}. '
-                  'It is reviewed with evidence on the web and kept as saved.',
-                  style: theme.textTheme.bodySmall,
+              // SET-11: the web's food flag, for every item type. A
+              // shared-bill statutory discount needs a food item on the
+              // invoice; the server decides it from this saved flag.
+              SwitchListTile(
+                key: const ValueKey('item-is-food'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Food / restaurant meal'),
+                subtitle: const Text(
+                  'Turn this on for meals and other food. A shared-bill '
+                  'statutory discount is available only when the invoice '
+                  'includes one of these items.',
                 ),
+                value: _isFood == 'Yes',
+                onChanged: canEdit
+                    ? (v) => setState(() {
+                        _isFood = v ? 'Yes' : 'No';
+                        _key = null;
+                      })
+                    : null,
+              ),
             ],
+          ),
+          StatutoryReviewSection(
+            value: _reviewValue,
+            evidence: _evidence,
+            lpgUnitKg: _lpg,
+            keroseneUnitLitres: _kerosene,
+            errors: _errors,
+            enabled: canEdit,
+            saved: saved == null
+                ? null
+                : 'Saved classification: ${saved.statutoryLabel}.'
+                      '${_reviewedAt(saved)}',
+            onReview: (v) => setState(() {
+              _review = v;
+              _key = null;
+            }),
+            onCategory: (code, selected) => setState(() {
+              _codes = selected
+                  ? {..._codes, code}
+                  : {
+                      for (final c in _codes)
+                        if (c != code) c,
+                    };
+              _key = null;
+            }),
           ),
           FormSection(
             title: 'Status',
@@ -694,6 +882,15 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         ],
       ),
     );
+  }
+
+  /// When the saved classification was reviewed, in Manila time.
+  String _reviewedAt(CatalogItem item) {
+    final value = item.record['statutoryDiscountClassification'];
+    final at = value is Map
+        ? DateTime.tryParse('${value['reviewedAt']}')
+        : null;
+    return at == null ? '' : ' Reviewed ${formatManilaInstant(at)}.';
   }
 
   Widget _field(String key, bool canEdit) {

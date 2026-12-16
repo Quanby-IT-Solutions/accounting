@@ -20,6 +20,38 @@ tax formulas are not editable (guide M18).
   answer is shown, and the next Save tap sends the same key.
 - A save refreshes setup readiness (WSP-3).
 
+## Preset (SET-14)
+
+The web's optional preset, above the codes for a user who may change them.
+The Company Profile's Business Tax Registration (`GET /setup/module-records?
+module=company-profile`, `businessTaxRegime`, read as the web reads it) picks
+it:
+
+| Registration | Codes |
+| --- | --- |
+| VAT | VAT12, VATEX, ZERO, NONVAT, OOS |
+| Non-VAT | NONVAT, VATEX (exempt sales), OOS, all 0% |
+| none | no preset; "Choose Business Tax Registration in Company Profile…" |
+
+- A Non-VAT seller with active or default VAT codes sees the web's warning
+  listing them; applying never changes them.
+- The preview lists each code as "Will add" or "Already saved · <status>".
+- Apply sends `POST /setup/initialize-records` `{module: "tax"}`
+  (`tax.preset`). The server adds only the missing codes (existing names,
+  statuses and mappings stay) and refuses an unconfigured registration (400).
+- After the answer the codes are re-read and every preset code must be there;
+  the preview then closes with the web's message. A failed re-read or a
+  missing code offers "Retry saved records", which only re-reads.
+
+## Delete during onboarding (SET-16)
+
+While onboarding is not finished (`GET /setup/state`), a company
+administrator with `setup.tax.manage` can delete a tax code from its form,
+after a confirmation: `DELETE /setup/records/tax/{id}` (`tax.delete`). A code
+used by a product, an invoice or another setup record is refused (409, the
+server's words). After onboarding there is no delete, only archive (the web's
+rule).
+
 ## Who decides
 
 The phone checks only required fields, the rate's format and real dates. The

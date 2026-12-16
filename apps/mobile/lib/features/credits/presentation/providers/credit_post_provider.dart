@@ -218,6 +218,7 @@ class CreditPost extends _$CreditPost {
       if (!ref.mounted) return;
       _operation = null;
       ref
+        ..invalidate(creditMemoRegisterProvider)
         ..invalidate(invoiceCreditMemosProvider(invoiceId))
         ..invalidate(invoiceRefundsProvider(invoiceId));
       state = CreditPostState(phase: CreditPostPhase.posted, memo: memo);

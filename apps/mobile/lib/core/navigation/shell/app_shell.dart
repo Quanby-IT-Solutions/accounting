@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
+import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/features/about/presentation/about_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -12,20 +15,28 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
+import 'package:mobile/features/public_info/presentation/public_info_links.dart';
+import 'package:mobile/features/public_info/presentation/public_info_pages.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/navigation/shell/app_navigation_rail.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/page_tour/presentation/page_tour_host.dart';
 
 /// The signed-in shell (FND-4): Dashboard, Invoices, Credit Memos and More,
 /// each tab shown only when its `*.view` key is granted.
@@ -36,9 +47,19 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// check runs the page stays, marked refreshing; if it cannot finish, an
 /// offline (or failed) notice with Retry says the app is read-only.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, required this.child, this.formOpen});
+  const AppShell({
+    super.key,
+    required this.child,
+    this.formOpen,
+    this.sideRail = false,
+  });
 
   final Widget child;
+
+  /// Whether the tabs move to a side rail from [AppWidthClass.medium] up
+  /// (RON-382). The app's router turns it on; without it the shell keeps the
+  /// bottom bar at every width.
+  final bool sideRail;
 
   /// True while a form is pushed on the shell's navigator. The form brings
   /// its own app bar and ←, so the shell's ← steps aside (U1).
@@ -168,18 +189,32 @@ class _AppShellState extends ConsumerState<AppShell> {
             NextFocusIntent: _ShellTraversal(_focusRoot, forward: true),
             PreviousFocusIntent: _ShellTraversal(_focusRoot, forward: false),
           },
-          child: _scaffold(
-            context,
-            access,
-            location,
-            current,
-            items,
-            selected,
-            body,
+          // RON-370: the welcome after setup, and a new account's tour.
+          child: PageTourHost(
+            location: location,
+            child: _scaffold(
+              context,
+              access,
+              location,
+              current,
+              items,
+              selected,
+              body,
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Whether [location] was pushed over a screen that is not its list (a
+  /// memo over its invoice): then it is a full screen with its own title and
+  /// ←, not a pane (RON-379).
+  bool _pushedElsewhere(BuildContext context, String location) {
+    final config = GoRouter.of(context).routerDelegate.currentConfiguration;
+    return config.matches.isNotEmpty &&
+        config.last is ImperativeRouteMatch &&
+        config.uri.path != listPaneRoot(location);
   }
 
   /// Goes to [path], asking first when a form holds unsaved input (U2).
@@ -227,15 +262,50 @@ class _AppShellState extends ConsumerState<AppShell> {
     Widget body, {
     required bool formOpen,
   }) {
-    final tabRoot = isTabRoot(location);
+    // RON-382: on a wide window the tabs stand at the side, and a list and
+    // its open record share the page under the list's own header.
+    final width = AppWidthClass.of(context);
+    // RON-379: a form beside its list is the right pane, not a page that
+    // takes the shell's place.
+    final forms = widget.formOpen;
+    if (formOpen &&
+        width == AppWidthClass.expanded &&
+        forms is ShellFormObserver &&
+        forms.besideList) {
+      formOpen = false;
+    }
     // Forms and editors hide the pill (spec 2.1, U2): more room, and no
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
+    final showRail =
+        showNav && widget.sideRail && width != AppWidthClass.compact;
+    final paneRoot =
+        formOpen ||
+            width != AppWidthClass.expanded ||
+            current == null ||
+            _pushedElsewhere(context, location)
+        ? null
+        : listPaneRoot(location);
+    final heading = paneRoot ?? location;
+    final pageWidth = paneRoot != null
+        ? double.infinity
+        // RON-378: a new invoice has its summary beside the form.
+        : width == AppWidthClass.expanded &&
+              !formOpen &&
+              location == '/invoices/new'
+        ? AppLayout.formWithPanelWidth
+        : AppLayout.contentWidth;
+    final navIndex = selected < 0 ? items.length - 1 : selected;
+    void openTab(int index) {
+      ref.invalidate(accessProvider);
+      _leaveTo(items[index].path);
+    }
+
     final phase = ref.watch(resumeRevalidationProvider).phase;
     // With a form open the notice is the first thing under the status bar;
     // otherwise the bar above (or the form's own) takes that inset.
     final noticeOnTop = formOpen && phase == RevalidationPhase.unconfirmed;
-    return Scaffold(
+    final scaffold = Scaffold(
       // The body runs under the pill, so only the pill is painted over the
       // page. Scroll views clear it with AppLayout.scrollPadding.
       extendBody: true,
@@ -244,16 +314,16 @@ class _AppShellState extends ConsumerState<AppShell> {
           ? null
           : _ShellHeader(
               titles: _titles,
-              location: location,
+              location: heading,
               toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
-              tabRoot: tabRoot || location == '/',
+              tabRoot: isTabRoot(heading) || location == '/',
               refreshing:
                   (access.isLoading && current != null) ||
                   phase == RevalidationPhase.checking,
             ),
       body: SafeArea(
         top: !formOpen,
-        bottom: !showNav,
+        bottom: !showNav || showRail,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -268,7 +338,10 @@ class _AppShellState extends ConsumerState<AppShell> {
             // keeps its place and its state when the title comes and goes.
             _CollapsingTitle(
               collapsed: _scrolled,
-              child: TabRootTitleSlot(location),
+              child: ContentWidth.bar(
+                maxWidth: pageWidth,
+                child: TabRootTitleSlot(heading),
+              ),
             ),
             Expanded(
               // Its own semantics container: the nested navigator's route
@@ -290,8 +363,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                       child: ShellTitleScope(
                         titles: _titles,
                         child: NotificationListener<ScrollNotification>(
-                          onNotification: (n) => _onScroll(n, location),
-                          child: body,
+                          // Two panes scroll apart; the title stays.
+                          onNotification: (n) =>
+                              paneRoot == null && _onScroll(n, location),
+                          child: ContentWidth(maxWidth: pageWidth, child: body),
                         ),
                       ),
                     ),
@@ -302,16 +377,33 @@ class _AppShellState extends ConsumerState<AppShell> {
           ],
         ),
       ),
-      bottomNavigationBar: !showNav
+      bottomNavigationBar: !showNav || showRail
           ? null
           : FloatingPillBottomNav(
               items: items,
-              selectedIndex: selected < 0 ? items.length - 1 : selected,
-              onSelected: (index) {
-                ref.invalidate(accessProvider);
-                _leaveTo(items[index].path);
-              },
+              selectedIndex: navIndex,
+              onSelected: openTab,
             ),
+    );
+    // The same widgets with and without the rail, so the page keeps its
+    // State when the window changes size.
+    return Row(
+      children: [
+        if (showRail)
+          AppNavigationRail(
+            items: items,
+            selectedIndex: navIndex,
+            onSelected: openTab,
+          ),
+        Expanded(
+          key: const ValueKey('shell-page'),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeLeft: showRail,
+            child: scaffold,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -395,21 +487,34 @@ class TabRootTitleSlot extends ConsumerWidget {
     final menu = location == '/invoices'
         ? _invoiceMenu(ref)
         : const <PopupMenuEntry<String>>[];
+    final more = menu.isEmpty
+        ? null
+        : PopupMenuButton<String>(
+            useRootNavigator: true,
+            tooltip: 'More actions',
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (path) => context.push(path),
+            itemBuilder: (context) => menu,
+          );
+    // RON-332: the web's header search, on every tab.
+    final search = ref.watch(accessProvider).value == null
+        ? null
+        : IconButton(
+            tooltip: 'Search',
+            icon: const Icon(LucideIcons.search),
+            onPressed: () => context.push(searchRoute),
+          );
     return AppScreenTitle(
       lead: t.lead,
       emphasis: t.emphasis,
       dateline: location == '/dashboard'
           ? manilaDateline(ref.watch(dashboardClockProvider)())
           : null,
-      trailing: menu.isEmpty
-          ? null
-          : PopupMenuButton<String>(
-              useRootNavigator: true,
-              tooltip: 'More actions',
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (path) => context.push(path),
-              itemBuilder: (context) => menu,
-            ),
+      trailing: search == null
+          ? more
+          : more == null
+          ? search
+          : Row(mainAxisSize: MainAxisSize.min, children: [search, more]),
     );
   }
 
@@ -435,11 +540,15 @@ class TabRootTitleSlot extends ConsumerWidget {
         : IssueReadiness.notApplicable;
     final items = <PopupMenuEntry<String>>[];
     for (final action in actions) {
-      final availability = actionAvailability(
-        access,
-        action.capability,
-        revalidation: ref.watch(resumeRevalidationProvider),
-        readiness: readiness,
+      final availability = withOfflineCapture(
+        ref,
+        action.route,
+        actionAvailability(
+          access,
+          action.capability,
+          revalidation: ref.watch(resumeRevalidationProvider),
+          readiness: readiness,
+        ),
       );
       if (availability == ActionAvailability.hidden) continue;
       final enabled = availability == ActionAvailability.enabled;
@@ -496,6 +605,8 @@ bool hidesShellNav(String location) {
   return switch (parts) {
     ['invoices', 'new'] ||
     ['invoices', 'historical', 'new'] ||
+    // INV-19: a saved historical draft in its form.
+    ['invoices', 'historical', _, 'edit'] ||
     ['invoices', 'scan'] ||
     ['invoices', _, 'edit'] ||
     // UIUX-P4 (P2): the collection form, like every other form.
@@ -504,6 +615,8 @@ bool hidesShellNav(String location) {
     ['credit-memos', 'invoices', _, 'refund'] ||
     ['more', 'offline-queue', 'new'] ||
     ['more', 'offline-queue', 'prepare'] ||
+    // RON-366: the branch request form.
+    ['more', 'branch-numbering', 'request'] ||
     ['more', _, 'record'] => true,
     _ => false,
   };
@@ -546,6 +659,13 @@ class ShellFormObserver extends NavigatorObserver
 
   @override
   bool get value => _open.value > 0;
+
+  /// Whether what is open is one form beside its list (RON-379), at the
+  /// window's present width.
+  bool get besideList =>
+      _forms.length == 1 &&
+      _forms.single is FormPaneRoute<dynamic> &&
+      (_forms.single as FormPaneRoute<dynamic>).isBesideList;
 
   @override
   void addListener(VoidCallback listener) => _open.addListener(listener);
@@ -606,7 +726,9 @@ class _ShellTraversal extends Action<Intent> {
             (node) =>
                 node is! FocusScopeNode &&
                 node.context != null &&
-                (ModalRoute.isCurrentOf(node.context!) ?? true),
+                ((ModalRoute.isCurrentOf(node.context!) ?? true) ||
+                    // RON-382: a list beside its open record is in view.
+                    isBesideCurrentRoute(node.context!)),
           ),
           root,
         )
@@ -716,11 +838,15 @@ class DestinationActions extends ConsumerWidget {
     final theme = Theme.of(context);
     final shown = [
       for (final action in destination.actions.where((a) => !a.overflow))
-        if (actionAvailability(
-              access,
-              action.capability,
-              revalidation: revalidation,
-              readiness: readiness,
+        if (withOfflineCapture(
+              ref,
+              action.route,
+              actionAvailability(
+                access,
+                action.capability,
+                revalidation: revalidation,
+                readiness: readiness,
+              ),
             )
             case final availability
             when availability != ActionAvailability.hidden)
@@ -800,8 +926,9 @@ class DestinationActions extends ConsumerWidget {
 
 /// More (UIUX-P5; the settings hubs of SAP Fiori, Revolut and Monzo): who
 /// is signed in, then Setup, offline and downtime, and Account, each entry
-/// shown only when allowed; the licences; and Sign out on its own. Pull to
-/// re-read grants.
+/// shown only when allowed; the licences; and Sign out on its own. A short
+/// row of shortcuts sits above the groups, and an expanded window puts the
+/// groups in two columns (RON-380). Pull to re-read grants.
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
@@ -809,6 +936,17 @@ class MoreScreen extends ConsumerWidget {
     DestinationGroup.setup: 'Setup',
     DestinationGroup.offline: 'Offline and downtime',
     DestinationGroup.account: 'Account',
+  };
+
+  /// SUP-1, SUP-2: after the destinations and before About.
+  static const _helpSection = 'Support and notices';
+
+  /// RON-380: the destinations opened most, with the short label of their
+  /// shortcut. They keep their row in their group.
+  static const _shortcuts = {
+    'products-services': 'Products',
+    'offline-queue': 'Offline',
+    'support': 'Support',
   };
 
   @override
@@ -827,6 +965,105 @@ class MoreScreen extends ConsumerWidget {
     final account = shellDestinations
         .where((d) => d.id == 'account' && d.visible(access))
         .firstOrNull;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    // The drafts waiting in this workspace; unknown says nothing.
+    final waiting = waitingDraftCount(
+      ref.watch(offlineDraftsProvider).value ?? const [],
+    );
+    final shortcuts = [
+      for (final entry in _shortcuts.entries)
+        for (final destination in shellDestinations)
+          if (destination.id == entry.key && destination.visible(access))
+            (destination, entry.value),
+    ];
+
+    Widget? group(DestinationGroup key, String label) {
+      final destinations = [
+        for (final d in shellDestinations)
+          if (d.group == key &&
+              d.visible(access) &&
+              // The identity card is the way to Account.
+              !(user != null && d == account))
+            d,
+      ];
+      if (destinations.isEmpty) return null;
+      return _MoreGroup(
+        label: label,
+        rows: [
+          for (final destination in destinations)
+            EntityRowTile(
+              icon: destination.icon,
+              title: destination.label,
+              status: destination.id == 'offline-queue' && waiting > 0
+                  ? '$waiting waiting'
+                  : null,
+              statusTone: StatusTone.outlined,
+              showChevron: true,
+              onTap: () => context.go(destination.path),
+            ),
+        ],
+      );
+    }
+
+    final setup = group(DestinationGroup.setup, _sections.values.first);
+    final rest = <Widget>[
+      for (final section in _sections.entries.skip(1))
+        ?group(section.key, section.value),
+      // SUP-1, SUP-2: help sits with the other destinations, above About;
+      // Sign out stays the last row.
+      ?group(DestinationGroup.support, _helpSection),
+      // REL-7: what is installed and the registered software.
+      // BRAND-3: the fonts' licence (and every package's), for every
+      // signed-in user. Over the shell: the page has its own app bar.
+      _MoreGroup(
+        label: 'About',
+        rows: [
+          // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+          EntityRowTile(
+            icon: LucideIcons.lifeBuoy,
+            title: publicInfoTitle,
+            showChevron: true,
+            onTap: () => context.push(PublicInfoRoutes.hub),
+          ),
+          EntityRowTile(
+            icon: LucideIcons.monitorSmartphone,
+            title: 'About this app',
+            showChevron: true,
+            onTap: () => context.go(aboutRoute),
+          ),
+          EntityRowTile(
+            icon: LucideIcons.scrollText,
+            title: 'Open-source licences',
+            showChevron: true,
+            onTap: () =>
+                showAppLicences(context, ref.read(installedAppProvider)),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      GroupedListCard(
+        children: [
+          EntityRowTile(
+            icon: LucideIcons.logOut,
+            title: 'Sign out',
+            foreground: theme.colorScheme.error,
+            onTap: () => signOutWithDraftCheck(context, ref),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      // RON-370: the web's "Take a tour". A quiet button under the rows, so
+      // the licences and Sign out stay in view on a small phone (BRAND-3).
+      Center(
+        child: TextButton.icon(
+          onPressed: () => showPageTour(context, ref),
+          icon: const Icon(LucideIcons.compass, size: 18),
+          label: const Text('Take a tour'),
+        ),
+      ),
+    ];
+    final twoColumns =
+        setup != null && AppWidthClass.of(context) == AppWidthClass.expanded;
     // Its own (transparent) Material: the page transition paints a
     // ColoredBox between the shell's Material and these rows, which would
     // hide their ink.
@@ -846,73 +1083,53 @@ class MoreScreen extends ConsumerWidget {
             ),
           ),
           children: [
+            // Saves waiting on this phone: here for every user, with or
+            // without the Offline Queue's grant.
+            const QueuedWritesSection(),
             if (user != null) ...[
               _IdentityCard(
                 name: user.name,
                 email: user.email,
+                workspace: workspace == null
+                    ? null
+                    : '${workspace.companyName} · '
+                          '${workspace.branchBannerLabel}',
                 onTap: account == null ? null : () => context.go(account.path),
               ),
-              const SizedBox(height: AppSpacing.s16),
+              const SizedBox(height: AppSpacing.s12),
             ],
-            for (final section in _sections.entries)
-              if (shellDestinations
-                      .where(
-                        (d) =>
-                            d.group == section.key &&
-                            d.visible(access) &&
-                            // The identity card above is the way to Account.
-                            !(user != null && d == account),
-                      )
-                      .toList()
-                  case final destinations when destinations.isNotEmpty) ...[
-                AppGroupLabel(section.value),
-                GroupedListCard(
-                  dividerIndent: 68,
-                  children: [
-                    for (final destination in destinations)
-                      EntityRowTile(
-                        icon: destination.icon,
-                        title: destination.label,
-                        showChevron: true,
-                        onTap: () => context.go(destination.path),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.s16),
-              ],
-            // REL-7: what is installed and the registered software.
-            // BRAND-3: the fonts' licence (and every package's), for every
-            // signed-in user. Over the shell: the page has its own app bar.
-            const AppGroupLabel('About'),
-            GroupedListCard(
-              dividerIndent: 68,
-              children: [
-                EntityRowTile(
-                  icon: LucideIcons.monitorSmartphone,
-                  title: 'About this app',
-                  showChevron: true,
-                  onTap: () => context.go(aboutRoute),
-                ),
-                EntityRowTile(
-                  icon: LucideIcons.scrollText,
-                  title: 'Open-source licences',
-                  showChevron: true,
-                  onTap: () =>
-                      showAppLicences(context, ref.read(installedAppProvider)),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s24),
-            GroupedListCard(
-              children: [
-                EntityRowTile(
-                  icon: LucideIcons.logOut,
-                  title: 'Sign out',
-                  foreground: theme.colorScheme.error,
-                  onTap: () => signOutWithDraftCheck(context, ref),
-                ),
-              ],
-            ),
+            // One is no row. At large text the labels would not fit, and the
+            // same destinations are listed right below.
+            if (shortcuts.length > 1 &&
+                MediaQuery.textScalerOf(context).scale(1) <= 1.3) ...[
+              _ShortcutRow([
+                for (final (destination, label) in shortcuts)
+                  _Shortcut(
+                    destination: destination,
+                    label: label,
+                    onTap: () => context.go(destination.path),
+                  ),
+              ]),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            if (twoColumns)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: setup),
+                  const SizedBox(width: AppSpacing.s16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rest,
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              ?setup,
+              ...rest,
+            ],
           ],
         ),
       ),
@@ -920,17 +1137,118 @@ class MoreScreen extends ConsumerWidget {
   }
 }
 
-/// Who is signed in, at the top of More: initials, name and email. With
-/// the Account destination allowed it opens Account.
+/// One labelled group of More's rows.
+class _MoreGroup extends StatelessWidget {
+  const _MoreGroup({required this.label, required this.rows});
+
+  final String label;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppGroupLabel(label),
+        GroupedListCard(dividerIndent: 68, children: rows),
+      ],
+    ),
+  );
+}
+
+/// The shortcuts, sharing the width evenly.
+class _ShortcutRow extends StatelessWidget {
+  const _ShortcutRow(this.shortcuts);
+
+  final List<Widget> shortcuts;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final (index, shortcut) in shortcuts.indexed) ...[
+        if (index > 0) const SizedBox(width: AppSpacing.s8),
+        Expanded(child: shortcut),
+      ],
+    ],
+  );
+}
+
+/// A destination's icon over a short label, in a small card. Screen readers
+/// hear the destination's full name.
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.destination,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Destination destination;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      container: true,
+      button: true,
+      label: destination.label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: AppSurfaces.cardFill(colors),
+        shape: AppSurfaces.cardShape(colors),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.s12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  destination.icon,
+                  size: 22,
+                  color: BrandColors.avatar(colors).$2,
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Who is signed in, at the top of More: initials, name, email and the
+/// workspace they are in. With the Account destination allowed it opens
+/// Account.
 class _IdentityCard extends StatelessWidget {
   const _IdentityCard({
     required this.name,
     required this.email,
+    required this.workspace,
     required this.onTap,
   });
 
   final String name;
   final String email;
+
+  /// "Company · branch", once a workspace is open. Not in the spoken label:
+  /// the header above already says it.
+  final String? workspace;
   final VoidCallback? onTap;
 
   @override
@@ -965,6 +1283,40 @@ class _IdentityCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.helper(theme),
+                  ),
+                ],
+                if (workspace case final workspace?) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s8,
+                      vertical: AppSpacing.s4,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadii.smallRadius,
+                      border: Border.fromBorderSide(
+                        AppSurfaces.hairline(colors),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.building2,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppSpacing.s4),
+                        Flexible(
+                          child: Text(
+                            workspace,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.helper(theme),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ],
@@ -1023,18 +1375,27 @@ String? routeTitle(String location) {
     ['invoices', _, 'collect'] => 'Collect payment',
     ['invoices', _, 'receipts'] => 'Payments and receipts',
     ['invoices', _, 'receipts', _] => 'Receipt',
+    ['credit-memos', 'register'] => 'Credit memo register',
     ['credit-memos', 'invoices', _, 'request'] => 'Request credit memo',
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
     ['more', 'about'] => 'About this app',
     ['more', 'account', 'security'] => 'Security',
+    ['more', 'branch-numbering', 'request'] => 'Branch request', // RON-366
+    // RON-367: reviewing branch requests.
+    ['more', 'onboarding-applications', 'branches'] => 'Branch requests',
+    ['more', 'onboarding-applications', 'branches', _] => 'Branch request',
+    ['more', 'onboarding-applications', 'branches', _, 'documents', _] =>
+      'Branch document',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
+    ['more', 'offline-queue', 'records'] => 'Saved records',
     ['more', 'downtime-report', 'record'] => 'Record paper invoice',
     ['more', 'downtime-records', final record] =>
       record.startsWith('paper-') ? 'Paper record' : 'Manual invoice',
     ['more', 'downtime-records', _, 'copy'] => 'Source record copy',
     ['more', 'reconciliation', 'notices', _] => 'Adjustment notice',
+    ['more', 'accounting-audit', _] => 'Audit entry',
     _ => null,
   };
 }

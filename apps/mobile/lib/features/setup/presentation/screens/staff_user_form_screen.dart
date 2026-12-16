@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -226,6 +229,34 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     await _send({'isSuspended': true}, done: 'User deactivated');
   }
 
+  /// SET-15: the web's "Account active" switch turned back on
+  /// (`isSuspended: false`). Never for your own account; the server checks
+  /// again.
+  Future<void> _reactivate() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reactivate this user?'),
+        content: const Text(
+          'They can sign in again. The account keeps its saved pages and '
+          'branch.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reactivate'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _send({'isSuspended': false}, done: 'User reactivated');
+  }
+
   Future<void> _send(Map<String, Object?> body, {required String done}) async {
     if (_busy) return;
     final workspace = ref.read(currentWorkspaceProvider);
@@ -252,6 +283,11 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
       Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _keyBody = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = staffUserRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _keyBody = null;
@@ -292,10 +328,10 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupUserManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final user = _saved;
     final self =
@@ -309,6 +345,8 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
         !platformOnly;
     final banner = _banner;
     final deactivate = shown && user != null && !self && !user.isSuspended;
+    // SET-15: the web's Active switch, off for your own account.
+    final reactivate = shown && user != null && !self && user.isSuspended;
     final footer = shown
         ? <Widget>[
             if (user != null || _dirty) ...[
@@ -395,7 +433,7 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
           title: 'Password',
           children: [_passwordField(theme, canEdit)],
         ),
-      if (user != null && (user.isSuspended || deactivate))
+      if (user != null && (user.isSuspended || deactivate || reactivate))
         FormSection(
           title: 'Status',
           children: [
@@ -408,6 +446,11 @@ class _StaffUserFormScreenState extends ConsumerState<StaffUserFormScreen> {
                 ),
                 onPressed: canEdit ? _deactivate : null,
                 child: const Text('Deactivate user'),
+              ),
+            if (reactivate)
+              OutlinedButton(
+                onPressed: canEdit ? _reactivate : null,
+                child: const Text('Reactivate user'),
               ),
           ],
         ),

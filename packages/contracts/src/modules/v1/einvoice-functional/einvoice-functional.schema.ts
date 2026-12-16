@@ -66,6 +66,148 @@ export const OfflineBlockSchema = z.object({
 	unused: z.number().int(),
 })
 
+/**
+ * RON-340: a phone reserves a fixed block of official invoice numbers for the
+ * workspace's concrete branch while online. The branch comes from the session
+ * workspace, never the body; the size is the server's. `requestId` makes the
+ * request idempotent (send it as the Idempotency-Key too).
+ */
+export const OFFLINE_RESERVATION_DOCUMENT_TYPES = [
+	"sales_invoice",
+	"service_invoice",
+	"commercial_invoice",
+] as const
+
+const OfflineDeviceIdSchema = z
+	.string()
+	.trim()
+	.regex(/^[A-Za-z0-9_-]{4,64}$/)
+
+export const ReserveOfflineNumbersSchema = z.object({
+	requestId: z.uuid(),
+	deviceId: OfflineDeviceIdSchema,
+	documentType: z.enum(OFFLINE_RESERVATION_DOCUMENT_TYPES).default("sales_invoice"),
+})
+
+export const OfflineNumberReservationQuerySchema = z.object({
+	deviceId: OfflineDeviceIdSchema,
+})
+
+export const OfflineReservedNumberSchema = z.object({
+	seriesNumber: z.number().int().positive(),
+	/** The official number exactly as it prints (prefix and leading zeros kept). */
+	invoiceNo: z.string(),
+	/** "unused" until an invoice takes it; "used" afterwards. Never reissued. */
+	status: z.string(),
+	salesInvoiceId: z.number().int().nullable(),
+})
+
+export const OfflineNumberReservationSchema = z.object({
+	id: z.number().int().positive(),
+	requestId: z.string(),
+	deviceId: z.string(),
+	branchId: z.number().int().positive(),
+	branchCode: z.string(),
+	seriesCode: z.string(),
+	documentType: z.string(),
+	startNo: z.number().int().positive(),
+	endNo: z.number().int().positive(),
+	size: z.number().int().positive(),
+	unused: z.number().int().nonnegative(),
+	numbers: z.array(OfflineReservedNumberSchema),
+	reservedAt: z.string(),
+	/** True when this answer repeats an earlier reservation for the same requestId. */
+	replayed: z.boolean(),
+})
+
+/**
+ * RON-342: a phone syncs an invoice it already issued and printed offline with
+ * one of its reserved numbers. Off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true
+ * (the unchanged 409 gate otherwise). The branch is the session workspace's
+ * concrete branch; the number must be unused in a block this user reserved for
+ * this device and branch. `operationId` makes the request idempotent (send it as
+ * the Idempotency-Key too): the same operation is recorded once.
+ */
+const PrintedMoneySchema = z.string().regex(/^\d{1,14}(?:\.\d{1,2})?$/)
+
+/** The figures the phone printed (field names of its OfflineTotals port). */
+export const OfflinePrintedTotalsSchema = z.object({
+	grossAmount: PrintedMoneySchema,
+	discountAmount: PrintedMoneySchema,
+	vatableAmount: PrintedMoneySchema,
+	vatExemptAmount: PrintedMoneySchema,
+	zeroRatedAmount: PrintedMoneySchema,
+	outputVatAmount: PrintedMoneySchema,
+	netAmount: PrintedMoneySchema,
+	statutoryDiscountAmount: PrintedMoneySchema,
+	withholdingTax: PrintedMoneySchema,
+	amountDue: PrintedMoneySchema,
+	lines: z
+		.array(
+			z.object({
+				lineNo: z.number().int().positive(),
+				grossAmount: PrintedMoneySchema,
+				discountAmount: PrintedMoneySchema,
+				vatAmount: PrintedMoneySchema,
+				netAmount: PrintedMoneySchema,
+			})
+		)
+		.max(500),
+})
+
+export const SyncOfflineIssuedInvoiceSchema = z.object({
+	operationId: z.uuid(),
+	deviceId: OfflineDeviceIdSchema,
+	/** The reservation (block) id from reserveOfflineNumbers. */
+	reservationId: z.number().int().positive(),
+	seriesNumber: z.number().int().positive(),
+	/** The official number exactly as printed (prefix and leading zeros kept). */
+	invoiceNo: z.string().trim().min(1).max(40),
+	/** The Asia/Manila date printed on the invoice; it becomes the invoice date. */
+	issuedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+	/** The device clock when it issued (UTC). Provenance only, never trusted. */
+	deviceIssuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/),
+	printedTotals: OfflinePrintedTotalsSchema,
+	/** The invoice body as for salesInvoices.create; company, cashier and number are the server's. */
+	payload: z.record(z.string(), z.unknown()),
+})
+
+export const OFFLINE_ISSUE_REVIEW_REASONS = [
+	"totals_mismatch",
+	"device_date_mismatch",
+	"posting_failed",
+] as const
+
+export const OfflineIssuedInvoiceResultSchema = z.object({
+	operationId: z.string(),
+	invoiceId: z.number().int().positive(),
+	invoiceNo: z.string(),
+	reservationId: z.number().int().positive(),
+	seriesNumber: z.number().int().positive(),
+	issuedDate: z.string(),
+	/** The invoice's status now (posted, paid, or draft when posting failed). */
+	status: z.string(),
+	/** True once the invoice is posted (issued) on the server. */
+	issued: z.boolean(),
+	totalsMatch: z.boolean(),
+	mismatches: z.array(
+		z.object({
+			field: z.string(),
+			lineNo: z.number().int().positive().nullable(),
+			printed: z.string().nullable(),
+			server: z.string().nullable(),
+		})
+	),
+	/** The server's figures, in the shape of printedTotals. */
+	serverTotals: OfflinePrintedTotalsSchema,
+	reviewRequired: z.boolean(),
+	reviewReasons: z.array(z.enum(OFFLINE_ISSUE_REVIEW_REASONS)),
+	postingError: z.string().nullable(),
+	receivedAt: z.string(),
+	/** True when this answer repeats an earlier sync of the same operation. */
+	replayed: z.boolean(),
+})
+
 export const SaveBranchSeriesSchema = z.object({
 	branchCode: z.string().regex(/^(\d{3}|\d{5})$/),
 	documentType: z.enum([
@@ -387,4 +529,39 @@ export const RecordDowntimePaperResultSchema = z.object({
 	id: z.number().int(),
 	bookletSerial: z.string(),
 	total: z.string(),
+})
+
+// RON-365: issued invoices checked against their own saved archive. The
+// retained certification checks stay with `birEis.reconciliation`.
+export const LocalArchiveIssueSchema = z.enum([
+	"LOCAL_ARCHIVE_MISSING",
+	"LOCAL_ARCHIVE_INVALID",
+	"LOCAL_ARCHIVE_NUMBER_MISMATCH",
+	"LOCAL_ARCHIVE_AMOUNT_MISMATCH",
+	"LOCAL_ARCHIVE_INCOMPLETE",
+])
+
+export const LocalArchiveChecksInputSchema = z
+	.object({
+		afterInvoiceId: z.number().int().positive().max(2_147_483_647).optional(),
+		limit: z.number().int().min(1).max(50).default(25),
+	})
+	.strict()
+
+export const LocalArchiveChecksSchema = z.object({
+	generatedAt: z.iso.datetime(),
+	rows: z
+		.array(
+			z
+				.object({
+					invoiceId: z.number().int().positive(),
+					invoiceNo: z.string().nullable(),
+					invoiceStatus: z.string(),
+					issues: z.array(LocalArchiveIssueSchema),
+				})
+				.strict()
+		)
+		.max(50),
+	hasMore: z.boolean(),
+	nextAfterInvoiceId: z.number().int().positive().nullable(),
 })

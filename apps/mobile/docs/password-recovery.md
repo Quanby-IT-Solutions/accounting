@@ -50,7 +50,7 @@ server decides from the token (RF-6). DLV-4 adds its routes to the same list.
 
 ```bash
 flutter build apk --release \
-  --dart-define=API_BASE_URL=https://qcas-be.quanbyit.com/api \
+  --dart-define=API_BASE_URL=https://invoices.ph/api \
   --dart-define=APP_LINK_HOSTS=qcas.quanbyit.com
 ```
 

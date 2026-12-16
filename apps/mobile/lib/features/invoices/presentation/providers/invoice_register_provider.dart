@@ -39,9 +39,15 @@ class RegisterState {
     required this.hasMore,
     this.loadingMore = false,
     this.moreError,
-  });
+    int? nextOffset,
+  }) : _nextOffset = nextOffset;
 
   final List<RegisterRow> rows;
+
+  /// INV-16: where the next server page starts. With a review filter the
+  /// rows are narrowed on the phone, so it can be past [rows].
+  final int? _nextOffset;
+  int get nextOffset => _nextOffset ?? rows.length;
   final bool hasMore;
   final bool loadingMore;
 
@@ -53,11 +59,13 @@ class RegisterState {
     bool? hasMore,
     bool? loadingMore,
     Object? Function()? moreError,
+    int? nextOffset,
   }) => RegisterState(
     rows: rows ?? this.rows,
     hasMore: hasMore ?? this.hasMore,
     loadingMore: loadingMore ?? this.loadingMore,
     moreError: moreError == null ? this.moreError : moreError(),
+    nextOffset: nextOffset ?? _nextOffset,
   );
 }
 
@@ -81,9 +89,30 @@ class InvoiceRegister extends _$InvoiceRegister {
     final raw = await ref
         .read(invoiceRegisterRepositoryProvider)
         .pageJson(filters, limit: registerPageSize, offset: 0);
-    final rows = parseRegisterPage(raw);
+    final page = parseRegisterPage(raw);
     await _saveFirstPage(workspace, filters, raw);
-    return RegisterState(rows: rows, hasMore: rows.length == registerPageSize);
+    if (filters.view == null) {
+      return RegisterState(
+        rows: page,
+        hasMore: page.length == registerPageSize,
+      );
+    }
+    // INV-16: a review filter narrows each page; read on (a few pages at
+    // most) until something shows or the server has no more.
+    var rows = filters.narrow(page);
+    var offset = page.length;
+    var more = page.length == registerPageSize;
+    for (var extra = 0; rows.isEmpty && more && extra < 3; extra++) {
+      final next = parseRegisterPage(
+        await ref
+            .read(invoiceRegisterRepositoryProvider)
+            .pageJson(filters, limit: registerPageSize, offset: offset),
+      );
+      rows = [...rows, ...filters.narrow(next)];
+      offset += next.length;
+      more = next.length == registerPageSize;
+    }
+    return RegisterState(rows: rows, hasMore: more, nextOffset: offset);
   }
 
   Future<void> _saveFirstPage(
@@ -102,6 +131,49 @@ class InvoiceRegister extends _$InvoiceRegister {
     }
   }
 
+  /// RON-336: reads the pages already loaded again, keeping the list (and so
+  /// the reader's place) on screen until the answer arrives. A failure
+  /// changes nothing; pull to refresh still says why.
+  Future<void> refreshInPlace() async {
+    final current = state.value;
+    if (current == null || state.isLoading || state.hasError) {
+      ref.invalidateSelf();
+      return;
+    }
+    if (current.loadingMore) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    final filters = ref.read(invoiceRegisterFiltersProvider);
+    if (workspace == null) return;
+    final rows = <RegisterRow>[];
+    var offset = 0;
+    var more = true;
+    try {
+      while (more && (offset == 0 || offset < current.nextOffset)) {
+        final raw = await ref
+            .read(invoiceRegisterRepositoryProvider)
+            .pageJson(filters, limit: registerPageSize, offset: offset);
+        if (!ref.mounted ||
+            ref.read(currentWorkspaceProvider)?.generation !=
+                workspace.generation ||
+            ref.read(invoiceRegisterFiltersProvider) != filters) {
+          return;
+        }
+        final page = parseRegisterPage(raw);
+        if (offset == 0) await _saveFirstPage(workspace, filters, raw);
+        rows.addAll(filters.narrow(page));
+        offset += page.length;
+        more = page.length == registerPageSize;
+      }
+    } catch (_) {
+      return;
+    }
+    // A page loaded meanwhile wins: its offset is further along.
+    if (!ref.mounted || !identical(state.value, current)) return;
+    state = AsyncData(
+      RegisterState(rows: rows, hasMore: more, nextOffset: offset),
+    );
+  }
+
   /// Loads the next page when the list nears its end.
   Future<void> loadMore() async {
     final current = state.value;
@@ -116,15 +188,16 @@ class InvoiceRegister extends _$InvoiceRegister {
           .pageJson(
             filters,
             limit: registerPageSize,
-            offset: current.rows.length,
+            offset: current.nextOffset,
           );
       final next = parseRegisterPage(raw);
       if (!ref.mounted) return;
       state = AsyncData(
         current.copyWith(
-          rows: [...current.rows, ...next],
+          rows: [...current.rows, ...filters.narrow(next)],
           hasMore: next.length == registerPageSize,
           loadingMore: false,
+          nextOffset: current.nextOffset + next.length,
         ),
       );
     } catch (error) {
@@ -157,7 +230,7 @@ Future<CachedRegisterPage?> cachedRegisterPage(Ref ref) async {
     final savedAt = DateTime.tryParse('${saved['savedAt']}');
     if (savedAt == null) return null;
     return CachedRegisterPage(
-      rows: parseRegisterPage(saved['rows']),
+      rows: filters.narrow(parseRegisterPage(saved['rows'])),
       savedAt: savedAt,
     );
   } catch (_) {

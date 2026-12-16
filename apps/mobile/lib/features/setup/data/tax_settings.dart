@@ -101,6 +101,71 @@ TaxSettingsList parseTaxSettings(Object? json) {
   ], sellerVatRegistrationType: seller is String ? seller : '');
 }
 
+/// One code a tax preset adds (SET-14), as the web previews it
+/// (`TAX_PRESET_ROWS`, `NON_VAT_PRESET_ROWS`). The server's preset is what
+/// is saved; the saved list is re-read and checked against these codes.
+class TaxPresetRow {
+  const TaxPresetRow(this.code, this.name, this.detail);
+
+  final String code;
+  final String name;
+  final String detail;
+}
+
+const _exemptSales = 'Exempt sales (no VAT / percentage tax)';
+
+const vatTaxPreset = [
+  TaxPresetRow('VAT12', 'VAT 12%', 'VATable · 12%'),
+  TaxPresetRow('VATEX', 'VAT Exempt', 'VAT Exempt · 0%'),
+  TaxPresetRow('ZERO', 'Zero Rated', 'Zero Rated · 0%'),
+  TaxPresetRow('NONVAT', 'Non-VAT', 'Non-VAT · 0%'),
+  TaxPresetRow('OOS', 'Out of Scope', 'Out of Scope · 0%'),
+];
+
+const nonVatTaxPreset = [
+  TaxPresetRow(
+    'NONVAT',
+    'Non-VAT sales (percentage tax if applicable)',
+    'No VAT charged · 0% invoice tax',
+  ),
+  TaxPresetRow('VATEX', _exemptSales, 'Exempt sales · 0% invoice tax'),
+  TaxPresetRow('OOS', 'Out of Scope', 'Outside sales tax scope · 0%'),
+];
+
+/// The company's Business Tax Registration as the web reads it from the
+/// Company Profile (`useCompanyTaxRegistration`): `vat`, `non_vat` or
+/// `unconfigured`.
+String taxRegimeOf(Object? businessTaxRegime) {
+  final value = (businessTaxRegime is String ? businessTaxRegime : '')
+      .trim()
+      .toLowerCase();
+  if (const ['non-vat', 'non_vat', 'non vat'].contains(value)) return 'non_vat';
+  if (const ['vat', 'vat registered', 'vat_registered'].contains(value)) {
+    return 'vat';
+  }
+  return 'unconfigured';
+}
+
+/// The preset's codes missing from [saved] (the web's verification after
+/// applying).
+List<TaxPresetRow> missingPresetCodes(
+  List<TaxPresetRow> preset,
+  List<TaxConfiguration> saved,
+) {
+  final codes = {for (final tax in saved) tax.code.trim()};
+  return [
+    for (final row in preset)
+      if (!codes.contains(row.code)) row,
+  ];
+}
+
+/// The `added` count of an apply answer (`{ok, companyId, added}`), or
+/// `null` when the answer has none.
+int? presetAddedOf(Object? json) {
+  final added = json is Map ? json['added'] : null;
+  return added is int && added >= 0 ? added : null;
+}
+
 /// A save the server refused with a reason (400 or 409): the field it names
 /// (`error.details.field`, SET-4), if any, and its message.
 class TaxSettingRefused implements Exception {
@@ -172,6 +237,34 @@ class TaxSettingsRepository {
     await _dio.patch<Object?>(
       '${ApiConstants.versionedUrl}/setup/records/tax/${Uri.encodeComponent(id)}',
       data: draft,
+      options: options,
+    );
+  }, key: key);
+
+  /// SET-14: `POST /setup/initialize-records` with `{module: "tax"}`: adds
+  /// the company's preset codes that are missing (VAT or Non-VAT, by the
+  /// server's reading of the registration). Existing codes, statuses and
+  /// mappings stay unchanged. Answers how many codes were added, if said.
+  /// Never resent automatically.
+  Future<int?> applyPreset({required String key}) =>
+      sendWrite(WriteOperation.taxPreset, (options) async {
+        final response = await _dio.post<Object?>(
+          '${ApiConstants.versionedUrl}/setup/initialize-records',
+          data: const {'module': 'tax'},
+          options: options,
+        );
+        return presetAddedOf(response.data);
+      }, key: key);
+
+  /// SET-16: `DELETE /setup/records/tax/{id}`, offered only during
+  /// onboarding (the web's rule). The server refuses a code that is in use
+  /// (409). Never resent automatically.
+  Future<void> delete(
+    String id, {
+    required String key,
+  }) => sendWrite(WriteOperation.taxDelete, (options) async {
+    await _dio.delete<Object?>(
+      '${ApiConstants.versionedUrl}/setup/records/tax/${Uri.encodeComponent(id)}',
       options: options,
     );
   }, key: key);

@@ -45,6 +45,7 @@ class StaffUser {
     required this.mustChangePassword,
     required this.branchId,
     required this.allowedRoutes,
+    this.lastLoginAt,
   });
 
   factory StaffUser.fromJson(Object? json) {
@@ -72,6 +73,7 @@ class StaffUser {
       mustChangePassword: json['mustChangePassword'] == true,
       branchId: json['branchId'] is int ? json['branchId'] as int : null,
       allowedRoutes: [if (routes is List) ...routes.whereType<String>()],
+      lastLoginAt: DateTime.tryParse(text('lastLoginAt')),
     );
   }
 
@@ -95,6 +97,9 @@ class StaffUser {
   final bool locked;
   final bool mustChangePassword;
   final int? branchId;
+
+  /// The last sign-in instant, or `null` for never.
+  final DateTime? lastLoginAt;
 
   /// Page grants (changed by SET-10).
   final List<String> allowedRoutes;

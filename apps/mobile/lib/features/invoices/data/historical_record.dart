@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -57,6 +58,13 @@ enum HistoricalTaxTreatment {
   const HistoricalTaxTreatment(this.wire, this.label);
   final String wire;
   final String label;
+
+  static HistoricalTaxTreatment? fromWire(Object? value) {
+    for (final treatment in values) {
+      if (treatment.wire == value) return treatment;
+    }
+    return null;
+  }
 }
 
 /// One line as it appears on the source. Amounts are sent as typed: the
@@ -120,6 +128,13 @@ class HistoricalDraft {
     this.sellerVat,
     this.notes = '',
     this.lines = const [],
+    this.documentType = InvoiceDocumentType.salesInvoice,
+    this.saleType = SaleType.cash,
+    this.dueDate = '',
+    this.beneficiaryType = '',
+    this.beneficiaryIdNo = '',
+    this.referenceInvoiceNo = '',
+    this.buyerEmail = '',
   });
 
   final String customerName;
@@ -134,6 +149,23 @@ class HistoricalDraft {
   final HistoricalSellerVat? sellerVat;
   final String notes;
   final List<HistoricalLine> lines;
+
+  /// INV-17: the original's invoice type. A client ledger extract does not
+  /// establish it; the form shows it as unconfirmed.
+  final InvoiceDocumentType documentType;
+
+  /// RON-315: the original's sale type, and a charge sale's due date
+  /// (`YYYY-MM-DD`).
+  final SaleType saleType;
+  final String dueDate;
+
+  /// The beneficiary identification: a [beneficiaryTypes] code and its ID
+  /// number, both or neither.
+  final String beneficiaryType;
+  final String beneficiaryIdNo;
+
+  final String referenceInvoiceNo;
+  final String buyerEmail;
 }
 
 /// The fields the server requires before it looks at anything else, named
@@ -145,6 +177,8 @@ List<String> historicalMissing(HistoricalDraft draft) => [
   if (draft.sourceReference.trim().isEmpty) 'Source reference',
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(draft.originalDate.trim()))
     'Original invoice date',
+  if (draft.beneficiaryType.isEmpty != draft.beneficiaryIdNo.trim().isEmpty)
+    'Beneficiary type and ID number (or neither)',
   if (draft.lines.isEmpty) 'At least one source line',
   for (final (index, line) in draft.lines.indexed) ...[
     if (line.description.trim().isEmpty) 'Line ${index + 1} description',
@@ -184,8 +218,17 @@ Map<String, Object?> historicalSaveBody({
     'historicalFactsConfirmed': false,
     'historicalReceivableConfirmed': false,
     'transactionDate': draft.originalDate.trim(),
-    'documentType': 'sales_invoice',
-    'salesType': 'cash',
+    'documentType': draft.documentType.wire,
+    'salesType': draft.saleType.wire,
+    if (draft.saleType == SaleType.charge)
+      if (text(draft.dueDate) case final due?) 'dueDate': due,
+    if (draft.beneficiaryType.isNotEmpty)
+      'beneficiaryIdType': draft.beneficiaryType,
+    if (text(draft.beneficiaryIdNo) case final number?)
+      'beneficiaryIdNo': number,
+    if (text(draft.referenceInvoiceNo) case final reference?)
+      'referenceInvoiceNo': reference,
+    if (text(draft.buyerEmail) case final email?) 'buyerEmail': email,
     if (text(draft.notes) case final notes?) 'notes': notes,
     'lineItems': [
       for (final line in draft.lines)
@@ -203,6 +246,101 @@ Map<String, Object?> historicalSaveBody({
     ],
   };
 }
+
+/// INV-19: a saved historical record ([json], `salesInvoices.get`) in the
+/// form, as the web's edit loads it (`buildFormFromInvoice`): the source
+/// customer, evidence, original number and date, seller registration,
+/// notes, type and the source lines with their recorded tax and VAT.
+HistoricalDraft parseHistoricalDraft(Object? json) {
+  if (json is! Map || json['id'] is! int || json['lineItems'] is! List) {
+    throw const MalformedInvoiceEditorAnswer();
+  }
+  String text(Map from, String key) {
+    final value = from[key];
+    return value is String ? value : (value is num ? '$value' : '');
+  }
+
+  String amount(Map from, String key) {
+    final value = text(from, key).trim();
+    return RegExp(r'^0*(\.0*)?$').hasMatch(value) ? '' : value;
+  }
+
+  final vat =
+      json['historicalSellerVatRegistrationType'] ??
+      json['sellerVatRegistrationType'];
+  return HistoricalDraft(
+    customerName: text(json, 'sourceCustomerName'),
+    customerTin: text(json, 'sourceCustomerTin'),
+    customerAddress: text(json, 'sourceCustomerAddress'),
+    evidenceType: HistoricalEvidenceType.fromWire(json['evidenceType']),
+    sourceReference: text(json, 'sourceReference'),
+    originalInvoiceNo: text(json, 'originalInvoiceNo').isNotEmpty
+        ? text(json, 'originalInvoiceNo')
+        : text(json, 'invoiceNo'),
+    originalDate: text(json, 'transactionDate'),
+    sellerVat: vat == 'vat'
+        ? HistoricalSellerVat.vat
+        : (vat == 'non_vat' ? HistoricalSellerVat.nonVat : null),
+    notes: text(json, 'notes'),
+    documentType: InvoiceDocumentType.fromWire(json['documentType']),
+    saleType: json['salesType'] == SaleType.charge.wire
+        ? SaleType.charge
+        : SaleType.cash,
+    dueDate: text(json, 'dueDate'),
+    beneficiaryType: text(json, 'beneficiaryIdType'),
+    beneficiaryIdNo: text(json, 'beneficiaryIdNo'),
+    buyerEmail: text(json, 'buyerEmail'),
+    lines: [
+      for (final line in json['lineItems'] as List)
+        if (line is Map)
+          HistoricalLine(
+            description: text(line, 'description'),
+            quantity: text(line, 'quantity'),
+            unitPrice: text(line, 'unitPrice'),
+            discount: amount(line, 'discountAmount'),
+            taxTreatment: HistoricalTaxTreatment.fromWire(line['taxType']),
+            recordedVat: text(line, 'vatAmount'),
+            vatInclusive: line['vatInclusive'] != false,
+          )
+        else
+          throw const MalformedInvoiceEditorAnswer(),
+    ],
+  );
+}
+
+/// INV-19: why a saved record can't be edited as a historical record on
+/// the phone, or `null` when it can: a historical draft of the current
+/// company.
+String? historicalEditBlock(Map json, {required String companyId}) {
+  if (json['recordOrigin'] != 'historical') {
+    return 'This record is not a historical record.';
+  }
+  if (json['status'] != 'draft') {
+    return 'Only historical drafts can be edited. A posted record stays as '
+        'posted.';
+  }
+  if (json['companyId'] != companyId) {
+    return 'This record belongs to another company. Switch to it to edit '
+        'the record.';
+  }
+  return null;
+}
+
+/// INV-19: the update body of a saved historical record: the same body as
+/// a save ([historicalSaveBody], confirmations `false`, as the web sends
+/// them), the record [id], and the saved terminal and customer it keeps.
+Map<String, Object?> historicalUpdateBody({
+  required int id,
+  required Map<String, Object?> body,
+  required Map json,
+}) => {
+  'id': id,
+  ...body,
+  if (json['terminalId'] is int) 'terminalId': json['terminalId'],
+  if (json['customerId'] is int) 'customerId': json['customerId'],
+  // Kept: the form has no send-on-issue entry for a past sale.
+  if (json['sendToBuyerOnPost'] == true) 'sendToBuyerOnPost': true,
+};
 
 /// A saved historical record, as `salesInvoices.create` (or `get`) answers.
 class HistoricalRecord {
@@ -291,6 +429,42 @@ class HistoricalRecordRepository {
         final response = await _dio.post<Object?>(
           '${ApiConstants.versionedUrl}/sales-invoice-official-receipt/'
           'invoices',
+          data: body,
+          options: options,
+        );
+        return parseHistoricalRecord(response.data);
+      }, key: key);
+    } on DioException catch (error) {
+      final refused = previewRefusalOf(error);
+      if (refused != null) throw refused;
+      rethrow;
+    }
+  }
+
+  /// INV-19: `GET /sales-invoice-official-receipt/invoices/{id}`, fresh.
+  Future<Map<Object?, Object?>> load(int id) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.salesInvoices}/$id',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    final data = response.data;
+    if (data is! Map) throw const MalformedInvoiceEditorAnswer();
+    return data;
+  }
+
+  /// INV-19: `PATCH /sales-invoice-official-receipt/invoices/{id}`, the
+  /// same update as INV-8 ([WriteOperation.invoiceUpdate], the
+  /// `operation_record` UUID as `Idempotency-Key`), never resent
+  /// automatically.
+  Future<HistoricalRecord> update(
+    int id,
+    Map<String, Object?> body, {
+    required String key,
+  }) async {
+    try {
+      return await sendWrite(WriteOperation.invoiceUpdate, (options) async {
+        final response = await _dio.patch<Object?>(
+          '${ApiConstants.salesInvoices}/$id',
           data: body,
           options: options,
         );

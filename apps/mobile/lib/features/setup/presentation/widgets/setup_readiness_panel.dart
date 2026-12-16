@@ -2,13 +2,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/page_tour/data/welcome_progress.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
 
 /// Setup readiness on Invoices (WSP-3, F1 step 5, F2). Nothing when the
@@ -50,7 +54,9 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
       _keys.remove(intent);
     } on DioException catch (error) {
       if (!responseLost(error)) _keys.remove(intent);
-      _error = error.response?.statusCode == 403
+      _error = error.error is QueuedOffline
+          ? queuedMessage
+          : error.response?.statusCode == 403
           ? 'The server did not accept this change for your account.'
           : responseLost(error)
           ? 'The answer was lost. Check your connection, then try again; '
@@ -94,10 +100,11 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
     );
   }
 
-  Future<void> _finish() => _write(
-    'finish',
-    (key) => ref.read(setupRepositoryProvider).finishOnboarding(key: key),
-  );
+  Future<void> _finish() => _write('finish', (key) async {
+    await ref.read(setupRepositoryProvider).finishOnboarding(key: key);
+    // RON-370: as from the wizard.
+    if (mounted) queueWelcome(ref);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -224,6 +231,16 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
                 ),
               ),
             ),
+        ],
+        if (manage && !readiness.onboardingFinished) ...[
+          const SizedBox(height: AppSpacing.s12),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(AppSizes.controlSmall),
+            ),
+            onPressed: _busy ? null : () => context.push(setupWizardRoute),
+            child: const Text('Set up step by step'),
+          ),
         ],
         if (manage && readiness.canFinishOnboarding) ...[
           const SizedBox(height: AppSpacing.s12),

@@ -60,6 +60,7 @@ const _adminRoutes = {
   '/accounting/manual-invoices',
   '/accounting/offline-official-numbers',
   '/accounting/offline-reconciliation',
+  '/accounting/audit-trail', // RON-364 (approved append)
   '/accounting/reports/invoices-issued-during-downtime',
   '/accounting/branch-setup',
   '/accounting/sales-invoice-official-receipt',
@@ -277,6 +278,13 @@ void main() {
           'Customers',
           'Products and Services',
           'User Management',
+          'Taxpayer Data Export', // SET-17 (approved append)
+          'Accounting Audit Trail', // RON-364 (approved append)
+          'Client Workspaces', // RON-320 (approved append)
+          'Onboarding Applications', // RON-321 (approved append)
+          'Operations Report', // RON-322 (approved append)
+          'Incident Reports', // RON-322 (approved append)
+          'Release Log', // RON-322 (approved append)
         ],
       );
     });
@@ -513,6 +521,13 @@ void main() {
       expect(find.text('Customers'), findsOneWidget);
       expect(find.text('User Management'), findsNothing);
       expect(find.text('Downtime Report'), findsNothing);
+      // SUP-1 (owner decision 2026-12-14): Support sits above About, so
+      // Sign out, still the last row, is scrolled to first.
+      await tester.scrollUntilVisible(
+        find.text('Sign out'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Sign out'), findsOneWidget);
     });
 

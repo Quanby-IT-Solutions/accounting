@@ -29,9 +29,10 @@ class DeliveryNotGranted implements Exception {
   const DeliveryNotGranted();
 }
 
-/// An invoice's buyer delivery attempts, always fresh (never cached).
+/// An invoice's buyer delivery history (email attempts, and since DLV-5 the
+/// buyer's openings and the recorded shares), always fresh (never cached).
 @Riverpod(retry: _noRetry)
-Future<List<DeliveryEvent>> buyerDeliveryHistory(Ref ref, int invoiceId) async {
+Future<BuyerHistory> buyerDeliveryHistory(Ref ref, int invoiceId) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   final access = await ref.watch(accessProvider.future);
   if (workspace == null ||
@@ -131,7 +132,10 @@ class BuyerEmail extends _$BuyerEmail {
     if (state.sending || state.unknown) return;
     final workspace = ref.read(currentWorkspaceProvider);
     if (workspace == null) return;
-    final known = ref.read(buyerDeliveryHistoryProvider(invoiceId)).value;
+    final known = ref
+        .read(buyerDeliveryHistoryProvider(invoiceId))
+        .value
+        ?.emails;
     _baseline = known == null || known.isEmpty ? 0 : attemptsOf(known).first.id;
     state = const BuyerEmailState(phase: BuyerEmailPhase.sending);
     final context = CacheContext.of(workspace);
@@ -164,9 +168,9 @@ class BuyerEmail extends _$BuyerEmail {
     ref.invalidate(buyerDeliveryHistoryProvider(invoiceId));
     DeliveryAttempt? found;
     try {
-      final events = await ref.read(
+      final events = (await ref.read(
         buyerDeliveryHistoryProvider(invoiceId).future,
-      );
+      )).emails;
       found = attemptsOf(
         events,
       ).where((attempt) => attempt.id > _baseline).firstOrNull;
@@ -521,25 +525,116 @@ class BuyerEmailSection extends ConsumerWidget {
                     ],
                   ),
                 ),
-          data: (events) {
-            final attempts = attemptsOf(events);
-            if (attempts.isEmpty) {
-              return quiet(
-                Text(
-                  'This invoice has not been emailed yet.',
-                  style: AppTypography.helper(theme),
-                ),
-              );
-            }
-            return GroupedListCard(
-              dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+          data: (history) {
+            final attempts = attemptsOf(history.emails);
+            final emails = attempts.isEmpty
+                ? quiet(
+                    Text(
+                      'This invoice has not been emailed yet.',
+                      style: AppTypography.helper(theme),
+                    ),
+                  )
+                : EmailAttemptList(attempts: attempts);
+            if (history.accesses.isEmpty) return emails;
+            // DLV-5: when the buyer opened the invoice, by link, QR or the
+            // emailed link, as the web's delivery history lists it.
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                for (final attempt in attempts) _AttemptTile(attempt: attempt),
+                emails,
+                const SizedBox(height: AppSpacing.s16),
+                BuyerAccessGroup(events: history.accesses),
               ],
             );
           },
         ),
       ],
+    );
+  }
+}
+
+/// The email attempts as one hairline group, newest first, each with what
+/// was sent when recorded. Also the register's Email history (RON-331).
+class EmailAttemptList extends StatelessWidget {
+  const EmailAttemptList({super.key, required this.attempts});
+
+  final List<DeliveryAttempt> attempts;
+
+  @override
+  Widget build(BuildContext context) => GroupedListCard(
+    dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+    children: [
+      for (final attempt in attempts)
+        _hasContent(attempt)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _AttemptTile(attempt: attempt),
+                  _EmailContent(event: attempt.latest),
+                ],
+              )
+            : _AttemptTile(attempt: attempt),
+    ],
+  );
+}
+
+/// RON-315: the web shows the content of an accepted SMTP email, and the
+/// message ID of any attempt that has one.
+bool _hasContent(DeliveryAttempt attempt) =>
+    attempt.latest.messageId != null ||
+    (attempt.latest.channel == 'smtp' &&
+        attempt.status == DeliveryStatus.smtpAccepted);
+
+class _EmailContent extends StatelessWidget {
+  const _EmailContent({required this.event});
+
+  final DeliveryEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
+    final sent =
+        event.channel == 'smtp' && event.status == DeliveryStatus.smtpAccepted;
+    final message = event.message;
+    Widget part(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s8),
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: helper),
+            Text(value, style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        0,
+        AppSpacing.s16,
+        AppSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (sent && message != null) ...[
+            part('Subject', message.subject),
+            part('Message', message.body),
+            part('Attachment', message.attachmentName),
+          ] else if (sent)
+            Text(
+              'Message content wasn\u2019t recorded for this email.',
+              style: helper,
+            ),
+          if (event.messageId case final id?) part('Message ID', id),
+        ],
+      ),
     );
   }
 }
@@ -608,6 +703,104 @@ class _AttemptTile extends StatelessWidget {
                     [status.meaning, if (reason != null) reason].join(' '),
                     style: helper,
                   ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(when, style: helper),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The buyer's openings of the invoice (DLV-5), newest first: how it was
+/// opened ("Link accessed", "QR accessed", "Email link accessed"), what
+/// (the page or the PDF) and when, in Philippine time. The server keeps the
+/// latest 100 per channel; the first [_shown] show, then "Show all".
+class BuyerAccessGroup extends StatefulWidget {
+  const BuyerAccessGroup({super.key, required this.events});
+
+  final List<BuyerAccessEvent> events;
+
+  @override
+  State<BuyerAccessGroup> createState() => _BuyerAccessGroupState();
+}
+
+class _BuyerAccessGroupState extends State<BuyerAccessGroup> {
+  static const _shown = 10;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final events = widget.events;
+    final visible = _all || events.length <= _shown
+        ? events
+        : events.take(_shown).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppGroupLabel('Buyer access'),
+        GroupedListCard(
+          dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+          children: [for (final event in visible) _AccessTile(event: event)],
+        ),
+        if (visible.length < events.length)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => setState(() => _all = true),
+              child: Text('Show all ${events.length}'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AccessTile extends StatelessWidget {
+  const _AccessTile({required this.event});
+
+  final BuyerAccessEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final helper = AppTypography.helper(theme);
+    final when = '${formatManilaInstant(event.occurredAt)}, Philippine time';
+    final what = event.formatLabel;
+    final icon = switch (event.channel) {
+      'qr' => Icons.qr_code_2,
+      'email-link' => Icons.mark_email_read_outlined,
+      _ => Icons.link,
+    };
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    return Semantics(
+      container: true,
+      label: [event.label, ?what, when].join('. '),
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: AppSpacing.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!large) ...[
+              AppAvatar(icon: icon),
+              const SizedBox(width: AppSpacing.s12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(event.label, style: AppTypography.rowTitle(theme)),
+                  if (what != null) Text(what, style: helper),
                   const SizedBox(height: AppSpacing.s4),
                   Text(when, style: helper),
                 ],

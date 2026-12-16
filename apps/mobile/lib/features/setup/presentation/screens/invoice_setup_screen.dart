@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -16,13 +19,18 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_detail_scr
 import 'package:mobile/features/setup/data/invoice_template.dart';
 import 'package:mobile/features/setup/presentation/providers/invoice_template_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/data/branch_registry.dart';
+import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_step_scope.dart';
+import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/forms/form_error_banner.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -77,7 +85,10 @@ class _InvoiceSetupScreenState extends ConsumerState<InvoiceSetupScreen> {
       ),
       const SizedBox(height: AppSpacing.s24),
     ];
-    final links = _SetupLinks(access: access);
+    // RON-333: the wizard has its own step navigation.
+    final links = SetupStepScope.maybeOf(context) == null
+        ? _SetupLinks(access: access)
+        : const SizedBox.shrink();
 
     Widget scroll(Widget state) => ListView(
       padding: AppLayout.scrollPadding(
@@ -454,8 +465,9 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     return ok == true;
   }
 
-  Future<void> _save() async {
-    if (_busy) return;
+  /// True once the server has taken the template.
+  Future<bool> _save() async {
+    if (_busy) return false;
     final workspace = ref.read(currentWorkspaceProvider);
     if (_brandName.text.trim().isEmpty) {
       setState(() {
@@ -463,7 +475,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         _banner = 'Not saved. Check the highlighted field.';
       });
       _showBanner();
-      return;
+      return false;
     }
     final ok = await _confirm(
       'Save template?',
@@ -471,7 +483,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
           'saved copies, and no invoice number is changed.',
       'Save',
     );
-    if (!ok || !_stillHere(workspace)) return;
+    if (!ok || !_stillHere(workspace)) return false;
     final draft = _current;
     setState(() {
       _busy = true;
@@ -483,7 +495,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       final saved = await ref
           .read(invoiceTemplateRepositoryProvider)
           .save(_loaded, draft, key: key);
-      if (!_stillHere(workspace)) return;
+      if (!_stillHere(workspace)) return false;
       setState(() {
         _loaded = saved;
         _saved = TemplateDraft.of(saved, _seller);
@@ -494,9 +506,21 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
       // The template step may now be done (WSP-3).
       ref.invalidate(setupReadinessProvider);
       widget.onSaved();
+      return true;
     } on DioException catch (error) {
       // An answer for another workspace is discarded; that form is gone.
-      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) {
+        return false;
+      }
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
+        }
+        return false;
+      }
       final refusal = templateRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -516,6 +540,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         }
       });
       _showBanner();
+      return false;
     } on MalformedInvoiceTemplate {
       if (_stillHere(workspace)) {
         setState(
@@ -524,6 +549,7 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
               'check what was saved.',
         );
       }
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -615,10 +641,10 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value!;
     final workspace = ref.watch(currentWorkspaceProvider);
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupInvoiceManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final templateGrant = access.grant(_templateRoute);
     final canEdit =
@@ -670,9 +696,16 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly &&
         templateGrant;
+    // RON-333: in the first-run wizard its "Save and Open Invoices" saves. A
+    // template that was never saved counts as unsaved, as on the web.
+    final wizard = SetupStepScope.maybeOf(context);
+    wizard
+      ?..save = _save
+      ..canSave = canEdit && !_uploading
+      ..dirty = dirty || _loaded.id == null;
     return ActionFooterLayout(
       actions: [
-        if (canChange)
+        if (canChange && wizard == null)
           SetupFooter(
             status: status,
             dirty: dirty,
@@ -846,6 +879,13 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
                 _ => 'REG TIN',
               }, max: 60),
               text(_address, 'Registered address', max: 300, lines: null),
+              // RON-334: the web's live preview, from the entries as typed.
+              TemplateLivePreview(
+                draft: _current,
+                format: widget.data.format,
+                vatRegistration: registration,
+                footer: _loaded.text('footerHtml'),
+              ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -869,8 +909,365 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
           const SizedBox(height: AppSpacing.s24),
           widget.links,
           ...inline,
+          // SET-13: the web prints the loose-leaf permit of the series the
+          // title on screen issues under, on the Invoice Template page. Last, so
+          // the numbering links keep their place.
+          if (templateGrant) ...[
+            const SizedBox(height: AppSpacing.s24),
+            _FooterSettings(
+              key: ValueKey((
+                'footer',
+                _loaded.companyId,
+                documentTypeForTitle(_title),
+              )),
+              documentType: documentTypeForTitle(_title),
+              canEdit: availability == ActionAvailability.enabled,
+              access: access,
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// Invoice footer details (SET-13, the web's `InvoiceFooterSettings`): the
+/// loose-leaf permit printed on invoices of one document type. Only a
+/// company series is edited here, and only its permit: its numbers never
+/// change. A branch series supplies its own permit (Branch & Numbering).
+class _FooterSettings extends ConsumerStatefulWidget {
+  const _FooterSettings({
+    super.key,
+    required this.documentType,
+    required this.canEdit,
+    required this.access,
+  });
+
+  final String documentType;
+  final bool canEdit;
+  final Access access;
+
+  @override
+  ConsumerState<_FooterSettings> createState() => _FooterSettingsState();
+}
+
+class _FooterSettingsState extends ConsumerState<_FooterSettings> {
+  final _permitNo = TextEditingController();
+  final _issuedAt = TextEditingController();
+  final _validUntil = TextEditingController();
+  late final UnsavedChanges _unsaved;
+  FooterSeries? _series;
+  bool _loadFailed = false;
+
+  /// SET-18: the branch series shown beside the inline set-up, read in the
+  /// same load as the footer's series (null with [_branchSeriesFailed]).
+  BranchSeriesList? _branchSeries;
+  bool _branchSeriesFailed = false;
+  bool _busy = false;
+  bool _saved = false;
+  bool _marked = false;
+  (String?, String)? _error;
+
+  /// The intent's key and the fields it stands for, kept until the server
+  /// answers (P08, P09).
+  String? _key;
+  FooterFields? _keyFields;
+
+  FooterFields get _current => FooterFields(
+    permitNo: _permitNo.text,
+    issuedAt: _issuedAt.text.trim(),
+    validUntil: _validUntil.text.trim(),
+  );
+
+  FooterFields? get _loaded => switch (_series) {
+    CompanyFooterSeries(:final fields) => fields,
+    _ => null,
+  };
+
+  bool get _dirty => _loaded != null && _current != _loaded;
+
+  @override
+  void initState() {
+    super.initState();
+    _unsaved = ref.read(unsavedChangesProvider.notifier);
+    for (final controller in [_permitNo, _issuedAt, _validUntil]) {
+      controller.addListener(_changed);
+    }
+    _load();
+  }
+
+  @override
+  void dispose() {
+    if (_marked) {
+      final unsaved = _unsaved;
+      Future.microtask(() => unsaved.clear(this));
+    }
+    _permitNo.dispose();
+    _issuedAt.dispose();
+    _validUntil.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    final dirty = _dirty;
+    if (dirty != _marked) {
+      _marked = dirty;
+      dirty ? _unsaved.mark(this) : _unsaved.clear(this);
+    }
+    if (mounted) {
+      setState(() {
+        if (dirty) _saved = false;
+      });
+    }
+  }
+
+  void _show(FooterFields fields) {
+    _permitNo.text = fields.permitNo;
+    _issuedAt.text = fields.issuedAt;
+    _validUntil.text = fields.validUntil;
+  }
+
+  Future<void> _load() async {
+    final workspace = ref.read(currentWorkspaceProvider);
+    setState(() {
+      _series = null;
+      _loadFailed = false;
+      _error = null;
+    });
+    try {
+      final series = await ref
+          .read(invoiceTemplateRepositoryProvider)
+          .footerSeries(widget.documentType);
+      BranchSeriesList? branchSeries;
+      var branchSeriesFailed = false;
+      if (series is MissingFooterSeries && !series.branch) {
+        // SET-18: the inline set-up lists the saved branch series, as the
+        // web's `BranchSeriesSetup` does.
+        try {
+          branchSeries = await ref
+              .read(branchRegistryRepositoryProvider)
+              .seriesList();
+        } on Object catch (error) {
+          if (error is DioException && error.error is StaleContextResponse) {
+            return;
+          }
+          branchSeriesFailed = true;
+        }
+      }
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      setState(() {
+        _series = series;
+        _branchSeries = branchSeries;
+        _branchSeriesFailed = branchSeriesFailed;
+      });
+      if (series is CompanyFooterSeries) _show(series.fields);
+    } on Object catch (error) {
+      if (error is DioException && error.error is StaleContextResponse) return;
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      setState(() => _loadFailed = true);
+    }
+  }
+
+  Future<void> _save() async {
+    final series = _series;
+    if (_busy || series is! CompanyFooterSeries || !widget.canEdit) return;
+    final fields = _current;
+    final invalid = footerReferenceError(fields);
+    if (invalid != null) {
+      setState(() => _error = invalid);
+      return;
+    }
+    final workspace = ref.read(currentWorkspaceProvider);
+    if (_keyFields != fields) {
+      _keyFields = fields;
+      _key = newIdempotencyKey();
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _saved = false;
+    });
+    try {
+      final saved = await ref
+          .read(invoiceTemplateRepositoryProvider)
+          .saveFooter(series.id, fields, key: _key!);
+      if (!mounted || ref.read(currentWorkspaceProvider) != workspace) return;
+      _keyFields = null;
+      setState(() {
+        _series = saved;
+        _saved = true;
+      });
+      _show(saved.fields);
+      _changed();
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse ||
+          !mounted ||
+          ref.read(currentWorkspaceProvider) != workspace) {
+        return;
+      }
+      final refusal = footerRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _keyFields = null;
+        _error = (
+          null,
+          refusal != null
+              ? 'Not saved: $refusal'
+              : error.response?.statusCode == 403
+              ? 'Not saved. The server did not accept this change for your '
+                    'account in this workspace.'
+              : error.error is WritesPaused
+              ? 'Not saved: $checkingAccessReason'
+              : responseLost(error)
+              ? 'The answer was lost. Your entries are kept; save again to '
+                    'send the same change.'
+              : 'Not saved. Your entries are kept. Try again.',
+        );
+      });
+    } on MalformedInvoiceTemplate {
+      if (!mounted) return;
+      setState(() {
+        _keyFields = null;
+        _error = (
+          null,
+          'The saved invoice footer details could not be verified. Please '
+              'retry.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final series = _series;
+    final branchLink = shellDestinations
+        .where((d) => d.id == 'branch-numbering' && d.visible(widget.access))
+        .firstOrNull;
+    final branch =
+        series is BranchFooterSeries ||
+        (series is MissingFooterSeries && series.branch);
+    final error = _error;
+    final editable = widget.canEdit && !_busy;
+    Widget date(TextEditingController controller, String key, String label) =>
+        CalendarDateField(
+          label: label,
+          controller: controller,
+          enabled: editable,
+          clearable: true,
+          helperText: key == 'looseLeafPermitIssuedAt'
+              ? 'Use the issue date printed on the loose-leaf permit.'
+              : 'Printed with the date issued. Leave blank when the permit '
+                    'has no validity date.',
+          helperMaxLines: 3,
+          errorText: error?.$1 == key ? error!.$2 : null,
+          errorMaxLines: 3,
+          onChanged: (_) => setState(() => _error = null),
+        );
+    return FormSection(
+      title: 'Invoice footer details',
+      children: [
+        Text(
+          branch
+              ? 'The branch’s saved invoice series supplies its permit and '
+                    'numbering range.'
+              : 'Enter the loose-leaf permit for this invoice series, if '
+                    'applicable. The approved series comes from the saved '
+                    'numbering range.',
+          style: AppTypography.helper(theme),
+        ),
+        if (series == null && !_loadFailed)
+          Semantics(
+            liveRegion: true,
+            child: const Text('Loading footer details…'),
+          ),
+        if (_loadFailed) ...[
+          const Text('Invoice footer details couldn’t be loaded.'),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _load,
+              child: const Text('Retry footer details'),
+            ),
+          ),
+        ],
+        if (branch && branchLink != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: () => context.go(branchLink.path),
+              child: const Text(
+                'Manage this branch’s invoice series and permit',
+              ),
+            ),
+          ),
+        // SET-18: the web's inline `InvoiceSeriesSetup`; once the server has
+        // the series, the footer reads it again.
+        if (series is MissingFooterSeries && !series.branch)
+          InvoiceSeriesSetup(
+            documentType: widget.documentType,
+            branchSeries: _branchSeries,
+            branchSeriesFailed: _branchSeriesFailed,
+            canEdit: widget.canEdit,
+            access: widget.access,
+            onSaved: _load,
+          ),
+        if (series is CompanyFooterSeries) ...[
+          TextFormField(
+            key: const ValueKey('footer-permit-no'),
+            controller: _permitNo,
+            enabled: editable,
+            inputFormatters: [LengthLimitingTextInputFormatter(120)],
+            onChanged: (_) => setState(() => _error = null),
+            decoration: InputDecoration(
+              labelText: 'Permit to Use Loose Leaf no. (optional)',
+              helperText:
+                  'Record an existing loose-leaf permit reference only when '
+                  'it applies to this client’s invoices.',
+              helperMaxLines: 3,
+              errorText: error?.$1 == 'looseLeafPermitNo' ? error!.$2 : null,
+              errorMaxLines: 3,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          date(
+            _issuedAt,
+            'looseLeafPermitIssuedAt',
+            'Loose-leaf permit date issued (optional)',
+          ),
+          date(
+            _validUntil,
+            'looseLeafPermitValidUntil',
+            'Loose-leaf permit valid until (optional)',
+          ),
+          if (widget.canEdit)
+            OutlinedButton(
+              onPressed: editable && _dirty ? _save : null,
+              child: Text(
+                _busy ? 'Saving footer details…' : 'Save footer details',
+              ),
+            )
+          else
+            Text(
+              'Ask your company administrator to update these references.',
+              style: AppTypography.helper(theme),
+            ),
+          if (_saved && !_dirty)
+            Semantics(
+              liveRegion: true,
+              child: const Text('Invoice footer details saved.'),
+            ),
+        ],
+        if (error != null && error.$1 == null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error.$2,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+      ],
     );
   }
 }

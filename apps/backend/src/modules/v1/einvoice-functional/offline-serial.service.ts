@@ -33,9 +33,11 @@ import {
 	resolveCompanyBranchScope,
 } from "@/common/security/company-branch-scope"
 import type { V1Inputs } from "@/config/contract-types"
+import { offlineNumberReservationEnabled } from "@/modules/v1/sales-controls/offline-number-reservation-policy"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { offlineRequestHash } from "@/modules/v1/workspace-data/offline.model"
 
+import { OFFLINE_ISSUE_AUDIT } from "./offline-issued-invoice"
 import {
 	nullablePaperText,
 	PAPER_PROTOCOL,
@@ -374,9 +376,13 @@ export class OfflineSerialService {
 				ORDER BY n.id DESC
 			`)
 		)
+		const offlineIssueReviews = await this.offlineIssueReviews(
+			scope.companyId,
+			invoices.map(row => row.id)
+		)
 		return {
 			invoices: invoices.map(row => {
-				const reviewReasons: string[] = []
+				const reviewReasons: string[] = [...(offlineIssueReviews.get(row.id) ?? [])]
 				if (!row.invoiceNo?.trim()) reviewReasons.push("Server invoice number is missing.")
 				if (!iso(row.createdAt)) reviewReasons.push("Device capture time is missing or invalid.")
 				if (!iso(row.receivedAt))
@@ -413,6 +419,47 @@ export class OfflineSerialService {
 				outcome: row.outcome,
 			})),
 		}
+	}
+
+	/**
+	 * RON-342: with the flag on, the review flags of invoices a phone issued
+	 * offline with a reserved number (printed totals or date that differ, a
+	 * refused posting still unposted). Flag unset: nothing is read.
+	 */
+	private async offlineIssueReviews(companyId: string, invoiceIds: number[]) {
+		const reviews = new Map<number, string[]>()
+		if (!offlineNumberReservationEnabled() || !invoiceIds.length) return reviews
+		const ids = sql.join(
+			invoiceIds.map(id => sql`${String(id)}`),
+			sql`, `
+		)
+		const rows = rowsOf<{ invoiceId: string; reasons: unknown; posted: boolean }>(
+			await this.db.execute(sql`
+				SELECT a.entity_id AS "invoiceId", a.new_values->'reasons' AS reasons,
+					(i.status <> 'draft') AS posted
+				FROM audit_logs a
+				JOIN sales_invoice i ON i.id::text = a.entity_id AND i.company_id = a.company_id
+				WHERE a.company_id = ${companyId} AND a.module = ${OFFLINE_ISSUE_AUDIT.module}
+					AND a.entity_name = ${OFFLINE_ISSUE_AUDIT.review} AND a.entity_id IN (${ids})
+				ORDER BY a.id
+			`)
+		)
+		const text: Record<string, string> = {
+			totals_mismatch: "Printed offline totals differ from the server's calculation.",
+			device_date_mismatch: "The device clock's date differs from the printed invoice date.",
+			posting_failed: "Recorded with its offline number but not yet posted.",
+		}
+		for (const row of rows) {
+			const id = Number(row.invoiceId)
+			const list = reviews.get(id) ?? []
+			for (const reason of Array.isArray(row.reasons) ? row.reasons : []) {
+				if (reason === "posting_failed" && row.posted) continue
+				const message = typeof reason === "string" ? text[reason] : undefined
+				if (message && !list.includes(message)) list.push(message)
+			}
+			reviews.set(id, list)
+		}
+		return reviews
 	}
 
 	async noticePdf(id: number, actorId: string) {

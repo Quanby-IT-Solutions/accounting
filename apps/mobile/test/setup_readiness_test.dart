@@ -314,6 +314,48 @@ void main() {
           WriteOperation.creditRefundPost,
           // DLV-2 (standing decision, Dec 11).
           WriteOperation.invoiceEmail,
+          // ACC-9 (standing decision): guarded by the application version.
+          WriteOperation.applicantSave,
+          WriteOperation.applicantUploadDocument,
+          WriteOperation.applicantRemoveDocument,
+          WriteOperation.applicantSubmit,
+          // SET-13, SET-14, SET-16 (standing decision, Dec 14).
+          WriteOperation.seriesFooterSave,
+          WriteOperation.taxPreset,
+          WriteOperation.taxDelete,
+          // SUP-1, SUP-2 (standing decision; approved append).
+          WriteOperation.supportTicketOpen,
+          WriteOperation.supportTicketAcknowledge,
+          WriteOperation.supportTicketResolve,
+          WriteOperation.serviceNoticeAcknowledge,
+          // SET-18 (standing decision; approved append).
+          WriteOperation.seriesCreate,
+          // RON-320 (approved append).
+          WriteOperation.clientCreate,
+          WriteOperation.clientStatus,
+          WriteOperation.clientDelete,
+          WriteOperation.clientMemberSave,
+          WriteOperation.clientMemberRemove,
+          // RON-321 (approved append).
+          WriteOperation.onboardingDecide,
+          // RON-322 (approved append).
+          WriteOperation.operationsProbe,
+          WriteOperation.operationsExercise,
+          WriteOperation.filingPrepare,
+          WriteOperation.filingReceipt,
+          WriteOperation.filingPublish,
+          WriteOperation.incidentCreate,
+          WriteOperation.incidentProgress,
+          WriteOperation.incidentResolve,
+          WriteOperation.releaseCreate,
+          WriteOperation.supportContacts,
+          WriteOperation.noticePublish,
+          WriteOperation.noticeWithdraw,
+          // RON-366 (standing decision; approved append).
+          WriteOperation.branchRequestSubmit,
+          WriteOperation.branchRequestCancel,
+          // RON-367 (standing decision; approved append).
+          WriteOperation.branchRequestDecide,
         ]);
       },
     );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -7,7 +9,9 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/branch_registry.dart';
 import 'package:mobile/features/setup/presentation/providers/branch_registry_provider.dart';
+import 'package:mobile/features/setup/presentation/providers/branch_requests_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_forms.dart';
+import 'package:mobile/features/setup/presentation/widgets/branch_requests_section.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
@@ -66,10 +70,10 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
         !access.grant(GrantRoutes.invoiceSetup)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupBranchManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final registry = ref.watch(branchRegistryProvider);
     return switch (registry) {
@@ -104,6 +108,18 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
               'series can be saved.'
         : disabledReason(availability) ??
               'Your account can view branches but not change them.';
+    // RON-366: with approval on, a new branch or a change to one outside the
+    // head office is a request, sent online only.
+    final approval = offered && registry.approvalRequired;
+    final access = ref.watch(accessProvider).value;
+    final requestable = access == null
+        ? ActionAvailability.checking
+        : actionAvailability(
+            access,
+            Capability.setupBranchManage,
+            revalidation: ref.watch(resumeRevalidationProvider),
+          );
+    final canRequest = approval && requestable == ActionAvailability.enabled;
     final searchable = registry.branches.length > _searchAbove;
     final query = searchable ? _search.text.trim().toLowerCase() : '';
     final shown = [
@@ -115,7 +131,15 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
     ];
     return ActionFooterLayout(
       actions: [
-        if (offered)
+        if (approval)
+          SetupAddBar(
+            label: 'Request a new branch',
+            onPressed: canRequest
+                ? () => context.push(branchRequestPath)
+                : null,
+            reason: disabledReason(requestable),
+          )
+        else if (offered)
           SetupAddBar(
             label: 'Add branch',
             onPressed: enabled
@@ -126,7 +150,10 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
       ],
       builder: (context, inline) => RefreshIndicator(
         color: BrandColors.accentInk(theme.colorScheme),
-        onRefresh: () => ref.refresh(branchRegistryProvider.future),
+        onRefresh: () {
+          ref.invalidate(branchRequestsProvider);
+          return ref.refresh(branchRegistryProvider.future);
+        },
         child: ListView(
           padding: AppLayout.scrollPadding(
             context,
@@ -154,6 +181,7 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
               ),
               const SizedBox(height: AppSpacing.s8),
             ],
+            if (approval) BranchRequestsSection(enabled: canRequest),
             if (registry.branches.isEmpty)
               const AppEmptyState(
                 kind: EmptyKind.noData,
@@ -181,7 +209,21 @@ class _BranchNumberingScreenState extends ConsumerState<BranchNumberingScreen> {
                   key: ValueKey('branch-${branch.id}'),
                   branch: branch,
                   series: registry.seriesFor(branch.code),
-                  onEdit: enabled
+                  // RON-366: the head office is still saved directly.
+                  onRequestChange:
+                      canRequest &&
+                          !branch.isHeadOffice &&
+                          !registry.changeRequests.containsKey(branch.id)
+                      ? () => context.push(
+                          '$branchRequestPath?branch=${branch.id}',
+                        )
+                      : null,
+                  changeStatus: switch (registry.changeRequests[branch.id]) {
+                    null => null,
+                    true => 'Corrections needed',
+                    false => 'Change for review',
+                  },
+                  onEdit: enabled && (!approval || branch.isHeadOffice)
                       ? () => _open(context, BranchFormScreen(branch: branch))
                       : null,
                   // The head office keeps the company series, which the
@@ -220,7 +262,15 @@ class _BranchCard extends StatelessWidget {
     required this.onEdit,
     required this.onAddSeries,
     required this.onEditSeries,
+    this.onRequestChange,
+    this.changeStatus,
   });
+
+  /// RON-366: asks for a change instead of editing the branch directly.
+  final VoidCallback? onRequestChange;
+
+  /// RON-366: the branch's open change request, in words.
+  final String? changeStatus;
 
   final RegistryBranch branch;
   final List<RegistrySeries> series;
@@ -265,6 +315,13 @@ class _BranchCard extends StatelessWidget {
                 branch.tinBranchSuffix.isEmpty ? '—' : branch.tinBranchSuffix,
                 joined: true,
               ),
+              if (changeStatus case final status?) ...[
+                const SizedBox(height: AppSpacing.s4),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: StatusPill(status, tone: StatusTone.outlined),
+                ),
+              ],
               if (branch.address.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.s4),
                 Text(branch.address, style: AppTypography.helper(theme)),
@@ -296,7 +353,7 @@ class _BranchCard extends StatelessWidget {
               style: AppTypography.helper(theme),
             ),
           ),
-        if (onEdit != null)
+        if (onEdit != null || onRequestChange != null || onAddSeries != null)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.s8,
@@ -305,12 +362,24 @@ class _BranchCard extends StatelessWidget {
             child: Wrap(
               spacing: AppSpacing.s8,
               children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit branch'),
-                ),
+                if (onRequestChange != null)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: onRequestChange,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Request a change'),
+                  ),
+                if (onEdit != null)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit branch'),
+                  ),
                 if (onAddSeries != null)
                   TextButton.icon(
                     style: TextButton.styleFrom(

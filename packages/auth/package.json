@@ -40,6 +40,10 @@
 		"./rate-limit-storage": {
 			"types": "./dist/rate-limit-storage.d.ts",
 			"default": "./dist/rate-limit-storage.js"
+		},
+		"./google-mobile-sign-in": {
+			"types": "./dist/google-mobile-sign-in.d.ts",
+			"default": "./dist/google-mobile-sign-in.js"
 		}
 	},
 	"scripts": {

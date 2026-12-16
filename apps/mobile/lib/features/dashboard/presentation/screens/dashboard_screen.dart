@@ -5,18 +5,17 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
-import 'package:mobile/core/lifecycle/resume_revalidation.dart';
-import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
-import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
+import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile/shared/widgets/cards/composition_bar.dart';
-import 'package:mobile/shared/widgets/cards/daily_bar_chart.dart';
-import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
@@ -34,7 +33,11 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// `invoiceReports.overview`; nothing is summed on the device (P05), and no
 /// number is shown unless the server just answered with it (no cache).
 class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.tools});
+
+  /// Shown under the metric cards (RON-369: `DashboardTools`), also while the
+  /// report loads or after it failed. It asks the server on its own.
+  final Widget? tools;
 
   @override
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
@@ -91,8 +94,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   List<FilterSheetSection<Object?>> _sections(
     ReportFilters filters,
     Workspace workspace,
-    List<BranchWorkspace> branches,
-  ) {
+    List<BranchWorkspace> branches, {
+    bool ownBillingAvailable = false,
+  }) {
     final locked = workspace.branchId != null;
     return [
       FilterSheetSection<Object?>(
@@ -125,6 +129,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             (delivery, delivery.label),
         ],
       ),
+      // DSH-4: offered only where the server says the workspace may ask
+      // for it, or while it is applied (so it can be cleared).
+      if (ownBillingAvailable || filters.ownBillingOnly)
+        FilterSheetSection<Object?>(
+          id: 'ownBilling',
+          title: 'ESP own billing',
+          selected: filters.ownBillingOnly ? true : null,
+          options: const [
+            (null, 'All invoices'),
+            (true, 'ESP own billing only'),
+          ],
+        ),
     ];
   }
 
@@ -139,9 +155,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final branch = picked['branch'] as int?;
     final status = picked['status'] as ReportStatus?;
     final delivery = picked['delivery'] as ReportDelivery?;
+    final ownBilling = picked['ownBilling'] == true;
     if (branch != current.branchId) _filters.setBranch(branch);
     if (status != current.status) _filters.setStatus(status);
     if (delivery != current.delivery) _filters.setDelivery(delivery);
+    if (picked.containsKey('ownBilling') &&
+        ownBilling != current.ownBillingOnly) {
+      _filters.setOwnBillingOnly(ownBilling);
+    }
   }
 
   void _clearFilters() {
@@ -150,8 +171,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ..setBranch(null)
       ..setStatus(null)
       ..setDelivery(null)
-      ..setSearch('');
+      ..setSearch('')
+      ..setOwnBillingOnly(false);
   }
+
+  /// A quick period (DSH-4): applied at once, like a picked range.
+  void _applyPreset(ReportPreset preset) => applyPeriod(preset.from, preset.to);
 
   @override
   Widget build(BuildContext context) {
@@ -169,6 +194,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final filters = ref.watch(dashboardFiltersProvider);
     final report = ref.watch(dashboardReportProvider);
     void retry() => ref.invalidate(dashboardReportProvider);
+    // DSH-4: "ESP own billing only" refused (403). As on the web, the way on
+    // is to clear the filter; no numbers, and not the account-wide lock.
+    if (filters.ownBillingOnly &&
+        report.hasError &&
+        !report.isLoading &&
+        viewStateForError(report.error) == ViewState.denied) {
+      return _Page(
+        children: [
+          OwnBillingRefusedNotice(
+            onClear: () => _filters.setOwnBillingOnly(false),
+          ),
+        ],
+      );
+    }
     // A refusal shows the lock card alone: no filters, no numbers.
     if (report.hasError &&
         !report.isLoading &&
@@ -189,7 +228,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? ref.watch(dashboardBranchesProvider).value ??
               const <BranchWorkspace>[]
         : const <BranchWorkspace>[];
-    final sections = _sections(filters, workspace, branches);
+    final sections = _sections(
+      filters,
+      workspace,
+      branches,
+      ownBillingAvailable:
+          !report.hasError && report.value?.ownBillingAvailable == true,
+    );
     final branchName = workspace.branchId != null
         ? workspace.branchName
         : branches.where((b) => b.id == filters.branchId).firstOrNull?.label;
@@ -214,7 +259,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
-      onRefresh: () => ref.refresh(dashboardReportProvider.future),
+      onRefresh: () {
+        if (widget.tools != null) ref.invalidate(setupReadinessProvider);
+        return ref.refresh(dashboardReportProvider.future);
+      },
       child: _Page(
         children: [
           Row(
@@ -236,6 +284,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.s8),
+          ReportPresetChips(
+            filters: filters,
+            presets: periodChips(
+              BusinessDate.todayInManila(ref.read(dashboardClockProvider)()),
+            ),
+            onSelected: _applyPreset,
+            onCustom: () => _pickPeriod(filters),
+          ),
           const SizedBox(height: AppSpacing.s4),
           Wrap(
             spacing: AppSpacing.s8,
@@ -255,6 +312,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ActiveFilterChip(
                   label: 'Email: ${delivery.label}',
                   onRemove: () => _filters.setDelivery(null),
+                ),
+              if (filters.ownBillingOnly)
+                ActiveFilterChip(
+                  label: 'ESP own billing only',
+                  onRemove: () => _filters.setOwnBillingOnly(false),
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -338,6 +400,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ? 'All branches (reporting)'
                 : branchName ?? 'One branch',
             search: search,
+            tools: widget.tools,
             onClearFilters:
                 activeFilterCount(sections) > 0 || filters.search.isNotEmpty
                 ? _clearFilters
@@ -428,14 +491,23 @@ class _ReportView extends ConsumerWidget {
     required this.scope,
     required this.search,
     required this.onClearFilters,
+    this.tools,
   });
 
   final String scope;
+  final Widget? tools;
 
   /// The search field, shown with the invoices it finds in every state,
   /// so a search can be changed while the report loads or after it failed.
   final Widget search;
   final VoidCallback? onClearFilters;
+
+  List<Widget> get _tools => [
+    if (tools case final tools?) ...[
+      tools,
+      const SizedBox(height: AppSpacing.s24),
+    ],
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -449,6 +521,7 @@ class _ReportView extends ConsumerWidget {
             onRetry: () => ref.invalidate(dashboardReportProvider),
           ),
           const SizedBox(height: AppSpacing.s24),
+          ..._tools,
           _SearchSection(search: search),
         ],
       );
@@ -462,6 +535,7 @@ class _ReportView extends ConsumerWidget {
         children: [
           const AppLoadingSkeleton(layout: SkeletonLayout.dashboard),
           const SizedBox(height: AppSpacing.s24),
+          ..._tools,
           _SearchSection(search: search),
         ],
       );
@@ -475,8 +549,20 @@ class _ReportView extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Hero(report: value, loading: report.isLoading, scope: scope),
+              _HeroAndMetrics(
+                hero: DashboardHero(
+                  report: value,
+                  loading: report.isLoading,
+                  scope: scope,
+                ),
+                report: value,
+              ),
               const SizedBox(height: AppSpacing.s24),
+              ..._tools,
+              if (value.payment != null) ...[
+                PaymentSummaryCard(report: value),
+                const SizedBox(height: AppSpacing.s24),
+              ],
               _Totals(report: value),
               const SizedBox(height: AppSpacing.s24),
               _Preview(
@@ -488,6 +574,38 @@ class _ReportView extends ConsumerWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The figure and its four metric cards (RON-376): under each other, or side
+/// by side on a wide window.
+class _HeroAndMetrics extends StatelessWidget {
+  const _HeroAndMetrics({required this.hero, required this.report});
+
+  final Widget hero;
+  final DashboardReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final metrics = DashboardMetrics(report: report);
+    if (AppWidthClass.of(context) != AppWidthClass.expanded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          hero,
+          const SizedBox(height: AppSpacing.s12),
+          metrics,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 5, child: hero),
+        const SizedBox(width: AppSpacing.s12),
+        Expanded(flex: 3, child: metrics),
       ],
     );
   }
@@ -540,192 +658,6 @@ class _SearchSection extends StatelessWidget {
   }
 }
 
-/// Net invoiced and "Export CSV" (DSH-2). The file is the server's
-/// (`invoiceReports.exportCsv`) for the filters the totals were loaded with,
-/// checked for formula cells, then handed to the OS share sheet.
-class _Hero extends ConsumerStatefulWidget {
-  const _Hero({
-    required this.report,
-    required this.loading,
-    required this.scope,
-  });
-
-  final DashboardReport report;
-  final bool loading;
-  final String scope;
-
-  @override
-  ConsumerState<_Hero> createState() => _HeroState();
-}
-
-class _HeroState extends ConsumerState<_Hero> {
-  /// The day picked on the chart (DSH-3), or null for the period total.
-  BusinessDate? _day;
-
-  @override
-  void didUpdateWidget(_Hero old) {
-    super.didUpdateWidget(old);
-    // A new answer: the day on hand belonged to the old one.
-    if (!identical(old.report, widget.report)) _day = null;
-  }
-
-  static String _issued(int count) =>
-      count == 1 ? '1 invoice issued' : '${formatCount(count)} invoices issued';
-
-  @override
-  Widget build(BuildContext context) {
-    final report = widget.report;
-    final loading = widget.loading;
-    final scope = widget.scope;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final access = ref.watch(accessProvider).value;
-    final state = ref.watch(dashboardExportProvider);
-    final availability = access == null
-        ? ActionAvailability.hidden
-        : actionAvailability(
-            access,
-            Capability.dashboardReportView,
-            revalidation: ref.watch(resumeRevalidationProvider),
-          );
-    final enabled =
-        availability == ActionAvailability.enabled &&
-        !loading &&
-        !state.busy &&
-        report.totals.recordCount > 0;
-    final outcome = state.outcome;
-    final message = outcome == null
-        ? null
-        : csvExportMessage(outcome, count: report.totals.recordCount);
-    final neutral =
-        outcome == CsvExportOutcome.changed ||
-        outcome == CsvExportOutcome.review ||
-        outcome == CsvExportOutcome.tooLarge;
-    final generated = formatManilaInstant(report.generatedAt);
-    final visible = availability != ActionAvailability.hidden;
-    // Net is the original less posted credits, so the bar is those two
-    // server totals side by side. Skipped when they can't be compared.
-    final composition = CompositionBar(
-      total: report.totals.originalInvoiced,
-      part: report.totals.credits,
-      title: 'Share of original invoiced',
-      restLabel: 'Kept as net',
-      partLabel: 'Credited',
-    );
-    final analytics = report.analytics;
-    final filters = ref.watch(dashboardFiltersProvider);
-    final day = analytics?.daily.where((d) => d.date == _day).firstOrNull;
-    final dayName = day == null ? null : DailyBarChart.dayLabel(day.date);
-    return HeroSummaryCard(
-      kicker: 'Net invoiced',
-      // A picked day shows that day's own server figures; nothing is
-      // worked out on the phone (P05).
-      amount: day?.netInvoiced ?? report.totals.netInvoiced,
-      semanticsLabel: day == null
-          ? 'Net invoiced, ${formatMoney(report.totals.netInvoiced)}'
-          : 'Net invoiced on $dayName, ${formatMoney(day.netInvoiced)}, '
-                '${_issued(day.issuedCount)}, '
-                '${formatMoney(day.appliedPayments)} collected',
-      announce: day != null,
-      helper: day == null
-          ? 'Original invoiced less posted credits.'
-          : '$dayName · ${_issued(day.issuedCount)} · '
-                '${formatMoney(day.appliedPayments)} collected',
-      pills: [scope, 'Generated ${generated.split(', ').last}'],
-      chart: analytics == null
-          ? composition
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DailyBarChart(
-                  from: filters.from,
-                  to: filters.to,
-                  bars: [
-                    for (final d in analytics.daily)
-                      DailyBar(
-                        date: d.date,
-                        amount: d.netInvoiced,
-                        count: d.issuedCount,
-                      ),
-                  ],
-                  selected: day?.date,
-                  onSelected: (date) => setState(() => _day = date),
-                  today: BusinessDate.todayInManila(
-                    ref.watch(dashboardClockProvider)(),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s8),
-                // The same period in words, each figure the server's.
-                Text(
-                  'Collected ${formatMoney(analytics.appliedPayments)} · '
-                  '${formatCount(analytics.fullySettledCount)} settled · '
-                  '${formatCount(analytics.openBalanceCount)} with a balance',
-                  style: AppTypography.helper(theme),
-                ),
-                if (CompositionBar.share(
-                      report.totals.credits,
-                      report.totals.originalInvoiced,
-                    ) !=
-                    null) ...[
-                  const SizedBox(height: AppSpacing.s16),
-                  composition,
-                ],
-              ],
-            ),
-      actionLabel: !visible
-          ? null
-          : state.busy
-          ? 'Preparing export'
-          : 'Export CSV',
-      actionIcon: Icons.ios_share,
-      busy: state.busy,
-      disabledReason: disabledReason(availability),
-      onAction: enabled
-          ? () {
-              final box = context.findRenderObject() as RenderBox?;
-              final origin = box == null
-                  ? null
-                  : box.localToGlobal(Offset.zero) & box.size;
-              ref
-                  .read(dashboardExportProvider.notifier)
-                  .export(
-                    report,
-                    ref.read(dashboardFiltersProvider),
-                    origin: origin,
-                  );
-            }
-          : null,
-      message: !visible
-          ? null
-          : Semantics(
-              liveRegion: true,
-              container: true,
-              child: message == null
-                  ? const SizedBox.shrink()
-                  : Container(
-                      margin: const EdgeInsets.only(top: AppSpacing.s8),
-                      padding: const EdgeInsets.all(AppSpacing.s12),
-                      decoration: BoxDecoration(
-                        color: neutral
-                            ? colors.surfaceContainer
-                            : colors.errorContainer,
-                        borderRadius: AppRadii.tileRadius,
-                      ),
-                      child: Text(
-                        message,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: neutral
-                              ? colors.onSurface
-                              : colors.onErrorContainer,
-                        ),
-                      ),
-                    ),
-            ),
-    );
-  }
-}
-
 class _Totals extends StatelessWidget {
   const _Totals({required this.report});
 
@@ -749,8 +681,6 @@ class _Totals extends StatelessWidget {
         UnifiedKpiCard(
           items: [
             _kpi('Original invoiced', t.originalInvoiced, 'Before credits'),
-            _kpi('Posted credits', t.credits, 'Deducted from net'),
-            _kpi('Outstanding', t.outstanding, 'As reported by server'),
             _kpi(
               'Recorded tender refunds',
               t.tenderRefunds,
@@ -764,7 +694,6 @@ class _Totals extends StatelessWidget {
           children: [
             _Count('Matching records', formatCount(t.recordCount)),
             _Count('Issued', formatCount(t.issuedCount)),
-            _Count('Drafts', formatCount(t.draftCount)),
             _Count('Voided', formatCount(t.voidedCount)),
             _Count('Cancelled', formatCount(t.cancelledCount)),
           ],
@@ -952,6 +881,9 @@ class _PreviewRow extends StatelessWidget {
       row.status.label,
       'Net ${formatMoney(row.netAmount)}',
       'Outstanding ${formatMoney(row.outstanding)}',
+      'Original ${formatMoney(row.originalAmount)}',
+      'Posted credit ${formatMoney(row.creditAmount)}',
+      'Email ${row.delivery.label}',
       if (hasRefunds)
         'Recorded tender refunds ${formatMoney(row.tenderRefunds)}',
       if (!row.includedInTotals) 'Not in sales totals',
@@ -966,6 +898,18 @@ class _PreviewRow extends StatelessWidget {
       amountPrefix: 'Net ',
       status: row.status.label,
       semanticsLabel: label,
+      // RON-319: the web's Email status, Original and Posted credit columns.
+      footer: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.s4),
+          child: Text(
+            'Original ${formatMoney(row.originalAmount)} \u00b7 '
+            'Posted credit ${formatMoney(row.creditAmount)}\n'
+            'Email: ${row.delivery.label}',
+            style: AppTypography.helper(theme),
+          ),
+        ),
+      ],
       onTap: canOpen
           ? () => context.go('/invoices/${row.id}', extra: row.customerName)
           : null,

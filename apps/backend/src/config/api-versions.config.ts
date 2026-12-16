@@ -32,6 +32,8 @@ const activeInvoiceContract = {
 	incidentReports: v1Contract.incidentReports,
 	mobileApp: v1Contract.mobileApp,
 	notifications: v1Contract.notifications,
+	// RON-357: administrator-only, read-only audit trail.
+	offlineAuditTrail: v1Contract.offlineAuditTrail,
 	operationsReport: v1Contract.operationsReport,
 	releaseLog: v1Contract.releaseLog,
 	salesInvoices,

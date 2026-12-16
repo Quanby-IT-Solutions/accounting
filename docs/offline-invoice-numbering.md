@@ -60,10 +60,65 @@ instant for review. The server selects the Philippine electronic issuance day;
 the device capture instant does not select or backdate that day.
 
 The timestamp controls the offline reference and local queue order. It **does not
-renumber previously issued invoices** or restore a global creation-time order
-after online transactions or another device have already received serials. A late
-offline draft receives the next available serial when accepted. Existing invoice
-series limits, locking and validation still apply.
+renumber previously issued invoices**. A late offline draft receives the next
+available serial when accepted, with one exception (RON-355, owner decision
+2026-12-15): **the invoice created first keeps the number**. When the offline
+draft syncs, the server looks, in the same company, series branch code and invoice
+type, for the lowest-numbered invoice created after the draft:
+
+- If that invoice is still a **draft**, it moves to the next free number and the
+  offline draft takes its number (reason `created_later`). Example: last number 9;
+  an offline draft created at 9:30, an online draft created at 9:31 that synced
+  first and got 10. When the offline draft syncs it gets 10 and the other draft
+  becomes 11.
+- If that invoice is already **posted**, it is never changed (P10); the offline
+  draft takes the next free number (reason `posted_kept`). Online invoices are
+  saved and posted in one step, so a draft that moves is in practice another
+  offline draft.
+- The phone's creation time is a claim. If it differs from the server's receive
+  time by more than `OFFLINE_CREATED_AT_MAX_SKEW_HOURS` (default 24), it is
+  ignored and the draft counts as created when received (reason
+  `clock_skew_ignored`).
+
+This happens in the draft's creation transaction, under the series counter lock,
+and the counter moves once: no gap and no duplicate. Every change writes one
+`audit_logs` row in that transaction (module `sales-invoice`, entity
+`Invoice number change`, RON-356). Repeating the same operation returns the same
+draft (with its current number) and writes nothing. There is no way to void,
+retire or release a number. Existing invoice series limits, locking and
+validation still apply.
+
+### Rewriting a posted invoice's number (RON-363): blocked
+
+The owner decided on 2026-12-15 that, when an offline draft created earlier
+syncs after a later online invoice was already **posted** with the number, the
+posted invoice should move to the next free number (a proposed reason
+`posted_rewritten`), but only if nothing outside the system had seen its number.
+The investigation found that this cannot be done consistently without changing
+records that are immutable by design, so **the rule is not enabled** and the
+behaviour above (`posted_kept`) stays for every posted invoice. No code, env key
+or reason was added.
+
+What holds the number of a posted, system-issued invoice:
+
+| Where                                                                                                                       | Number stored as                                                                                                                                               | Can it follow a rewrite?                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sales_invoice`                                                                                                             | `invoice_no`, `receipt_no`, `series_number`, `document_number_key` (set by the `protect_sales_document_number` trigger)                                        | Yes, the same way a draft moves today.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `transaction_documents`, event `invoice_posted` (written in the posting transaction for every posted system-issued invoice) | `document_number`, `snapshot.receipt.documentNo`, `snapshot.eisSource.invoice.documentNo`; PDF rendered from the snapshot by the archive worker within seconds | **No.** The `transaction_documents_immutable` trigger refuses any change to `document_number` or `snapshot` (P10). The earliest `invoice_posted` row is "the original issued invoice": `readIssuedInvoice`, invoice reports, BIR monitoring, taxpayer and audit exports, adjustment documents and original return cost all read it. A new archive version cannot replace it (readers take the earliest by `created_at`) and there is no superseded marker. |
+| BIR monitoring (`issuedInvoiceArchiveIdentity`)                                                                             | requires `d.document_number = coalesce(i.invoice_no, i.receipt_no)`                                                                                            | **No.** After a rewrite the original archive no longer matches the invoice, so the invoice loses its issued original.                                                                                                                                                                                                                                                                                                                                      |
+| BIR EIS (`capturePostedInvoiceForEis`, reconciliation)                                                                      | joins `i.invoice_no = d.document_number`; `eis_submissions.document_no`, `eis_document_uids` are append-only                                                   | **No.** A later capture or reconciliation would fail with `EIS_POSTED_SOURCE_MISSING`.                                                                                                                                                                                                                                                                                                                                                                     |
+| Canonical journal (`journal_batches`, `gl_journal_entries`, line memos)                                                     | `source_reference`, `description` "Posted Sales invoice 0000010", memo "Posting from ..."                                                                      | Technically yes (plain text), but alone it would disagree with the archive.                                                                                                                                                                                                                                                                                                                                                                                |
+| Sales book (`looseleaf_source_documents`)                                                                                   | `invoice_no`                                                                                                                                                   | Technically yes, same caveat.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `audit_logs` (posting, journal, delivery rows)                                                                              | `reference`, `activity`, values                                                                                                                                | **No** (`audit_logs_prevent_mutation`); history keeps the old number by design.                                                                                                                                                                                                                                                                                                                                                                            |
+
+The "seen outside the system" checks the owner proposed (buyer link or email
+sent, payment or receipt, credit memo or refund, print or export, BIR/EIS,
+Z reading or lock, QLegal) are all recorded in existing tables, but they would
+never be reached: every posted system-issued invoice already has the immutable
+archived original above, and an online invoice is saved and posted, and its PDF
+prepared, in one step. Enabling the rule needs a product and schema decision
+first (for example a superseded marker for archived originals and BIR guidance on
+renumbering an issued invoice); a later ticket can then add `posted_rewritten`.
 
 ## Older queued drafts and deployment
 

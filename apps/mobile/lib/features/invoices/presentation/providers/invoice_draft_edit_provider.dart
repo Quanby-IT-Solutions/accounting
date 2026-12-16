@@ -26,12 +26,14 @@ class DraftEditLoad {
 
 /// INV-8: the saved invoice [id], loaded fresh for `/invoices/:id/edit`,
 /// checked against the current workspace and what the editor can show.
+/// INV-16: every draft the web edits opens ([draftEditBlock]); INV-20: a
+/// group discount draft too ([editorDraftBlock]).
 @Riverpod(retry: _noRetry)
 Future<DraftEditLoad> editableDraft(Ref ref, int id) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   if (workspace == null) throw const MalformedInvoiceEditorAnswer();
   final json = await ref.read(invoiceDraftEditRepositoryProvider).load(id);
-  final block = draftEditBlockOf(
+  final block = editorDraftBlock(
     json,
     companyId: workspace.companyId,
     branchId: workspace.branchId,
@@ -46,5 +48,11 @@ Future<DraftEditLoad> editableDraft(Ref ref, int id) async {
       // The record's ID is kept either way; only the shown name differs.
     }
   }
-  return DraftEditLoad.editable(draft, buyerOf(draft, customers));
+  // RON-312: a draft missing its customer opens with an empty buyer, as on
+  // the web, so no walk-in is assumed for it.
+  final buyer =
+      draft.customerId == null && draft.incompleteFields.contains('Customer')
+      ? BuyerPick(name: draft.buyerName ?? '')
+      : buyerOf(draft, customers);
+  return DraftEditLoad.editable(draft, buyer);
 }

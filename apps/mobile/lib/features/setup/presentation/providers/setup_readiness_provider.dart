@@ -1,5 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
+import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -15,6 +17,25 @@ Future<SetupReadiness> setupReadiness(Ref ref) async {
   final workspace = ref.watch(currentWorkspaceProvider);
   if (workspace == null) throw const MalformedSetupState();
   return ref.read(setupRepositoryProvider).state();
+}
+
+/// Who [setupRequiredProvider] names: one user in one company.
+String setupKey(Workspace workspace) =>
+    '${workspace.userId}|${workspace.companyId}';
+
+/// The [setupKey] of the company administrator the server last said has not
+/// finished onboarding, or `null`. `SetupWizardGate` sets it from an answer
+/// only: loading, failed and offline never hold anyone (P11). The router reads
+/// it, as the web's layout keeps such an administrator in setup.
+final setupRequiredProvider = NotifierProvider<SetupRequired, String?>(
+  SetupRequired.new,
+);
+
+class SetupRequired extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? key) => state = key;
 }
 
 /// What the issuing actions wait for.

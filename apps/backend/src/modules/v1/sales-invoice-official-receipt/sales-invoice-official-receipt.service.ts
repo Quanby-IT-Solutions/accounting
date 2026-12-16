@@ -134,6 +134,13 @@ import {
 } from "@/modules/v1/einvoice-functional/branch-series-policy"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import {
+	assertOfflineNumberReservationAllowed,
+	firstUnreservedNumber,
+	isOfflineIssuedInvoice,
+	OFFLINE_ISSUE_TRANSACTION_PREFIX,
+	offlineNumberReservationEnabled,
+} from "@/modules/v1/sales-controls/offline-number-reservation-policy"
+import {
 	assertOfflineFinalIssuanceAllowed,
 	assertPaperInvoiceRecoveryAllowed,
 } from "@/modules/v1/sales-controls/paper-recovery-policy"
@@ -160,6 +167,11 @@ import {
 	lineRefusals,
 	previewInvoiceError,
 } from "./invoice-totals-preview"
+import {
+	recordOfflineNumberChange,
+	resolveOfflineNumberClaim,
+	type PendingNumberChange,
+} from "./offline-number-claim"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type BuyerAccessMode = NonNullable<SalesInvoiceOutput["buyerAccessModes"]>[number]
@@ -1050,11 +1062,15 @@ export class SalesInvoiceOfficialReceiptService {
 					).map(row => [row.id, row.name] as const)
 				: []
 		)
-		return invoices.map(invoice => ({
-			...invoice,
-			source: invoiceSourceOf(invoice),
-			buyerName: invoiceBuyerName(invoice, names),
-		}))
+		// The same link, QR and email openings the full list shows.
+		return this.withBuyerDeliveryModes(
+			invoices.map(invoice => ({
+				...invoice,
+				source: invoiceSourceOf(invoice),
+				buyerName: invoiceBuyerName(invoice, names),
+			})),
+			scope
+		)
 	}
 
 	/**
@@ -1196,6 +1212,18 @@ export class SalesInvoiceOfficialReceiptService {
 		if (actorId) await this.assertCompany(input.companyId, actorId)
 		if (!historical && input.manualSerial?.trim()) assertPaperInvoiceRecoveryAllowed()
 		if (!historical && input.reservedOfficialNumber) assertOfflineFinalIssuanceAllowed()
+		// RON-342: an invoice a phone already issued offline. Flag off: the same gate as today.
+		if (options.offlineIssue) {
+			assertOfflineNumberReservationAllowed()
+			if (
+				historical ||
+				options.offlineReceipt ||
+				!options.draftOnly ||
+				input.manualSerial?.trim() ||
+				!options.transactionNo?.startsWith(OFFLINE_ISSUE_TRANSACTION_PREFIX)
+			)
+				throw new BadRequestException("Invalid offline issue context.")
+		}
 		if (
 			options.offlineReceipt &&
 			(!options.draftOnly ||
@@ -1229,6 +1257,14 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException("Invalid offline invoice creation time or reference.")
 			}
 		}
+		// RON-355: a creation-time claim only with the same verified offline provenance.
+		if (
+			options.offlineNumberClaim &&
+			(!offlineMetadata ||
+				options.offlineNumberClaim.claimedCreatedAt !==
+					new Date(offlineMetadata.offlineCreatedAt).toISOString())
+		)
+			throw new BadRequestException("Invalid offline draft context.")
 		const beneficiaryIdentity = normalizedBeneficiaryIdentity(input)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
@@ -1271,6 +1307,7 @@ export class SalesInvoiceOfficialReceiptService {
 					!ready.birFunctional &&
 					(manualInvoice ||
 						input.reservedOfficialNumber ||
+						options.offlineIssue ||
 						input.groupBeneficiaries?.length ||
 						input.buyerEmail?.trim() ||
 						input.sendToBuyerOnPost)
@@ -1311,6 +1348,13 @@ export class SalesInvoiceOfficialReceiptService {
 						seriesCode =
 							(await this.seriesCodeForBranch(tx, input.companyId, issuingBranchId)) ??
 							HEAD_OFFICE_SERIES_CODE
+				} else if (!historical && options.offlineIssue) {
+					// RON-342: the number the phone printed, claimed from its reservation.
+					const claimed = await options.offlineIssue.claim(tx, { documentType, issuingBranchId })
+					invoiceNo = claimed.invoiceNo
+					offlineBlockId = claimed.blockId
+					seriesCode = claimed.seriesCode
+					seriesNumber = claimed.seriesNumber
 				} else if (!historical && input.reservedOfficialNumber) {
 					const reserved = await this.claimReservedOfficialNumber(
 						tx,
@@ -1361,7 +1405,16 @@ export class SalesInvoiceOfficialReceiptService {
 							throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 						}
 						// Raw node-postgres bigint values are strings; convert before incrementing.
-						const nextNo = Number(invoiceSequence.nextNo)
+						let nextNo = Number(invoiceSequence.nextNo)
+						// RON-340: with offline reservation on, skip numbers a phone holds.
+						if (offlineNumberReservationEnabled() && nextNo <= Number(invoiceSequence.endNo))
+							nextNo = await firstUnreservedNumber(tx, {
+								companyId: input.companyId,
+								documentTypes: [documentType, "invoice"],
+								scope: "company",
+								hasCounterScope: ready.branchSeries,
+								candidate: nextNo,
+							})
 						if (nextNo > Number(invoiceSequence.endNo)) {
 							throw new BadRequestException(`${documentLabel} series is exhausted.`)
 						}
@@ -1380,12 +1433,44 @@ export class SalesInvoiceOfficialReceiptService {
 				if (ready.branchSeries && !historical) {
 					await tx.execute(sql`SELECT set_config('app.series_branch_code', ${seriesCode}, true)`)
 				}
+				// RON-355: with the counter locked, the earliest-created invoice keeps the number.
+				let numberChange: PendingNumberChange | null = null
+				if (
+					options.offlineNumberClaim &&
+					offlineMetadata &&
+					ready.branchSeries &&
+					!historical &&
+					!manualInvoice &&
+					!options.offlineIssue &&
+					!input.reservedOfficialNumber &&
+					invoiceNo &&
+					seriesNumber !== null
+				) {
+					const resolved = await resolveOfflineNumberClaim(tx, {
+						companyId: input.companyId,
+						branchId: issuingBranchId,
+						userId: actorId,
+						seriesCode,
+						documentType,
+						allocated: { invoiceNo, seriesNumber },
+						claim: options.offlineNumberClaim,
+						now: counterUpdatedAt,
+					})
+					invoiceNo = resolved.invoiceNo
+					seriesNumber = resolved.seriesNumber
+					numberChange = resolved.pending
+				}
 
 				// Number allocation can wait across midnight. Only the clock read after
 				// those locks controls electronic dates and date-dependent calculations.
 				const now = new Date()
+				// RON-342: an offline-issued invoice keeps the date printed on it.
 				const effectiveDate = invoiceDateAtBoundary(
-					historical ? "historical" : manualInvoice ? "manual" : "electronic",
+					historical
+						? "historical"
+						: manualInvoice || options.offlineIssue
+							? "manual"
+							: "electronic",
 					input.transactionDate,
 					now
 				)
@@ -1528,6 +1613,28 @@ export class SalesInvoiceOfficialReceiptService {
 						draftLineCount: totals.lines.length,
 					})
 				)
+				// RON-356: one row per number change, in this transaction.
+				if (numberChange) {
+					await recordOfflineNumberChange(tx, numberChange, invoice.id)
+					if (numberChange.offlineWon)
+						await this.documentArchive.captureInvoice(
+							tx,
+							numberChange.otherInvoiceId,
+							"draft_updated",
+							actorId
+						)
+				}
+
+				if (options.offlineIssue)
+					await options.offlineIssue.recorded(tx, {
+						invoiceId: invoice.id,
+						totals: invoiceTotalsPreview(
+							totals,
+							adjustments.withholdingTax,
+							computeTotalAmountDue({ ...totals, ...adjustments }),
+							effectiveDate.businessDate
+						),
+					})
 
 				if (options.offlineReceipt) {
 					await writeOfflineReceipt(tx, options.offlineReceipt, {
@@ -2115,7 +2222,15 @@ export class SalesInvoiceOfficialReceiptService {
 		const historical = invoice.recordOrigin === "historical"
 		const manual = historical ? null : await this.invoiceDateMetadata(tx, invoice.id)
 		if (manual?.manualSerial) assertPaperInvoiceRecoveryAllowed()
-		if (manual?.offlineBlockId) assertOfflineFinalIssuanceAllowed()
+		// RON-342: with the flag on, only the offline-issue sync's own records pass.
+		const offlineIssued = Boolean(
+			manual?.offlineBlockId &&
+			isOfflineIssuedInvoice({
+				transactionNo: invoice.transactionNo,
+				offlineBlockId: manual.offlineBlockId,
+			})
+		)
+		if (manual?.offlineBlockId && !offlineIssued) assertOfflineFinalIssuanceAllowed()
 		if (historical) {
 			await this.assertHistoricalActor(invoice.companyId, actorId, tx)
 			if (
@@ -2298,7 +2413,8 @@ export class SalesInvoiceOfficialReceiptService {
 		// An already-numbered draft still receives its official day only on issuance.
 		// This read follows every number allocation lock above, including midnight waits.
 		const now = new Date()
-		if (!historical && !manual?.manualSerial) {
+		// RON-342: an offline-issued invoice keeps the date printed on it.
+		if (!historical && !manual?.manualSerial && !offlineIssued) {
 			const allocation = manual?.allocation
 			const effectiveDate = invoiceDateAtBoundary("electronic", "", now)
 			assertBenefitIssuanceDate(
@@ -5093,12 +5209,26 @@ export class SalesInvoiceOfficialReceiptService {
 				"This branch has no invoice series. Add one in Settings before issuing an invoice."
 			)
 		}
-		const taken = takeNextSerial({
+		let taken = takeNextSerial({
 			startNo: Number(series.startNo),
 			nextNo: Number(series.nextNo),
 			endNo: Number(series.endNo),
 		})
 		if ("error" in taken) throw new BadRequestException("The branch invoice series is exhausted.")
+		// RON-340: with offline reservation on, never hand out a number a phone holds.
+		if (offlineNumberReservationEnabled()) {
+			const free = await firstUnreservedNumber(tx, {
+				companyId: input.companyId,
+				documentTypes: [documentType],
+				scope: "branch",
+				branchCodes: codes,
+				hasCounterScope: ready.branchSeries,
+				candidate: taken.number,
+			})
+			if (free > Number(series.endNo))
+				throw new BadRequestException("The branch invoice series is exhausted.")
+			taken = { number: free, nextNo: free + 1 }
+		}
 		const [company] = await tx
 			.select({ digits: companies.invoiceNumberDigits })
 			.from(companies)

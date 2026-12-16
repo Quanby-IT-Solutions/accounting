@@ -41,6 +41,16 @@ const auditCreditPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundRequest = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundDecision = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
 const auditRefundPost = SetMetadata(AUDIT_PAGE_DENIAL, creditAudit)
+// CRD-7: the posted memo's JSON download the mobile app calls.
+const auditCreditJson = SetMetadata(AUDIT_PAGE_DENIAL, {
+	module: "invoice-credits",
+	entityName: "Credit memo data download",
+} satisfies PageDenialAudit)
+// CRD-9: the credit memo template preview the mobile app shows.
+const auditCreditTemplate = SetMetadata(AUDIT_PAGE_DENIAL, {
+	module: "invoice-credits",
+	entityName: "Credit memo template",
+} satisfies PageDenialAudit)
 
 @Controller()
 @RequireAnyPage("/accounting/sales-invoice")
@@ -127,6 +137,7 @@ export class InvoiceCreditsController {
 		)
 	}
 
+	@auditCreditJson
 	@Get("invoice-credits/:id/json")
 	@Version("1")
 	@Header("Cache-Control", "private, no-store")
@@ -148,6 +159,7 @@ export class InvoiceCreditsController {
 	@Get("adjustment-documents/credit-memo-template.pdf")
 	@Version("1")
 	@Header("Cache-Control", "private, no-store")
+	@auditCreditTemplate
 	async creditMemoTemplatePreview(@Session() session: UserSession | undefined) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return new StreamableFile(await renderCreditMemoTemplatePreview(), {

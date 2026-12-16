@@ -71,6 +71,8 @@ const staffPageGroups = <(String, List<StaffPage>)>[
         '/accounting/reports/invoices-issued-during-downtime',
         'Invoices Issued During Downtime (Offline)',
       ),
+      // RON-364: the grant of the Accounting Audit Trail.
+      StaffPage('/accounting/audit-trail', 'Audit Trail'),
     ],
   ),
   (
@@ -83,6 +85,27 @@ const staffPageGroups = <(String, List<StaffPage>)>[
     ],
   ),
 ];
+
+/// The web's "Find a page or category": the groups with their matching
+/// pages; a group with none is left out.
+List<(String, List<StaffPage>)> findStaffPages(String search) {
+  final query = search.trim().toLowerCase();
+  return [
+    for (final (category, pages) in staffPageGroups)
+      if ([
+            for (final page in pages)
+              if ('${page.label} $category'.toLowerCase().contains(query)) page,
+          ]
+          case final found when found.isNotEmpty)
+        (category, found),
+  ];
+}
+
+/// Every page the checklist offers ("Select all").
+final allStaffPages = <String>{
+  for (final (_, pages) in staffPageGroups)
+    for (final page in pages) page.route,
+};
 
 /// The `users.update` body for a new page selection and branch: only what
 /// changed, because the server signs the person out on a real change. A grant

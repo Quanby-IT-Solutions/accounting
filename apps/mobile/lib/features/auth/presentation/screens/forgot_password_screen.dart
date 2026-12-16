@@ -67,6 +67,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     // UIUX-P5: the sign-in template. Only the back arrow in the bar, the
     // heading and one sentence, the field, one action.
     return AuthShell(
+      showAssistant: true,
       appBar: authBar(leading: BackButton(onPressed: _back)),
       children: _sent
           ? [

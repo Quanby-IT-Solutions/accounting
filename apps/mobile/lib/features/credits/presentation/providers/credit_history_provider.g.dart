@@ -400,3 +400,107 @@ final class CreditMemoPdfFamily extends $Family
   @override
   String toString() => r'creditMemoPdfProvider';
 }
+
+/// The workspace's credit memo register (CRD-8), fresh from
+/// `invoiceCredits.listCreditMemos` with no invoice: the branch workspace's
+/// memos, or the company's in All branches (the server scopes both).
+/// Never cached.
+
+@ProviderFor(creditMemoRegister)
+const creditMemoRegisterProvider = CreditMemoRegisterProvider._();
+
+/// The workspace's credit memo register (CRD-8), fresh from
+/// `invoiceCredits.listCreditMemos` with no invoice: the branch workspace's
+/// memos, or the company's in All branches (the server scopes both).
+/// Never cached.
+
+final class CreditMemoRegisterProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<CreditMemo>>,
+          List<CreditMemo>,
+          FutureOr<List<CreditMemo>>
+        >
+    with $FutureModifier<List<CreditMemo>>, $FutureProvider<List<CreditMemo>> {
+  /// The workspace's credit memo register (CRD-8), fresh from
+  /// `invoiceCredits.listCreditMemos` with no invoice: the branch workspace's
+  /// memos, or the company's in All branches (the server scopes both).
+  /// Never cached.
+  const CreditMemoRegisterProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: _noRetry,
+        name: r'creditMemoRegisterProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$creditMemoRegisterHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<CreditMemo>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<CreditMemo>> create(Ref ref) {
+    return creditMemoRegister(ref);
+  }
+}
+
+String _$creditMemoRegisterHash() =>
+    r'fc6166960ae0329244533ea4eeecc06e90359b02';
+
+/// The credit memo layout with example data (CRD-9), fresh from
+/// `GET /adjustment-documents/credit-memo-template.pdf`. Never cached; the
+/// bytes shown are the server's.
+
+@ProviderFor(creditMemoTemplatePdf)
+const creditMemoTemplatePdfProvider = CreditMemoTemplatePdfProvider._();
+
+/// The credit memo layout with example data (CRD-9), fresh from
+/// `GET /adjustment-documents/credit-memo-template.pdf`. Never cached; the
+/// bytes shown are the server's.
+
+final class CreditMemoTemplatePdfProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<Uint8List>,
+          Uint8List,
+          FutureOr<Uint8List>
+        >
+    with $FutureModifier<Uint8List>, $FutureProvider<Uint8List> {
+  /// The credit memo layout with example data (CRD-9), fresh from
+  /// `GET /adjustment-documents/credit-memo-template.pdf`. Never cached; the
+  /// bytes shown are the server's.
+  const CreditMemoTemplatePdfProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: _noRetry,
+        name: r'creditMemoTemplatePdfProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$creditMemoTemplatePdfHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<Uint8List> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<Uint8List> create(Ref ref) {
+    return creditMemoTemplatePdf(ref);
+  }
+}
+
+String _$creditMemoTemplatePdfHash() =>
+    r'37a35b2081b0bd4ca8c541e5b2e3e38b25d59a30';

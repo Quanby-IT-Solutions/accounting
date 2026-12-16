@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -50,6 +51,7 @@ class ReportFilters {
     this.status,
     this.delivery,
     this.search = '',
+    this.ownBillingOnly = false,
   });
 
   /// This month so far, in Manila.
@@ -65,6 +67,10 @@ class ReportFilters {
   final ReportDelivery? delivery;
   final String search;
 
+  /// Only ESP own billing (DSH-4). Offered only when the server says the
+  /// workspace may ask for it (`ownBillingAvailable`); it refuses otherwise.
+  final bool ownBillingOnly;
+
   /// Why this period cannot be asked for, or `null`.
   String? get periodError => reportPeriodError(from, to);
 
@@ -75,6 +81,7 @@ class ReportFilters {
     ReportStatus? Function()? status,
     ReportDelivery? Function()? delivery,
     String? search,
+    bool? ownBillingOnly,
   }) => ReportFilters(
     from: from ?? this.from,
     to: to ?? this.to,
@@ -82,6 +89,7 @@ class ReportFilters {
     status: status == null ? this.status : status(),
     delivery: delivery == null ? this.delivery : delivery(),
     search: search ?? this.search,
+    ownBillingOnly: ownBillingOnly ?? this.ownBillingOnly,
   );
 
   /// The `GET /invoice-reports` query.
@@ -92,6 +100,7 @@ class ReportFilters {
     'status': ?status?.wire,
     'deliveryStatus': ?delivery?.wire,
     if (search.trim().isNotEmpty) 'search': search.trim(),
+    if (ownBillingOnly) 'ownBillingOnly': 'true',
   };
 
   @override
@@ -102,10 +111,12 @@ class ReportFilters {
       other.branchId == branchId &&
       other.status == status &&
       other.delivery == delivery &&
-      other.search == search;
+      other.search == search &&
+      other.ownBillingOnly == ownBillingOnly;
 
   @override
-  int get hashCode => Object.hash(from, to, branchId, status, delivery, search);
+  int get hashCode =>
+      Object.hash(from, to, branchId, status, delivery, search, ownBillingOnly);
 }
 
 /// The server's totals for the period (`InvoiceReportTotalsSchema`). Amounts
@@ -224,10 +235,19 @@ class DashboardReport {
     this.rows = const [],
     this.rowLimit = previewRowLimit,
     this.truncated = false,
+    this.payment,
+    this.ownBillingAvailable = false,
   });
 
   final DateTime generatedAt;
   final ReportTotals totals;
+
+  /// The payment summary (DSH-4), from the report's `analytics`; null when
+  /// the server sent none.
+  final PaymentSummary? payment;
+
+  /// Whether this workspace may narrow the report to ESP own billing (DSH-4).
+  final bool ownBillingAvailable;
 
   /// Null when the server sent none: the dashboard then draws no chart.
   final ReportAnalytics? analytics;
@@ -287,6 +307,8 @@ DashboardReport parseDashboardReport(Object? body) {
     rowLimit: rowLimit,
     truncated: truncated,
     rows: [for (final row in rows) parseReportRow(row)],
+    payment: parsePaymentSummary(body['analytics']),
+    ownBillingAvailable: parseOwnBillingAvailable(body['ownBillingAvailable']),
     generatedAt: generatedAt,
     analytics: body['analytics'] == null
         ? null

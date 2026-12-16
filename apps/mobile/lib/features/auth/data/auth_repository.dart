@@ -141,6 +141,45 @@ class AuthRepository {
     return SignedIn(await _acceptSession(response, body));
   }
 
+  /// Google sign-in (ACC-8): sends the Google ID token the phone just got to
+  /// Better Auth's `POST /auth/sign-in/social` as
+  /// `{ provider: "google", idToken: { token } }`.
+  ///
+  /// The server verifies the token and applies the web's Google rules: only
+  /// an account already linked to this Google identity signs in, or, where
+  /// the web allows Google sign-up, a new applicant with a verified Google
+  /// email. A session answer is stored exactly like a password sign-in (the
+  /// cookie in the Keychain or Keystore jar, then the same router path:
+  /// required password change, workspace). An account with two-factor is
+  /// refused by the server (`PASSWORD_SIGN_IN_REQUIRED`): it signs in with
+  /// its password and code.
+  ///
+  /// The token is sent once and never stored or logged. Throws
+  /// [GoogleSignInFailure].
+  Future<SessionModel> signInWithGoogle(String idToken) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post(
+        ApiConstants.signInSocial,
+        data: {
+          'provider': 'google',
+          'idToken': {'token': idToken},
+        },
+      );
+    } on DioException catch (error) {
+      throw GoogleSignInFailure.from(error);
+    }
+    _logDebug(
+      'signInWithGoogle status=${response.statusCode} '
+      'type=${response.data.runtimeType}',
+    );
+    final session = await _acceptSession(response, _parseJsonBody(response));
+    if (session == null) {
+      throw const GoogleSignInFailure(GoogleSignInFailureReason.unknown);
+    }
+    return session;
+  }
+
   /// Emails a six-digit sign-in code for the pending challenge
   /// (`purpose: "login"` picks the "Login Verification Code" email).
   Future<void> sendSignInCode() async {
@@ -423,6 +462,72 @@ class SecondFactorFailure implements Exception {
 
   @override
   String toString() => 'SecondFactorFailure(${reason.name})';
+}
+
+/// Why the server refused a Google sign-in (ACC-8), from its status and
+/// error code (never its message text).
+enum GoogleSignInFailureReason {
+  /// 404: Google sign-in for the app is off on this server
+  /// (`GOOGLE_MOBILE_CLIENT_IDS` or web Google sign-in not set up).
+  notAvailable,
+
+  /// 403 `PASSWORD_SIGN_IN_REQUIRED`: the account uses two-factor; it signs
+  /// in with its password and emailed code.
+  passwordSignInRequired,
+
+  /// 401 or another 403: this Google account may not sign in here (not
+  /// linked to an account, sign-up closed, unverified email, suspended).
+  notAllowed,
+
+  /// 429: too many attempts.
+  rateLimited,
+
+  /// No answer (timeout, no connection). Never reported as a refusal.
+  unreachable,
+
+  /// The server failed (5xx).
+  serverError,
+
+  /// Anything else.
+  unknown,
+}
+
+class GoogleSignInFailure implements Exception {
+  const GoogleSignInFailure(this.reason);
+
+  /// Classifies a failed `POST /auth/sign-in/social` by status and code.
+  factory GoogleSignInFailure.from(DioException error) {
+    final response = error.response;
+    if (response == null) {
+      return const GoogleSignInFailure(GoogleSignInFailureReason.unreachable);
+    }
+    final status = response.statusCode ?? 0;
+    final data = response.data;
+    final code = data is Map ? data['code'] : null;
+    if (status == 404) {
+      return const GoogleSignInFailure(GoogleSignInFailureReason.notAvailable);
+    }
+    if (status == 403 && code == 'PASSWORD_SIGN_IN_REQUIRED') {
+      return const GoogleSignInFailure(
+        GoogleSignInFailureReason.passwordSignInRequired,
+      );
+    }
+    if (status == 401 || status == 403) {
+      return const GoogleSignInFailure(GoogleSignInFailureReason.notAllowed);
+    }
+    if (status == 429) {
+      return const GoogleSignInFailure(GoogleSignInFailureReason.rateLimited);
+    }
+    if (status >= 500) {
+      return const GoogleSignInFailure(GoogleSignInFailureReason.serverError);
+    }
+    return const GoogleSignInFailure(GoogleSignInFailureReason.unknown);
+  }
+
+  final GoogleSignInFailureReason reason;
+
+  @override
+  String toString() => 'GoogleSignInFailure(${reason.name})';
 }
 
 /// Why a required password change failed (ACC-2).

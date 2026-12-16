@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
+import 'package:mobile/features/auth/data/google_id_token_source.dart';
 
 /// Maps an auth failure to a fixed, user-facing string.
 ///
@@ -115,5 +116,46 @@ String passwordChangeFailureMessage(PasswordChangeFailure failure) {
       return 'Could not reach the server. Check your connection and try again.';
     case PasswordChangeFailureReason.unknown:
       return 'Something went wrong. Please try again.';
+  }
+}
+
+/// A fixed sentence for a Google sign-in the server refused or could not
+/// answer (ACC-8). No answer is never reported as a refused account, and a
+/// refusal never says which rule applied.
+String googleSignInFailureMessage(GoogleSignInFailure failure) {
+  switch (failure.reason) {
+    case GoogleSignInFailureReason.notAvailable:
+      return 'Google sign-in is not available here. Sign in with your email '
+          'and password.';
+    case GoogleSignInFailureReason.passwordSignInRequired:
+      return 'This account uses two-factor authentication. Sign in with your '
+          'email and password, then enter the code.';
+    case GoogleSignInFailureReason.notAllowed:
+      return 'This Google account can’t sign in here. Use the email and '
+          'password of your accounting account, or ask your administrator.';
+    case GoogleSignInFailureReason.rateLimited:
+      return 'Too many attempts. Please wait a moment and try again.';
+    case GoogleSignInFailureReason.unreachable:
+      return 'Could not reach the server. Check your connection and try again.';
+    case GoogleSignInFailureReason.serverError:
+      return 'The server is having trouble. Please try again shortly.';
+    case GoogleSignInFailureReason.unknown:
+      return 'Google sign-in couldn’t finish. Try again or use your email.';
+  }
+}
+
+/// A fixed sentence for a Google sign-in that failed on the phone, before
+/// the server was asked (ACC-8). Closing Google's sheet is not a failure and
+/// shows nothing.
+String googleAccountFailureMessage(GoogleAccountFailure failure) {
+  switch (failure.reason) {
+    case GoogleAccountFailureReason.notConfigured:
+      return 'Google sign-in is not set up for this app yet. Sign in with '
+          'your email and password.';
+    case GoogleAccountFailureReason.unavailable:
+      return 'Google sign-in can’t open on this phone. Sign in with your '
+          'email and password.';
+    case GoogleAccountFailureReason.failed:
+      return 'Google sign-in couldn’t finish. Try again or use your email.';
   }
 }

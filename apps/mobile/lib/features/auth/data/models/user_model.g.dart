@@ -18,6 +18,11 @@ _UserModel _$UserModelFromJson(Map<String, dynamic> json) => _UserModel(
   isReadOnlyWorkspace: json['isReadOnlyWorkspace'] as bool? ?? false,
   isClientWorkspace: json['isClientWorkspace'] as bool? ?? false,
   workspaceRole: json['workspaceRole'] as String?,
+  onboardingRequired: json['onboardingRequired'] as bool? ?? false,
+  isOnboardingAdmin: json['isOnboardingAdmin'] as bool? ?? false,
+  canViewSystemData: json['canViewSystemData'] as bool? ?? false,
+  twoFactorEnabled: json['twoFactorEnabled'] as bool?,
+  restrictedRedirectPath: json['restrictedRedirectPath'] as String?,
   createdAt: json['createdAt'] == null
       ? null
       : DateTime.parse(json['createdAt'] as String),
@@ -39,6 +44,11 @@ Map<String, dynamic> _$UserModelToJson(_UserModel instance) =>
       'isReadOnlyWorkspace': instance.isReadOnlyWorkspace,
       'isClientWorkspace': instance.isClientWorkspace,
       'workspaceRole': instance.workspaceRole,
+      'onboardingRequired': instance.onboardingRequired,
+      'isOnboardingAdmin': instance.isOnboardingAdmin,
+      'canViewSystemData': instance.canViewSystemData,
+      'twoFactorEnabled': instance.twoFactorEnabled,
+      'restrictedRedirectPath': instance.restrictedRedirectPath,
       'createdAt': instance.createdAt?.toIso8601String(),
       'updatedAt': instance.updatedAt?.toIso8601String(),
     };

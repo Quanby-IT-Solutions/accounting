@@ -27,11 +27,15 @@ class InvoiceSaleSection extends StatelessWidget {
     required this.controller,
     required this.termsController,
     required this.onPickDueDate,
+    this.documentType,
   });
 
   final InvoiceDraftController controller;
   final TextEditingController termsController;
   final VoidCallback onPickDueDate;
+
+  /// INV-17: the invoice type row, shown first when given.
+  final Widget? documentType;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +49,10 @@ class InvoiceSaleSection extends StatelessWidget {
     return EditorGroup(
       title: 'Sale',
       children: [
+        if (documentType case final type?) ...[
+          type,
+          const SizedBox(height: AppSpacing.s16),
+        ],
         // UIUX-P5: one full-width control, 48 dp, the words only.
         SegmentedButton<SaleType>(
           key: const ValueKey('invoice-sale-type'),

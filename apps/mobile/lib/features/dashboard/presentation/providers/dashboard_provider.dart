@@ -40,6 +40,11 @@ class DashboardFilters extends _$DashboardFilters {
       state = state.copyWith(delivery: () => delivery);
   void setSearch(String search) =>
       state = state.copyWith(search: search.trim());
+
+  /// ESP own billing only (DSH-4). The server refuses it (403) where the
+  /// workspace may not ask for it.
+  void setOwnBillingOnly(bool value) =>
+      state = state.copyWith(ownBillingOnly: value);
 }
 
 /// The clock "this month" is taken from (tests move it).

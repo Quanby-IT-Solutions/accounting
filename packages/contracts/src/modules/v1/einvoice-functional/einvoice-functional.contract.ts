@@ -14,20 +14,27 @@ import {
 	DowntimeReportQuerySchema,
 	DowntimeReportSchema,
 	GetBuyerShareSchema,
+	LocalArchiveChecksInputSchema,
+	LocalArchiveChecksSchema,
 	ManualInvoiceQuerySchema,
 	ManualInvoiceRowSchema,
 	NoticePdfSchema,
 	OfflineBlockSchema,
+	OfflineIssuedInvoiceResultSchema,
+	OfflineNumberReservationQuerySchema,
+	OfflineNumberReservationSchema,
 	OfflineReconciliationSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
 	RecordDowntimePaperResultSchema,
 	RecordDowntimePaperSchema,
 	ReserveOfflineBlockSchema,
+	ReserveOfflineNumbersSchema,
 	SaveBranchSchema,
 	SaveBranchSeriesSchema,
 	SchemaStatusSchema,
 	SendBuyerInvoiceSchema,
+	SyncOfflineIssuedInvoiceSchema,
 	SyncOfflineSerialResultSchema,
 	SyncOfflineSerialSchema,
 } from "./einvoice-functional.schema.js"
@@ -72,6 +79,38 @@ export const einvoiceFunctionalContract = {
 			tags: [TAG],
 		})
 		.output(z.array(OfflineBlockSchema)),
+
+	// RON-340: off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true (409 gate, as today).
+	reserveOfflineNumbers: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/offline-number-reservations",
+			summary: "Reserve a block of official invoice numbers for this device and branch",
+			tags: [TAG],
+		})
+		.input(ReserveOfflineNumbersSchema)
+		.output(OfflineNumberReservationSchema),
+
+	offlineNumberReservations: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/offline-number-reservations",
+			summary: "List this user's reserved number blocks for a device in the branch workspace",
+			tags: [TAG],
+		})
+		.input(OfflineNumberReservationQuerySchema)
+		.output(z.array(OfflineNumberReservationSchema)),
+
+	// RON-342: off unless OFFLINE_NUMBER_RESERVATION_ENABLED=true (409 gate, as today).
+	syncOfflineIssuedInvoice: oc
+		.route({
+			method: "POST",
+			path: "/einvoice/offline-issued-invoices",
+			summary: "Record an invoice this device issued offline with a reserved number",
+			tags: [TAG],
+		})
+		.input(SyncOfflineIssuedInvoiceSchema)
+		.output(OfflineIssuedInvoiceResultSchema),
 
 	saveBranchSeries: oc
 		.route({
@@ -189,6 +228,17 @@ export const einvoiceFunctionalContract = {
 			tags: [TAG],
 		})
 		.output(OfflineReconciliationSchema),
+
+	// RON-365: never reads EIS data; certification checks stay in birEis.
+	localArchiveChecks: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/local-archive-checks",
+			summary: "Check issued invoices against their saved archives",
+			tags: [TAG],
+		})
+		.input(LocalArchiveChecksInputSchema)
+		.output(LocalArchiveChecksSchema),
 
 	offlineSyncNoticePdf: oc
 		.route({

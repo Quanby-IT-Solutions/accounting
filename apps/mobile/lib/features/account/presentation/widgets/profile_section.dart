@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/account/data/account_profile.dart';
@@ -130,6 +132,13 @@ class _ProfileSectionState extends ConsumerState<ProfileSection> {
       });
     } on Object catch (error) {
       if (!mounted) return;
+      if (error is DioException && error.error is QueuedOffline) {
+        _key = null;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
+        return;
+      }
       final message = accountFailureMessage(error);
       setState(() {
         if (error is DioException && !responseLost(error)) _key = null;

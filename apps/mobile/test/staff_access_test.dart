@@ -248,6 +248,9 @@ void main() {
         '/accounting/operations-report',
         '/accounting/incident-reports',
         '/accounting/release-log',
+        // electronic-invoicing applicant onboarding (approved append): the
+        // server keeps the reviewers' page out of company grants too.
+        '/accounting/onboarding-applications',
       };
       final offered = [
         for (final (_, pages) in staffPageGroups)

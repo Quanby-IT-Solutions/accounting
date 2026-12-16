@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 
@@ -35,6 +38,12 @@ class SectionedFormLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final pinned = box.maxHeight >= compactHeight;
+        // RON-382: centred at the content width, by padding, so the form
+        // scrolls from its margins too.
+        final gutter = math.max(
+          0.0,
+          (box.maxWidth - AppLayout.contentWidth) / 2,
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -43,6 +52,8 @@ class SectionedFormLayout extends StatelessWidget {
                 controller: controller,
                 padding: padding.add(
                   EdgeInsets.only(
+                    left: gutter,
+                    right: gutter,
                     bottom: pinned && bottom != null
                         ? 0
                         : MediaQuery.paddingOf(context).bottom,
@@ -134,6 +145,7 @@ class StickyFormFooter extends StatelessWidget {
     this.busy = false,
     this.secondaryLabel,
     this.onSecondary,
+    this.quietSecondary = false,
   });
 
   final String primaryLabel;
@@ -143,17 +155,42 @@ class StickyFormFooter extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
+  /// The secondary is a text button beside the status line, so the primary
+  /// keeps the whole width (RON-374). The line is then read where it is, not
+  /// announced when it changes. Both leave while the keyboard is up.
+  final bool quietSecondary;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final line = status;
-    final secondary = secondaryLabel;
+    final quiet = quietSecondary ? secondaryLabel : null;
+    final secondary = quietSecondary ? null : secondaryLabel;
     return StickyActionBar(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (line != null)
+          if (quiet != null)
+            HiddenWithKeyboard(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.s4),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.s8,
+                  children: [
+                    if (line != null)
+                      Text(line, style: AppTypography.helper(theme)),
+                    TextButton(
+                      onPressed: busy ? null : onSecondary,
+                      child: Text(quiet),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (line != null)
             HiddenWithKeyboard(
               label: line,
               child: Padding(
@@ -194,7 +231,7 @@ class StickyFormFooter extends StatelessWidget {
                             semanticsLabel: 'Saving',
                           ),
                         )
-                      : Text(primaryLabel),
+                      : Text(primaryLabel, textAlign: TextAlign.center),
                 ),
               ),
             ],
@@ -206,7 +243,8 @@ class StickyFormFooter extends StatelessWidget {
 }
 
 /// The pinned strip under a screen's scroll view that holds its primary
-/// action: surface, a hairline on top, clear of the safe area.
+/// action: surface, a hairline on top, clear of the safe area. Its content
+/// lines up with the page above it at [AppLayout.contentWidth] (RON-382).
 class StickyActionBar extends StatelessWidget {
   const StickyActionBar({super.key, required this.child});
 
@@ -223,9 +261,11 @@ class StickyActionBar extends StatelessWidget {
         ),
         child: SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: child,
+          child: ContentWidth.bar(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: child,
+            ),
           ),
         ),
       ),

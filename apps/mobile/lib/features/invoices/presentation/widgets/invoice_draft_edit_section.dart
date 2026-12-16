@@ -11,6 +11,7 @@ import 'package:mobile/services/api/idempotency_interceptor.dart';
 /// INV-8: Save and Save & Post for a saved draft, and what happened.
 
 const saveDraftLabel = 'Save draft';
+const saveCorrectedDraftLabel = 'Save corrected draft';
 const saveAndPostLabel = 'Save & Post';
 const sendingLabel = 'Sending\u2026';
 const recoveredDraftText =
@@ -20,6 +21,12 @@ const recoveredDraftText =
 const unsavedEditsText = 'You have changes that are not saved yet.';
 const editNeedsPreviewText =
     'Save & Post is available once the server preview is ready.';
+const editOfflineText =
+    'You\u2019re offline. Save draft keeps these changes on this phone and '
+    'sends them when you reconnect. Posting needs a connection.';
+const editQueuedText =
+    'Saved on this phone, will sync. The server still has the earlier draft, '
+    'so post it after the change is sent (More \u2192 Offline Queue).';
 const updateRefusedText =
     'The server did not save these changes. The draft keeps what was last '
     'saved, and your entries are still here. Check the reasons below.';
@@ -79,6 +86,16 @@ class InvoiceDraftEditSection extends StatelessWidget {
         children: [
           if (messages) ...[
             Text(savedDraftLabel(id), style: theme.textTheme.titleSmall),
+            if (controller.correctingDraft) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                'Before posting, complete: '
+                '${controller.loadedDraft!.incompleteFields.join(', ')}. Save '
+                'the corrected draft first.',
+                key: const ValueKey('invoice-correcting'),
+                style: helper,
+              ),
+            ],
             if (controller.recovered) ...[
               const SizedBox(height: AppSpacing.s8),
               const EditorCallout(
@@ -109,33 +126,48 @@ class InvoiceDraftEditSection extends StatelessWidget {
                   child: EditorFooterTotal(due, inline: true),
                 ),
               ),
-            FilledButton(
-              style: primaryActionStyle,
-              key: const ValueKey('invoice-save-post'),
-              onPressed: canPost && controller.canSaveAndPost
-                  ? controller.saveAndPost
-                  : null,
-              child: Text(sending ? sendingLabel : saveAndPostLabel),
-            ),
-            const SizedBox(height: AppSpacing.s8),
-            OutlinedButton(
-              key: const ValueKey('invoice-save-draft'),
-              onPressed: canPost && controller.canSaveDraft
-                  ? controller.saveDraft
-                  : null,
-              child: const Text(saveDraftLabel),
-            ),
+            if (controller.correctingDraft)
+              FilledButton(
+                style: primaryActionStyle,
+                key: const ValueKey('invoice-save-corrected'),
+                onPressed: canPost && controller.canSaveDraft
+                    ? controller.saveDraft
+                    : null,
+                child: Text(sending ? sendingLabel : saveCorrectedDraftLabel),
+              )
+            else ...[
+              FilledButton(
+                style: primaryActionStyle,
+                key: const ValueKey('invoice-save-post'),
+                onPressed: canPost && controller.canSaveAndPost
+                    ? controller.saveAndPost
+                    : null,
+                child: Text(sending ? sendingLabel : saveAndPostLabel),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              OutlinedButton(
+                key: const ValueKey('invoice-save-draft'),
+                onPressed: canPost && controller.canSaveDraft
+                    ? controller.saveDraft
+                    : null,
+                child: const Text(saveDraftLabel),
+              ),
+            ],
           ],
           if (actions && !canPost)
             _reason(
               'Your account can\u2019t post invoices in this workspace.',
               helper,
             )
+          else if (actions && controller.savedOnPhone)
+            _reason(editQueuedText, helper)
+          else if (actions && controller.canSaveOffline)
+            _reason(editOfflineText, helper)
           else if (actions &&
               !sending &&
               phase != SubmitPhase.unknown &&
               !controller.canSaveAndPost)
-            _reason(editNeedsPreviewText, helper)
+            _reason(controller.groupSaveBlock ?? editNeedsPreviewText, helper)
           else if (actions && controller.hasUnsavedEdits && !sending)
             _reason(unsavedEditsText, helper),
           if (messages && phase == SubmitPhase.refused)

@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -80,6 +83,9 @@ class PosTerminalsScreen extends ConsumerStatefulWidget {
 class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
+
+  /// RON-318: one status, or `null` for the usual view.
+  String? _status;
   final _scroll = ScrollController();
   final _chunks = ChunkedList<Terminal>();
 
@@ -117,10 +123,10 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     if (!access.grant(GrantRoutes.posTerminals)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupTerminalManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final registry = ref.watch(terminalRegistryProvider);
     return switch (registry) {
@@ -137,12 +143,14 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  bool get _filtered => _search.text.trim().isNotEmpty || _showArchived;
+  bool get _filtered =>
+      _search.text.trim().isNotEmpty || _showArchived || _status != null;
 
   void _clearFilters() {
     setState(() {
       _search.clear();
       _showArchived = false;
+      _status = null;
     });
     _toTop();
   }
@@ -165,7 +173,11 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
   ) {
     final query = _search.text.trim().toLowerCase();
     final matching = registry.terminals.where((t) {
-      if (!_showArchived && t.archived) return false;
+      if (_status == null
+          ? !_showArchived && t.archived
+          : t.status != _status) {
+        return false;
+      }
       if (query.isEmpty) return true;
       return [
         t.terminalCode,
@@ -174,7 +186,9 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
         t.serialNo,
       ].any((value) => value.toLowerCase().contains(query));
     }).toList();
-    _chunks.update(matching, resetKey: (query, _showArchived));
+    _chunks.update(matching, resetKey: (query, _showArchived, _status));
+    int counted(String key, String value) =>
+        registry.terminals.where((t) => t.text(key) == value).length;
     final shown = _chunks.visible;
     final offered =
         availability != ActionAvailability.hidden &&
@@ -219,7 +233,7 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
               onAction: offered && canAdd ? () => _open(registry, null) : null,
             )
           else if (shown.isEmpty)
-            query.isNotEmpty
+            query.isNotEmpty || _status != null
                 ? AppEmptyState(
                     kind: EmptyKind.noMatch,
                     message: 'No terminals match.',
@@ -247,6 +261,13 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
               below: [
                 SetupFilterLine(
                   chips: [
+                    SetupStatusFilter(
+                      value: _status,
+                      onChanged: (value) {
+                        setState(() => _status = value);
+                        _toTop();
+                      },
+                    ),
                     SetupFilterToggle(
                       label: 'Show archived',
                       value: _showArchived,
@@ -299,14 +320,30 @@ class _PosTerminalsScreenState extends ConsumerState<PosTerminalsScreen> {
                             child: _tile(registry, shown[index]),
                           );
                         }
-                        return ListFooter(
-                          state: _chunks.hasMore
-                              ? ListFooterState.hasMore
-                              : shown.isEmpty
-                              ? ListFooterState.none
-                              : ListFooterState.end,
-                          endText: 'All ${shown.length} shown',
-                          onLoadMore: () => setState(_chunks.showMore),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListFooter(
+                              state: _chunks.hasMore
+                                  ? ListFooterState.hasMore
+                                  : shown.isEmpty
+                                  ? ListFooterState.none
+                                  : ListFooterState.end,
+                              endText: 'All ${shown.length} shown',
+                              onLoadMore: () => setState(_chunks.showMore),
+                            ),
+                            // RON-318: the web's summary figures, under the list.
+                            if (!noData)
+                              SetupCounts([
+                                ('Saved', registry.terminals.length),
+                                ('Active', counted('status', 'Active')),
+                                (
+                                  'Training mode',
+                                  counted('trainingMode', 'Enabled'),
+                                ),
+                                ('Online', counted('onlineStatus', 'Online')),
+                              ]),
+                          ],
                         );
                       },
                     ),
@@ -468,6 +505,11 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = terminalRefusalOf(error);
       // The resend of a lost save was refused: the first one may be saved.
       final mayBeSaved =
@@ -602,10 +644,10 @@ class _TerminalFormScreenState extends ConsumerState<TerminalFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupTerminalManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;

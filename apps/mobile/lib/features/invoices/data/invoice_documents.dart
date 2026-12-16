@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -29,7 +30,11 @@ class InvoiceLine {
     this.id,
     this.vatAmount,
     this.vatInclusive,
+    this.unit = '',
   });
+
+  /// RON-377: the saved unit ("month"), empty when not sent.
+  final String unit;
 
   final int lineNo;
   final String description;
@@ -72,6 +77,9 @@ class InvoiceDetail {
     this.cashPaid,
     this.salesType = '',
     this.terms = '',
+    this.postingStatus,
+    this.incompleteFields = const [],
+    this.postAllowed = false,
   });
 
   final int id;
@@ -110,7 +118,18 @@ class InvoiceDetail {
 
   bool get isCharge => salesType == 'credit';
 
+  /// `not_posted` or `posted` when the server sends it (INV-15: the data
+  /// downloads need a posted invoice, as on the web).
+  final String? postingStatus;
+
   bool get isDraft => status == 'draft';
+
+  /// INV-16: what the web's draft review says this draft still needs
+  /// (`incompleteDraftFields`); empty when nothing is missing.
+  final List<String> incompleteFields;
+
+  /// INV-16: the web's `canPost` for this saved record ([draftPostAllowed]).
+  final bool postAllowed;
 }
 
 InvoiceDetail parseInvoiceDetail(Object? json) {
@@ -159,6 +178,7 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
           vatInclusive: line['vatInclusive'] is bool
               ? line['vatInclusive'] as bool
               : null,
+          unit: line['unit'] is String ? (line['unit'] as String).trim() : '',
         )
       else
         throw const MalformedDocument(),
@@ -204,6 +224,9 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
         : null,
     salesType: text('salesType') ?? '',
     terms: text('terms') ?? '',
+    postingStatus: text('postingStatus'),
+    incompleteFields: incompleteDraftFields(json),
+    postAllowed: draftPostAllowed(json),
   );
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The widest the signed-out forms get.
@@ -14,35 +15,60 @@ const authMaxWidth = 420.0;
 /// leaves little room. Every child stays built, so typed values survive
 /// scrolling.
 class AuthShell extends StatelessWidget {
-  const AuthShell({super.key, required this.children, this.appBar});
+  const AuthShell({
+    super.key,
+    required this.children,
+    this.appBar,
+    this.showAssistant = false,
+    this.footer,
+  });
 
   final List<Widget> children;
   final PreferredSizeWidget? appBar;
 
+  /// The floating Ask Assistant button, for signed-out screens (PUB-2).
+  final bool showAssistant;
+
+  /// A bar that stays under the scrolling column, such as the main action
+  /// while the keyboard is up (RON-373).
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: appBar,
+    floatingActionButton: showAssistant ? assistantLauncher(context) : null,
     body: SafeArea(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.s24,
-            appBar == null ? AppSpacing.s32 : AppSpacing.s8,
-            AppSpacing.s24,
-            AppSpacing.s24,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: authMaxWidth),
-            child: AutofillGroup(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: children,
+      // Always a column, so a footer that comes and goes keeps the fields'
+      // focus and scroll.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.s24,
+                  appBar == null ? AppSpacing.s32 : AppSpacing.s8,
+                  AppSpacing.s24,
+                  AppSpacing.s24 +
+                      (showAssistant ? assistantLauncherClearance : 0),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: authMaxWidth),
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: children,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+          ?footer,
+        ],
       ),
     ),
   );
@@ -85,16 +111,31 @@ class AuthHeading extends StatelessWidget {
 /// The fields of a signed-out form, straight on the page (UIUX-P5): no
 /// slab behind them.
 class AuthCard extends StatelessWidget {
-  const AuthCard({super.key, required this.children});
+  const AuthCard({super.key, required this.children, this.framed = false});
 
   final List<Widget> children;
 
+  /// Draws the app's hairline card around the fields (mockup 01, RON-373).
+  final bool framed;
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: children,
-  );
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+    if (!framed) return column;
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: AppSurfaces.cardFill(colors),
+      shape: AppSurfaces.cardShape(colors),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        child: column,
+      ),
+    );
+  }
 }
 
 /// A form error, announced when it appears. The words come from the caller.
@@ -144,11 +185,13 @@ final authLinkStyle = TextButton.styleFrom(minimumSize: const Size(48, 48));
 /// quiet text actions. The screen's name is its [AuthHeading], not the bar.
 PreferredSizeWidget authBar({
   Widget? leading,
+  double? leadingWidth,
   List<Widget> actions = const [],
   bool implyLeading = true,
 }) => AppCompactHeader.sub(
   title: '',
   leading: leading,
+  leadingWidth: leadingWidth,
   actions: actions,
   implyLeading: implyLeading,
 );
@@ -220,6 +263,8 @@ class AuthField extends StatelessWidget {
     this.errorText,
     this.helperText,
     this.focusNode,
+    this.icon,
+    this.errorMaxLines = 3,
   });
 
   final TextEditingController controller;
@@ -242,6 +287,10 @@ class AuthField extends StatelessWidget {
   final String? helperText;
   final FocusNode? focusNode;
 
+  /// Leads the field (mockup 01); the label still names it.
+  final IconData? icon;
+  final int errorMaxLines;
+
   @override
   Widget build(BuildContext context) {
     final toggle = onToggleHidden;
@@ -262,8 +311,9 @@ class AuthField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: label,
         errorText: errorText,
-        errorMaxLines: 3,
+        errorMaxLines: errorMaxLines,
         helperText: helperText,
+        prefixIcon: icon == null ? null : Icon(icon),
         suffixIcon: toggle == null
             ? null
             : IconButton(

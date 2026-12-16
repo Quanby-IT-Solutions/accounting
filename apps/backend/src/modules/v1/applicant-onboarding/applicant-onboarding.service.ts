@@ -160,6 +160,18 @@ function assertDocumentRoom(row: ApplicationRow, kind: ApplicantDocumentKind) {
 		throw new BadRequestException("Each document category can include at most three files.")
 }
 
+/**
+ * How long storage may take for one applicant document. Unset keeps today's 20 seconds;
+ * APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS (5000 to 300000) lets a slow link, such as a
+ * development machine far from the bucket, finish larger photos.
+ */
+function documentStorageTimeoutMs() {
+	const configured = Number(process.env.APPLICANT_DOCUMENT_STORAGE_TIMEOUT_MS)
+	return Number.isInteger(configured) && configured >= 5_000 && configured <= 300_000
+		? configured
+		: 20_000
+}
+
 function documentKey(userId: string, document: ApplicantDocument) {
 	return `applicant-onboarding/v1/${userId}/${document.id}.${allowedTypes[document.mimeType]}`
 }
@@ -341,7 +353,7 @@ export class ApplicantOnboardingService {
 			key,
 			document.mimeType,
 			undefined,
-			AbortSignal.timeout(20_000)
+			AbortSignal.timeout(documentStorageTimeoutMs())
 		)
 		try {
 			return await this.edit(userId, version, row => {
@@ -396,7 +408,7 @@ export class ApplicantOnboardingService {
 			bytes = await this.storage.getFile(
 				documentKey(userId, document),
 				APPLICANT_DOCUMENT_MAX_BYTES,
-				AbortSignal.timeout(20_000)
+				AbortSignal.timeout(documentStorageTimeoutMs())
 			)
 		} catch (error) {
 			const failure = error as { code?: string; name?: string }

@@ -1,0 +1,1189 @@
+{
+	"vat": {
+		"sellerVatRegistrationType": "vat",
+		"taxes": [
+			{
+				"id": 1,
+				"taxType": "vatable",
+				"rate": "0.1200"
+			},
+			{
+				"id": 2,
+				"taxType": "vat_exempt",
+				"rate": "0.0000"
+			},
+			{
+				"id": 3,
+				"taxType": "zero_rated",
+				"rate": "0.0000"
+			},
+			{
+				"id": 4,
+				"taxType": "out_of_scope",
+				"rate": "0.0000"
+			},
+			{
+				"id": 5,
+				"taxType": "non_vat",
+				"rate": "0.0000"
+			}
+		],
+		"items": [
+			{
+				"id": 101,
+				"name": "Synthetic item 101",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 102,
+				"name": "Synthetic item 102",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 103,
+				"name": "Synthetic item 103",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 104,
+				"name": "Synthetic item 104",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"lpgUnitKg": "11"
+				},
+				"isFood": false
+			},
+			{
+				"id": 105,
+				"name": "Synthetic item 105",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"keroseneUnitLitres": "0.75"
+				},
+				"isFood": false
+			},
+			{
+				"id": 106,
+				"name": "Synthetic item 106",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"solo_parent_child_goods_10"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 107,
+				"name": "Synthetic item 107",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 108,
+				"name": "Synthetic item 108",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_sports_equipment_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 109,
+				"name": "Synthetic item 109",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 110,
+				"name": "Synthetic item 110",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": true
+			},
+			{
+				"id": 111,
+				"name": "Synthetic item 111",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			},
+			{
+				"id": 112,
+				"name": "Synthetic item 112",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 113,
+				"name": "Synthetic item 113",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 114,
+				"name": "Synthetic item 114",
+				"type": "product",
+				"taxConfigId": 3,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 115,
+				"name": "Synthetic item 115",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5",
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 116,
+				"name": "Synthetic item 116",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 117,
+				"name": "Synthetic item 117",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20",
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 118,
+				"name": "Synthetic item 118",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 119,
+				"name": "Synthetic item 119",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			}
+		]
+	},
+	"non_vat": {
+		"sellerVatRegistrationType": "non_vat",
+		"taxes": [
+			{
+				"id": 1,
+				"taxType": "vatable",
+				"rate": "0.1200"
+			},
+			{
+				"id": 2,
+				"taxType": "vat_exempt",
+				"rate": "0.0000"
+			},
+			{
+				"id": 3,
+				"taxType": "zero_rated",
+				"rate": "0.0000"
+			},
+			{
+				"id": 4,
+				"taxType": "out_of_scope",
+				"rate": "0.0000"
+			},
+			{
+				"id": 5,
+				"taxType": "non_vat",
+				"rate": "0.0000"
+			}
+		],
+		"items": [
+			{
+				"id": 101,
+				"name": "Synthetic item 101",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 102,
+				"name": "Synthetic item 102",
+				"type": "service",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 103,
+				"name": "Synthetic item 103",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 104,
+				"name": "Synthetic item 104",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"lpgUnitKg": "11"
+				},
+				"isFood": false
+			},
+			{
+				"id": 105,
+				"name": "Synthetic item 105",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"keroseneUnitLitres": "0.75"
+				},
+				"isFood": false
+			},
+			{
+				"id": 106,
+				"name": "Synthetic item 106",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"solo_parent_child_goods_10"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 107,
+				"name": "Synthetic item 107",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 108,
+				"name": "Synthetic item 108",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_sports_equipment_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 109,
+				"name": "Synthetic item 109",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 110,
+				"name": "Synthetic item 110",
+				"type": "service",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": true
+			},
+			{
+				"id": 111,
+				"name": "Synthetic item 111",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			},
+			{
+				"id": 112,
+				"name": "Synthetic item 112",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 113,
+				"name": "Synthetic item 113",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 114,
+				"name": "Synthetic item 114",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 115,
+				"name": "Synthetic item 115",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5",
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 116,
+				"name": "Synthetic item 116",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 117,
+				"name": "Synthetic item 117",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20",
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 118,
+				"name": "Synthetic item 118",
+				"type": "service",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 119,
+				"name": "Synthetic item 119",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			}
+		]
+	},
+	"unconfigured": {
+		"sellerVatRegistrationType": "unconfigured",
+		"taxes": [
+			{
+				"id": 1,
+				"taxType": "vatable",
+				"rate": "0.1200"
+			},
+			{
+				"id": 2,
+				"taxType": "vat_exempt",
+				"rate": "0.0000"
+			},
+			{
+				"id": 3,
+				"taxType": "zero_rated",
+				"rate": "0.0000"
+			},
+			{
+				"id": 4,
+				"taxType": "out_of_scope",
+				"rate": "0.0000"
+			},
+			{
+				"id": 5,
+				"taxType": "non_vat",
+				"rate": "0.0000"
+			}
+		],
+		"items": [
+			{
+				"id": 101,
+				"name": "Synthetic item 101",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 102,
+				"name": "Synthetic item 102",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 103,
+				"name": "Synthetic item 103",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 104,
+				"name": "Synthetic item 104",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"lpgUnitKg": "11"
+				},
+				"isFood": false
+			},
+			{
+				"id": 105,
+				"name": "Synthetic item 105",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"keroseneUnitLitres": "0.75"
+				},
+				"isFood": false
+			},
+			{
+				"id": 106,
+				"name": "Synthetic item 106",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"solo_parent_child_goods_10"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 107,
+				"name": "Synthetic item 107",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 108,
+				"name": "Synthetic item 108",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_sports_equipment_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 109,
+				"name": "Synthetic item 109",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 110,
+				"name": "Synthetic item 110",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": true
+			},
+			{
+				"id": 111,
+				"name": "Synthetic item 111",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			},
+			{
+				"id": 112,
+				"name": "Synthetic item 112",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 113,
+				"name": "Synthetic item 113",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 114,
+				"name": "Synthetic item 114",
+				"type": "product",
+				"taxConfigId": 3,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 115,
+				"name": "Synthetic item 115",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5",
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 116,
+				"name": "Synthetic item 116",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 117,
+				"name": "Synthetic item 117",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20",
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 118,
+				"name": "Synthetic item 118",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 119,
+				"name": "Synthetic item 119",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			}
+		]
+	},
+	"no_exempt_tax": {
+		"sellerVatRegistrationType": "vat",
+		"taxes": [
+			{
+				"id": 1,
+				"taxType": "vatable",
+				"rate": "0.1200"
+			},
+			{
+				"id": 3,
+				"taxType": "zero_rated",
+				"rate": "0.0000"
+			},
+			{
+				"id": 4,
+				"taxType": "out_of_scope",
+				"rate": "0.0000"
+			},
+			{
+				"id": 5,
+				"taxType": "non_vat",
+				"rate": "0.0000"
+			}
+		],
+		"items": [
+			{
+				"id": 101,
+				"name": "Synthetic item 101",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 102,
+				"name": "Synthetic item 102",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 103,
+				"name": "Synthetic item 103",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 104,
+				"name": "Synthetic item 104",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"lpgUnitKg": "11"
+				},
+				"isFood": false
+			},
+			{
+				"id": 105,
+				"name": "Synthetic item 105",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z",
+					"keroseneUnitLitres": "0.75"
+				},
+				"isFood": false
+			},
+			{
+				"id": 106,
+				"name": "Synthetic item 106",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"solo_parent_child_goods_10"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 107,
+				"name": "Synthetic item 107",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 108,
+				"name": "Synthetic item 108",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_sports_equipment_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 109,
+				"name": "Synthetic item 109",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 110,
+				"name": "Synthetic item 110",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"sc_pwd_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": true
+			},
+			{
+				"id": 111,
+				"name": "Synthetic item 111",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			},
+			{
+				"id": 112,
+				"name": "Synthetic item 112",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 113,
+				"name": "Synthetic item 113",
+				"type": "product",
+				"taxConfigId": 5,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 114,
+				"name": "Synthetic item 114",
+				"type": "product",
+				"taxConfigId": 3,
+				"statutoryDiscountClassification": null,
+				"isFood": false
+			},
+			{
+				"id": 115,
+				"name": "Synthetic item 115",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_lpg_5",
+						"bnpc_kerosene_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 116,
+				"name": "Synthetic item 116",
+				"type": "product",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 117,
+				"name": "Synthetic item 117",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"naac_20",
+						"mov_20"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 118,
+				"name": "Synthetic item 118",
+				"type": "service",
+				"taxConfigId": 1,
+				"statutoryDiscountClassification": {
+					"version": 1,
+					"categoryCodes": [
+						"bnpc_general_5"
+					],
+					"evidence": "Synthetic review",
+					"reviewedById": "synthetic-reviewer",
+					"reviewedAt": "2026-11-01T00:00:00.000Z"
+				},
+				"isFood": false
+			},
+			{
+				"id": 119,
+				"name": "Synthetic item 119",
+				"type": "product",
+				"taxConfigId": 2,
+				"statutoryDiscountClassification": null,
+				"isFood": true
+			}
+		]
+	}
+}

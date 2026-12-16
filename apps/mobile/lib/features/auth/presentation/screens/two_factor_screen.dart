@@ -151,6 +151,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
     // UIUX-P5: "check your email" (Wise, Stripe): what was sent and where,
     // then one real field for the code, so paste and autofill work.
     return AuthShell(
+      showAssistant: true,
       appBar: authBar(),
       children: [
         const Align(

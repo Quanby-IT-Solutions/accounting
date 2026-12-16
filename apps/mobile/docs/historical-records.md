@@ -61,14 +61,37 @@ ID, the server returns an already posted invoice unchanged, and a refused
 historical post changes nothing. INV-8 owns the real draft post and its
 register row.
 
-## Not in INV-14
+## Editing a saved record (INV-19)
+
+A historical draft's detail offers **Edit historical record**
+(`/invoices/historical/:id/edit`, with `invoice.draft.write`). The screen reads
+the record fresh (`GET .../invoices/{id}`, `no-store`) and opens it only when
+it is a draft, `recordOrigin: "historical"`, of the current company
+(`historicalEditBlock`); anything else shows why. The form is the INV-14 form
+filled from the record (`parseHistoricalDraft`), and **Save changes** is
+offered only after a change.
+
+Save is `salesInvoices.update` (`PATCH .../invoices/{id}`) with the INV-14
+body plus `id` and the record's `terminalId` and `customerId`, as the web's
+edit sends them. It is the registered `invoice.update` write (not
+replay-safe): the `operation_record` is saved first and its UUID is the
+`Idempotency-Key`; a lost answer shows Outcome unknown and only Try again
+resends the same key and payload. The record stays an unconfirmed draft.
+
+The form also shows the invoice type (INV-17): Sales, Service or Commercial
+invoice for an original invoice, and "Unconfirmed" for a ledger extract
+("The ledger does not establish whether the original was an invoice or an
+official receipt."), as the web shows it.
+
+## Not in INV-14 or INV-19
 
 An evidence-confirmation workflow (it needs its own reviewed feature),
-editing a saved historical record, offline capture, and buyer sharing.
+offline capture, and buyer sharing.
 
 ## Tests
 
 `test/historical_record_test.dart` (body, controller, repository, saved view);
+`test/inv19_historical_edit_test.dart` (load, eligibility, update);
 backend `historical-capture-body.spec.ts` (the same fixture through the
 server's schema and rules); `historical-invoice-capture.e2e-spec.ts` (written,
 not run: no Docker).

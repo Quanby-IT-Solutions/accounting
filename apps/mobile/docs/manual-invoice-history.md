@@ -89,3 +89,13 @@ With `downtime.report.view`, "Open the Downtime Report" links to
 - `integration_test/manual_invoice_history_test.dart`, with the sandbox seed
   `integration_test/support/manual_history_seed.mjs`
 - `apps/backend/test/manual-invoice-history.e2e-spec.ts` (harness)
+
+## Authenticated link to the copy (OFF-10)
+
+The source-record copy screen offers **Copy authenticated link**, as the web's
+downtime report does: `https://<first APP_LINK_HOSTS host>/api/v1/einvoice/downtime-paper-invoices/<id>/copy`
+(`paperCopyLink`), built like the legal page links. It is hidden when
+`APP_LINK_HOSTS` is unset. The confirmation uses the web's words ("The
+recipient must sign in and have access to this paper record."); the link itself
+is never shown in a message, logged or cached (P14), and it grants nothing.
+Tests: `test/offline_draft_remove_test.dart`.

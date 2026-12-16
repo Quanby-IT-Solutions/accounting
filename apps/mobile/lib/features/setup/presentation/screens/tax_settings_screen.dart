@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/format/trim_number.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -10,6 +13,7 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/tax_settings.dart';
+import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/tax_settings_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -74,6 +78,12 @@ class TaxSettingsScreen extends ConsumerStatefulWidget {
 class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
   bool _showArchived = false;
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<void> _open(TaxConfiguration? tax) async {
     final list = ref.read(taxSettingsProvider).value;
     final seller = list is TaxSettingsList
@@ -102,10 +112,10 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     if (!access.grant(GrantRoutes.taxConfiguration)) {
       return const StateView(ViewState.denied);
     }
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupTaxManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final taxes = ref.watch(taxSettingsProvider);
     return switch (taxes) {
@@ -118,13 +128,31 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
     };
   }
 
+  /// RON-318: the search text and one status (`null` for the usual view).
+  String _query = '';
+  String? _status;
+  final _search = TextEditingController();
+
+  /// More codes than this and the list is searchable, as on the web.
+  static const _searchFrom = 8;
+
   /// UIUX-P5: the filter line stays above the list, the codes are one
   /// hairline group of flat rows with the rate at the right, and the one
-  /// primary action sits in the bar under the list. A company has a handful
-  /// of codes, so there is no search.
+  /// primary action sits in the bar under the list.
   Widget _list(List<TaxConfiguration> all, ActionAvailability availability) {
     final theme = Theme.of(context);
-    final shown = all.where((t) => _showArchived || t.active).toList();
+    final query = _query.trim().toLowerCase();
+    final shown = all.where((t) {
+      if (_status == null ? !_showArchived && !t.active : t.status != _status) {
+        return false;
+      }
+      return '${t.code} ${t.name} ${t.taxType} ${t.rate}'
+          .toLowerCase()
+          .contains(query);
+    }).toList();
+    final filtered = query.isNotEmpty || _status != null;
+    final nonVat =
+        all is TaxSettingsList && all.sellerVatRegistrationType == 'non_vat';
     final offered =
         availability != ActionAvailability.hidden &&
         availability != ActionAvailability.readOnly;
@@ -134,7 +162,7 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
         : disabledReason(availability) ??
               'Your account can view tax settings but not change them.';
     // With nothing to list, the empty card carries the one Add button.
-    final empty = shown.isEmpty;
+    final empty = shown.isEmpty && !filtered;
     return ActionFooterLayout(
       actions: [
         if (offered && !(empty && enabled))
@@ -147,37 +175,31 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
       builder: (context, inline) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.s16,
-              0,
-              AppSpacing.s16,
-              AppSpacing.s4,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SetupFilterLine(
-                  chips: [
-                    SetupFilterToggle(
-                      label: 'Show archived',
-                      value: _showArchived,
-                      onChanged: (value) =>
-                          setState(() => _showArchived = value),
-                    ),
-                  ],
-                ),
-                Semantics(
-                  liveRegion: true,
-                  container: true,
-                  child: Text(
-                    countNoun(shown.length, 'tax code'),
-                    style: theme.textTheme.bodySmall,
+          ListFilterBar(
+            // A handful of codes needs no search.
+            search: all.length <= _searchFrom
+                ? const SizedBox.shrink()
+                : ListSearchField(
+                    controller: _search,
+                    labelText: 'Search tax codes',
+                    onChanged: (value) => setState(() => _query = value),
                   ),
-                ),
-              ],
-            ),
+            below: [
+              SetupFilterLine(
+                chips: [
+                  SetupStatusFilter(
+                    value: _status,
+                    onChanged: (value) => setState(() => _status = value),
+                  ),
+                  SetupFilterToggle(
+                    label: 'Show archived',
+                    value: _showArchived,
+                    onChanged: (value) => setState(() => _showArchived = value),
+                  ),
+                ],
+              ),
+            ],
+            countText: countNoun(shown.length, 'tax code'),
           ),
           Expanded(
             child: RefreshIndicator(
@@ -200,7 +222,19 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                     SetupNote(reason),
                     const SizedBox(height: AppSpacing.s12),
                   ],
-                  if (empty)
+                  // SET-14: the web's optional preset, above the codes.
+                  if (offered) _PresetPanel(saved: all, enabled: enabled),
+                  if (shown.isEmpty && filtered)
+                    AppEmptyState(
+                      kind: EmptyKind.noMatch,
+                      message: 'No tax codes match.',
+                      onClearFilters: () => setState(() {
+                        _search.clear();
+                        _query = '';
+                        _status = null;
+                      }),
+                    )
+                  else if (empty)
                     AppEmptyState(
                       kind: EmptyKind.noData,
                       icon: Icons.percent,
@@ -217,6 +251,24 @@ class _TaxSettingsScreenState extends ConsumerState<TaxSettingsScreen> {
                           'invoices keep their amounts.',
                       children: [for (final tax in shown) _row(tax)],
                     ),
+                  if (all.isNotEmpty)
+                    SetupCounts([
+                      (
+                        'Tax codes',
+                        all.where((t) => t.status != 'Archived').length,
+                      ),
+                      ('Active', all.where((t) => t.active).length),
+                      (
+                        nonVat ? 'NON-VAT' : 'VATable',
+                        all
+                            .where(
+                              (t) =>
+                                  t.active &&
+                                  (t.taxType != 'VATable') == nonVat,
+                            )
+                            .length,
+                      ),
+                    ]),
                 ],
               ),
             ),
@@ -361,6 +413,7 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
   Future<void> _send(
     Future<void> Function(String key) write, {
     required String done,
+    String failed = 'Not saved',
   }) async {
     if (_busy) return;
     final workspace = ref.read(currentWorkspaceProvider);
@@ -381,6 +434,11 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
       if (mounted) Navigator.of(context).pop(done);
     } on DioException catch (error) {
       if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
       final refusal = taxSettingRefusalOf(error);
       setState(() {
         if (!responseLost(error)) _key = null;
@@ -391,20 +449,20 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
                 field == 'taxType' ||
                 field == 'isDefault')) {
           _errors[field] = refusal.message;
-          _banner = 'Not saved. Check the highlighted field.';
+          _banner = '$failed. Check the highlighted field.';
         } else if (refusal != null) {
-          _banner = 'Not saved: ${refusal.message}';
+          _banner = '$failed: ${refusal.message}';
         } else if (error.response?.statusCode == 403) {
           _banner =
-              'Not saved. The server did not accept this change for your '
+              '$failed. The server did not accept this change for your '
               'account in this workspace.';
         } else if (error.error is WritesPaused) {
-          _banner = 'Not saved: $checkingAccessReason';
+          _banner = '$failed: $checkingAccessReason';
         } else {
           _banner = responseLost(error)
               ? 'The answer was lost. Your entries are kept; save again to '
                     'send the same change.'
-              : 'Not saved. Your entries are kept. Try again.';
+              : '$failed. Your entries are kept. Try again.';
         }
       });
       _showBanner();
@@ -472,6 +530,40 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     );
   }
 
+  /// SET-16: the web's onboarding Delete. Confirmed first; the server
+  /// refuses a code that is in use.
+  Future<void> _delete() async {
+    final saved = _saved!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this tax code?'),
+        content: const Text(
+          'It is removed from your company. A code used by products, '
+          'invoices or other setup records can’t be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    _key = null;
+    final repository = ref.read(taxSettingsRepositoryProvider);
+    await _send(
+      (key) => repository.delete(saved.id, key: key),
+      done: 'Tax code deleted',
+      failed: 'Not deleted',
+    );
+  }
+
   /// What the form held when it opened, to tell real edits apart (U2).
   String? _guardBaseline;
   String get _guardSnapshot => [
@@ -491,13 +583,21 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
     final access = ref.watch(accessProvider).value;
     final availability = access == null
         ? ActionAvailability.hidden
-        : actionAvailability(
+        : queueableAvailability(
             access,
             Capability.setupTaxManage,
-            revalidation: ref.watch(resumeRevalidationProvider),
+            ref.watch(resumeRevalidationProvider),
           );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final saved = _saved;
+    // SET-16: the web offers Delete only in onboarding (a company
+    // administrator whose onboarding is not finished). Loading or a failed
+    // check offers nothing.
+    final onboarding =
+        saved != null &&
+        availability == ActionAvailability.enabled &&
+        access?.facts.administrator == true &&
+        ref.watch(setupReadinessProvider).value?.onboardingFinished == false;
     return Scaffold(
       appBar: AppCompactHeader.sub(
         leading: UnsavedChangesGuard(
@@ -580,6 +680,25 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
               ),
             ],
           ),
+          if (onboarding)
+            FormSection(
+              title: 'Onboarding',
+              children: [
+                Text(
+                  'While onboarding, a tax code added by mistake can be '
+                  'deleted.',
+                  style: AppTypography.helper(Theme.of(context)),
+                ),
+                OutlinedButton(
+                  key: const ValueKey('delete-tax-code'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: canEdit ? _delete : null,
+                  child: const Text('Delete tax code'),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -640,4 +759,344 @@ class _TaxFormScreenState extends ConsumerState<TaxFormScreen> {
           })
         : null,
   );
+}
+
+/// SET-14: the web's optional tax preset (`SetupPresetPanel`, module
+/// `tax`): VAT or Non-VAT by the company's Business Tax Registration. A row
+/// opens the preview, where it is applied.
+class _PresetPanel extends ConsumerWidget {
+  const _PresetPanel({required this.saved, required this.enabled});
+
+  final List<TaxConfiguration> saved;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(companyProfileProvider);
+    final theme = Theme.of(context);
+    Widget spaced(Widget child) => Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+      child: child,
+    );
+    final regime = switch (profile) {
+      AsyncData(:final value) => taxRegimeOf(value.record['businessTaxRegime']),
+      AsyncError() => 'failed',
+      _ => null,
+    };
+    if (regime == null) return const SizedBox.shrink();
+    if (regime == 'failed' || regime == 'unconfigured') {
+      return spaced(
+        SetupNote(
+          regime == 'failed'
+              ? 'The Business Tax Registration couldn’t be loaded, so no '
+                    'preset is shown.'
+              : 'Choose Business Tax Registration in Company Profile to '
+                    'preview the applicable preset.',
+        ),
+      );
+    }
+    final nonVat = regime == 'non_vat';
+    final rows = nonVat ? nonVatTaxPreset : vatTaxPreset;
+    final title = nonVat
+        ? 'NON-VAT sales classifications'
+        : 'Standard tax configurations';
+    final description = nonVat
+        ? 'Add three zero-tax invoice sales classifications. Choose '
+              'treatments that match your registered business.'
+        : 'Add five common invoice tax treatments. Review which treatments '
+              'apply to your registered business.';
+    // The web's warning: a Non-VAT seller with VAT settings still saved.
+    final incompatible = nonVat
+        ? [
+            for (final tax in saved)
+              if ((tax.active || tax.isDefault) &&
+                  (!const [
+                        'Non-VAT',
+                        'VAT Exempt',
+                        'Out of Scope',
+                      ].contains(tax.taxType) ||
+                      (num.tryParse(tax.rate) ?? 1) != 0))
+                tax,
+          ]
+        : const <TaxConfiguration>[];
+    return spaced(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (incompatible.isNotEmpty) ...[
+            SetupNote(
+              'Existing VAT settings are still saved: '
+              '${incompatible.map((t) => '${t.code} (${t.name}${t.isDefault ? ', default' : ''})').join(', ')}'
+              '. Applying adds missing codes; it does not rename existing '
+              'records or change their settings. Review these codes, choose '
+              'a compatible zero-tax default, and archive incompatible rules '
+              'when appropriate.',
+              icon: Icons.warning_amber_outlined,
+            ),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+          GroupedListCard(
+            title: 'Optional preset',
+            dividerIndent: setupRowIndent(context),
+            children: [
+              EntityRowTile(
+                key: const ValueKey('tax-preset'),
+                icon: Icons.table_chart_outlined,
+                title: title,
+                subtitle:
+                    '${rows.length} preset tax codes to review for your '
+                    'company.',
+                subtitleLines: 3,
+                showChevron: true,
+                onTap: () async {
+                  final message = await Navigator.of(context).push<String>(
+                    MaterialPageRoute(
+                      builder: (_) => TaxPresetScreen(
+                        rows: rows,
+                        title: title,
+                        description: description,
+                        enabled: enabled,
+                      ),
+                    ),
+                  );
+                  if (message != null && context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(message)));
+                  }
+                },
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.s4),
+            child: Text(
+              'Adds missing codes only. Existing codes stay unchanged.',
+              style: AppTypography.helper(theme),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// SET-14: the preset preview (the web's dialog): each code, whether it is
+/// already saved, and "Apply preset to my company". A completed apply is
+/// never sent again because the reload after it failed; Retry only re-reads
+/// the saved codes.
+class TaxPresetScreen extends ConsumerStatefulWidget {
+  const TaxPresetScreen({
+    super.key,
+    required this.rows,
+    required this.title,
+    required this.description,
+    required this.enabled,
+  });
+
+  final List<TaxPresetRow> rows;
+  final String title;
+  final String description;
+  final bool enabled;
+
+  @override
+  ConsumerState<TaxPresetScreen> createState() => _TaxPresetScreenState();
+}
+
+class _TaxPresetScreenState extends ConsumerState<TaxPresetScreen> {
+  bool _busy = false;
+  String? _error;
+  Object? _workspace;
+
+  /// The intent's key, kept until the server answers (P08, P09).
+  String? _key;
+
+  /// Set once the server answered the apply: only verification remains.
+  ({int? added})? _applied;
+
+  @override
+  void initState() {
+    super.initState();
+    _workspace = ref.read(currentWorkspaceProvider);
+  }
+
+  bool _stillHere(Object? workspace) =>
+      mounted && ref.read(currentWorkspaceProvider) == workspace;
+
+  Future<void> _apply() async {
+    if (_busy) return;
+    if (_applied != null) return _verify();
+    final workspace = ref.read(currentWorkspaceProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final key = _key ??= newIdempotencyKey();
+    try {
+      final added = await ref
+          .read(taxSettingsRepositoryProvider)
+          .applyPreset(key: key);
+      if (!_stillHere(workspace)) return;
+      _key = null;
+      _applied = (added: added);
+    } on DioException catch (error) {
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) Navigator.of(context).pop(queuedMessage);
+        return;
+      }
+      final refusal = taxSettingRefusalOf(error);
+      setState(() {
+        if (!responseLost(error)) _key = null;
+        _error = refusal != null
+            ? 'Not applied: ${refusal.message}'
+            : error.response?.statusCode == 403
+            ? 'Not applied. The server did not accept this change for your '
+                  'account in this workspace.'
+            : error.error is WritesPaused
+            ? 'Not applied: $checkingAccessReason'
+            : responseLost(error)
+            ? 'The answer was lost. Apply again to send the same request; '
+                  'it only adds codes that are missing.'
+            : 'Not applied. Try again.';
+        _busy = false;
+      });
+      return;
+    }
+    setState(() => _busy = false);
+    await _verify();
+  }
+
+  /// Re-reads the saved codes and checks every preset code is there (the
+  /// web's verification).
+  Future<void> _verify() async {
+    final applied = _applied;
+    if (applied == null || _busy) return;
+    final workspace = ref.read(currentWorkspaceProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    ref
+      ..invalidate(taxSettingsProvider)
+      // The tax step may now be done (WSP-3).
+      ..invalidate(setupReadinessProvider);
+    try {
+      final saved = await ref.read(taxSettingsProvider.future);
+      if (!_stillHere(workspace)) return;
+      final missing = missingPresetCodes(widget.rows, saved);
+      if (missing.isNotEmpty) {
+        throw _PresetMismatch(missing.map((row) => row.code).join(', '));
+      }
+      final byCode = {for (final tax in saved) tax.code.trim(): tax};
+      final archived = widget.rows
+          .where((row) => byCode[row.code]?.status == 'Archived')
+          .length;
+      final n = widget.rows.length;
+      final added = applied.added;
+      final lead = added == 0
+          ? 'All $n preset ${n == 1 ? 'tax code is' : 'tax codes are'} '
+                'already saved.'
+          : added != null
+          ? '$added new ${added == 1 ? 'tax code' : 'tax codes'} saved.'
+          : 'Preset save verified.';
+      final message =
+          '$lead Verified $n saved ${n == 1 ? 'code' : 'codes'}.'
+          '${archived > 0 ? ' $archived ${archived == 1 ? 'remains' : 'remain'} archived.' : ''}'
+          ' Existing statuses and mappings are preserved.';
+      if (mounted) Navigator.of(context).pop(message);
+    } on Object catch (error) {
+      if (!_stillHere(workspace)) return;
+      setState(() {
+        _error =
+            'The preset was applied, but reloading or checking the saved '
+            'codes failed.'
+            '${error is _PresetMismatch ? ' Missing codes: ${error.codes}.' : ''}'
+            ' Retry saved records to check again; this will not apply the '
+            'preset again.';
+        _busy = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A switch closes the preview: nothing is applied to another company
+    // (P03).
+    ref.listen(currentWorkspaceProvider, (_, next) {
+      if (next != _workspace && mounted) Navigator.of(context).maybePop();
+    });
+    final theme = Theme.of(context);
+    final saved = ref.watch(taxSettingsProvider).value ?? const [];
+    final byCode = {for (final tax in saved) tax.code.trim(): tax};
+    final error = _error;
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppCompactHeader.sub(title: 'Tax code preset'),
+        body: SectionedFormLayout(
+          banner: error == null ? null : FormErrorBanner(message: error),
+          footer: widget.enabled
+              ? StickyFormFooter(
+                  primaryLabel: _applied != null
+                      ? 'Retry saved records'
+                      : 'Apply preset to my company',
+                  busy: _busy,
+                  onPrimary: _apply,
+                )
+              : null,
+          sections: [
+            if (!widget.enabled)
+              const SetupNote(
+                'Your account can view tax settings but not change them.',
+              ),
+            FormSection(
+              title: widget.title,
+              description: widget.description,
+              children: [
+                Text(
+                  'Adds missing codes only to your company. Existing names, '
+                  'statuses, mappings and custom records stay unchanged.',
+                  style: AppTypography.helper(theme),
+                ),
+                GroupedListCard(
+                  dividerIndent: setupRowIndent(context),
+                  children: [
+                    for (final row in widget.rows)
+                      EntityRowTile(
+                        icon: Icons.percent,
+                        title: '${row.code} · ${row.name}',
+                        subtitle: row.detail,
+                        subtitleLines: 2,
+                        footer: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.s8),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: StatusPill(
+                                byCode[row.code] == null
+                                    ? 'Will add'
+                                    : 'Already saved · ${byCode[row.code]!.status}',
+                                tone: StatusTone.tag,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PresetMismatch implements Exception {
+  const _PresetMismatch(this.codes);
+
+  final String codes;
 }

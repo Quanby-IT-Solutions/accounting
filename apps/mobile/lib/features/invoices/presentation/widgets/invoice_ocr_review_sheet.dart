@@ -104,7 +104,11 @@ class _OcrReviewSheetState extends ConsumerState<OcrReviewSheet> {
       buyer: customer != null
           ? BuyerPick.empty.pick(customer)
           : (_useBuyerName && p.buyerName.found
-                ? BuyerPick(name: p.buyerName.value!)
+                ? BuyerPick(
+                    name: p.buyerName.value!,
+                    tin: p.buyerTin.value ?? '',
+                    address: p.buyerAddress.value ?? '',
+                  )
                 : null),
       notes: _useNote ? p.sourceNote : null,
       lines: [

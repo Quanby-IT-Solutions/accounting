@@ -11,6 +11,7 @@ import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/shared/widgets/display/connection_indicator.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// The tab roots, where the header shows the workspace pill and the page
 /// shows one large [AppScreenTitle] (spec 2.2, C3).
@@ -42,6 +43,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.refreshing,
     this.toolbarHeight = kToolbarHeight,
   }) : leading = null,
+       leadingWidth = null,
        actions = const [],
        implyLeading = false,
        isSub = false;
@@ -52,6 +54,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.leading,
+    this.leadingWidth,
     this.actions = const [],
     this.implyLeading = true,
   }) : tabRoot = false,
@@ -61,6 +64,9 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
        isSub = true;
 
   final Widget? leading;
+
+  /// For a [leading] wider than an icon (a logo).
+  final double? leadingWidth;
   final List<Widget> actions;
   final bool implyLeading;
 
@@ -103,7 +109,10 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
               onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
             )
           : leading,
-      title: tabRoot ? const WorkspacePill() : _BarTitle(title),
+      leadingWidth: leadingWidth,
+      title: tabRoot
+          ? const TourTarget(TourTarget.branch, child: WorkspacePill())
+          : _BarTitle(title),
       // Online or offline, then light or dark.
       actions: tabRoot
           ? const [
@@ -389,7 +398,9 @@ class ShellTitleScope extends InheritedWidget {
     required super.child,
   });
 
-  final ShellTitles titles;
+  /// Null where a screen draws its own heading: a record beside its list
+  /// (RON-382).
+  final ShellTitles? titles;
 
   static ShellTitles? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellTitleScope>()?.titles;

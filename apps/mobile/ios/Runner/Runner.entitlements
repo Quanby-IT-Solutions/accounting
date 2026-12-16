@@ -8,8 +8,7 @@
 	     /.well-known/apple-app-site-association. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:qcas.quanbyit.com</string>
-		<string>applinks:qaccounting.quanbyit.com</string>
+		<string>applinks:invoices.ph</string>
 	</array>
 </dict>
 </plist>

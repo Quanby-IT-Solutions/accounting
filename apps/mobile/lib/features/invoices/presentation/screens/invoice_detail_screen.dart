@@ -19,13 +19,17 @@ import 'package:mobile/features/collections/presentation/widgets/collect_payment
 import 'package:mobile/features/delivery/data/buyer_link.dart';
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
+import 'package:mobile/features/invoices/data/invoice_data_download.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_post.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/features/invoices/presentation/widgets/data_downloads_group.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/quick_action.dart';
@@ -93,10 +97,19 @@ class InvoiceDetailScreen extends ConsumerWidget {
         // quick action under the header.
         final actions = <Widget>[
           if (canEditDraft(invoice, access)) InvoiceEditEntry(invoice: invoice),
+          // INV-19: a historical draft opens in its own form.
+          if (canEditHistorical(invoice, access))
+            EditHistoricalButton(invoiceId: invoice.id),
+          // INV-16: Post, exactly when the web's register offers it.
+          if (canPostDraft(invoice, access))
+            InvoiceDraftPostButton(invoice: invoice),
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
-            CollectPaymentButton(invoiceId: invoice.id),
+            CollectPaymentButton(
+              invoiceId: invoice.id,
+              balance: invoice.balance,
+            ),
         ];
         // UX-009: stacked actions never touch.
         final spaced = [
@@ -128,25 +141,36 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 _Header(invoice: invoice),
                 gap,
                 // The actions the record offers, each with its own rules.
-                QuickActionStrip(
-                  children: [
-                    // DLV-1, DLV-2: share with the buyer.
-                    if (sends) BuyerLinkButton(invoiceId: invoice.id),
-                    if (sends) BuyerEmailAction(invoiceId: invoice.id),
-                    if (invoice.isDraft)
-                      QuickAction(
-                        icon: Icons.preview_outlined,
-                        label: 'Preview draft PDF',
-                        onPressed: () =>
-                            context.push('/invoices/${invoice.id}/draft-pdf'),
-                      )
-                    else
-                      _ViewPdfAction(invoiceId: invoice.id),
-                    // COL-2: an issued charge invoice's payments and
-                    // receipts.
-                    if (receipts)
-                      PaymentsAndReceiptsButton(invoiceId: invoice.id),
-                  ],
+                Material(
+                  color: AppSurfaces.cardFill(Theme.of(context).colorScheme),
+                  shape: AppSurfaces.cardShape(Theme.of(context).colorScheme),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s4,
+                      vertical: AppSpacing.s8,
+                    ),
+                    child: QuickActionStrip(
+                      children: [
+                        if (invoice.isDraft)
+                          QuickAction(
+                            icon: Icons.preview_outlined,
+                            label: 'Preview draft PDF',
+                            onPressed: () => context.push(
+                              '/invoices/${invoice.id}/draft-pdf',
+                            ),
+                          )
+                        else
+                          _ViewPdfAction(invoiceId: invoice.id),
+                        // DLV-1, DLV-2: share with the buyer.
+                        if (sends) BuyerEmailAction(invoiceId: invoice.id),
+                        if (sends) BuyerLinkButton(invoiceId: invoice.id),
+                        // COL-2: an issued charge invoice's payments and
+                        // receipts.
+                        if (receipts)
+                          PaymentsAndReceiptsButton(invoiceId: invoice.id),
+                      ],
+                    ),
+                  ),
                 ),
                 if (sends) BuyerLinkNotes(invoiceId: invoice.id),
                 if (sends) BuyerEmailNotes(invoiceId: invoice.id),
@@ -158,15 +182,25 @@ class InvoiceDetailScreen extends ConsumerWidget {
                   ),
                 // INV-8: why a posted invoice can't be edited; for a draft,
                 // what its preview is.
-                if (invoice.isDraft)
+                if (invoice.isDraft) ...[
                   const Padding(
                     padding: EdgeInsets.only(top: AppSpacing.s12),
                     child: ActionNote(
                       'A draft has no saved versions. Its preview is rendered '
                       'by the server and marked $draftNotIssued.',
                     ),
-                  )
-                else
+                  ),
+                  // INV-16: the web's draft review, before it can post.
+                  if (invoice.incompleteFields.isNotEmpty)
+                    Padding(
+                      key: const ValueKey('invoice-incomplete-fields'),
+                      padding: const EdgeInsets.only(top: AppSpacing.s8),
+                      child: ActionNote(
+                        'Before posting, complete: '
+                        '${invoice.incompleteFields.join(', ')}.',
+                      ),
+                    ),
+                ] else
                   InvoiceEditEntry(invoice: invoice),
                 // The PDFs stay on the first screen, above the facts.
                 if (!invoice.isDraft) ...[
@@ -182,6 +216,11 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 _Lines(invoice: invoice),
                 gap,
                 _Totals(invoice: invoice),
+                // INV-15: the issued invoice's data files, as on the web.
+                if (canDownloadInvoiceData(invoice)) ...[
+                  gap,
+                  _DataDownloads(invoice: invoice),
+                ],
                 // DLV-2: what happened to each email, always fresh.
                 if (shareable) ...[
                   gap,
@@ -250,9 +289,9 @@ class _Header extends StatelessWidget {
         SummaryHeader(
           label: 'Total due',
           amount: invoice.totalDue,
-          // The wash takes the status's hue; the pill itself is first of
-          // the tags, so it keeps its own words for a screen reader.
-          statusTone: statusToneFor(status),
+          // RON-377: the forest card. The status is the first pill, with its
+          // own words for a screen reader.
+          hero: true,
           tags: [
             Semantics(
               label: 'Invoice status, $status',
@@ -265,12 +304,58 @@ class _Header extends StatelessWidget {
             if (invoice.documentLabel != 'Invoice')
               StatusPill(invoice.documentLabel, tone: StatusTone.tag),
             StatusPill(invoice.source.label, tone: StatusTone.tag),
+            // INV-7: a charge sale says so; its terms are in the details.
+            if (invoice.isCharge)
+              const StatusPill('Charge sale', tone: StatusTone.tag),
           ],
           caption: settled == null
               ? 'Balance $balance'
               : 'Balance $balance of ${formatMoney(invoice.totalDue)}',
           progress: settled,
+          progressNote: settled == null
+              ? null
+              : 'Paid ${formatMoney(invoice.paidShown)}',
         ),
+      ],
+    );
+  }
+}
+
+/// INV-15: the invoice's JSON and sales data (either invoice grant, the
+/// server's rule) and, for a company administrator with write authority,
+/// its audit history. Each waits while access is being checked again
+/// (WSP-4). The BIR preview exports stay gated (REL-1) and are not offered.
+class _DataDownloads extends ConsumerWidget {
+  const _DataDownloads({required this.invoice});
+
+  final InvoiceDetail invoice;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(accessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final revalidation = ref.watch(resumeRevalidationProvider);
+    final read = actionAvailability(
+      access,
+      Capability.invoiceRegisterView,
+      revalidation: revalidation,
+    );
+    final audit = actionAvailability(
+      access,
+      Capability.invoiceAuditDownload,
+      revalidation: revalidation,
+    );
+    DataDownloadRequest request(DataDownloadKind kind) =>
+        DataDownloadRequest(kind: kind, id: invoice.id, number: invoice.number);
+    return DataDownloadsGroup(
+      record: 'invoice-${invoice.id}',
+      items: [
+        if (read != ActionAvailability.hidden) ...[
+          (request(DataDownloadKind.invoiceJson), read),
+          (request(DataDownloadKind.salesData), read),
+        ],
+        if (audit != ActionAvailability.hidden)
+          (request(DataDownloadKind.auditHistory), audit),
       ],
     );
   }
@@ -384,8 +469,7 @@ class _Facts extends StatelessWidget {
           _Fact('Date', invoice.date?.label ?? 'No date'),
           if (invoice.dueDate != null)
             _Fact('Due date', invoice.dueDate!.label),
-          // INV-7: a charge sale says so, with its terms.
-          if (invoice.isCharge) const _Fact('Sale', 'Charge sale'),
+          // INV-7: a charge sale's terms; the header says it is one.
           if (invoice.isCharge && invoice.terms.isNotEmpty)
             _Fact('Terms', invoice.terms),
           _Fact('Payment', _paymentLabel(invoice.paymentStatus)),
@@ -474,8 +558,12 @@ class _LineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final name = line.description.isEmpty ? 'Item' : line.description;
-    final each =
-        '${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)}';
+    final each = [
+      formatTrimmed(line.quantity),
+      if (line.unit.isNotEmpty) line.unit,
+      '×',
+      formatMoney(line.unitPrice),
+    ].join(' ');
     final amount = formatMoney(line.netAmount);
     return Semantics(
       container: true,

@@ -6,8 +6,11 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
+import 'package:mobile/features/invoices/data/invoice_document_type.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_edit.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_group_discount.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
@@ -18,18 +21,27 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_edit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_layout_preview_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_ocr_review_sheet.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_steps.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_tax_section.dart';
+import 'package:mobile/features/setup/data/customers.dart';
+import 'package:mobile/features/setup/data/products_services.dart';
+import 'package:mobile/features/setup/presentation/providers/products_services_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Shown on a forced open without `invoice.draft.write` (INV-4 AC5).
@@ -57,7 +69,12 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
     this.template,
     this.draft,
     this.draftBuyer,
+    this.steps = false,
   });
+
+  /// RON-378: shows Buyer, Items and Review one at a time. The same
+  /// sections, controller and writes as the one page.
+  final bool steps;
 
   /// The seller's template, or `null` while none is shown (no branding).
   final InvoiceTemplate? template;
@@ -75,9 +92,28 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   final _notes = TextEditingController();
   final _withholding = TextEditingController();
   bool _taxesWanted = false;
+
+  // RON-378: the open step and each step's own scroll place.
+  InvoiceStep _step = InvoiceStep.buyer;
+  final _scrolls = [for (final _ in InvoiceStep.values) ScrollController()];
+  SubmitPhase _lastPhase = SubmitPhase.editing;
+
+  void _goTo(InvoiceStep step) {
+    if (step == _step) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _step = step);
+  }
+
   final _terms = TextEditingController();
   late final UnsavedChanges _unsaved;
   late final InvoiceDraftController _draft;
+
+  late final _resolver = BuyerResolver(
+    load: () => ref.read(customersRepositoryProvider).load(),
+    save: (draft, key) => ref
+        .read(customersRepositoryProvider)
+        .save(draft, create: true, key: key),
+  );
 
   /// The last OCR result for this workspace (INV-12), for INV-13's review.
   OcrResult? _lastScan;
@@ -87,6 +123,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   /// P7-1: entries applied from [_lastScan], for the summary under Scan.
   int _appliedFields = 0;
+
+  /// INV-17: the company's issuing scope, once the item picker read it.
+  String? _issuingScope;
 
   @override
   void initState() {
@@ -116,13 +155,41 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
           .update(id, body, key: key),
       post: (id, key) =>
           ref.read(invoiceDraftEditRepositoryProvider).post(id, key: key),
+      // RON-308: a typed buyer is found or saved as a customer first.
+      resolveBuyer: (buyer) => _resolver.resolve(
+        buyer,
+        scope: ref.read(currentWorkspaceProvider)?.companyId ?? '',
+      ),
     )..addListener(_sync);
     final draft = widget.draft;
     if (draft != null) {
       _notes.text = draft.notes;
+      // INV-16: the saved CWT and terms show in their fields.
+      _withholding.text = draft.withholdingTax;
+      _terms.text = draft.terms;
+      // The saved treatments show by name once the options are loaded.
+      _taxesWanted =
+          draft.recordedBenefit ||
+          draft.lines.any((line) => line.taxConfigId != null);
       _draft.loadDraft(draft, widget.draftBuyer ?? BuyerPick.empty);
+      // INV-20: a saved line carries no food flag; the catalog says which
+      // lines are food, as the web reads its item list.
+      ref.listenManual(catalogProvider, (_, next) {
+        if (!mounted) return;
+        if (next.hasValue) {
+          _draft.setFoodItemIds({
+            for (final item in next.requireValue.items)
+              if (isFoodItem(item)) item.id,
+          });
+        }
+        final failed = next.hasError && !next.isLoading;
+        if (failed != _itemsFailed) setState(() => _itemsFailed = failed);
+      }, fireImmediately: true);
     }
   }
+
+  /// INV-20: the catalog for a saved draft's food lines could not be read.
+  bool _itemsFailed = false;
 
   /// Keeps the text fields in step with the controller (a pick fills the
   /// buyer name; a switch or Clear empties it).
@@ -135,6 +202,13 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       _withholding.clear();
     }
     if (_draft.terms.isEmpty && _terms.text.isNotEmpty) _terms.clear();
+    // RON-378: what happened to the send is the first thing on Review.
+    final phase = _draft.submitPhase;
+    if (phase != _lastPhase) {
+      _lastPhase = phase;
+      final review = _scrolls[InvoiceStep.review.index];
+      if (phase != SubmitPhase.editing && review.hasClients) review.jumpTo(0);
+    }
   }
 
   @override
@@ -149,6 +223,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     _draft
       ..removeListener(_sync)
       ..dispose();
+    for (final scroll in _scrolls) {
+      scroll.dispose();
+    }
     _buyerName.dispose();
     _notes.dispose();
     _withholding.dispose();
@@ -190,8 +267,21 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
   }
 
   Future<void> _pickItem() async {
-    final picked = await pickItem(context, ref);
+    final picked = await pickItem(
+      context,
+      ref,
+      documentType: _draft.documentType,
+      documentTypeChosen: _draft.documentTypeChosen,
+      // Kept, not applied: the picker is still being built.
+      onIssuingScope: (scope) => _issuingScope = scope,
+    );
     if (picked == null || !mounted) return;
+    // INV-17: a new invoice starts as the company's default type (a
+    // service invoice for a services-only company), as the web's does.
+    final scope = _issuingScope;
+    if (scope != null) {
+      _draft.startWithDocumentType(defaultDocumentType(scope));
+    }
     // INV-9: start from the treatment the item's tax code names, when the
     // seller may use it.
     // The treatments load on the first item, not on open: opening the editor
@@ -223,6 +313,54 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     }
     final tax = defaultTaxFor(picked, allowedTaxOptions(taxes, _sellerType));
     if (tax != null) _draft.setLineTax(index, tax);
+  }
+
+  /// INV-17: Change type. The types come from the company's issuing scope
+  /// (read with the catalog); lines whose item the new type doesn't take
+  /// become free-text lines, as on the web.
+  Future<void> _changeDocumentType() async {
+    final workspace = ref.read(currentWorkspaceProvider);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final Catalog catalog;
+    try {
+      catalog = await ref.read(catalogProvider.future);
+    } on Object {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The invoice types could not be loaded. Check the connection '
+            'and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!mounted ||
+        !sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) {
+      return;
+    }
+    _issuingScope = catalog.issuingScope;
+    final allowed = catalog.issuingScope.isEmpty
+        ? InvoiceDocumentType.values
+        : allowedDocumentTypes(catalog.issuingScope);
+    final picked = await showDocumentTypeSheet(
+      context,
+      allowed: allowed,
+      current: _draft.documentType,
+    );
+    if (picked == null ||
+        !mounted ||
+        !sameWorkspace(workspace, ref.read(currentWorkspaceProvider))) {
+      return;
+    }
+    final items = {for (final item in catalog.items) item.id: item};
+    _draft.setDocumentType(
+      picked,
+      keepLine: (line) {
+        final item = items[line.itemId];
+        return item == null || itemMatchesDocumentType(item, picked);
+      },
+    );
   }
 
   /// INV-11 AC1: a typed line; no catalog record is made.
@@ -294,6 +432,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     // answer still on its way (P03).
     ref.listen(currentWorkspaceProvider, (previous, next) {
       _draft.switchedTo(next);
+      if (!sameWorkspace(previous, next)) _goTo(InvoiceStep.buyer);
       if (_lastScan != null && !sameWorkspace(previous, next)) {
         setState(() {
           _lastScan = null;
@@ -323,13 +462,17 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
       builder: (context, _) {
         final posted = _draft.posted;
         if (posted != null) {
-          return InvoicePostedView(
+          final view = InvoicePostedView(
             invoice: posted,
             onOpen: () => context.go('/invoices/${posted.id}'),
             onNew: widget.draft != null
                 ? () => context.go('/invoices/new')
-                : _draft.startOver,
+                : () {
+                    _goTo(InvoiceStep.buyer);
+                    _draft.startOver();
+                  },
           );
+          return widget.steps ? ContentWidth(child: view) : view;
         }
         final locked = _draft.locked;
         final unknown = _draft.submitPhase == SubmitPhase.unknown;
@@ -340,7 +483,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 for (final (label, value) in _draft.preview!.totals)
                   if (label == 'Amount due') value,
               ].firstOrNull;
-        Widget submit(SubmitPart part) => editing
+        Widget submit(SubmitPart part, {String? amount}) => editing
             // INV-8: a saved record (opened for edit, or a create the server
             // saved without posting) gets Save & Post, never Create.
             ? InvoiceDraftEditSection(
@@ -348,131 +491,350 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 controller: _draft,
                 canPost: canPost,
                 onOpenRegister: () => context.go('/invoices'),
-                amountDue: due,
+                amountDue: amount,
               )
             : InvoiceSubmitSection(
                 part: part,
                 controller: _draft,
                 canPost: canPost,
                 onOpenRegister: () => context.go('/invoices'),
-                amountDue: due,
+                amountDue: amount,
               );
         // UIUX-P5: 16 here plus the group label's own 8 puts 24 between
         // groups.
         const gap = SizedBox(height: AppSpacing.s16);
+        // INV-16: a kept recorded benefit fixes the lines, buyer, taxes and
+        // benefit until it is reviewed.
+        final kept = _draft.recordedBenefitKept;
+        Widget keep(Widget child) => kept
+            ? IgnorePointer(child: Opacity(opacity: 0.6, child: child))
+            : child;
+        final recorded = _draft.loadedDraft?.recordedBenefit ?? false;
+        // While a request is out or its outcome is unknown, the entries stay
+        // as sent (AC1, AC4).
+        Widget entries(List<Widget> children) => IgnorePointer(
+          ignoring: locked,
+          child: Opacity(
+            opacity: locked ? 0.6 : 1,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        );
+        final brand =
+            template != null && template.companyId == workspace.companyId
+            ? template
+            : null;
+        final scanResult = InvoiceScanSection(
+          showButton: false,
+          onScan: _scan,
+          lastScan: _lastScan,
+          autoApplied: _autoApplied,
+          appliedFields: _appliedFields,
+          onReview: _review,
+        );
+        final buyer = keep(
+          InvoiceBuyerSection(
+            controller: _draft,
+            nameController: _buyerName,
+            onPickCustomer: _pickCustomer,
+          ),
+        );
+        final sale = InvoiceSaleSection(
+          controller: _draft,
+          termsController: _terms,
+          onPickDueDate: _pickDueDate,
+          documentType: InvoiceDocumentTypeTile(
+            type: _draft.documentType,
+            onChange: _changeDocumentType,
+            lockedReason: _draft.recordedBenefitKept
+                ? documentTypeRecordedText
+                : (_draft.documentTypeLocked ? documentTypeNumberedText : null),
+          ),
+        );
+        // AC3: hidden without `setup.catalog.manage`.
+        final createItem = canCreateItemInline(access) ? _createItem : null;
+        // Tax, discounts, benefits, the reference and the notes.
+        final extras = <Widget>[
+          keep(
+            InvoiceTaxReviewSection(
+              controller: _draft,
+              withholdingController: _withholding,
+              taxOptions: taxes.value,
+              sellerVatRegistrationType: _sellerType,
+              loading: taxes.isLoading && !taxes.hasValue,
+              failed: taxes.hasError && !taxes.hasValue,
+              onRetry: () => ref.invalidate(invoiceTaxOptionsProvider),
+            ),
+          ),
+          if (recorded) ...[
+            gap,
+            InvoiceRecordedBenefitCard(
+              controller: _draft,
+              taxOptions: taxes.value,
+              onNeedTaxOptions: () {
+                if (!_taxesWanted) {
+                  setState(() => _taxesWanted = true);
+                } else {
+                  ref.invalidate(invoiceTaxOptionsProvider);
+                }
+              },
+            ),
+          ],
+          gap,
+          keep(InvoiceBenefitSection(controller: _draft)),
+          // INV-20: after the benefit, as on the web.
+          if (_draft.showsGroupDiscount) ...[
+            gap,
+            InvoiceGroupDiscountSection(
+              controller: _draft,
+              itemsFailed: _itemsFailed,
+              onRetryItems: () => ref.invalidate(catalogProvider),
+            ),
+          ],
+          gap,
+          InvoiceReferenceSection(controller: _draft),
+          gap,
+          InvoiceNotesSection(controller: _draft, notesController: _notes),
+        ];
+        // INV-14: the editor's historical mode, for evidence of a past sale.
+        // Pushed, so this form stays as it is underneath.
+        final historical = !locked && _draft.recordId == null
+            ? Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const ValueKey('invoice-record-historical'),
+                  onPressed: () => context.push(historicalRecordRoute),
+                  icon: const Icon(Icons.history),
+                  label: const Text(recordHistoricalLinkLabel),
+                ),
+              )
+            : null;
         // P7-2: Back and ← ask before entries (typed, picked or applied from
         // a scan) are thrown away. An untouched editor leaves silently, and
         // a saved or posted one is no longer dirty.
         return UnsavedChangesGuard(
           dirty: _draft.dirty,
           formName: 'invoice',
-          // UIUX-P5: one primary action, pinned, with the server's amount
-          // due at its left once there is a current preview.
-          child: ActionFooterLayout(
-            actions: [if (!unknown) submit(SubmitPart.footer)],
-            builder: (context, inline) => ListView(
-              padding: AppLayout.scrollPadding(
-                context,
-                const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              ),
-              children: [
-                // While a request is out or its outcome is unknown, the
-                // entries stay as sent (AC1, AC4).
-                IgnorePointer(
-                  ignoring: locked,
-                  child: Opacity(
-                    opacity: locked ? 0.6 : 1,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
+          child: widget.steps
+              ? _stepped(
+                  context,
+                  due: due,
+                  submit: submit,
+                  entries: entries,
+                  first: [
+                    InvoiceHeaderSection(workspace: workspace, template: brand),
+                    scanResult,
+                    const SizedBox(height: AppSpacing.s8),
+                    buyer,
+                    gap,
+                    sale,
+                  ],
+                  items: [
+                    scanResult,
+                    keep(
+                      InvoiceStepLinesSection(
+                        controller: _draft,
+                        onAddItem: _pickItem,
+                        onAddFreeText: _addFreeText,
+                        onCreateItem: createItem,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s12),
+                    InvoiceExtras(controller: _draft, children: extras),
+                  ],
+                  historical: historical,
+                )
+              // UIUX-P5: one primary action, pinned, with the server's amount
+              // due at its left once there is a current preview.
+              : ActionFooterLayout(
+                  actions: [
+                    if (!unknown) submit(SubmitPart.footer, amount: due),
+                  ],
+                  builder: (context, inline) => ListView(
+                    padding: AppLayout.scrollPadding(
+                      context,
+                      const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                    ),
+                    children: [
+                      entries([
                         // The seller and branch are one compact context
                         // block; Scan is a quiet action beside the heading,
                         // so the form opens on the customer.
                         InvoiceHeaderSection(
                           workspace: workspace,
-                          template:
-                              template != null &&
-                                  template.companyId == workspace.companyId
-                              ? template
-                              : null,
+                          template: brand,
                           trailing: InvoiceScanButton(onScan: _scan),
                         ),
-                        InvoiceScanSection(
-                          showButton: false,
-                          onScan: _scan,
-                          lastScan: _lastScan,
-                          autoApplied: _autoApplied,
-                          appliedFields: _appliedFields,
-                          onReview: _review,
-                        ),
+                        scanResult,
                         const SizedBox(height: AppSpacing.s8),
-                        InvoiceBuyerSection(
-                          controller: _draft,
-                          nameController: _buyerName,
-                          onPickCustomer: _pickCustomer,
+                        buyer,
+                        gap,
+                        sale,
+                        gap,
+                        keep(
+                          InvoiceLinesSection(
+                            controller: _draft,
+                            onAddItem: _pickItem,
+                            onAddFreeText: _addFreeText,
+                            onCreateItem: createItem,
+                          ),
                         ),
                         gap,
-                        InvoiceSaleSection(
-                          controller: _draft,
-                          termsController: _terms,
-                          onPickDueDate: _pickDueDate,
-                        ),
-                        gap,
-                        InvoiceLinesSection(
-                          controller: _draft,
-                          onAddItem: _pickItem,
-                          onAddFreeText: _addFreeText,
-                          // AC3: hidden without `setup.catalog.manage`.
-                          onCreateItem: canCreateItemInline(access)
-                              ? _createItem
-                              : null,
-                        ),
-                        gap,
-                        InvoiceTaxReviewSection(
-                          controller: _draft,
-                          withholdingController: _withholding,
-                          taxOptions: taxes.value,
-                          sellerVatRegistrationType: _sellerType,
-                          loading: taxes.isLoading && !taxes.hasValue,
-                          failed: taxes.hasError && !taxes.hasValue,
-                          onRetry: () =>
-                              ref.invalidate(invoiceTaxOptionsProvider),
-                        ),
-                        gap,
-                        InvoiceBenefitSection(controller: _draft),
-                        gap,
-                        InvoiceNotesSection(
-                          controller: _draft,
-                          notesController: _notes,
-                        ),
+                        ...extras,
                         gap,
                         InvoicePreviewSection(controller: _draft),
+                        gap,
+                        InvoiceLayoutPreviewSection(controller: _draft),
+                      ]),
+                      const SizedBox(height: AppSpacing.s16),
+                      submit(SubmitPart.body, amount: due),
+                      if (historical != null) ...[
+                        const SizedBox(height: AppSpacing.s8),
+                        historical,
                       ],
-                    ),
+                      ...inline,
+                    ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.s16),
-                submit(SubmitPart.body),
-                // INV-14: the editor's historical mode, for evidence of a
-                // past sale. Pushed, so this form stays as it is underneath.
-                if (!locked && _draft.recordId == null) ...[
-                  const SizedBox(height: AppSpacing.s8),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      key: const ValueKey('invoice-record-historical'),
-                      onPressed: () => context.push(historicalRecordRoute),
-                      icon: const Icon(Icons.history),
-                      label: const Text(recordHistoricalLinkLabel),
+        );
+      },
+    );
+  }
+
+  /// RON-378: the steps over the same sections. All three stay built, so a
+  /// step keeps its typed text, open rows and scroll place; on an expanded
+  /// window the buyer and the totals stand beside the open step.
+  Widget _stepped(
+    BuildContext context, {
+    required String? due,
+    required Widget Function(SubmitPart part, {String? amount}) submit,
+    required Widget Function(List<Widget> children) entries,
+    required List<Widget> first,
+    required List<Widget> items,
+    required Widget? historical,
+  }) {
+    final beside = AppWidthClass.of(context) == AppWidthClass.expanded;
+    final locked = _draft.locked;
+    final summary = InvoiceBuyerSummary(
+      controller: _draft,
+      onChange: locked ? null : () => _goTo(InvoiceStep.buyer),
+    );
+    // An empty place, not a missing one: the column finds its children by
+    // their index, so what follows keeps its state and focus when the window turns.
+    Widget besideOr(Widget child) => beside ? const SizedBox.shrink() : child;
+    Widget page(InvoiceStep step, List<Widget> children, List<Widget> inline) =>
+        // Not a lazy list: scrolled away at large text, the open rows would
+        // be built anew and closed.
+        SingleChildScrollView(
+          key: ValueKey('invoice-step-page-${step.name}'),
+          controller: _scrolls[step.index],
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: AppLayout.scrollPadding(
+            context,
+            const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [...children, if (step == _step) ...inline],
+          ),
+        );
+    final flow = ActionFooterLayout(
+      actions: [
+        if (_draft.submitPhase != SubmitPhase.unknown)
+          InvoiceStepActions(
+            step: _step,
+            amountDue: due,
+            onStep: _goTo,
+            submit: submit(SubmitPart.footer),
+          ),
+      ],
+      builder: (context, inline) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // A phone on its side with the keyboard up has room for the field
+          // only (REL-2); the step's own actions still go on and back.
+          ViewHeightBuilder(
+            builder: (context, height, child) =>
+                height < SectionedFormLayout.compactHeight &&
+                    MediaQuery.sizeOf(context).height > height
+                ? const SizedBox.shrink()
+                : child,
+            child: InvoiceStepHeader(
+              current: _step,
+              needsAttention: (step) => stepNeedsAttention(_draft, step),
+              onStep: _goTo,
+              onScan: locked ? null : _scan,
+              // Review has the record's own Save draft under Save & Post.
+              showSaveDraft:
+                  _draft.recordId != null && _step != InvoiceStep.review,
+              onSaveDraft: _draft.canSaveDraft ? _draft.saveDraft : null,
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _step.index,
+              sizing: StackFit.expand,
+              children: [
+                page(InvoiceStep.buyer, [
+                  entries(first),
+                  if (historical != null) ...[
+                    const SizedBox(height: AppSpacing.s8),
+                    historical,
+                  ],
+                ], inline),
+                page(InvoiceStep.items, [
+                  besideOr(summary),
+                  entries(items),
+                ], inline),
+                page(InvoiceStep.review, [
+                  submit(SubmitPart.body),
+                  besideOr(summary),
+                  InvoiceStepLinesSection(controller: _draft, readOnly: true),
+                  besideOr(
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s16),
+                      child: InvoicePreviewSection(controller: _draft),
                     ),
                   ),
-                ],
-                ...inline,
+                  const SizedBox(height: AppSpacing.s16),
+                  InvoiceLayoutPreviewSection(controller: _draft),
+                ], inline),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Always the first child, so the step keeps its state and focus when
+        // the panel comes or goes.
+        Expanded(child: flow),
+        if (beside)
+          SizedBox(
+            width: AppLayout.listPaneWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: AppSurfaces.hairline(Theme.of(context).colorScheme),
+                ),
+              ),
+              child: ListView(
+                key: const ValueKey('invoice-side-panel'),
+                primary: false,
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                children: [
+                  summary,
+                  const SizedBox(height: AppSpacing.s16),
+                  InvoicePreviewSection(controller: _draft),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

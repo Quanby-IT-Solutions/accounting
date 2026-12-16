@@ -19,6 +19,7 @@ the catalog.
 | Unit price   | `unitPrice`    | Zero or more, at most two decimals; empty is 0                                                     |
 | Cost         | `cost`         | Zero or more, at most two decimals; empty is 0                                                     |
 | Discountable | `discountable` | Yes or No (commercial discounts only)                                                              |
+| Food         | `isFood`       | Yes or No: the web's "Food / restaurant meal" switch (SET-11); a shared-bill statutory discount needs a food item on the invoice |
 | Status       | `status`       | Active, Draft or For Review; Archived through Archive                                              |
 | Notes        | `notes`        | Optional                                                                                           |
 
@@ -30,11 +31,14 @@ the company's issuing scope allows (409).
 
 ## Statutory benefit classification (AC2)
 
-The classification is reviewed on the web. A save that sets one needs
-reviewed evidence (400 naming `statutoryDiscountClassification`), and the
-server records the reviewer. Nothing is inferred from the item's name. The
-phone shows the saved classification read-only and leaves it out of its
-saves, so it stays as saved.
+The item form has the web's review fields (RON-317): Unclassified, Not
+eligible or Reviewed eligible items, the eight categories, the evidence or
+reference, and the LPG kilograms or kerosene litres per catalog unit, checked
+with the web's rules (`data/statutory_review.dart`). A save that sets one
+needs reviewed evidence (400 naming `statutoryDiscountClassification`), and
+the server records the reviewer. Nothing is inferred from the item's name. A
+save whose review is unchanged leaves the classification out, so it stays as
+saved; Unclassified sends `null`. Archive and restore never send it.
 
 ## Load and save
 
@@ -42,8 +46,8 @@ saves, so it stays as saved.
   items are behind the "Show archived and inactive" filter.
 - **Save:** `POST /workspace-data/products-services` `{mode, id?, ...draft}`,
   the adapter the web uses. The draft is the loaded record with the edits;
-  the account mappings and the classification are left out, as the web does,
-  so the server keeps them as saved.
+  the account mappings are left out, as the web does, and so is an unchanged
+  classification, so the server keeps them as saved.
 - **Archive and restore** are saves with `status` Archived or Active, after a
   confirmation.
 - The write is registered but not replay-safe (`catalog.save`, see

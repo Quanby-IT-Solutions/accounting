@@ -82,3 +82,54 @@ written to `WorkspaceCacheStore`, and offline shows the offline state
   facts are `FactRow`s, with values at the right edge.
 - Not changed: in the history rows the status is part of the title
   ("RET-… · Posted"), which the tests read.
+
+## Credit memo JSON (CRD-7)
+
+A posted memo's detail offers "Download credit memo data (JSON)"
+(`GET /invoice-credits/{id}/json`, `credit.memo.view`), as the web's credit
+panel does. See [`invoice-data-downloads.md`](invoice-data-downloads.md).
+
+## Credit memo register (CRD-8)
+
+"Credit memo register" on the Credit Memos tab opens
+`/credit-memos/register` (`CreditMemoRegisterScreen`), the web's "Credit
+memo register" card.
+
+- **Data:** `GET /invoice-credits` with no invoice (`listCreditMemos`), and
+  `branchId` in a branch workspace; the app keeps only that branch's memos,
+  as the web does. In All branches it is the company's register. Fresh
+  (`no-store`) and never cached; pull to refresh reads it again.
+- **Search** is on the phone, over the loaded rows, as on the web: memo
+  number (or return number), return number, original invoice number and
+  customer, ignoring case. It never asks the server again.
+- **Each row:** memo number (the document number once posted, else the
+  return number), customer, original invoice number and requested date
+  (Manila), the memo kind, the credit (`formatMoney`) and the status
+  ("Posted", "Pending approval", "Approved", "Rejected"). It opens the
+  original invoice's credits (`/credit-memos/invoices/:id`), the web's
+  "Open invoice". "Show more credit memos" pages the loaded list.
+- **Access:** `credit.memo.view`, the same rule and the same audited
+  `listCreditMemos` handler as CRD-1. 403/404 shows denied with no rows.
+
+## Credit memo template (CRD-9)
+
+"View template" opens `/credit-memos/template` (`CreditMemoTemplateScreen`),
+the web's "Preview template" dialog: the company's credit memo layout with
+example data.
+
+- **Data:** `GET /adjustment-documents/credit-memo-template.pdf`
+  (`invoiceCredits.creditMemoTemplatePreview`), `Accept: application/pdf`,
+  `no-store`. The answer must be `application/pdf`, not the offline worker's
+  stand-in (`x-qacctg-offline-data: 1`), and start with `%PDF-`; anything
+  else is failed with Retry. The bytes are shown unchanged with `PdfPages`,
+  with share and print (`credit-memo-template.pdf`) through
+  `pdfPlatformProvider`. Never cached.
+- The screen says it is the layout with example data, not a credit memo.
+- **Access:** shown with `credit.memo.view`; the server requires
+  `/accounting/sales-invoice`. A refusal shows denied and is audited
+  (`module invoice-credits`, entity "Credit memo template", `SetMetadata`
+  form, added with CRD-9).
+
+Tests: `test/credit_memo_register_test.dart`;
+`apps/backend/src/modules/v1/einvoice-functional/parity-round2-audit.spec.ts`
+for the audit marker.

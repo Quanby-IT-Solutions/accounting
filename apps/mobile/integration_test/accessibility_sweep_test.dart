@@ -459,6 +459,19 @@ void main() {
         '/forgot-password',
         '/reset-password?token=rel2-not-a-token',
         '/buyer-invoice/rel2-not-a-real-buyer-token-000',
+        // PUB-1, PUB-2: the web's public pages and Ask Assistant.
+        '/info',
+        '/info/how-it-works',
+        '/info/pricing',
+        '/info/requirements',
+        '/info/faq',
+        '/info/contact',
+        '/info/track',
+        '/info/help',
+        '/info/search?q=pti&audience=all',
+        '/info/about',
+        '/info/assistant',
+        '/info/articles/what-is-bir-e-invoicing',
       ]) {
         appRouter(tester).go(location);
         await audit(tester, location.split('?').first);
@@ -547,6 +560,43 @@ void main() {
     timeout: const Timeout(Duration(minutes: 5)),
   );
 
+  // RON-368: the sandbox has no such account by itself (docs/system-admin.md).
+  testWidgets(
+    'a system administrator: the review queue and the system pages',
+    (tester) async {
+      final accounts =
+          jsonDecode(File(credentialsPath).readAsStringSync())
+              as Map<String, dynamic>;
+      if (accounts['systemAdminAccount'] == null) {
+        network = _NetworkLog();
+        markTestSkipped('No systemAdminAccount in SANDBOX_CREDENTIALS');
+        return;
+      }
+      final start = violations.length;
+      await launch(tester);
+      captureErrors();
+      await until(tester, find.text('Sign in'));
+      await signInDirect(tester, special('systemAdminAccount'));
+      await until(tester, find.text('System overview'));
+      smallScreen(tester);
+      addTearDown(() => resetScreen(tester));
+      for (final location in [
+        '/onboarding-review',
+        '/onboarding-review/system',
+        '/onboarding-review/system/companies',
+        '/onboarding-review/system/invoices',
+        '/onboarding-review/system/customers',
+        '/onboarding-review/system/users',
+        '/onboarding-review/system/activity',
+      ]) {
+        await visit(tester, location);
+      }
+      expect(violations.sublist(start), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 15)),
+  );
+
   testWidgets(
     'the business administrator in All branches: every setup, report and '
     'account screen',
@@ -577,16 +627,27 @@ void main() {
         '/more/invoice-setup',
         '/more/tax-settings',
         '/more/branch-numbering',
+        '/more/branch-numbering/request', // RON-366
+        // RON-367: this account may not review, so it sees denied.
+        '/more/onboarding-applications/branches',
+        '/more/onboarding-applications/branches/00000000-0000-4000-8000-000000000000',
         '/more/terminals',
         '/more/customers',
         '/more/products-services',
         '/more/user-management',
+        '/more/taxpayer-export', // SET-17
+        '/more/support', // SUP-1
+        '/more/service-notices', // SUP-2
         '/more/offline-queue',
         '/more/offline-queue/prepare',
+        '/more/offline-queue/records', // RON-335
+        '/setup', // RON-333
         '/more/downtime-records',
         '/more/downtime-records/paper-$_paper',
         '/more/downtime-records/paper-$_paper/copy',
         '/more/reconciliation',
+        '/more/audit-trail', // RON-360
+        '/more/accounting-audit', // RON-364
         '/more/downtime-report',
         '/more/downtime-report/record',
         '/more/account',
@@ -594,6 +655,8 @@ void main() {
         '/more/account/delete',
         // REL-7
         '/more/about',
+        '/search', // RON-332
+        '/info/home', // RON-337
       ]) {
         await visit(tester, location);
       }
@@ -656,6 +719,8 @@ void main() {
         '/credit-memos/invoices/$_refundInvoice/request',
         '/credit-memos/invoices/$_refundInvoice/refund?memo=$memo',
         '/credit-memos/invoices/$_refundInvoice/refunds/$_refund',
+        '/credit-memos/register', // CRD-8
+        '/credit-memos/template', // CRD-9
         '/more/offline-queue',
         '/more/offline-queue/prepare',
         '/more/offline-queue/new',

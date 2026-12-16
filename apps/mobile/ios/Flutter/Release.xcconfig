@@ -1,2 +1,7 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// ACC-8: the iOS OAuth client's reversed client ID for Google sign-in. The
+// placeholder keeps the URL scheme valid when Google sign-in is not configured;
+// GoogleSignIn.xcconfig (git-ignored, docs/google-sign-in.md) overrides it.
+GOOGLE_IOS_REVERSED_CLIENT_ID = ph.invoices.google-sign-in-not-configured
+#include? "GoogleSignIn.xcconfig"

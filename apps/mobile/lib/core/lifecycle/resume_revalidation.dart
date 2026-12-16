@@ -137,6 +137,19 @@ class ResumeRevalidation extends _$ResumeRevalidation {
   }
 }
 
+/// Whether the app is in the foreground, as [ResumeRevalidationScope] last
+/// heard it. The realtime connection is closed while it is not (RON-336).
+final appForegroundProvider = NotifierProvider<AppForeground, bool>(
+  AppForeground.new,
+);
+
+class AppForeground extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool foreground) => state = foreground;
+}
+
 /// Feeds the app's foreground and background changes to
 /// [ResumeRevalidation]. Mounted once, above the router.
 class ResumeRevalidationScope extends ConsumerStatefulWidget {
@@ -158,10 +171,20 @@ class _ResumeRevalidationScopeState
     super.initState();
     ResumeRevalidation notifier() =>
         ref.read(resumeRevalidationProvider.notifier);
+    void foreground(bool value) =>
+        ref.read(appForegroundProvider.notifier).set(value);
+    void left() {
+      foreground(false);
+      notifier().backgrounded();
+    }
+
     _lifecycle = AppLifecycleListener(
-      onHide: () => notifier().backgrounded(),
-      onPause: () => notifier().backgrounded(),
-      onResume: () => notifier().resumed(),
+      onHide: left,
+      onPause: left,
+      onResume: () {
+        foreground(true);
+        notifier().resumed();
+      },
     );
   }
 

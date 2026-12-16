@@ -26,13 +26,15 @@ class ApiConstants {
     defaultValue: 'v1',
   );
 
+  /// The production API, used by a release build given no `API_BASE_URL`.
+  static const String _releaseUrl = 'https://invoices.ph/api';
+
   /// Base URL for the backend.
   ///
-  /// Throws in release when unset. There is deliberately no fallback: a
-  /// silent default is how a production build ends up talking plaintext to
-  /// somebody's laptop address. Debug builds fall back to the local
-  /// emulator's or simulator's host address so local work needs no extra
-  /// flags.
+  /// `API_BASE_URL` wins when set. A release build without it uses the
+  /// production API, never a plaintext address. Debug builds fall back to the
+  /// local emulator's or simulator's host address so local work needs no
+  /// extra flags.
   static String get baseUrl {
     if (_baseUrl.isNotEmpty) {
       // A real check, not an `assert`: asserts are stripped from release
@@ -49,12 +51,7 @@ class ApiConstants {
       return _baseUrl;
     }
 
-    if (kReleaseMode) {
-      throw StateError(
-        'API_BASE_URL was not provided at build time. Rebuild with '
-        '--dart-define=API_BASE_URL=https://<your-api-host>/api',
-      );
-    }
+    if (kReleaseMode) return _releaseUrl;
 
     // Debug/profile only: how a local emulator reaches the host machine.
     // The Android emulator uses its 10.0.2.2 alias; the iOS simulator shares
@@ -75,6 +72,9 @@ class ApiConstants {
   // Auth endpoints (Better Auth, served by the accounting backend under
   // /api/v1/auth; no envelope).
   static String get signIn => '$versionedUrl/auth/sign-in/email';
+
+  /// Google sign-in with an ID token from the phone (ACC-8).
+  static String get signInSocial => '$versionedUrl/auth/sign-in/social';
 
   /// Public account creation (`RegistrationController`, ACC-4). No session.
   static String get registration => '$versionedUrl/registration';
@@ -139,8 +139,18 @@ class ApiConstants {
   static String get invoicePdf => '$versionedUrl/accounting/invoice-pdf';
 
   /// An invoice's credit memos (`invoiceCredits.listCreditMemos`), its
-  /// refunds (`/refunds`) and a posted memo's PDF (`/{id}/pdf`) (CRD-1).
+  /// refunds (`/refunds`), a posted memo's PDF (`/{id}/pdf`) (CRD-1) and
+  /// its JSON (`/{id}/json`, CRD-7).
   static String get invoiceCredits => '$versionedUrl/invoice-credits';
+
+  /// One issued invoice as JSON (`GET /invoice-json/{id}`), and its sales
+  /// data (`/sales-data`) (INV-15). Read-only; the BIR preview exports under
+  /// the same path stay gated (REL-1) and are never asked for.
+  static String invoiceJson(int id) => '$versionedUrl/invoice-json/$id';
+
+  /// One invoice's audit history as JSON (`POST /invoice-audit/{id}`,
+  /// INV-15). An export, not a change: sent without an `Idempotency-Key`.
+  static String invoiceAudit(int id) => '$versionedUrl/invoice-audit/$id';
 
   /// Records a collection on an issued invoice (`payments.create`, COL-1),
   /// lists an invoice's collections and reads one (`payments.list`,
@@ -164,8 +174,16 @@ class ApiConstants {
   /// concrete branch required.
   static String get offlinePrepare => '$versionedUrl/offline/prepare';
 
+  /// The web's read of the same answer, which "All branches" may ask
+  /// (`branchId` is then null).
+  static String get offlineContext => '$versionedUrl/offline/context';
+
   /// Syncs one offline draft (`POST /offline/sync`, OFF-3).
   static String get offlineSync => '$versionedUrl/offline/sync';
+
+  /// Delivers the offline draft audit trail (`POST /offline/audit-events`,
+  /// RON-339).
+  static String get offlineAuditEvents => '$versionedUrl/offline/audit-events';
 
   /// Legacy manual invoices of a period (`einvoiceFunctional.manualInvoices`,
   /// OFF-5), scoped to the workspace branch.
@@ -190,6 +208,15 @@ class ApiConstants {
   static String get offlineReconciliation =>
       '$versionedUrl/einvoice/offline-reconciliation';
 
+  /// Issued invoices checked against their saved archives
+  /// (`einvoiceFunctional.localArchiveChecks`, RON-365). Read-only.
+  static String get localArchiveChecks =>
+      '$versionedUrl/einvoice/local-archive-checks';
+
+  /// The administrator-only offline and numbering audit trail
+  /// (`offlineAuditTrail.list`, RON-360). Read-only: no write route exists.
+  static String get offlineAuditTrail => '$versionedUrl/offline-audit-trail';
+
   /// An Offline Sync Adjustment Notice PDF: `.../{id}/pdf` (OFF-6).
   static String get offlineSyncNotices =>
       '$versionedUrl/einvoice/offline-sync-notices';
@@ -199,7 +226,44 @@ class ApiConstants {
   static String get buyerDeliveryHistory =>
       '$versionedUrl/einvoice/buyer-delivery-history';
 
+  /// An invoice's active buyer share, shown again
+  /// (`einvoiceFunctional.getBuyerShare`, `{invoiceId}/{shareId}`, DLV-5).
+  /// The answer holds a bearer link: never cached or logged (P14).
+  static String get buyerShares => '$versionedUrl/einvoice/buyer-shares';
+
+  /// The credit memo layout with example data (`GET /adjustment-documents/
+  /// credit-memo-template.pdf`, CRD-9). Not a real document.
+  static String get creditMemoTemplatePdf =>
+      '$versionedUrl/adjustment-documents/credit-memo-template.pdf';
+
   /// Asks for the signed-in user's account to be deleted (ACC-5).
   static String get accountDeletionRequests =>
       '$versionedUrl/account-deletion-requests';
+
+  /// Support tickets (SUP-1): the list (`?beforeId=`), opening one, and
+  /// `/{id}/acknowledge` and `/{id}/resolve`. `/contacts` (platform
+  /// administration) is never called.
+  static String get supportTickets => '$versionedUrl/support-tickets';
+
+  /// Service notices (SUP-2): the list (`?beforeId=`) and
+  /// `/{id}/acknowledge`. Publishing and withdrawing (platform
+  /// administration) are never called.
+  static String get serviceNotices => '$versionedUrl/service-notices';
+
+  /// The company's taxpayer data export (`POST /taxpayer-export`, SET-17):
+  /// `?mode=records` for the records only, none for the archive with PDFs.
+  /// An export, not a change: sent without an `Idempotency-Key`.
+  static String get taxpayerExport => '$versionedUrl/taxpayer-export';
+
+  /// The general accounting audit trail, paged (`accountingAudit.page`,
+  /// RON-364).
+  static String get accountingAuditEntries =>
+      '$versionedUrl/accounting-audit-entries';
+
+  /// Its CSV, and the record of a print or PDF. Exports, not changes: sent
+  /// without an `Idempotency-Key`.
+  static String get accountingAuditExport =>
+      '$versionedUrl/accounting-audit/export';
+  static String get accountingAuditRecordOutput =>
+      '$versionedUrl/accounting-audit/record-output';
 }

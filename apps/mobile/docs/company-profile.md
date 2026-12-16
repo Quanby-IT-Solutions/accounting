@@ -9,10 +9,15 @@ and the logo (M16 part 2, SET-2).
 | Section                      | Fields (server key)                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Identity                     | Name of taxpayer `legalName`, Trade name `tradeName`, TIN `tin` (000-000-000-00000, with the five-digit suffix), Branch code `branchCode` (five digits)                                                                                                                                                                                                                                                           |
-| Registration                 | TIN issuance date `tinIssuanceDate`, Registering office `registeringOffice` (Head office / Branch), RDO code `rdoCode`, COR number `birCertificateOfRegistrationNo`, Taxpayer type `taxpayerType`, Taxpayer size `vatTaxpayerClassification`, Business registration date `businessRegistrationDate`, PSIC code `psicCode`, Business category `businessRegistrationCategory`, Line of business `dtiPsicDescriptor` |
+| Registration                 | TIN issuance date `tinIssuanceDate`, Registering office `registeringOffice` (Head office / Branch), RDO code `rdoCode`, Legacy COR reference `birCertificateOfRegistrationNo`, Taxpayer type `taxpayerType`, Taxpayer size `vatTaxpayerClassification`, Business registration date `businessRegistrationDate`, PSIC code `psicCode`, Business category `businessRegistrationCategory`, Line of business `dtiPsicDescriptor` |
 | Address and contact          | `businessAddress`, `zipCode`, `registeredEmail`, `registeredPhone`                                                                                                                                                                                                                                                                                                                                                |
 | Tax status and issuing scope | VAT status `businessTaxRegime` (VAT registered / Non-VAT), Issuing scope `issuingScope` (Goods / Service / Goods and Services)                                                                                                                                                                                                                                                                                    |
 | Software and provider        | Software name, software version, supplier accreditation number: managed by the platform, read-only                                                                                                                                                                                                                                                                                                                |
+
+**Legacy COR reference (RON-371).** As on the web, the field is optional and
+shows only while a reference is saved. It stays on screen while it is being
+cleared and goes once the cleared profile is saved. A company without one
+never sees it, and the save still sends the key (blank).
 
 ## Permits, tax relief, registered taxes and logo (SET-2)
 
@@ -105,3 +110,11 @@ Every refused field carries `field`, and the message text is unchanged.
 - Backend: `company-profile-save.e2e-spec.ts`, `company-profile-field-errors.spec.ts`,
   `setup-read-only.e2e-spec.ts` (save-step), `mobile-idempotency.e2e-spec.ts`
   (setup.saveCompany).
+
+## Attention list and BIR forms (RON-318)
+
+"N details need attention" opens the web's readiness messages
+(`data/company_readiness.dart`), computed from the values on screen; a tap
+brings the field into view. It blocks nothing. Each registered tax has "Choose
+BIR form" (`data/bir_forms.dart`), which fills the form type, filing frequency
+and due date as the web's dropdown does. A form type can still be typed.

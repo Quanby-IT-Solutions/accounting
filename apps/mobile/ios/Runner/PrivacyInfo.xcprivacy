@@ -56,7 +56,12 @@
 		<!-- Sign-in posts an email address to the accounting backend
 		     (AuthRepository.signIn). Collected by the app even though it never
 		     reaches Sentry or PostHog: Apple counts transmission to your own
-		     server as collection. There is no sign-up screen. -->
+		     server as collection. There is no sign-up screen.
+		     ACC-8: "Continue with Google" sends a Google ID token to the same
+		     backend; it carries the email, name, profile photo URL and Google
+		     account ID, all already declared here (email, name, photos, user
+		     ID), for the same purpose. The google_sign_in plugin ships its own
+		     manifest, which declares no collection and no tracking. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeEmailAddress</string>

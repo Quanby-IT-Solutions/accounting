@@ -1,3 +1,6 @@
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
+import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -12,12 +15,15 @@ import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/company_profile.dart';
+import 'package:mobile/features/setup/data/company_readiness.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
 import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
+import 'package:mobile/features/setup/presentation/widgets/company_attention_list.dart';
 import 'package:mobile/features/setup/presentation/widgets/company_logo_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/registered_taxes_section.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_footer.dart';
+import 'package:mobile/features/setup/presentation/widgets/setup_step_scope.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -34,6 +40,7 @@ class CompanyField {
     this.key,
     this.label, {
     this.hint,
+    this.hintMaxLines = 2,
     this.choices,
     this.keyboard = TextInputType.text,
     this.maxLines = 1,
@@ -46,6 +53,9 @@ class CompanyField {
   final String label;
   final String? hint;
 
+  /// The lines [hint] may take before it is cut.
+  final int hintMaxLines;
+
   /// A `YYYY-MM-DD` date, picked from a calendar.
   bool get isDate => keyboard == TextInputType.datetime;
 
@@ -53,6 +63,9 @@ class CompanyField {
   final List<(String, String)>? choices;
   final TextInputType keyboard;
 }
+
+/// An old reference kept for companies that have one saved (RON-371).
+const _legacyCorKey = 'birCertificateOfRegistrationNo';
 
 /// The single-value fields: identity and registration (SET-1, M16 part 1),
 /// permits and tax relief (SET-2, M16 part 2). Registered taxes and the logo
@@ -113,9 +126,15 @@ const companySections = <(String, List<CompanyField>)>[
         choices: [('Head office', 'Head office'), ('Branch', 'Branch')],
       ),
       CompanyField('rdoCode', 'Revenue district office (RDO) code'),
+      // RON-371: the web's words. Shown only while one is saved.
       CompanyField(
-        'birCertificateOfRegistrationNo',
-        'Certificate of registration (COR) number',
+        _legacyCorKey,
+        'Legacy COR reference (optional)',
+        hint:
+            'An existing reference saved with this profile. Clear any '
+            'placeholder, or keep the actual reference if available. This is '
+            'not required from your certificate.',
+        hintMaxLines: 12,
       ),
       CompanyField('taxpayerType', 'Taxpayer type'),
       CompanyField(
@@ -299,6 +318,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   final _lastText = <String, String>{};
   final _fieldKeys = <String, GlobalKey>{
     for (final field in _allFields) field.key: GlobalKey(),
+    'registeredTaxTypes': GlobalKey(),
   };
   final _focus = <String, FocusNode>{
     for (final field in _allFields) field.key: FocusNode(),
@@ -392,6 +412,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         Directionality.of(context),
       );
     }
+    await _showField(first);
+  }
+
+  /// Brings the field [first] into view and focuses it.
+  Future<void> _showField(String first) async {
+    if (!_scroll.hasClients) return;
     var target = _fieldKeys[first]!.currentContext;
     if (target == null) {
       // Not built yet: walk down the list until it is.
@@ -505,8 +531,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     };
   }
 
-  Future<void> _save() async {
-    if (_busy) return;
+  /// True once the server has taken the profile.
+  Future<bool> _save() async {
+    if (_busy) return false;
     final workspace = ref.read(currentWorkspaceProvider);
     final fields = _current;
     // Taxes and logo are always sent: the loaded record still holds what was
@@ -532,7 +559,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         _fieldBanner = true;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstError());
-      return;
+      return false;
     }
     setState(() {
       _busy = true;
@@ -545,7 +572,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       await ref
           .read(companyProfileRepositoryProvider)
           .save(widget.profile.draft(edits), key: key);
-      if (!_stillHere(workspace)) return;
+      if (!_stillHere(workspace)) return false;
       _key = null;
       setState(() {
         _saved = fields;
@@ -560,10 +587,22 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       });
       // What the server now says about readiness (WSP-3).
       ref.invalidate(setupReadinessProvider);
+      return true;
     } on DioException catch (error) {
       // An answer for another workspace is discarded; that form is gone
       // (RF-2).
-      if (error.error is StaleContextResponse || !_stillHere(workspace)) return;
+      if (error.error is StaleContextResponse || !_stillHere(workspace)) {
+        return false;
+      }
+      if (error.error is QueuedOffline) {
+        _key = null;
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text(queuedMessage)));
+        }
+        return false;
+      }
       final refused = companyProfileRefusalOf(error);
       final (field, message) = refused == null
           ? (null, '')
@@ -606,21 +645,38 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       if (_banner != null && !_fieldBanner && _scroll.hasClients) {
         _scroll.jumpTo(0);
       }
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  /// RON-318: how to bring an issue's field into view, or `null` when the
+  /// screen has no field for it.
+  VoidCallback? _attentionTarget(String key) =>
+      _fieldKeys.containsKey(key) ? () => _showField(key) : null;
+
   bool _stillHere(Object? workspace) =>
       mounted && ref.read(currentWorkspaceProvider) == workspace;
+
+  /// The web's rule for the legacy COR reference (RON-371): shown while one
+  /// is saved or typed, so it stays while it is being cleared and goes once
+  /// the cleared profile is saved. Hidden, its blank value is still sent. A
+  /// refusal always has its field to show on.
+  bool _shown(CompanyField field) =>
+      field.key != _legacyCorKey ||
+      (_saved[field.key] ?? '').trim().isNotEmpty ||
+      _text[field.key]!.text.trim().isNotEmpty ||
+      _errors.containsKey(field.key);
 
   Widget _field(
     CompanyField field, {
     required bool canEdit,
     required String databaseNotice,
     int errorMaxLines = 3,
-    int helperMaxLines = 2,
+    int? helperLines,
   }) {
+    final helperMaxLines = helperLines ?? field.hintMaxLines;
     final enabled =
         canEdit &&
         (databaseNotice.isEmpty || !_permitColumns.contains(field.key));
@@ -699,7 +755,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         canEdit: canEdit,
         databaseNotice: databaseNotice,
         errorMaxLines: 6,
-        helperMaxLines: 6,
+        helperLines: 6,
       ),
     );
     return [
@@ -731,7 +787,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               );
             },
           )
-        else if (field.key != 'branchCode')
+        else if (field.key != 'branchCode' && _shown(field))
           single(field),
     ];
   }
@@ -753,10 +809,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final access = ref.watch(accessProvider).value!;
-    final availability = actionAvailability(
+    final availability = queueableAvailability(
       access,
       Capability.setupCompanyManage,
-      revalidation: ref.watch(resumeRevalidationProvider),
+      ref.watch(resumeRevalidationProvider),
     );
     final canEdit = availability == ActionAvailability.enabled && !_busy;
     final managed = widget.profile.managed;
@@ -765,6 +821,21 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         availability != ActionAvailability.readOnly;
     final databaseNotice = widget.profile.text('databaseUpdateNotice');
     final dirty = _dirty;
+    // RON-333: in the first-run wizard its "Save and Continue" saves.
+    final wizard = SetupStepScope.maybeOf(context);
+    wizard
+      ?..save = _save
+      ..canSave = canEdit && !_uploading
+      ..dirty = dirty;
+    // RON-318: what the web lists as needing attention, for the values now on
+    // the screen.
+    final values = _current;
+    final issues = companyReadinessIssues(
+      fields: values,
+      tin: composedTin(values['tin'] ?? '', values['branchCode'] ?? ''),
+      status: widget.profile.text('status'),
+      taxes: _taxes,
+    );
     final status = dirty
         ? 'Unsaved changes'
         : _justSaved
@@ -778,7 +849,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       formName: 'company profile',
       child: ActionFooterLayout(
         actions: [
-          if (canChange)
+          if (canChange && wizard == null)
             SetupFooter(
               status: status,
               dirty: dirty,
@@ -831,6 +902,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               ),
               const SizedBox(height: AppSpacing.s16),
             ],
+            if (issues.isNotEmpty) ...[
+              CompanyAttentionList(issues: issues, onShow: _attentionTarget),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             // UIUX-P5: the header card, then the profile as sections.
             CompanyLogoSection(
               url: _logo,
@@ -866,6 +941,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                 _subheading('Tax relief'),
                 ...group('Tax relief'),
                 RegisteredTaxesSection(
+                  key: _fieldKeys['registeredTaxTypes'],
                   rows: _taxes,
                   errors: _errors,
                   enabled: canEdit,

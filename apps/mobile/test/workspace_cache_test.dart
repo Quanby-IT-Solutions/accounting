@@ -98,7 +98,9 @@ void main() {
               .toList();
       expect(columns, documented);
       // OFF-1 and OFF-2: migrations 3 and 4 (approved by the user, Dec 11).
-      expect(db.schemaVersion, 4);
+      // RON-339: migration 5 (offline_draft_event), a pin update mobile-rules.md approves.
+      // RON-343: migration 6 (offline_number), a pin update mobile-rules.md approves.
+      expect(db.schemaVersion, 8); // RON-359 (migration 8)
     });
 
     test('the key is a random 256-bit value kept in secure storage', () async {

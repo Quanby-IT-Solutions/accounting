@@ -1,3 +1,5 @@
+import 'dart:io' show HttpDate;
+
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/money.dart';
@@ -336,6 +338,34 @@ List<CollectionEntry> parseCollectionHistory(Object? body) {
   return entries;
 }
 
+/// The collection in [entries] that is the one [payload] sent without a
+/// reference number, or `null`. Only for an API that drops the request key,
+/// where nothing else tells the server it is the same collection. It must be
+/// posted, without a reference, with the same tender and amounts, and either
+/// not among [known] (those recorded before it was sent) or, when that is no
+/// longer known, received at or after [since].
+CollectionEntry? matchingCollection(
+  List<CollectionEntry> entries,
+  Map<String, Object?> payload, {
+  Set<int>? known,
+  required DateTime since,
+}) {
+  BigInt? cents(Object? value) =>
+      scaledDecimal(value is String ? value : '0', moneyPlaces);
+  return entries.where((entry) {
+    return entry.status == 'posted' &&
+        (entry.referenceNo ?? '').trim().isEmpty &&
+        entry.tender == payload['tenderType'] &&
+        cents(entry.amountTendered) == cents(payload['amountTendered']) &&
+        cents(entry.amountApplied) == cents(payload['amountApplied']) &&
+        cents(entry.withholdingApplied) ==
+            cents(payload['withholdingApplied']) &&
+        (known != null
+            ? !known.contains(entry.id)
+            : !entry.receivedAt.isBefore(since));
+  }).firstOrNull;
+}
+
 class CollectionRepository {
   CollectionRepository(this._dio);
 
@@ -360,6 +390,28 @@ class CollectionRepository {
     return parseCollectionHistory(response.data);
   }
 
+  /// [history] with the server's clock at that answer (`Date`), or `null`
+  /// when it names none.
+  Future<({List<CollectionEntry> entries, DateTime? serverTime})> historyNow(
+    int invoiceId,
+  ) async {
+    final response = await _dio.get<Object?>(
+      ApiConstants.collections,
+      queryParameters: {'salesInvoiceId': '$invoiceId'},
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    DateTime? serverTime;
+    try {
+      serverTime = HttpDate.parse(response.headers.value('date') ?? '');
+    } on Exception {
+      serverTime = null;
+    }
+    return (
+      entries: parseCollectionHistory(response.data),
+      serverTime: serverTime,
+    );
+  }
+
   /// `payments.get` (COL-2): one collection's receipt facts, fresh.
   Future<CollectionEntry> entry(int paymentId) async {
     final response = await _dio.get<Object?>(
@@ -369,19 +421,20 @@ class CollectionRepository {
     return parseCollectionEntry(response.data);
   }
 
+  /// [resend] `false` sends it once: a lost answer is not sent again here.
   Future<CollectionReceipt> record(
     Map<String, Object?> payload,
-    String key,
-  ) async {
-    final response = await sendWrite(
-      WriteOperation.collectionRecord,
-      (options) => _dio.post<Object?>(
-        ApiConstants.collections,
-        data: payload,
-        options: options,
-      ),
-      key: key,
+    String key, {
+    bool resend = true,
+  }) async {
+    Future<Response<Object?>> post(Options options) => _dio.post<Object?>(
+      ApiConstants.collections,
+      data: payload,
+      options: options,
     );
+    final response = resend
+        ? await sendWrite(WriteOperation.collectionRecord, post, key: key)
+        : await post(writeOptions(WriteOperation.collectionRecord, key));
     return parseCollectionReceipt(response.data);
   }
 }
