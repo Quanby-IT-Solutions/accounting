@@ -405,7 +405,7 @@ void main() {
   testWidgets('number digits are saved and shown in the series overview', (
     tester,
   ) async {
-    await pump(tester);
+    await pump(tester, size: const Size(800, 4400)); // RON-404: longer form
     await tap(tester, '6 digits (000001)'); // RON-404
     await tap(tester, '8 digits (00000001)'); // RON-404
     await tap(tester, 'Save Template');

@@ -49,11 +49,15 @@ void main() {
       'Registered Address',
       'Preview',
     ]) {
-      // The wizard's own step card may also say "Company".
-      final found = find.text(text).last;
-      final y = tester.getTopLeft(found).dy;
-      expect(y, greaterThan(last), reason: text);
-      last = y;
+      // The wizard's step card and the preview repeat a few of these words.
+      final below = [
+        for (final element in find.text(text).evaluate())
+          if (tester.getTopLeft(find.byWidget(element.widget).first).dy
+              case final y when y > last)
+            y,
+      ];
+      expect(below, isNotEmpty, reason: text);
+      last = below.reduce((a, b) => a < b ? a : b);
     }
     expect(find.text('6 digits (000001)'), findsOneWidget);
   });
