@@ -8,8 +8,13 @@ import { Label } from "@/core/components/ui/label"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 
 import {
+	formatSerial,
 	MAX_INVOICE_SERIAL,
 	normalizeInvoiceNumbering,
+	serialCount,
+	serialError,
+	serialGuide,
+	typeSerial,
 	type InvoiceNumbering,
 } from "../lib/invoice-numbering"
 import { BranchSeriesSetup } from "./branch-series-setup"
@@ -19,6 +24,10 @@ type InvoiceSeriesSetupProps = {
 	documentType: InvoiceNumbering["documentType"]
 	onSaved: (series: InvoiceNumbering) => void
 	canConfigure: boolean
+	/** The invoice number length chosen in the template. Every number is typed at this length. */
+	digits?: number
+	/** Saves a newly chosen length first, so the server checks the range against it. */
+	saveDigits?: () => Promise<boolean>
 	/** Ask for the number range only. BIR references and branch series are entered elsewhere. */
 	rangeOnly?: boolean
 	/** Numbers typed earlier and not saved yet. */
@@ -161,6 +170,8 @@ export function InvoiceFooterSettings({
 	documentType,
 	canConfigure,
 	onSeriesChange,
+	digits,
+	saveDigits,
 	rangeOnly = false,
 	draft,
 	onDraftChange,
@@ -172,7 +183,10 @@ export function InvoiceFooterSettings({
 	onSeriesChange: (series: InvoiceNumbering | null) => void
 	/** During setup, confirm a saved range instead of asking for its permit. */
 	rangeOnly?: boolean
-} & Pick<InvoiceSeriesSetupProps, "draft" | "onDraftChange" | "saveRef">) {
+} & Pick<
+	InvoiceSeriesSetupProps,
+	"digits" | "saveDigits" | "draft" | "onDraftChange" | "saveRef"
+>) {
 	const [current, setCurrent] = useState<{ id: number; series: InvoiceNumbering } | null>(null)
 	const [fields, setFields] = useState<FooterFields>({
 		looseLeafPermitNo: "",
@@ -307,6 +321,8 @@ export function InvoiceFooterSettings({
 					companyId={companyId}
 					documentType={documentType}
 					canConfigure={canConfigure}
+					digits={digits}
+					saveDigits={saveDigits}
 					rangeOnly
 					draft={draft}
 					onDraftChange={onDraftChange}
@@ -324,9 +340,10 @@ export function InvoiceFooterSettings({
 			<section className="bg-card mt-5 space-y-1 rounded-lg border p-5" role="status">
 				<h3 className="text-base font-medium">Invoice numbering is saved</h3>
 				<p className="text-muted-foreground text-sm">
-					Numbers {current.series.startNo} to {current.series.endNo}
+					Numbers {formatSerial(current.series.startNo, digits)} to{" "}
+					{formatSerial(current.series.endNo, digits)}
 					{branchSeries && current.series.prefix ? `, prefix ${current.series.prefix}` : ""}. Next
-					unused number: {current.series.nextNo}.
+					unused number: {formatSerial(current.series.nextNo, digits)}.
 				</p>
 			</section>
 		)
@@ -453,7 +470,11 @@ export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 			</div>
 			{props.rangeOnly ? null : (
 				<div className="border-t p-5">
-					<BranchSeriesSetup documentType={props.documentType} canConfigure={props.canConfigure} />
+					<BranchSeriesSetup
+						documentType={props.documentType}
+						canConfigure={props.canConfigure}
+						digits={props.digits}
+					/>
 				</div>
 			)}
 		</section>
@@ -464,6 +485,8 @@ function InvoiceSeriesSetupForm({
 	companyId,
 	documentType,
 	onSaved,
+	digits,
+	saveDigits,
 	rangeOnly = false,
 	draft,
 	onDraftChange,
@@ -496,16 +519,37 @@ function InvoiceSeriesSetupForm({
 		}
 	}, [])
 
+	// Choosing another length rewrites complete entries, so 000001 becomes 00000001.
+	const shownDigits = useRef(digits)
+	useEffect(() => {
+		const previous = shownDigits.current
+		if (!digits || previous === digits) return
+		shownDigits.current = digits
+		if (!previous) return
+		const resized: Record<string, string> = {}
+		for (const { key } of NUMBER_FIELDS) {
+			const value = fields[key]
+			if (!/^\d+$/.test(value) || value.length !== previous) continue
+			const next = formatSerial(Number(value), digits)
+			if (next.length === digits) resized[key] = next
+		}
+		if (!Object.keys(resized).length) return
+		setFields(current => ({ ...current, ...resized }))
+		onDraftChange?.(resized)
+		// Only a new length resizes the entries, never typing.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [digits])
+
 	async function saveSeries(): Promise<boolean> {
 		if (request.current) return false
 		setError(null)
 		for (const field of NUMBER_FIELDS) {
 			const value = fields[field.key].trim()
 			let message: string | undefined
-			if (!/^\d+$/.test(value))
+			if (digits) message = serialError(field.label, value, digits) ?? undefined
+			else if (!/^\d+$/.test(value))
 				message = `Enter a whole number for ${field.label.toLowerCase()} (digits only).`
-			else if (Number(value) < 1)
-				message = `${field.label} must be at least 1. Leading zeros do not change the number; 00000 is zero.`
+			else if (Number(value) < 1) message = `${field.label} must be at least 1.`
 			else if (!Number.isSafeInteger(Number(value)) || Number(value) > MAX_INVOICE_SERIAL)
 				message = `${field.label} cannot exceed 999,999,999,999.`
 			if (message) {
@@ -561,10 +605,19 @@ function InvoiceSeriesSetupForm({
 		}
 
 		const controller = new AbortController()
-		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
 		request.current = controller
 		setSaving(true)
 		try {
+			if (saveDigits && !(await saveDigits())) {
+				if (mounted.current)
+					setError({
+						message:
+							"The new invoice number length could not be saved, so the numbers were not saved either. Please try again.",
+					})
+				return false
+			}
+			if (!mounted.current || controller.signal.aborted) return false
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
 			const response = await fetch("/api/setup/document-series", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -668,6 +721,7 @@ function InvoiceSeriesSetupForm({
 	function renderField(field: Field) {
 		const id = `invoice-series-${documentType}-${field.key}`
 		const invalid = error?.field === field.key
+		const numberDigits = field.numeric ? digits : undefined
 		return (
 			<div key={field.key} className="space-y-1.5">
 				<Label htmlFor={id} className="text-sm">
@@ -682,25 +736,38 @@ function InvoiceSeriesSetupForm({
 					aria-describedby={`${id}-help${invalid ? ` invoice-series-${documentType}-error` : ""}`}
 					value={fields[field.key]}
 					onChange={event => {
-						const { value } = event.target
-						setFields(current => ({ ...current, [field.key]: value }))
-						onDraftChange?.({ [field.key]: value })
+						const value = typeSerial(fields[field.key], event.target.value, numberDigits)
+						const changes: Record<string, string> = { [field.key]: value }
+						// A new range starts unused, so the next number follows the starting one.
+						if (numberDigits && field.key === "startNo" && fields.nextNo === fields.startNo)
+							changes.nextNo = value
+						setFields(current => ({ ...current, ...changes }))
+						onDraftChange?.(changes)
 						setError(null)
 					}}
 				/>
 				<p id={`${id}-help`} className="text-muted-foreground text-xs leading-relaxed">
 					{field.help}
+					{numberDigits ? (
+						<span className="text-foreground block tabular-nums">
+							{serialCount(fields[field.key], numberDigits)}
+						</span>
+					) : null}
 				</p>
 			</div>
 		)
 	}
 
+	const range = [fields.startNo, fields.endNo]
+	const readyRange =
+		digits && range.every(value => !serialError("Number", value, digits)) && range[0]! <= range[1]!
+
 	return (
 		<div className="space-y-5">
-			<p className="text-muted-foreground text-sm">
-				Enter the {documentTitle.toLowerCase()} range registered to your company. Leading zeros are
-				accepted: 00001 means 1.
-			</p>
+			<div className="text-muted-foreground space-y-1 text-sm">
+				<p>Enter the {documentTitle.toLowerCase()} range registered to your company.</p>
+				{digits ? <p>{serialGuide(digits)}</p> : null}
+			</div>
 			<fieldset disabled={saving} className="min-w-0 space-y-5">
 				<legend className="sr-only">Client invoice numbering</legend>
 				<div
@@ -742,6 +809,13 @@ function InvoiceSeriesSetupForm({
 					</details>
 				)}
 			</fieldset>
+			{readyRange ? (
+				<p className="text-sm">
+					Your invoices will be numbered{" "}
+					<span className="font-medium tabular-nums">{fields.startNo}</span> to{" "}
+					<span className="font-medium tabular-nums">{fields.endNo}</span>.
+				</p>
+			) : null}
 			<div ref={errorRef}>
 				{error ? (
 					<p

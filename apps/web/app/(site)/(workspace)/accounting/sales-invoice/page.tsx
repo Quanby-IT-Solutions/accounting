@@ -4671,6 +4671,11 @@ export default function SalesInvoicePage() {
 														"isAdmin" in session.user &&
 														session.user.isAdmin === true
 													)}
+													digits={
+														matchingTemplate
+															? normalizeInvoiceNumberDigits(matchingTemplate.invoiceNumberDigits)
+															: undefined
+													}
 													rangeOnly
 													onSaved={handleNumberingSaved}
 												/>

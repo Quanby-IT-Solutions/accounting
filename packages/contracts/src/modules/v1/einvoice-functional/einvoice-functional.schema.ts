@@ -285,6 +285,8 @@ export const BranchDirectorySchema = z.object({
 			documentType: z.enum(["sales_invoice", "service_invoice", "commercial_invoice"]),
 		})
 		.optional(),
+	/** Additive: how many digits the company prints in an invoice number. */
+	invoiceNumberDigits: z.number().int().optional(),
 	actorBranchId: z.number().int().nullable(),
 	branches: z.array(BranchRecordSchema),
 	series: z.array(BranchSeriesSchema),

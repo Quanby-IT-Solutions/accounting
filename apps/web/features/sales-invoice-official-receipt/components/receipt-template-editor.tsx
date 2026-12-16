@@ -26,6 +26,7 @@ import type { CompanyIssuingScope } from "@/core/lib/bir-document-labels"
 import { cn } from "@/core/lib/utils"
 
 import {
+	formatInvoiceNumber,
 	MAX_INVOICE_NUMBER_DIGITS,
 	MIN_INVOICE_NUMBER_DIGITS,
 	paymentReceiptTitles,
@@ -99,6 +100,8 @@ export type ReceiptTemplateEditorProps = {
 	readOnly?: boolean
 	/** The page has its own main save action, so this one steps back. */
 	saveIsSecondary?: boolean
+	/** What the chosen number length means for the saved invoice ranges. */
+	numberLengthNote?: string | null
 	/** Unsaved edits are kept in this browser. */
 	draftKept?: boolean
 	onTemplateChange?: (patch: Partial<ReceiptTemplateSettings>) => void
@@ -127,6 +130,7 @@ export function ReceiptTemplateEditor({
 	canSaveTemplate = true,
 	isUploadingLogo = false,
 	logoUploadError,
+	numberLengthNote,
 	error,
 	readOnly = false,
 	saveIsSecondary = false,
@@ -274,13 +278,23 @@ export function ReceiptTemplateEditor({
 									(_, index) => MIN_INVOICE_NUMBER_DIGITS + index
 								).map(digits => (
 									<option key={digits} value={digits}>
-										{digits} digits
+										{digits} digits ({formatInvoiceNumber(1, digits)})
 									</option>
 								))}
 							</select>
 							<p id="receipt-invoice-number-digits-help" className={fieldHelpClass}>
-								Leading zeros fill the length. Existing invoice numbers stay the same.
+								New invoices print like{" "}
+								<span className="text-foreground font-medium tabular-nums">
+									{formatInvoiceNumber(1, template.invoiceNumberDigits)}
+								</span>
+								. Type your starting, next unused and last allowed numbers with all{" "}
+								{template.invoiceNumberDigits} digits too. Issued invoices keep their numbers.
 							</p>
+							{numberLengthNote ? (
+								<p role="status" className="text-foreground text-xs leading-relaxed">
+									{numberLengthNote}
+								</p>
+							) : null}
 						</div>
 					</SettingsSection>
 

@@ -28,6 +28,8 @@ type InvoiceType = (typeof INVOICE_TYPES)[number]
 type BranchRequestRow = NonNullable<BranchDirectory["requests"]>[number]
 
 type BranchTableProps = Pick<BranchDirectory, "branches" | "series" | "canWrite"> & {
+	/** The company's invoice number length. */
+	digits?: number
 	approvalRequired?: boolean
 	requests?: BranchRequestRow[]
 	onEditBranch: (branchId: number) => void
@@ -74,11 +76,13 @@ export function BranchTable({
 	branches,
 	series,
 	canWrite,
+	digits,
 	approvalRequired,
 	requests = [],
 	onEditBranch,
 	onManageSeries,
 }: BranchTableProps) {
+	const printed = (value: number) => (digits ? String(value).padStart(digits, "0") : value)
 	// Requests follow the main branch, so a long list never hides them.
 	const added = requests.filter(request => request.type === "new")
 	const records = [
@@ -96,14 +100,14 @@ export function BranchTable({
 				stackOnSmallScreens
 			>
 				<colgroup>
+					<col className="w-[13%]" />
 					<col className="w-[15%]" />
-					<col className="w-[19%]" />
-					<col className="w-[14%]" />
-					<col className="w-[14%]" />
-					<col className="w-[9%]" />
 					<col className="w-[9%]" />
 					<col className="w-[12%]" />
-					<col className="w-[8%]" />
+					<col className="w-[13%]" />
+					<col className="w-[13%]" />
+					<col className="w-[14%]" />
+					<col className="w-[11%]" />
 				</colgroup>
 				<TableHeader className="bg-muted/40">
 					<TableRow className="hover:bg-transparent">
@@ -249,20 +253,33 @@ export function BranchTable({
 													) : null}
 												</div>
 											</TableCell>
-											<TableCell data-label="Last issued" className="text-right tabular-nums">
-												{row.lastIssued ?? "—"}
+											<TableCell
+												data-label="Last issued"
+												className="text-right whitespace-nowrap tabular-nums"
+											>
+												{row.lastIssued === null || row.lastIssued === undefined
+													? "—"
+													: printed(row.lastIssued)}
 											</TableCell>
-											<TableCell data-label="Next unused" className="text-right tabular-nums">
+											<TableCell
+												data-label="Next unused"
+												className="text-right whitespace-nowrap tabular-nums"
+											>
 												{row.nextNo > row.endNo ? (
 													<Badge variant="destructive">Exhausted</Badge>
 												) : (
-													row.nextNo
+													printed(row.nextNo)
 												)}
 											</TableCell>
-											<TableCell data-label="Last allowed" className="text-right tabular-nums">
+											<TableCell
+												data-label="Last allowed"
+												className="text-right whitespace-nowrap tabular-nums"
+											>
 												<div>
-													{row.endNo}
-													<p className="text-muted-foreground text-xs">from {row.startNo}</p>
+													{printed(row.endNo)}
+													<p className="text-muted-foreground text-xs">
+														from {printed(row.startNo)}
+													</p>
 												</div>
 											</TableCell>
 										</>

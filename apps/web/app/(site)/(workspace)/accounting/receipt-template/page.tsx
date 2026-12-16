@@ -288,6 +288,28 @@ export default function ReceiptTemplatePage() {
 		templateType
 	)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
+	const templateHydrated =
+		Boolean(companyId) && hydratedTemplateKey === `${companyId}:${templateType}`
+	const numberDigits = templateHydrated ? template.invoiceNumberDigits : undefined
+	const digitsChanged =
+		(JSON.parse(savedSnapshot) as ReceiptTemplateSettings).invoiceNumberDigits !==
+		template.invoiceNumberDigits
+	// The length is company-wide, so every invoice range still in use must fit it.
+	const openSeries = (access.data?.series ?? (footerSeries ? [footerSeries] : [])).filter(
+		series => series.documentType.endsWith("_invoice") && series.nextNo <= series.endNo
+	)
+	const longestNext = Math.max(0, ...openSeries.map(series => series.nextNo))
+	const longestEnd = Math.max(0, ...openSeries.map(series => series.endNo))
+	const numberTooShort =
+		String(longestNext).length > template.invoiceNumberDigits
+			? `Your next invoice number is ${longestNext}, so choose at least ${String(longestNext).length} digits.`
+			: null
+	const numberLengthNote =
+		numberTooShort ??
+		(String(longestEnd).length > template.invoiceNumberDigits
+			? `Your saved range ends at ${longestEnd}. With ${template.invoiceNumberDigits} digits, you can issue only up to ${"9".repeat(template.invoiceNumberDigits)}.`
+			: null)
+	const [templateSavedWithNumbers] = useState(() => ({ current: false }))
 	const matchingTemplate = Boolean(
 		templateQuery.data?.companyId === companyId && templateQuery.data?.templateType === templateType
 	)
@@ -599,6 +621,10 @@ export default function ReceiptTemplatePage() {
 			setSaveError("Choose an invoice number length between 6 and 12 digits.")
 			return false
 		}
+		if (digitsChanged && numberTooShort) {
+			setSaveError(numberTooShort)
+			return false
+		}
 		if (!template.brandName.trim()) {
 			setSaveError(
 				"Enter the company or brand name to save this template. You can also skip this step."
@@ -641,6 +667,8 @@ export default function ReceiptTemplatePage() {
 			setTemplate(nextTemplate)
 			setSavedSnapshot(templateSnapshot(nextTemplate))
 			setTemplateType(savedTemplate.templateType)
+			// The numbering forms read the saved length.
+			if (digitsChanged) void access.refetch?.()
 			await setupProgress.refresh()
 			return true
 		} catch (error) {
@@ -651,18 +679,31 @@ export default function ReceiptTemplatePage() {
 		}
 	}
 
+	/** A range is checked against the saved length, so a new length is saved before it. */
+	async function saveChosenDigits() {
+		if (!digitsChanged) return true
+		templateSavedWithNumbers.current = await handleSave()
+		return templateSavedWithNumbers.current
+	}
+
 	async function handleOnboardingContinue() {
 		if (isContinuing) return
 		setIsContinuing(true)
 		try {
 			setSaveError(null)
+			templateSavedWithNumbers.current = false
 			if (saveNumbering.current) {
 				if (!(await saveNumbering.current())) return
 			} else if (typedNumbering && !footerSeries) {
 				setSaveError("Invoice numbering is still loading. Please try again in a moment.")
 				return
 			}
-			if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
+			if (
+				!templateSavedWithNumbers.current &&
+				(hasUnsavedChanges || !hasSavedTemplate) &&
+				!(await handleSave())
+			)
+				return
 			await setupProgress.finishOnboarding()
 			router.push("/accounting/sales-invoice")
 			router.refresh()
@@ -756,6 +797,7 @@ export default function ReceiptTemplatePage() {
 				readOnly={templateReadOnly}
 				saveIsSecondary={isOnboarding}
 				draftKept={Boolean(typedTemplate)}
+				numberLengthNote={numberLengthNote}
 				isUploadingLogo={isUploadingLogo}
 				logoUploadError={logoUploadError}
 				error={
@@ -778,6 +820,8 @@ export default function ReceiptTemplatePage() {
 					documentType={numberingType}
 					canConfigure={canAccessPage}
 					onSeriesChange={setFooterSeries}
+					digits={numberDigits}
+					saveDigits={saveChosenDigits}
 					{...(isOnboarding
 						? {
 								rangeOnly: true,
