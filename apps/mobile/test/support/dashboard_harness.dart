@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -191,7 +192,11 @@ class TestWs extends Notifier<Workspace> {
   void set(Workspace next) => state = next;
 }
 
+/// Dec 1 to Dec 10, 2026: the month to date at the harness clock.
+const decemberSoFar = ('2026-12-01', '2026-12-10');
+
 /// Pumps the dashboard against [server], with exports written to [exportDir].
+/// It opens on the last 12 months (RON-412), or on [period] when given.
 Future<ProviderContainer> pumpDashboard(
   WidgetTester tester,
   ReportServer server, {
@@ -203,6 +208,7 @@ Future<ProviderContainer> pumpDashboard(
   double textScale = 1,
   ThemeData? theme,
   bool disableAnimations = false,
+  (String, String)? period,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -227,6 +233,13 @@ Future<ProviderContainer> pumpDashboard(
     ],
   );
   addTearDown(c.dispose);
+  if (period case (final from, final to)) {
+    // Held, so the period is still there when the screen starts to watch it.
+    c.listen(dashboardFiltersProvider, (_, _) {});
+    c
+        .read(dashboardFiltersProvider.notifier)
+        .setPeriod(BusinessDate.tryParse(from)!, BusinessDate.tryParse(to)!);
+  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: c,

@@ -161,6 +161,7 @@ void main() {
           'Month to date 2026-12-01 2026-12-10',
           'Last month 2026-11-01 2026-11-30',
           'Last 90 days 2026-09-12 2026-12-10',
+          'Last 12 months 2025-12-11 2026-12-10', // RON-412
         ],
       );
       // Across a year and a leap February.
@@ -238,7 +239,8 @@ void main() {
       ChoiceChip chip(String label) => tester.widget<ChoiceChip>(
         find.ancestor(of: find.text(label), matching: find.byType(ChoiceChip)),
       );
-      expect(chip('Month to date').selected, isTrue);
+      expect(chip('Last 12 months').selected, isTrue); // RON-412
+      expect(chip('Month to date').selected, isFalse); // RON-412
       expect(chip('Last month').selected, isFalse);
       await tester.tap(find.text('Last month'));
       await tester.pumpAndSettle();

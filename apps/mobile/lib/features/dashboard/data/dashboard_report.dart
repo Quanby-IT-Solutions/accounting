@@ -60,6 +60,13 @@ class ReportFilters {
     return ReportFilters(from: today.startOfMonth, to: today);
   }
 
+  /// The period the dashboard opens on (RON-412), as on the web: 365 days
+  /// ending today in Manila, inside the report's 366-day limit.
+  factory ReportFilters.lastTwelveMonths([DateTime? now]) {
+    final today = BusinessDate.todayInManila(now);
+    return ReportFilters(from: today.daysBefore(364), to: today);
+  }
+
   final BusinessDate from;
   final BusinessDate to;
   final int? branchId;

@@ -88,20 +88,16 @@ class ReportPreset {
       filters.from == from && filters.to == to;
 }
 
-BusinessDate _daysBefore(BusinessDate date, int days) =>
-    BusinessDate.fromPicked(
-      date.toUtcMidnight().subtract(Duration(days: days)),
-    );
-
-/// Month to date, last month and the last 90 days (today included), each
-/// in Philippine dates from [today] (`BusinessDate.todayInManila`).
+/// Month to date, last month, the last 90 days and the last 12 months (365
+/// days, RON-412), today included, as the web offers them, each in Philippine dates from [today] (`BusinessDate.todayInManila`).
 List<ReportPreset> reportPresets(BusinessDate today) {
   final monthStart = today.startOfMonth;
-  final lastMonthEnd = _daysBefore(monthStart, 1);
+  final lastMonthEnd = monthStart.daysBefore(1);
   return [
     ReportPreset('Month to date', monthStart, today),
     ReportPreset('Last month', lastMonthEnd.startOfMonth, lastMonthEnd),
-    ReportPreset('Last 90 days', _daysBefore(today, 89), today),
+    ReportPreset('Last 90 days', today.daysBefore(89), today),
+    ReportPreset('Last 12 months', today.daysBefore(364), today),
   ];
 }
 
@@ -113,7 +109,7 @@ List<ReportPreset> periodChips(BusinessDate today) {
   return [
     month,
     ReportPreset('Today', today, today),
-    ReportPreset('This week', _daysBefore(today, weekday - 1), today),
+    ReportPreset('This week', today.daysBefore(weekday - 1), today),
     ...earlier,
   ];
 }

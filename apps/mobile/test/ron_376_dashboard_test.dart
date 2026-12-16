@@ -93,6 +93,7 @@ void main() {
     textScale: scale,
     theme: theme ?? _themes['light'],
     workspace: allBranches ? testWorkspace(branchId: null) : null,
+    period: decemberSoFar, // RON-412
   );
 
   final metrics = find.byType(DashboardMetrics);
@@ -123,7 +124,8 @@ void main() {
         'Today 2026-12-10 2026-12-10; '
         'This week 2026-12-07 2026-12-10; '
         'Last month 2026-11-01 2026-11-30; '
-        'Last 90 days 2026-09-12 2026-12-10',
+        'Last 90 days 2026-09-12 2026-12-10; '
+        'Last 12 months 2025-12-11 2026-12-10', // RON-412
       );
       // A Monday, and a Sunday across a month end.
       expect(all('2026-12-07'), contains('This week 2026-12-07 2026-12-07'));

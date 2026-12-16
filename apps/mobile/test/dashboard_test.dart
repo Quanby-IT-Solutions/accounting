@@ -247,7 +247,7 @@ void main() {
       await pump(tester);
       expect(server.reports, hasLength(1));
       expect(server.reports.single.queryParameters, {
-        'from': '2026-12-01',
+        'from': '2025-12-11', // RON-412
         'to': '2026-12-10',
       });
       expect(find.text('₱12,345,678,901,234,567,890.12'), findsOneWidget);
@@ -273,7 +273,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(server.reports.last.queryParameters, {
-        'from': '2026-12-01',
+        'from': '2025-12-11', // RON-412
         'to': '2026-12-10',
         'status': 'posted',
         'deliveryStatus': 'failed',
@@ -303,7 +303,8 @@ void main() {
         find.textContaining('Choose a period of 1 to 366 days'),
         findsOneWidget,
       );
-      expect(find.textContaining('Dec 1, 2026 – Dec 10, 2026'), findsOneWidget);
+      // RON-412
+      expect(find.text('Dec 11, 2025 – Dec 10, 2026'), findsOneWidget);
     });
 
     testWidgets('AC2: an end before the start is blocked too', (tester) async {
@@ -447,7 +448,7 @@ void main() {
         );
         expect(find.semantics.byLabel('Outstanding, ₱300.25'), findsOne);
         expect(
-          find.semantics.byLabel(RegExp(r'^Report period, Dec 1, 2026')),
+          find.semantics.byLabel(RegExp(r'^Report period, Dec 11, 2025')),
           findsOne,
         );
         // T2: the status, email and branch filters are in the filter sheet.
@@ -480,10 +481,15 @@ void main() {
       },
     );
 
-    testWidgets('nothing is cached: a new workspace starts from this month and '
-        'asks the server again', (tester) async {
+    testWidgets('nothing is cached: a new workspace starts from the last 12 '
+        'months (RON-412) and asks the server again', (tester) async {
       final c = await pump(tester);
-      c.read(dashboardFiltersProvider.notifier).setStatus(ReportStatus.draft);
+      c.read(dashboardFiltersProvider.notifier)
+        ..setStatus(ReportStatus.draft)
+        ..setPeriod(
+          BusinessDate.tryParse('2026-12-01')!,
+          BusinessDate.tryParse('2026-12-10')!,
+        );
       await tester.pumpAndSettle();
       final asked = server.reports.length;
       // A switch (or a resume that rebinds it): a new workspace generation.
@@ -494,6 +500,8 @@ void main() {
         server.reports.last.queryParameters.containsKey('status'),
         isFalse,
       );
+      expect(server.reports.last.queryParameters['from'], '2025-12-11');
+      expect(server.reports.last.queryParameters['to'], '2026-12-10');
       for (final path in [
         'lib/features/dashboard/data/dashboard_report.dart',
         'lib/features/dashboard/presentation/providers/dashboard_provider.dart',

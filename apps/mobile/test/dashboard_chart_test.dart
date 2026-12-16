@@ -328,7 +328,12 @@ void main() {
 
     testWidgets('no analytics: no chart, the hero as before', (tester) async {
       server.analytics = null;
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       expect(find.byType(DailyBarChart), findsNothing);
       expect(find.textContaining('Collected'), findsNothing);
       expect(find.byType(CompositionBar), findsOneWidget);
@@ -337,7 +342,12 @@ void main() {
 
     testWidgets('the chart sits in the hero: figure, chart, summary, '
         'composition bar', (tester) async {
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       final hero = find.byType(HeroSummaryCard);
       final chart = find.byType(DailyBarChart);
       expect(find.descendant(of: hero, matching: chart), findsOneWidget);
@@ -367,7 +377,12 @@ void main() {
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       expect(find.semantics.byLabel('Net invoiced, ₱1,249.50'), findsOne);
       expect(find.text('Show period total'), findsNothing);
 
@@ -423,7 +438,12 @@ void main() {
 
     testWidgets('a day with nothing issued cannot be picked; a drag picks '
         'the days it crosses', (tester) async {
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       final plot = tester.getRect(find.byType(DailyBarChart));
       final slot = plot.width / 10;
       Offset at(int day) =>
@@ -445,7 +465,12 @@ void main() {
     });
 
     testWidgets('a new answer drops the picked day', (tester) async {
-      final c = await pumpDashboard(tester, server, exportDir: dir);
+      final c = await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       await tester.tap(_bar('2026-12-09'));
       await tester.pumpAndSettle();
       expect(find.text('Show period total'), findsOneWidget);
@@ -462,7 +487,12 @@ void main() {
     testWidgets('semantics: one labelled chart, a node per day with '
         'invoices, stepping through days', (tester) async {
       final semantics = tester.ensureSemantics();
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       final chart = find.semantics.byLabel(
         'Net invoiced by day, Dec 1 to Dec 10, 2026. 3 days with invoices.',
       );
@@ -522,6 +552,7 @@ void main() {
         tester,
         server,
         exportDir: dir,
+        period: decemberSoFar, // RON-412
         size: const Size(360, 2400),
       );
       final bar = find.semantics.byLabel('Dec 9, ₱1,200.00, 3 invoices');
@@ -558,7 +589,12 @@ void main() {
         'openBalanceCount': 0,
         'daily': <Object?>[],
       };
-      await pumpDashboard(tester, server, exportDir: dir);
+      await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       expect(find.byType(DailyBarChart), findsOneWidget);
       expect(find.text('No invoices issued in this period'), findsOneWidget);
       expect(find.text('Dec 1'), findsOneWidget);
@@ -581,7 +617,12 @@ void main() {
     testWidgets('a failed reload shows no bars from the earlier answer', (
       tester,
     ) async {
-      final c = await pumpDashboard(tester, server, exportDir: dir);
+      final c = await pumpDashboard(
+        tester,
+        server,
+        exportDir: dir,
+        period: decemberSoFar, // RON-412
+      );
       expect(find.byType(DailyBarChart), findsOneWidget);
       server.analytics = {..._analytics(), 'daily': 'broken'};
       c.invalidate(dashboardReportProvider);
@@ -604,6 +645,7 @@ void main() {
           tester,
           server,
           exportDir: dir,
+          period: decemberSoFar, // RON-412
           size: const Size(360, 640),
           textScale: 2,
           theme: entry.value,

@@ -366,7 +366,7 @@ void main() {
       expect(
         tester.getCenter(find.byTooltip('Filters')).dy,
         moreOrLessEquals(
-          tester.getCenter(find.textContaining('Dec 1, 2026')).dy,
+          tester.getCenter(find.text('Dec 11, 2025 – Dec 10, 2026')).dy,
           epsilon: 1,
         ),
       );
