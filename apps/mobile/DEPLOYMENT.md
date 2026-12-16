@@ -31,7 +31,7 @@ unconfirmed value without the owner's check.
 | D-7 | Terms URL | **TO CONFIRM**. The app uses `https://quanbyit.com/terms-of-service` (answers 200, checked 2026-12-14). | Open |
 | D-7 | Support URL and email | **TO CONFIRM**. `support_url.txt` uses `https://quanbyit.com` until a support page is named. | Open |
 | D-8 | Encryption | HTTPS, OS encryption and SQLCipher for the app's own database only: `ITSAppUsesNonExemptEncryption = false` (STR-4) | Decided 2026-12-14 |
-| D-9 | Seller and copyright name | **TO CONFIRM** against the SEC certificate. `copyright.txt` reads `2026 Quanby Solutions, Inc.` until then. | Open |
+| D-9 | Seller and copyright name | `Quanby Solutions Inc.` (no comma), as shown in Apple Developer → Membership details | Decided 2026-12-16 |
 
 Also open before the first public listing (STR-7): product signs off the
 listing text in `android/fastlane/metadata` and `ios/fastlane/metadata`,
