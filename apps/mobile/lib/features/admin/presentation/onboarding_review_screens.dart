@@ -6,6 +6,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/admin/data/admin_write.dart';
 import 'package:mobile/features/admin/data/onboarding_review.dart';
 import 'package:mobile/features/admin/presentation/admin_widgets.dart';
+import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
@@ -93,6 +94,7 @@ class _QueueState extends ConsumerState<_Queue> {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
+          if (widget.signOut) const SystemAdminEntry(), // RON-368
           Text(
             'Review submitted documents, request corrections, or approve '
             'access to an accounting workspace.',

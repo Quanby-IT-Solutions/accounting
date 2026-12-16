@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
+
+/// The dedicated reviewer's first screen, which holds every other one of
+/// theirs (`AppRoutes.onboardingReview`).
+const systemReviewPath = '/onboarding-review';
+
+/// RON-368: the system administration pages. They sit under the reviewer's
+/// screens because only those accounts may read them, and the router keeps
+/// those accounts there.
+const systemAdminPath = '$systemReviewPath/system';
+
+typedef SystemPage = ({
+  String segment,
+  String title,
+  IconData icon,
+  Widget Function(String? companyId) screen,
+});
+
+/// The record pages, in the web's menu order.
+final systemPages = <SystemPage>[];
+
+/// The path of a record page.
+String systemPagePath(String segment) => '$systemAdminPath/$segment';
+
+/// The overview and the record pages, relative to [systemReviewPath].
+/// `?company=` shows one company only, as the web's links do.
+GoRoute systemAdminRoute(Widget Function(String title, Widget body) wrap) =>
+    GoRoute(
+      path: 'system',
+      builder: (context, state) =>
+          wrap('System overview', const SystemOverviewScreen()),
+      routes: [
+        for (final page in systemPages)
+          GoRoute(
+            path: page.segment,
+            builder: (context, state) => wrap(
+              page.title,
+              page.screen(state.uri.queryParameters['company']),
+            ),
+          ),
+      ],
+    );

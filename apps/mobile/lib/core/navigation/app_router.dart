@@ -50,6 +50,7 @@ import 'package:mobile/features/admin/presentation/onboarding_review_screens.dar
 import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
 import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
 import 'package:mobile/features/admin/presentation/release_log_screen.dart';
+import 'package:mobile/features/admin/presentation/system_admin_routes.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -529,10 +530,14 @@ GoRouter appRouter(Ref ref) {
             signOut: true,
           ),
         ),
-        routes: onboardingReviewRoutes(
-          AppRoutes.onboardingReview,
-          wrap: _reviewerPage,
-        ),
+        routes: [
+          // RON-368: before `:applicant`, so "system" is never an account ID.
+          systemAdminRoute(_reviewerPage),
+          ...onboardingReviewRoutes(
+            AppRoutes.onboardingReview,
+            wrap: _reviewerPage,
+          ),
+        ],
       ),
       // A platform administrator with no company, outside the shell.
       platformRoute(),
