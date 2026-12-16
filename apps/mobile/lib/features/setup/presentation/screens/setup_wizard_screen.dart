@@ -422,8 +422,8 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
 }
 
 /// The bar's side padding, small enough for one row on a usual phone.
-const _quietPadding = AppSpacing.s8;
-const _savePadding = AppSpacing.s16;
+const _quietPadding = AppSpacing.s4;
+const _savePadding = AppSpacing.s12;
 
 /// The room the buttons' labels take side by side.
 double _labelsWidth(BuildContext context, List<String> labels) {
