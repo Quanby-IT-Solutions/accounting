@@ -427,6 +427,7 @@ void main() {
         ('/credit-memos', 'credit-memos'),
         (credit, 'credit-invoice'),
         ('$credit/memos/$memo', 'credit-memo'),
+        ('/credit-memos/memos/$memo', 'credit-memo-document'), // RON-407
         ('$credit/request', 'credit-request'),
         ('/credit-memos/new', 'credit-new'), // RON-406
         ('$credit/refund?memo=$memo', 'refund-request'),

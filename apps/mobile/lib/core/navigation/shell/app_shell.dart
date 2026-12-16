@@ -1378,6 +1378,7 @@ String? routeTitle(String location) {
     ['invoices', _, 'receipts', _] => 'Receipt',
     ['credit-memos', 'new'] || // RON-406
     ['credit-memos', 'invoices', _, 'request'] => 'New credit memo',
+    ['credit-memos', 'memos', _] => 'Credit memo', // RON-407
     ['credit-memos', 'invoices', _, 'refund'] => 'Request refund',
     ['credit-memos', 'invoices', _, 'refunds', _] => 'Refund',
     ['more', 'about'] => 'About this app',

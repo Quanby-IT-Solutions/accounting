@@ -303,13 +303,11 @@ void main() {
             builder: (context, state) =>
                 const Scaffold(body: CreditMemosScreen()),
           ),
+          // RON-407: a row opens the memo as its document.
           GoRoute(
-            path: '/credit-memos/invoices/:id/memos/:memo',
+            path: '/credit-memos/memos/:memo',
             builder: (context, state) => Scaffold(
-              body: Text(
-                'Memo ${state.pathParameters['memo']} of invoice '
-                '${state.pathParameters['id']}',
-              ),
+              body: Text('Document of memo ${state.pathParameters['memo']}'),
             ),
           ),
           GoRoute(
@@ -383,7 +381,7 @@ void main() {
       final router = await pump(tester);
       await tester.tap(find.text('SR-000002'));
       await tester.pumpAndSettle();
-      expect(find.text('Memo 2 of invoice 8'), findsOneWidget);
+      expect(find.text('Document of memo 2'), findsOneWidget); // RON-407
       router.go('/credit-memos');
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Actions for credit memo SR-000002'));
