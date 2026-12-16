@@ -177,6 +177,7 @@ class _OverviewState extends ConsumerState<_Overview> {
             label: 'Active companies',
             icon: Icons.business_outlined,
             value: data['companies'] as int?,
+            path: systemPagePath('companies'),
           ),
           _Figure(
             label: 'Issued invoices',

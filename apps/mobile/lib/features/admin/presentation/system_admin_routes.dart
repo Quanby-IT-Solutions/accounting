@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/admin/presentation/system_companies_screen.dart';
 import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
 
 /// The dedicated reviewer's first screen, which holds every other one of
@@ -19,7 +20,14 @@ typedef SystemPage = ({
 });
 
 /// The record pages, in the web's menu order.
-final systemPages = <SystemPage>[];
+final systemPages = <SystemPage>[
+  (
+    segment: 'companies',
+    title: 'Companies',
+    icon: Icons.business_outlined,
+    screen: (_) => const SystemCompaniesScreen(),
+  ),
+];
 
 /// The path of a record page.
 String systemPagePath(String segment) => '$systemAdminPath/$segment';

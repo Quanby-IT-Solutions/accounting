@@ -97,6 +97,22 @@ Future<SystemApp> pumpSystem(
   return (container: container, router: router, user: signedIn);
 }
 
+/// Scrolls the list to the row showing [text] and opens it.
+Future<void> tapSystemRow(WidgetTester tester, String text) async {
+  final row = find.text(text);
+  await tester.scrollUntilVisible(
+    row,
+    100,
+    scrollable: find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tapAdmin(tester, row);
+}
+
 /// Answers the system pages from [answers], by the path after
 /// `/system-admin/`, or with [status] when it is not 200.
 class SystemServer extends AdminServer {

@@ -98,6 +98,43 @@ final systemBranchRequestsProvider = FutureProvider.autoDispose<int>((
   return answer['pending']! as int;
 }, retry: (_, _) => null);
 
+/// The server's page size.
+const systemPageSize = 25;
+
+/// The longest search the server accepts.
+const systemSearchLength = 120;
+
+/// One page of a list, as the server searches, filters and pages it. [list]
+/// is the path after `/system-admin/`.
+typedef SystemQuery = ({
+  String list,
+  String search,
+  String? companyId,
+  String? status,
+  int page,
+});
+
+typedef SystemRecords = ({List<Json> items, int total});
+
+final systemRecordsProvider = FutureProvider.autoDispose
+    .family<SystemRecords, SystemQuery>((ref, query) async {
+      final answer = asJson(
+        await _read(ref, '/system-admin/${query.list}', {
+          'page': query.page,
+          if (query.search.isNotEmpty) 'search': query.search,
+          'companyId': ?query.companyId,
+          'status': ?query.status,
+        }),
+      );
+      final items = asJsonList(answer['items']);
+      if (query.list == 'invoices') {
+        for (final invoice in items) {
+          _checkMoney(invoice, const ['netAmount', 'balanceDue']);
+        }
+      }
+      return (items: items, total: answer['total']! as int);
+    }, retry: (_, _) => null);
+
 /// The web's dash for a value that is not there.
 const systemNoValue = '—';
 
