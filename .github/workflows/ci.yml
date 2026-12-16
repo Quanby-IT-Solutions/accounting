@@ -111,6 +111,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # The saved invoice PDFs are rendered by the backend's own Chromium.
+      - run: pnpm --filter @repo/backend exec playwright install --with-deps chromium
       - run: pnpm --filter @repo/e2e-web backend-e2e
 
   # E2E-4. Non-blocking. The browser header spec again, with the API-1 strict
