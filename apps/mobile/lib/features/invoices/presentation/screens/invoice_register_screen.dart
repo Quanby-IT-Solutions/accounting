@@ -949,7 +949,10 @@ class _RowTile extends ConsumerWidget {
       ?branch,
       row.source.label,
       row.statusLabel,
+      ?row.creditLabel,
       'Total ${formatMoney(row.total)}',
+      if (row.creditedAmount case final credited?)
+        'Credited ${formatMoney(credited)}',
       if (details) 'Balance ${formatMoney(row.balance)}',
     ].join(', ');
     // RON-331: live badges are buttons under the row, opening that
@@ -976,13 +979,33 @@ class _RowTile extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
       style: AppTypography.rowTitle(theme),
     );
-    final total = AmountText(
+    final amountEdge = stacked
+        ? AlignmentDirectional.centerStart
+        : AlignmentDirectional.centerEnd;
+    final invoiceTotal = AmountText(
       row.total,
       prefix: 'Total ',
-      alignment: stacked
-          ? AlignmentDirectional.centerStart
-          : AlignmentDirectional.centerEnd,
+      alignment: amountEdge,
     );
+    // RON-408: what posted credit memos credited, under the total.
+    final total = row.creditedAmount == null
+        ? invoiceTotal
+        : Column(
+            crossAxisAlignment: stacked
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              invoiceTotal,
+              AmountText(
+                row.creditedAmount!,
+                prefix: 'Credited ',
+                style: helper,
+                centsScale: 1,
+                alignment: amountEdge,
+              ),
+            ],
+          );
     // The number has a line of its own and is never cut short or broken
     // in the middle (UX-002): it is scaled down when the row is narrow.
     final number = IdentifierText(
@@ -1025,7 +1048,11 @@ class _RowTile extends ConsumerWidget {
         for (final badge in row.deliveryBadges)
           StatusPill(badge, tone: StatusTone.tag),
     ];
-    final status = StatusPill(row.statusLabel);
+    final status = [
+      StatusPill(row.statusLabel),
+      if (row.creditLabel case final credit?)
+        StatusPill(credit, tone: StatusTone.tag),
+    ];
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
     final balance = !details
         ? const SizedBox.shrink()
@@ -1065,7 +1092,7 @@ class _RowTile extends ConsumerWidget {
               Wrap(
                 spacing: AppSpacing.s8,
                 runSpacing: AppSpacing.s8,
-                children: [status, source, ...delivery],
+                children: [...status, source, ...delivery],
               ),
               const SizedBox(height: AppSpacing.s4),
               balance,
@@ -1127,7 +1154,7 @@ class _RowTile extends ConsumerWidget {
                           Wrap(
                             spacing: AppSpacing.s8,
                             runSpacing: AppSpacing.s4,
-                            children: [status, source, ...delivery],
+                            children: [...status, source, ...delivery],
                           ),
                           balance,
                         ],

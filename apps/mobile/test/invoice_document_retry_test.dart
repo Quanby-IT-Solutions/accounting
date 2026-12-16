@@ -157,8 +157,9 @@ class _Server implements HttpClientAdapter {
     if (path.endsWith('/accounting/documents')) {
       return _json({
         'documents': [
-          _doc(_ready, 'ready'),
+          // RON-420: newest first, as the server sends them.
           _doc(_failed, failedStatus, error: failedError),
+          _doc(_ready, 'ready'),
         ],
       });
     }
@@ -449,13 +450,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('AC1: only the failed version has Retry; ready ones do not', (
+    testWidgets('AC1: the failed PDF has Retry; a ready one shows no status', (
       tester,
     ) async {
       await pump(tester);
       expect(find.text('Retry PDF preparation'), findsOneWidget);
-      expect(find.text('Document: PDF preparation failed'), findsOneWidget);
-      expect(find.text('Document: PDF ready'), findsOneWidget);
+      expect(find.text('PDF preparation failed'), findsOneWidget); // RON-420
+      expect(find.textContaining('PDF ready'), findsNothing); // RON-420
     });
 
     testWidgets('AC2: tap sends one retry, shows it as being prepared with '
@@ -464,8 +465,12 @@ void main() {
       await tester.tap(find.text('Retry PDF preparation'));
       await tester.pumpAndSettle();
       expect(server.retries, hasLength(1));
-      expect(find.text('Document: PDF being prepared'), findsOneWidget);
-      expect(find.text('Document: PDF preparation failed'), findsNothing);
+      // RON-420
+      expect(
+        find.text('The saved invoice PDF is being prepared.'),
+        findsOneWidget,
+      );
+      expect(find.text('PDF preparation failed'), findsNothing);
       expect(find.text('Retry PDF preparation'), findsNothing);
       expect(
         find.text(
@@ -477,7 +482,7 @@ void main() {
       // Retry is offered again (one more tap is one more intent).
       await tester.pump(const Duration(seconds: 31));
       await tester.pumpAndSettle();
-      expect(find.text('Document: PDF preparation failed'), findsOneWidget);
+      expect(find.text('PDF preparation failed'), findsOneWidget); // RON-420
       expect(find.textContaining('has not finished yet'), findsOneWidget);
       expect(find.text('Retry PDF preparation'), findsOneWidget);
     });

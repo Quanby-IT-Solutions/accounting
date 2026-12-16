@@ -309,7 +309,7 @@ void main() {
     expect(find.text('Sign out'), findsOneWidget);
   });
 
-  testWidgets('invoice detail: summary first, then PDFs with one notice, '
+  testWidgets('invoice detail: summary first, then the PDF notice, '
       'facts and lines', (tester) async {
     await pump(
       tester,
@@ -318,7 +318,9 @@ void main() {
     );
     double top(Finder f) => tester.getTopLeft(f).dy;
     final number = find.text('Invoice 0000770001');
-    final notice = find.textContaining('PDFs are being prepared');
+    final notice = find.text(
+      'The saved invoice PDF is being prepared.', // RON-420
+    );
     expect(notice, findsOneWidget);
     expect(top(number), lessThan(top(notice)));
     expect(top(notice), lessThan(top(find.text('Lines (1)'))));

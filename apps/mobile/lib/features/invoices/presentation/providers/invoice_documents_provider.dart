@@ -33,7 +33,8 @@ Future<InvoiceDetail> invoiceDetail(Ref ref, int id) async {
   return ref.read(invoiceDocumentsRepositoryProvider).invoice(id);
 }
 
-/// Its saved PDF versions, original first (AC1, AC3).
+/// Its saved PDF versions, newest first as the server sends them. The screen
+/// shows only the one [selectInvoicePdf] picks (RON-420).
 @Riverpod(retry: _noRetry)
 Future<List<SavedDocument>> invoiceDocuments(Ref ref, int invoiceId) async {
   await _requireRegister(ref);
