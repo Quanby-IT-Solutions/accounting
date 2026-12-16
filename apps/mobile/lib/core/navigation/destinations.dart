@@ -441,10 +441,12 @@ bool _userManagement(Access a) => a.grant(GrantRoutes.userManagement);
 bool _offlineQueue(Access a) =>
     a.can(Capability.invoiceDraftWrite) || a.facts.hasWorkspace;
 bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
-// OFF-6: the screen shows the number history, the mappings, or both.
+// OFF-6: the screen shows the number history, the mappings, or both;
+// RON-365 adds the local invoice checks.
 bool _reconciliation(Access a) =>
     a.can(Capability.downtimeReconciliationView) ||
-    a.can(Capability.downtimeNumbersView);
+    a.can(Capability.downtimeNumbersView) ||
+    a.can(Capability.downtimeArchiveView);
 // RON-360: administrators only; the server still decides and audits.
 bool _auditTrail(Access a) => a.can(Capability.auditTrailView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);

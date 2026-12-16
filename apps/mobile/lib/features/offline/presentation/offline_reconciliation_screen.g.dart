@@ -108,19 +108,19 @@ final class OfflineReconciliationReadProvider
 String _$offlineReconciliationReadHash() =>
     r'cfb0d9a26cd5035892ecf68d9826b19d3611a2cf';
 
-/// Opening the screen with neither key (AC4): the server is still asked, so
+/// Opening the screen with none of its keys (AC4): the server is still asked, so
 /// it decides and audits; the app shows only denied.
 
 @ProviderFor(reconciliationDeniedProbe)
 const reconciliationDeniedProbeProvider = ReconciliationDeniedProbeProvider._();
 
-/// Opening the screen with neither key (AC4): the server is still asked, so
+/// Opening the screen with none of its keys (AC4): the server is still asked, so
 /// it decides and audits; the app shows only denied.
 
 final class ReconciliationDeniedProbeProvider
     extends $FunctionalProvider<AsyncValue<void>, void, FutureOr<void>>
     with $FutureModifier<void>, $FutureProvider<void> {
-  /// Opening the screen with neither key (AC4): the server is still asked, so
+  /// Opening the screen with none of its keys (AC4): the server is still asked, so
   /// it decides and audits; the app shows only denied.
   const ReconciliationDeniedProbeProvider._()
     : super(
