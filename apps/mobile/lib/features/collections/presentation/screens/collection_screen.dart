@@ -90,6 +90,11 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
   final _withholding = TextEditingController();
   final _reference = TextEditingController();
   CollectionTender _tender = CollectionTender.cash;
+
+  // The two blocks trade a column for a row when the window is turned; their
+  // keys keep the focused field and its keyboard (REL-2).
+  final _entryBlock = GlobalKey();
+  final _appliedBlock = GlobalKey();
   bool _appliedEdited = false;
   bool _showProblems = false;
 
@@ -127,6 +132,25 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
       }
     }
     setState(() {});
+  }
+
+  /// What settles the invoice: the server's balance less the withholding
+  /// typed, or null when there is nothing to receive.
+  BigInt? get _fullBalance {
+    final withholding = _withholding.text.trim().isEmpty
+        ? BigInt.zero
+        : scaledDecimal(_withholding.text, moneyPlaces);
+    if (withholding == null) return null;
+    final room = widget.source.balanceCents - withholding;
+    return room > BigInt.zero ? room : null;
+  }
+
+  void _payFullBalance() {
+    final full = _fullBalance;
+    if (full == null) return;
+    // The applied amount follows again, up to the balance.
+    _appliedEdited = false;
+    _received.text = unscaled(full, moneyPlaces);
   }
 
   @override
@@ -238,6 +262,7 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
     final after = draft.balanceAfterCents;
     final notice = disabledReason(availability);
     final waiting = unknown && state.pending != null;
+    final applying = draft.appliedCents;
     // UIUX-P5: the invoice and what is due, then the amount received as the
     // one large field, the tender, how it is applied, and the single action
     // in the bottom bar. The server's other figures follow below.
@@ -271,7 +296,18 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.point_of_sale_outlined),
-              label: Text(state.sending ? 'Sending…' : 'Collect payment'),
+              label: state.sending
+                  ? const Text('Sending…')
+                  // With what is applied to the invoice, in exact cents.
+                  : Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpacing.s4,
+                      children: [
+                        const Text('Collect payment'),
+                        if (applying != null && applying > BigInt.zero)
+                          Text(formatMoney(unscaled(applying, moneyPlaces))),
+                      ],
+                    ),
             ),
         ],
       ],
@@ -321,119 +357,26 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
             ],
             if (waiting)
               _PendingSummary(state.pending!)
-            else ...[
-              TextField(
-                controller: _received,
-                enabled: !locked,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+            else
+              _FieldBlocks(
+                entry: KeyedSubtree(
+                  key: _entryBlock,
+                  child: _entry(theme, locked: locked, error: error),
                 ),
-                style: AppTypography.moneyHero(theme).copyWith(fontSize: 34),
-                decoration: InputDecoration(
-                  labelText: _tender.isCash
-                      ? 'Cash received'
-                      : 'Amount received',
-                  floatingLabelBehavior: FloatingLabelBehavior.always,
-                  prefixText: '₱ ',
-                  hintText: '0.00',
-                  errorText: error(CollectionProblem.received),
-                  errorMaxLines: 3,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              Semantics(
-                container: true,
-                label: 'Tender',
-                child: Wrap(
-                  spacing: AppSpacing.s8,
-                  children: [
-                    for (final t in CollectionTender.values)
-                      ChoiceChip(
-                        label: Text(t.label),
-                        selected: t == _tender,
-                        onSelected: locked
-                            ? null
-                            : (_) => setState(() => _tender = t),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s16),
-              const AppGroupLabel('How it is applied'),
-              Material(
-                color: AppSurfaces.cardFill(theme.colorScheme),
-                shape: AppSurfaces.cardShape(theme.colorScheme),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.s16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: _applied,
-                        enabled: !locked,
-                        onChanged: (_) => _appliedEdited = true,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Amount applied to the invoice',
-                          errorText:
-                              error(CollectionProblem.applied) ??
-                              error(CollectionProblem.exact),
-                          errorMaxLines: 4,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s16),
-                      TextField(
-                        controller: _withholding,
-                        enabled: !locked,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Withholding tax (optional)',
-                          helperText:
-                              'Withheld by the buyer; not cash received.',
-                          helperMaxLines: 2,
-                          errorText: error(CollectionProblem.withholding),
-                          errorMaxLines: 3,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s16),
-                      TextField(
-                        controller: _reference,
-                        enabled: !locked,
-                        decoration: InputDecoration(
-                          labelText: _tender.isCash
-                              ? 'Reference (optional)'
-                              : 'Reference number',
-                          errorText: error(CollectionProblem.reference),
-                        ),
-                      ),
-                    ],
+                applied: KeyedSubtree(
+                  key: _appliedBlock,
+                  child: _applies(
+                    theme,
+                    locked: locked,
+                    error: error,
+                    change: change,
+                    after: after,
+                    settled:
+                        _showProblems &&
+                        problems.contains(CollectionProblem.settled),
                   ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.s8),
-              FactGroup([
-                if (_tender.isCash)
-                  Fact(
-                    'Change',
-                    change == null ? '—' : formatMoney(unscaled(change, 2)),
-                    strong: true,
-                  ),
-                Fact(
-                  'Balance after',
-                  after == null ? '—' : formatMoney(unscaled(after, 2)),
-                ),
-              ], plain: true),
-              if (_showProblems &&
-                  problems.contains(CollectionProblem.settled)) ...[
-                const SizedBox(height: AppSpacing.s12),
-                ErrorLine(CollectionProblem.settled.message),
-              ],
-            ],
             if (state.failure case final failure?) ...[
               const SizedBox(height: AppSpacing.s12),
               ErrorLine(failure.message),
@@ -473,6 +416,275 @@ class _CollectionFormState extends ConsumerState<_CollectionForm> {
                 ),
             ], plain: true),
           ...inline,
+        ],
+      ),
+    );
+  }
+
+  /// What was received, how, and its reference.
+  Widget _entry(
+    ThemeData theme, {
+    required bool locked,
+    required String? Function(CollectionProblem) error,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TextField(
+        controller: _received,
+        enabled: !locked,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: AppTypography.moneyHero(theme).copyWith(fontSize: 34),
+        decoration: InputDecoration(
+          labelText: _tender.isCash ? 'Cash received' : 'Amount received',
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+          prefixText: '₱ ',
+          hintText: '0.00',
+          errorText: error(CollectionProblem.received),
+          errorMaxLines: 3,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.s4),
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: OutlinedButton.icon(
+          onPressed: locked || _fullBalance == null ? null : _payFullBalance,
+          icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+          label: const Text('Pay full balance'),
+        ),
+      ),
+      const AppGroupLabel('Tender'),
+      _TenderTiles(
+        selected: _tender,
+        onSelected: locked ? null : (t) => setState(() => _tender = t),
+      ),
+      const SizedBox(height: AppSpacing.s16),
+      TextField(
+        controller: _reference,
+        enabled: !locked,
+        decoration: InputDecoration(
+          labelText: _tender.isCash
+              ? 'Reference (optional)'
+              : 'Reference number',
+          errorText: error(CollectionProblem.reference),
+        ),
+      ),
+    ],
+  );
+
+  /// How it lands on the invoice: two amounts to type, two to read.
+  Widget _applies(
+    ThemeData theme, {
+    required bool locked,
+    required String? Function(CollectionProblem) error,
+    required BigInt? change,
+    required BigInt? after,
+    required bool settled,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const AppGroupLabel('How it is applied'),
+      Material(
+        color: AppSurfaces.cardFill(theme.colorScheme),
+        shape: AppSurfaces.cardShape(theme.colorScheme),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.s16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _applied,
+                enabled: !locked,
+                onChanged: (_) => _appliedEdited = true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Amount applied to the invoice',
+                  errorText:
+                      error(CollectionProblem.applied) ??
+                      error(CollectionProblem.exact),
+                  errorMaxLines: 4,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+              TextField(
+                controller: _withholding,
+                enabled: !locked,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Withholding tax (optional)',
+                  helperText: 'Withheld by the buyer; not cash received.',
+                  helperMaxLines: 4,
+                  errorText: error(CollectionProblem.withholding),
+                  errorMaxLines: 3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      FactGroup([
+        if (_tender.isCash)
+          Fact(
+            'Change',
+            change == null ? '—' : formatMoney(unscaled(change, 2)),
+          ),
+        Fact(
+          'Balance after',
+          after == null ? '—' : formatMoney(unscaled(after, 2)),
+          strong: true,
+        ),
+      ], plain: true),
+      if (settled) ...[
+        const SizedBox(height: AppSpacing.s12),
+        ErrorLine(CollectionProblem.settled.message),
+      ],
+    ],
+  );
+}
+
+/// The two blocks of the form (RON-381): one under the other, or side by
+/// side on an expanded window.
+class _FieldBlocks extends StatelessWidget {
+  const _FieldBlocks({required this.entry, required this.applied});
+
+  final Widget entry;
+  final Widget applied;
+
+  @override
+  Widget build(BuildContext context) =>
+      AppWidthClass.of(context) == AppWidthClass.expanded
+      ? Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: entry),
+            const SizedBox(width: AppSpacing.s24),
+            Expanded(child: applied),
+          ],
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            entry,
+            const SizedBox(height: AppSpacing.s16),
+            applied,
+          ],
+        );
+}
+
+/// The tenders as tiles on one line, two to a line at large text: an icon
+/// and its name, the chosen one outlined and announced as selected.
+class _TenderTiles extends StatelessWidget {
+  const _TenderTiles({required this.selected, required this.onSelected});
+
+  final CollectionTender selected;
+
+  /// Null: locked.
+  final ValueChanged<CollectionTender>? onSelected;
+
+  static IconData _icon(CollectionTender tender) => switch (tender) {
+    CollectionTender.cash => Icons.payments_outlined,
+    CollectionTender.card => Icons.credit_card_outlined,
+    CollectionTender.bankTransfer => Icons.account_balance_outlined,
+    CollectionTender.ewallet => Icons.account_balance_wallet_outlined,
+    CollectionTender.check => Icons.edit_note_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    const tenders = CollectionTender.values;
+    final perLine = scaler.scale(1) > 1.3 ? 2 : tenders.length;
+    final name = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: colors.onSurface,
+    );
+    // Every name gets two lines of room, so the tiles are equally high.
+    final nameHeight =
+        scaler.scale(name?.fontSize ?? 12) * (name?.height ?? 1.3) * 2;
+
+    Widget tile(CollectionTender tender) {
+      final chosen = tender == selected;
+      final ink = colors.primary;
+      return ChoiceChip(
+        selected: chosen,
+        showCheckmark: false,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        padding: EdgeInsets.zero,
+        // The chosen tile's outline is 1 wider; its padding gives that back.
+        labelPadding: EdgeInsets.symmetric(
+          horizontal: chosen ? 1 : 2,
+          vertical: chosen ? AppSpacing.s8 - 1 : AppSpacing.s8,
+        ),
+        backgroundColor: AppSurfaces.cardFill(colors),
+        selectedColor: BrandColors.avatar(colors).$1,
+        shape: RoundedRectangleBorder(borderRadius: AppRadii.mediumRadius),
+        side: chosen
+            ? BorderSide(color: ink, width: 2)
+            : AppSurfaces.hairline(colors),
+        label: SizedBox(
+          // The tile's whole width, however short its name.
+          width: double.infinity,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _icon(tender),
+                size: 20,
+                color: chosen ? ink : colors.onSurfaceVariant,
+              ),
+              const SizedBox(height: AppSpacing.s4),
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: nameHeight),
+                child: Center(
+                  heightFactor: 1,
+                  child: Text(
+                    tender.label,
+                    maxLines: 3,
+                    softWrap: true,
+                    textAlign: TextAlign.center,
+                    style: name,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        onSelected: onSelected == null ? null : (_) => onSelected!(tender),
+      );
+    }
+
+    return Semantics(
+      container: true,
+      label: 'Tender',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var start = 0; start < tenders.length; start += perLine) ...[
+            if (start > 0) const SizedBox(height: AppSpacing.s8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = start; i < start + perLine; i++) ...[
+                  if (i > start) const SizedBox(width: AppSpacing.s8),
+                  Expanded(
+                    child: i < tenders.length
+                        ? tile(tenders[i])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );
