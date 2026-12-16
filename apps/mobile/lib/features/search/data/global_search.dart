@@ -3,7 +3,8 @@
 /// workspace. The ranking and the limits are the web's.
 ///
 /// Records are read fresh when the search opens, kept only while it is open,
-/// and never cached or logged.
+/// and never cached or logged. The words searched for may name a customer, so
+/// the recent ones stay in the workspace's encrypted cache (RON-380).
 library;
 
 import 'package:dio/dio.dart';
@@ -17,6 +18,7 @@ import 'package:mobile/features/setup/data/customers.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
+import 'package:mobile/services/local_db/workspace_cache.dart';
 
 /// The search screen's route, outside the shell.
 const searchRoute = '/search';
@@ -90,6 +92,21 @@ const searchPageWords = <String, List<(String, String)>>{
   ],
 };
 
+/// What a record is. The order is the order of the result groups.
+enum SearchSource {
+  customers('Customers', 'Customer'),
+  products('Products and Services', 'Item'),
+  branches('Branches', 'Branch');
+
+  const SearchSource(this.label, this.noun);
+
+  /// The group's label, and the start of a record's title.
+  final String label;
+
+  /// One of them, on the row's pill.
+  final String noun;
+}
+
 /// One thing the search can open.
 class SearchEntry {
   const SearchEntry({
@@ -100,6 +117,8 @@ class SearchEntry {
     required this.isRecord,
     this.destinationId,
     this.aliases = const [],
+    this.source,
+    this.name = '',
   });
 
   final String title;
@@ -114,6 +133,12 @@ class SearchEntry {
 
   /// The destination's ID, for its icon.
   final String? destinationId;
+
+  /// What a record is; `null` for a page.
+  final SearchSource? source;
+
+  /// A record's own name, for its initials.
+  final String name;
 
   /// Further titles that rank like [title], lower case.
   final List<String> aliases;
@@ -176,6 +201,8 @@ SearchEntry recordEntry(
     description: description,
     path: path,
     isRecord: true,
+    source: SearchSource.values.where((s) => s.label == source).firstOrNull,
+    name: text('name'),
     searchText: '$source ${_values(record)}'.toLowerCase(),
   );
 }
@@ -284,3 +311,62 @@ final searchRecordsProvider = FutureProvider.autoDispose<SearchRecords>((
     for (final list in lists) ...list,
   ], incomplete: incomplete);
 }, retry: (_, _) => null);
+
+/// The most recent searches kept, and the longest one.
+const recentSearchLimit = 6;
+const _recentSearchLength = 60;
+
+/// The cache resource of the recent searches: an encrypted row of exactly
+/// this user, company and branch, gone with a switch or a sign-out (P03).
+const recentSearchesResource = 'search.recent';
+
+/// [query] put first in [recent]: once, whatever its case, and none too short
+/// to mean anything.
+List<String> withRecentSearch(List<String> recent, String query) {
+  final text = query.trim();
+  if (text.length < 2 || text.length > _recentSearchLength) return recent;
+  return [
+    text,
+    ...recent.where((r) => r.toLowerCase() != text.toLowerCase()),
+  ].take(recentSearchLimit).toList();
+}
+
+Future<List<String>> _readRecent(
+  WorkspaceCacheStore store,
+  CacheContext context,
+) async {
+  final saved = await store.read(context, recentSearchesResource);
+  return saved is List ? saved.whereType<String>().toList() : const [];
+}
+
+/// This workspace's recent searches, newest first. A cache that can't be read
+/// means none: it never stops a search.
+final recentSearchesProvider = FutureProvider.autoDispose<List<String>>((
+  ref,
+) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  if (workspace == null) return const [];
+  try {
+    return await _readRecent(
+      ref.read(workspaceCacheStoreProvider),
+      CacheContext.of(workspace),
+    );
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Remembers [query] for the current workspace. Best effort.
+Future<void> rememberSearch(WidgetRef ref, String query) async {
+  final workspace = ref.read(currentWorkspaceProvider);
+  if (workspace == null) return;
+  try {
+    final store = ref.read(workspaceCacheStoreProvider);
+    final context = CacheContext.of(workspace);
+    final before = await _readRecent(store, context);
+    final after = withRecentSearch(before, query);
+    if (!identical(after, before)) {
+      await store.write(context, recentSearchesResource, after);
+    }
+  } catch (_) {}
+}

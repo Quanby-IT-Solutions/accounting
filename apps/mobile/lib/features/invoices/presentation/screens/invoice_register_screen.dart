@@ -345,6 +345,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       return const StateView(ViewState.denied);
     }
     final filters = ref.watch(invoiceRegisterFiltersProvider);
+    // RON-380: a search set elsewhere while this list is open shows in the
+    // box. One typed here is already there.
+    ref.listen(invoiceRegisterFiltersProvider.select((f) => f.search), (
+      _,
+      search,
+    ) {
+      if (search != _search.text.trim()) _search.text = search;
+    });
     _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
