@@ -89,7 +89,7 @@ describe("Accounting audit pages (RON-364, e2e)", () => {
 		invoiceId = Number(
 			(
 				await db.query<{ id: string }>(
-					`SELECT id FROM sales_invoices WHERE company_id = $1 ORDER BY id LIMIT 1`,
+					`SELECT id FROM sales_invoice WHERE company_id = $1 ORDER BY id LIMIT 1`,
 					[company]
 				)
 			).rows[0]?.id ?? 1
