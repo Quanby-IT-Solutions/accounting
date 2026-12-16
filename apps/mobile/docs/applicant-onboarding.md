@@ -21,8 +21,10 @@ onboarding before accessing the workspace."), and no `x-workspace-*` header is
 ever sent.
 
 A reviewer signing in is known as one only from the session check
-(`get-session`), which the sign-in answer is not. Until the next launch they
-see workspace selection fail; see "Open questions".
+(`get-session`), which the sign-in answer is not. The server refuses their
+company list, so `WorkspaceController` reads the session again once and the
+router then opens `/onboarding-review` (RON-368). Some reviewers may also open
+the system administration pages ([`system-admin.md`](system-admin.md)).
 
 ## The form
 
@@ -136,5 +138,3 @@ URLs are never logged.
 
 - Downloading a saved document (the web links each name) is not offered.
 - "Need help? Contact support" (the web's `/contact`) is not offered.
-- A dedicated reviewer who signs in fresh is only recognised at the next
-  session check (see above); the sign-in answer does not carry the flag.

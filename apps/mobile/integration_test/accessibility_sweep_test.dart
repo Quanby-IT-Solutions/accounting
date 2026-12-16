@@ -560,6 +560,43 @@ void main() {
     timeout: const Timeout(Duration(minutes: 5)),
   );
 
+  // RON-368: the sandbox has no such account by itself (docs/system-admin.md).
+  testWidgets(
+    'a system administrator: the review queue and the system pages',
+    (tester) async {
+      final accounts =
+          jsonDecode(File(credentialsPath).readAsStringSync())
+              as Map<String, dynamic>;
+      if (accounts['systemAdminAccount'] == null) {
+        network = _NetworkLog();
+        markTestSkipped('No systemAdminAccount in SANDBOX_CREDENTIALS');
+        return;
+      }
+      final start = violations.length;
+      await launch(tester);
+      captureErrors();
+      await until(tester, find.text('Sign in'));
+      await signInDirect(tester, special('systemAdminAccount'));
+      await until(tester, find.text('System overview'));
+      smallScreen(tester);
+      addTearDown(() => resetScreen(tester));
+      for (final location in [
+        '/onboarding-review',
+        '/onboarding-review/system',
+        '/onboarding-review/system/companies',
+        '/onboarding-review/system/invoices',
+        '/onboarding-review/system/customers',
+        '/onboarding-review/system/users',
+        '/onboarding-review/system/activity',
+      ]) {
+        await visit(tester, location);
+      }
+      expect(violations.sublist(start), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 15)),
+  );
+
   testWidgets(
     'the business administrator in All branches: every setup, report and '
     'account screen',
