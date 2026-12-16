@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 
@@ -35,6 +38,12 @@ class SectionedFormLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final pinned = box.maxHeight >= compactHeight;
+        // RON-382: centred at the content width, by padding, so the form
+        // scrolls from its margins too.
+        final gutter = math.max(
+          0.0,
+          (box.maxWidth - AppLayout.contentWidth) / 2,
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -43,6 +52,8 @@ class SectionedFormLayout extends StatelessWidget {
                 controller: controller,
                 padding: padding.add(
                   EdgeInsets.only(
+                    left: gutter,
+                    right: gutter,
                     bottom: pinned && bottom != null
                         ? 0
                         : MediaQuery.paddingOf(context).bottom,
@@ -206,7 +217,8 @@ class StickyFormFooter extends StatelessWidget {
 }
 
 /// The pinned strip under a screen's scroll view that holds its primary
-/// action: surface, a hairline on top, clear of the safe area.
+/// action: surface, a hairline on top, clear of the safe area. Its content
+/// lines up with the page above it at [AppLayout.contentWidth] (RON-382).
 class StickyActionBar extends StatelessWidget {
   const StickyActionBar({super.key, required this.child});
 
@@ -223,9 +235,11 @@ class StickyActionBar extends StatelessWidget {
         ),
         child: SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: child,
+          child: ContentWidth.bar(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: child,
+            ),
           ),
         ),
       ),
