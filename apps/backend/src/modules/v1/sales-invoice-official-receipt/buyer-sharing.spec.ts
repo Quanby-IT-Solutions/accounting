@@ -41,7 +41,8 @@ jest.mock(
 
 type Row = Record<string, any>
 const now = new Date("2026-12-02T02:30:00.000Z")
-const expiresAt = "2026-12-09T02:30:00.000Z"
+// Buyer links do not expire (owner, 2026-12-17): the stored date is 100 years ahead.
+const expiresAt = "2126-12-03T02:30:00.000Z"
 const originalFrontend = process.env.FRONTEND_URL
 const originalEnvironment = process.env.NODE_ENV
 
@@ -323,7 +324,7 @@ describe("buyer invoice delivery history", () => {
 })
 
 describe("email-independent buyer invoice sharing", () => {
-	it("creates a canonical seven-day link with no buyer email or SMTP dependency, storing only its hash", async () => {
+	it("creates a canonical link that does not expire with no buyer email or SMTP dependency, storing only its hash", async () => {
 		const f = fixture()
 		f.invoice.buyerEmail = null
 		const share = await f.service.createBuyerLink(5, "actor-a")

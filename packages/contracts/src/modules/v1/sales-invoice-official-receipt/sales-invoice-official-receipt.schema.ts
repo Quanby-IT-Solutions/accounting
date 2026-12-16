@@ -478,6 +478,8 @@ export const CreateSalesInvoiceSchema = z
 		cardholderSignature: z.string().trim().max(200).optional(),
 		buyerEmail: z.string().trim().max(160).optional(),
 		sendToBuyerOnPost: z.boolean().optional(),
+		/** Save without posting. The draft has no invoice number; posting gives the next one. */
+		saveAsDraft: z.boolean().optional(),
 		manualSerial: z.string().trim().max(40).optional(),
 		downtimeReason: z.string().trim().max(300).optional(),
 		downtimeFrom: z

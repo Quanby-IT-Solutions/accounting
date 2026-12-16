@@ -20,6 +20,7 @@ import {
 	applyGroupDiscountToTotals,
 	BUYER_LINK_TTL_MS,
 	buyerAccessExpired,
+	buyerAccessPermanent,
 	buyerEmailError,
 	claimReservedOfficialNumber,
 	fiveDigitBranchCode,
@@ -155,7 +156,14 @@ import {
 import { EmailService } from "@/modules/v1/users/email.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
+import {
+	draftHoldsNoNumber,
+	draftReceiptNo,
+	recordedInvoiceNo,
+	UNNUMBERED_DRAFT_LABEL,
+} from "@/utils/draft-invoice-number"
 
+import { takeHeldDraftNumber } from "./draft-number-reuse"
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
 import { invoiceBuyerName, invoiceCashPaid } from "./invoice-detail-fields"
@@ -515,7 +523,7 @@ function internalReceiptNo(seriesCode: string, invoiceNo: string) {
 }
 
 function primaryDocumentNo(receiptNo: string, invoiceNo: string | null) {
-	return invoiceNo?.trim() || receiptNo
+	return recordedInvoiceNo(invoiceNo, receiptNo) || UNNUMBERED_DRAFT_LABEL
 }
 
 function documentLabelForType(documentType: string) {
@@ -959,6 +967,9 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const invoices = await this.hydrateInvoices(rows, { credits: true })
 		const search = normalizeSearch(input.search)
+		const names = search
+			? await this.customerNames(rows, scope.companyId)
+			: new Map<number, string>()
 		const filtered = search
 			? invoices.filter(invoice =>
 					[
@@ -967,6 +978,7 @@ export class SalesInvoiceOfficialReceiptService {
 						invoice.invoiceNo ?? "",
 						invoice.status,
 						String(invoice.customerId ?? ""),
+						invoiceBuyerName(invoice, names) ?? "",
 					]
 						.join(" ")
 						.toLowerCase()
@@ -974,6 +986,19 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 			: invoices
 		return this.withBuyerDeliveryModes(filtered, scope)
+	}
+
+	/** Customer names by ID, for the invoices in `rows`. */
+	private async customerNames(rows: { customerId: number | null }[], companyId: string) {
+		const ids = [
+			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
+		]
+		if (!ids.length) return new Map<number, string>()
+		const found = await this.db
+			.select({ id: customers.id, name: customers.name })
+			.from(customers)
+			.where(and(inArray(customers.id, ids), eq(customers.companyId, companyId)))
+		return new Map(found.map(row => [row.id, row.name] as const))
 	}
 
 	private async withBuyerDeliveryModes(
@@ -1059,21 +1084,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.limit(input.limit!)
 			.offset(input.offset ?? 0)
 		const invoices = await this.hydrateInvoices(rows, { credits: true })
-		const customerIds = [
-			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
-		]
-		const names = new Map(
-			customerIds.length
-				? (
-						await this.db
-							.select({ id: customers.id, name: customers.name })
-							.from(customers)
-							.where(
-								and(inArray(customers.id, customerIds), eq(customers.companyId, scope.companyId))
-							)
-					).map(row => [row.id, row.name] as const)
-				: []
-		)
+		const names = await this.customerNames(rows, scope.companyId)
 		// The same link, QR and email openings the full list shows.
 		return this.withBuyerDeliveryModes(
 			invoices.map(invoice => ({
@@ -1378,6 +1389,12 @@ export class SalesInvoiceOfficialReceiptService {
 					offlineBlockId = reserved.blockId
 					seriesCode = reserved.seriesCode
 					seriesNumber = reserved.seriesNumber
+				} else if (!historical && !shouldAutoPostInvoice(options)) {
+					// A draft takes no number: posting allocates the next one.
+					if (ready.branchSeries)
+						seriesCode =
+							(await this.seriesCodeForBranch(tx, input.companyId, issuingBranchId)) ??
+							HEAD_OFFICE_SERIES_CODE
 				} else if (!historical) {
 					const branchNumber = await this.issueBranchSeriesNumber(
 						tx,
@@ -1514,7 +1531,9 @@ export class SalesInvoiceOfficialReceiptService {
 						cashierId: input.cashierId?.trim() || null,
 						receiptNo: historical
 							? `HIST-${randomUUID()}`
-							: internalReceiptNo(seriesCode, invoiceNo!),
+							: invoiceNo
+								? internalReceiptNo(seriesCode, invoiceNo)
+								: draftReceiptNo(),
 						recordOrigin: historical ? "historical" : "system_issued",
 						sourceReference: facts?.sourceReference,
 						sourceCustomerName: historical ? input.sourceCustomerName?.trim() : null,
@@ -1653,7 +1672,7 @@ export class SalesInvoiceOfficialReceiptService {
 						mutationId: options.offlineReceipt.mutationId,
 						kind: "sales-draft",
 						recordId: String(invoice.id),
-						referenceNo: invoiceNo!,
+						referenceNo: invoiceNo ?? `${UNNUMBERED_DRAFT_LABEL} #${invoice.id}`,
 						syncedAt: now.toISOString(),
 						...offlineMetadata,
 					})
@@ -2352,6 +2371,26 @@ export class SalesInvoiceOfficialReceiptService {
 		const documentLabel = documentLabelForType(documentType)
 		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, tx) : null
 		const counterUpdatedAt = new Date()
+		// A number an older draft still holds is used before the counter moves on.
+		if (
+			invoice.recordOrigin === "system_issued" &&
+			!manual?.manualSerial &&
+			!manual?.offlineBlockId
+		) {
+			const held = (await schemaCapability(tx)).branchSeries
+				? await takeHeldDraftNumber(tx, {
+						companyId: invoice.companyId,
+						branchId: invoice.branchId,
+						userId: actorId,
+						seriesCode:
+							(await this.seriesCodeForBranch(tx, invoice.companyId, invoice.branchId)) ??
+							HEAD_OFFICE_SERIES_CODE,
+						documentType,
+						invoice,
+					})
+				: null
+			if (held) Object.assign(invoice, held)
+		}
 		let invoiceNo = invoice.invoiceNo?.trim() || ""
 		// A draft numbered for its branch keeps the receipt number it was saved with.
 		let receiptNo =
@@ -2408,7 +2447,16 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!invoiceSequence) {
 				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 			}
-			const nextNo = Number(invoiceSequence.nextNo)
+			let nextNo = Number(invoiceSequence.nextNo)
+			// RON-340: with offline reservation on, skip numbers a phone holds.
+			if (offlineNumberReservationEnabled() && nextNo <= Number(invoiceSequence.endNo))
+				nextNo = await firstUnreservedNumber(tx, {
+					companyId: invoice.companyId,
+					documentTypes: [documentType, "invoice"],
+					scope: "company",
+					hasCounterScope: (await schemaCapability(tx)).branchSeries,
+					candidate: nextNo,
+				})
 			if (nextNo > Number(invoiceSequence.endNo)) {
 				throw new BadRequestException(`${documentLabel} series is exhausted.`)
 			}
@@ -2421,6 +2469,16 @@ export class SalesInvoiceOfficialReceiptService {
 				.update(documentSeries)
 				.set({ nextNo: nextNo + 1, updatedAt: counterUpdatedAt })
 				.where(eq(documentSeries.id, invoiceSequence.id))
+			if ((await schemaCapability(tx)).branchSeries) {
+				await tx.execute(
+					sql`SELECT set_config('app.series_branch_code', ${HEAD_OFFICE_SERIES_CODE}, true)`
+				)
+				await tx.execute(sql`
+					UPDATE sales_invoice SET series_branch_code = ${HEAD_OFFICE_SERIES_CODE},
+						series_number = ${nextNo}
+					WHERE id = ${invoice.id} AND company_id = ${invoice.companyId}
+				`)
+			}
 		}
 
 		// An already-numbered draft still receives its official day only on issuance.
@@ -2931,10 +2989,9 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 		const changeAmount = Math.max(tenderedAmount - toNumber(invoice.netAmount), 0)
 		const primaryDocumentNoValue =
-			invoice.primaryDocumentNo?.trim() ||
-			invoice.invoiceNo?.trim() ||
-			invoice.receiptNo?.trim() ||
-			""
+			[invoice.primaryDocumentNo, invoice.invoiceNo, invoice.receiptNo]
+				.map(value => value?.trim())
+				.find(value => value && value !== UNNUMBERED_DRAFT_LABEL) ?? ""
 		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 		const invoiceSequences = await this.db
 			.select()
@@ -4623,6 +4680,13 @@ export class SalesInvoiceOfficialReceiptService {
 			const documentType = normalizedInvoiceDocumentType(row.documentType)
 			const documentLabel = documentLabelForType(documentType)
 			const enteredAdditionalVat = toNumber(row.additionalVat)
+			// A number an older draft still holds belongs to the next posting, not to it.
+			const numberless = draftHoldsNoNumber({
+				...row,
+				manualSerial: extras.get(row.id)?.manualSerial,
+			})
+			const invoiceNo = numberless ? null : row.invoiceNo
+			const receiptNo = numberless ? "" : row.receiptNo
 			return {
 				id: row.id,
 				...(creditedAmount ? { creditedAmount } : {}),
@@ -4632,8 +4696,8 @@ export class SalesInvoiceOfficialReceiptService {
 				terminalId: row.terminalId,
 				customerId: row.customerId,
 				cashierId: row.cashierId,
-				receiptNo: row.receiptNo,
-				invoiceNo: row.invoiceNo,
+				receiptNo: recordedInvoiceNo(null, receiptNo) || UNNUMBERED_DRAFT_LABEL,
+				invoiceNo,
 				recordOrigin: (row.recordOrigin === "historical" ? "historical" : "system_issued") as
 					"historical" | "system_issued",
 				originalInvoiceNo: row.recordOrigin === "historical" ? row.invoiceNo : null,
@@ -4652,7 +4716,7 @@ export class SalesInvoiceOfficialReceiptService {
 				primaryDocumentNo:
 					row.recordOrigin === "historical"
 						? row.invoiceNo || "Unconfirmed historical reference"
-						: primaryDocumentNo(row.receiptNo, row.invoiceNo),
+						: primaryDocumentNo(receiptNo, invoiceNo),
 				documentType,
 				documentLabel,
 				transactionNo: row.transactionNo,
@@ -6045,7 +6109,6 @@ export class SalesInvoiceOfficialReceiptService {
 			const subject = `Invoice ${documentNo}`
 			const intro = `Your invoice ${documentNo} is attached.`
 			const linkLabel = "View or download the invoice"
-			const expiryNotice = "This link expires in 7 days."
 			const attachmentName = `invoice-${documentNo}.pdf`
 			const escape = (value: string) =>
 				value.replace(
@@ -6057,7 +6120,7 @@ export class SalesInvoiceOfficialReceiptService {
 				? await this.email.sendBuyerDocument({
 						to: recipient!,
 						subject,
-						html: `<p>${escape(intro)}</p><p><a href="${escape(share.buyerUrl)}">${linkLabel}</a>. ${expiryNotice}</p>`,
+						html: `<p>${escape(intro)}</p><p><a href="${escape(share.buyerUrl)}">${linkLabel}</a>.</p>`,
 						attachments: [{ filename: attachmentName, content: pdf }],
 					})
 				: { success: false as const, messageId: null, errorCategory: "configuration" as const }
@@ -6067,7 +6130,7 @@ export class SalesInvoiceOfficialReceiptService {
 			if (sent.success) {
 				const snapshot = BuyerEmailMessageSchema.safeParse({
 					subject,
-					body: [intro, `${linkLabel}. ${expiryNotice}`, BRAND_IDENTITY].join("\n\n"),
+					body: [intro, `${linkLabel}.`, BRAND_IDENTITY].join("\n\n"),
 					attachmentName,
 				})
 				if (snapshot.success) messageSnapshot = snapshot.data
@@ -6271,7 +6334,8 @@ export class SalesInvoiceOfficialReceiptService {
 								: {}),
 						...(expires && {
 							expiresAt: expires.toISOString(),
-							canReveal: recoveryEnabled && hasRecovery === true && !buyerAccessExpired(expires),
+							// A link that still expires is not offered again; a new one does not expire.
+							canReveal: recoveryEnabled && hasRecovery === true && buyerAccessPermanent(expires),
 						}),
 					} satisfies V1Outputs["einvoiceFunctional"]["buyerDeliveryHistory"][number]
 				}

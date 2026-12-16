@@ -9,6 +9,7 @@ import { Button } from "@/core/components/ui/button"
 import { orpc } from "@/services/orpc/client"
 import { FittedInvoice } from "@/features/sales-invoice-official-receipt/components/fitted-invoice"
 import {
+	buyerLinkExpires,
 	INVOICE_SCAN_PREFIX,
 	printedInvoiceId,
 } from "@/features/sales-invoice-official-receipt/lib/invoice-qr-link"
@@ -91,7 +92,9 @@ export default function BuyerInvoicePage({ params }: { params: Promise<{ token: 
 					<p className="text-muted-foreground px-2 text-center text-xs sm:text-sm print:hidden">
 						<span className="text-foreground font-medium">Invoice {invoice.data.invoiceNo}</span>
 						{" · "}
-						<span>This link expires {invoice.data.expiresAt.slice(0, 10)}</span>
+						{buyerLinkExpires(invoice.data.expiresAt) ? (
+							<span>This link expires {invoice.data.expiresAt.slice(0, 10)}</span>
+						) : null}
 					</p>
 					{downloadError ? (
 						<p role="alert" className="text-destructive text-center text-sm print:hidden">

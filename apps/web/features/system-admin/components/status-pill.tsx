@@ -14,7 +14,7 @@ const toneByStatus: Record<string, keyof typeof tones> = {
 	posted: "good",
 	paid: "good",
 	approved: "good",
-	partially_paid: "waiting",
+	partially_paid: "good",
 	submitted: "waiting",
 	changes_requested: "neutral",
 	applicant: "waiting",
@@ -30,12 +30,12 @@ export function StatusPill({ status, label }: { status: string; label?: string }
 	return (
 		<span
 			className={cn(
-				"inline-flex w-fit items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium",
+				"inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
 				tones[toneByStatus[status] ?? "neutral"]
 			)}
 		>
 			<span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-			{label ?? formatLabel(status)}
+			{label ?? formatLabel(["paid", "partially_paid"].includes(status) ? "posted" : status)}
 		</span>
 	)
 }

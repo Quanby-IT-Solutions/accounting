@@ -27,15 +27,7 @@ type FilterForm = {
 	search: string
 	ownBillingOnly: boolean
 }
-const statuses = [
-	"draft",
-	"posted",
-	"paid",
-	"partially_paid",
-	"voided",
-	"refunded",
-	"cancelled",
-] as const
+const statuses = ["draft", "posted", "voided", "refunded", "cancelled"] as const
 const deliveryLabels = {
 	not_sent: "No recorded send",
 	pending: "Sending (outcome pending)",
@@ -99,13 +91,13 @@ export function invoiceSalesBuckets(
 	to: string,
 	daily: readonly Pick<
 		NonNullable<ReportOverview["analytics"]>["daily"][number],
-		"issueDate" | "netInvoiced" | "appliedPayments"
+		"issueDate" | "netInvoiced" | "issuedCount"
 	>[]
 ) {
 	const end = dayStamp(to)
 	const days = (end - dayStamp(from)) / calendarDayMs + 1
 	const byDate = new Map(daily.map(point => [point.issueDate, point]))
-	const buckets: { from: string; to: string; net: bigint; paid: bigint }[] = []
+	const buckets: { from: string; to: string; net: bigint; issued: number }[] = []
 	for (let start = dayStamp(from); start <= end;) {
 		const first = new Date(start)
 		const next =
@@ -116,14 +108,14 @@ export function invoiceSalesBuckets(
 					: first.setUTCMonth(first.getUTCMonth() + 1, 1)
 		const stop = Math.min(end, next - calendarDayMs)
 		let net = 0n
-		let paid = 0n
+		let issued = 0
 		for (let day = start; day <= stop; day += calendarDayMs) {
 			const point = byDate.get(civilDay(day))
 			if (!point) continue
 			net += reportMoneyCents(point.netInvoiced)
-			paid += reportMoneyCents(point.appliedPayments)
+			issued += point.issuedCount
 		}
-		buckets.push({ from: civilDay(start), to: civilDay(stop), net, paid })
+		buckets.push({ from: civilDay(start), to: civilDay(stop), net, issued })
 		start = next
 	}
 	return buckets
@@ -140,50 +132,138 @@ function dateRangeLabel(from: string, to: string) {
 		: `${from.slice(0, 4) === to.slice(0, 4) ? dayLabel.format(dayStamp(from)) : longDayLabel.format(dayStamp(from))} – ${toLabel}`
 }
 
-function InvoiceSalesChart({
+type SalesBucket = ReturnType<typeof invoiceSalesBuckets>[number]
+type Analytics = NonNullable<ReportOverview["analytics"]>
+
+const monthLabel = new Intl.DateTimeFormat("en-PH", { month: "short", timeZone: "UTC" })
+const monthYearLabel = new Intl.DateTimeFormat("en-PH", {
+	month: "short",
+	year: "numeric",
+	timeZone: "UTC",
+})
+
+const centsMoney = (cents: bigint) => formatInvoiceReportMoney(centsToReportMoney(cents))
+
+function monthEnd(day: string) {
+	const date = new Date(dayStamp(day))
+	return civilDay(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))
+}
+
+/** The change from `before` to `now` in tenths of a percent, or null without a base. */
+export function salesChange(now: bigint, before: bigint) {
+	return before > 0n ? Number(((now - before) * 1000n) / before) / 10 : null
+}
+
+/** Sales of the latest month so far against the same days of the month before. */
+export function monthToDateSales(from: string, to: string, daily: Analytics["daily"]) {
+	const start = `${to.slice(0, 8)}01`
+	const lastMonthEnd = civilDay(dayStamp(start) - calendarDayMs)
+	const lastStart = `${lastMonthEnd.slice(0, 8)}01`
+	const sameDay = `${lastStart.slice(0, 8)}${to.slice(8)}`
+	const lastTo = to === monthEnd(to) || sameDay > lastMonthEnd ? lastMonthEnd : sameDay
+	const total = (first: string, last: string) =>
+		daily.reduce(
+			(sum, point) =>
+				point.issueDate >= first && point.issueDate <= last
+					? sum + reportMoneyCents(point.netInvoiced)
+					: sum,
+			0n
+		)
+	return {
+		from: start < from ? from : start,
+		net: total(start < from ? from : start, to),
+		// Without the whole of last month's days there is nothing fair to compare with.
+		before:
+			from <= lastStart ? { from: lastStart, to: lastTo, net: total(lastStart, lastTo) } : null,
+	}
+}
+
+function SalesChange({ now, before, against }: { now: bigint; before: bigint; against: string }) {
+	const change = salesChange(now, before)
+	if (change === null) return <span className={styles.change}>No sales in {against}</span>
+	const direction = change > 0 ? "up" : change < 0 ? "down" : "same"
+	return (
+		<span className={styles.change} data-direction={direction}>
+			<b>
+				{direction === "same"
+					? "No change"
+					: `${direction === "up" ? "▲ Up" : "▼ Down"} ${Math.abs(change).toLocaleString("en-PH")}%`}
+			</b>{" "}
+			{direction === "same" ? "from" : "vs"} {against}
+		</span>
+	)
+}
+
+function SalesMovement({
 	from,
 	to,
 	daily,
-}: Pick<ReportInput, "from" | "to"> & {
-	daily: NonNullable<ReportOverview["analytics"]>["daily"]
-}) {
+}: Pick<ReportInput, "from" | "to"> & { daily: Analytics["daily"] }) {
 	const buckets = invoiceSalesBuckets(from, to, daily)
 	const [selected, setSelected] = useState<string | null>(null)
 	const maximum = buckets.reduce((max, point) => (point.net > max ? point.net : max), 0n)
-	const active =
-		buckets.find(point => point.from === selected) ?? buckets.findLast(point => point.net > 0n)
-	const scale = [maximum, (maximum * 2n) / 3n, maximum / 3n, 0n]
+	const activeIndex = Math.max(
+		buckets.findIndex(point => point.from === selected),
+		selected === null ? buckets.findLastIndex(point => point.net > 0n) : -1
+	)
+	const active = buckets[activeIndex]
+	const scale = [maximum, maximum / 2n, 0n]
+	const days = (dayStamp(to) - dayStamp(from)) / calendarDayMs + 1
+	const unit = days <= 16 ? "day" : days <= 112 ? "week" : "month"
+	// Daily and weekly labels are longer, so only some are written under the bars.
+	const labelEvery = unit === "month" ? 1 : Math.ceil(buckets.length / 6)
+
+	const whole = (point: SalesBucket) =>
+		unit === "day" ||
+		(unit === "week"
+			? dayStamp(point.to) - dayStamp(point.from) === 6 * calendarDayMs
+			: point.from.endsWith("-01") && point.to === monthEnd(point.from))
+	const label = (point: SalesBucket) =>
+		unit === "month"
+			? `${monthYearLabel.format(dayStamp(point.from))}${
+					whole(point) ? "" : point.to === to ? " (so far)" : " (part)"
+				}`
+			: dateRangeLabel(point.from, point.to)
+	/** A part of a month or week is never compared with a whole one. */
+	const previous = (index: number) => {
+		const point = buckets[index]
+		const before = buckets[index - 1]
+		return point && before && whole(point) && whole(before) ? before : null
+	}
+	const changeText = (index: number) => {
+		const before = previous(index)
+		const change = before && salesChange(buckets[index]!.net, before.net)
+		return change === null ? "—" : `${change > 0 ? "+" : ""}${change.toLocaleString("en-PH")}%`
+	}
+	const activeBefore = previous(activeIndex)
 
 	return (
 		<section className={styles.chart} aria-labelledby="invoice-dashboard-chart-title">
-			<div className={styles.sectionHeading}>
-				<div>
-					<h3 id="invoice-dashboard-chart-title">Sales by invoice date</h3>
-					<p>Payments are grouped by the date of the invoice they settle.</p>
-				</div>
-				<div className={styles.legend} aria-label="Chart series">
-					<span>
-						<i className={styles.netSwatch} /> Net invoiced
-					</span>
-					<span>
-						<i className={styles.paidSwatch} /> Payments applied
-					</span>
-				</div>
-			</div>
+			<h3 id="invoice-dashboard-chart-title" className={styles.cardTitle}>
+				Net sales by {unit}
+			</h3>
 			{active ? (
 				<>
 					<p className={styles.chartReading} aria-live="polite">
-						<strong>{dateRangeLabel(active.from, active.to)}</strong>
-						<span>Net {formatInvoiceReportMoney(centsToReportMoney(active.net))}</span>
-						<span>Applied {formatInvoiceReportMoney(centsToReportMoney(active.paid))}</span>
+						<span>{label(active)}</span>
+						<strong>{centsMoney(active.net)}</strong>
+						<span>
+							{active.issued.toLocaleString("en-PH")} posted{" "}
+							{active.issued === 1 ? "invoice" : "invoices"}
+						</span>
+						{activeBefore ? (
+							<SalesChange
+								now={active.net}
+								before={activeBefore.net}
+								against={unit === "month" ? label(activeBefore) : `the ${unit} before`}
+							/>
+						) : null}
 					</p>
 					<div className={styles.plot}>
 						<div aria-hidden="true" className={styles.axis}>
 							{scale.map((cents, index) => (
 								<span key={index}>
-									{cents >= 100000n
-										? shortMoney.format(cents / 100n)
-										: formatInvoiceReportMoney(centsToReportMoney(cents))}
+									{cents >= 100000n ? shortMoney.format(cents / 100n) : centsMoney(cents)}
 								</span>
 							))}
 						</div>
@@ -202,34 +282,173 @@ function InvoiceSalesChart({
 										key={point.from}
 										type="button"
 										className={styles.bucket}
-										aria-pressed={point.from === active.from}
-										aria-label={`${dateRangeLabel(point.from, point.to)}, net invoiced ${formatInvoiceReportMoney(centsToReportMoney(point.net))}, payments applied ${formatInvoiceReportMoney(centsToReportMoney(point.paid))}`}
+										aria-pressed={point === active}
+										aria-label={`${label(point)}, net sales ${centsMoney(point.net)}, ${point.issued} posted`}
 										onClick={() => setSelected(point.from)}
+										onFocus={() => setSelected(point.from)}
+										onMouseEnter={() => setSelected(point.from)}
 									>
 										<span
 											aria-hidden="true"
 											className={styles.netBar}
 											style={{ height: `${portion(point.net, maximum)}%` }}
 										/>
-										<span
-											aria-hidden="true"
-											className={styles.paidBar}
-											style={{ height: `${portion(point.paid, maximum)}%` }}
-										/>
 									</button>
 								))}
 							</div>
 						</div>
-						<div className={styles.chartDates} aria-hidden="true">
-							<span>{dayLabel.format(dayStamp(from))}</span>
-							{from !== to ? <span>{dayLabel.format(dayStamp(to))}</span> : null}
+						<div
+							className={styles.chartDates}
+							style={{ "--chart-columns": buckets.length } as CSSProperties}
+							aria-hidden="true"
+						>
+							{buckets.map((point, index) => (
+								<span key={point.from}>
+									{index % labelEvery
+										? null
+										: (unit === "month" ? monthLabel : dayLabel).format(dayStamp(point.from))}
+								</span>
+							))}
 						</div>
 					</div>
+					<details className={styles.figures}>
+						<summary>View as a table</summary>
+						<div className={styles.tableViewport}>
+							<table className={styles.table}>
+								<thead>
+									<tr>
+										<th scope="col">Period</th>
+										<th scope="col">Posted invoices</th>
+										<th scope="col">Net sales</th>
+										<th scope="col">Change</th>
+									</tr>
+								</thead>
+								<tbody>
+									{buckets
+										.map((point, index) => (
+											<tr key={point.from}>
+												<th scope="row">{label(point)}</th>
+												<td>{point.issued.toLocaleString("en-PH")}</td>
+												<td>{centsMoney(point.net)}</td>
+												<td>{changeText(index)}</td>
+											</tr>
+										))
+										.reverse()}
+								</tbody>
+							</table>
+						</div>
+					</details>
 				</>
 			) : (
-				<p className={styles.emptyChart}>No net invoiced sales match the selected filters.</p>
+				<p className={styles.emptyChart}>No posted sales match the selected period and filters.</p>
 			)}
 		</section>
+	)
+}
+
+function TopCustomers({
+	customers,
+	net,
+}: {
+	customers: NonNullable<Analytics["topCustomers"]>
+	net: bigint
+}) {
+	return (
+		<section className={styles.chart} aria-labelledby="invoice-dashboard-customers-title">
+			<h3 id="invoice-dashboard-customers-title" className={styles.cardTitle}>
+				Top customers
+			</h3>
+			{customers.length ? (
+				<ol className={styles.customers}>
+					{customers.map((customer, index) => {
+						const cents = reportMoneyCents(customer.netInvoiced)
+						return (
+							<li key={`${index}:${customer.customerName}`}>
+								<span className={styles.customerName}>
+									{customer.customerName || "Customer not recorded"}
+								</span>
+								<b>{centsMoney(cents)}</b>
+								<span aria-hidden="true" className={styles.share}>
+									<i style={{ width: `${portion(cents, net)}%` }} />
+								</span>
+								<small>
+									{customer.issuedCount.toLocaleString("en-PH")} posted ·{" "}
+									{portion(cents, net).toLocaleString("en-PH", { maximumFractionDigits: 1 })}% of
+									sales
+								</small>
+							</li>
+						)
+					})}
+				</ol>
+			) : (
+				<p className={styles.emptyChart}>No posted sales match the selected period and filters.</p>
+			)}
+		</section>
+	)
+}
+
+/** What the dashboard's cards above do not say: direction, size and corrections. */
+function PostedInvoiceFigures({
+	data,
+	from,
+	to,
+}: Pick<ReportInput, "from" | "to"> & { data: ReportOverview }) {
+	const daily = data.analytics?.daily ?? []
+	const month = monthToDateSales(from, to, daily)
+	const net = reportMoneyCents(data.totals.netInvoiced)
+	const issued = data.totals.issuedCount
+	const credits = reportMoneyCents(data.totals.credits)
+	const best = daily.reduce<{ day: string; net: bigint } | null>((top, point) => {
+		const cents = reportMoneyCents(point.netInvoiced)
+		return cents > (top?.net ?? 0n) ? { day: point.issueDate, net: cents } : top
+	}, null)
+	return (
+		<dl className={styles.metrics} data-testid="invoice-report-financial-totals">
+			{data.analytics ? (
+				<div data-testid="invoice-dashboard-month">
+					<dt>{dateRangeLabel(month.from, to)}</dt>
+					<dd>
+						<strong>{centsMoney(month.net)}</strong>
+						{month.before ? (
+							<SalesChange
+								now={month.net}
+								before={month.before.net}
+								against={dateRangeLabel(month.before.from, month.before.to)}
+							/>
+						) : (
+							<span>Sales in the latest month shown</span>
+						)}
+					</dd>
+				</div>
+			) : null}
+			<div data-testid="invoice-dashboard-average">
+				<dt>Average posted invoice</dt>
+				<dd>
+					<strong>{issued ? centsMoney((net + BigInt(issued) / 2n) / BigInt(issued)) : "—"}</strong>
+					<span>
+						From {issued.toLocaleString("en-PH")} posted {issued === 1 ? "invoice" : "invoices"}
+					</span>
+				</dd>
+			</div>
+			{data.analytics ? (
+				<div data-testid="invoice-dashboard-best">
+					<dt>Best day</dt>
+					<dd>
+						<strong>{best ? centsMoney(best.net) : "—"}</strong>
+						<span>{best ? longDayLabel.format(dayStamp(best.day)) : "No sales yet"}</span>
+					</dd>
+				</div>
+			) : null}
+			<div data-testid="invoice-dashboard-credits">
+				<dt>Posted credits</dt>
+				<dd>
+					<strong>{centsMoney(credits)}</strong>
+					<span>
+						Taken off {formatInvoiceReportMoney(data.totals.originalInvoiced)} originally invoiced
+					</span>
+				</dd>
+			</div>
+		</dl>
 	)
 }
 
@@ -293,54 +512,6 @@ function validDay(day: string) {
 	const date = new Date(`${day}T00:00:00.000Z`)
 	return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day
 }
-function generatedTime(value: string) {
-	const date = new Date(value)
-	return Number.isFinite(date.getTime())
-		? `${new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "medium" }).format(date)} Philippine time`
-		: "Time not recorded"
-}
-
-function reportHighlights(data: ReportOverview) {
-	const invoiced = reportMoneyCents(data.totals.netInvoiced)
-	const due = reportMoneyCents(data.totals.outstanding)
-	const paid = data.analytics
-		? reportMoneyCents(data.analytics.appliedPayments)
-		: invoiced > due
-			? invoiced - due
-			: 0n
-
-	return {
-		paid,
-		appliedShare: portion(paid, invoiced),
-		metrics: [
-			{
-				key: "net",
-				label: "Net invoiced",
-				value: data.totals.netInvoiced,
-				note: "Sales after posted credits",
-			},
-			{
-				key: "payments",
-				label: "Payments applied",
-				value: centsToReportMoney(paid),
-				note: "Toward these invoices",
-			},
-			{
-				key: "outstanding",
-				label: "Outstanding",
-				value: data.totals.outstanding,
-				note: "Remaining balance due",
-			},
-			{
-				key: "original",
-				label: "Original invoiced",
-				value: data.totals.originalInvoiced,
-				note: "Sales before posted credits",
-			},
-		],
-	}
-}
-
 export function InvoiceReportPanel({
 	companyId,
 	userId,
@@ -412,12 +583,13 @@ export function InvoiceReportPanel({
 		connected &&
 		data &&
 		!report.isError &&
-		!report.isFetching &&
 		!report.isPending &&
 		!report.isPlaceholderData &&
 		report.fetchStatus !== "paused"
 	)
-	const ownBillingAvailable = reportFresh && data?.ownBillingAvailable === true
+	// Figures stay on screen while they are read again; the own-billing right is rechecked first.
+	const ownBillingAvailable =
+		reportFresh && !report.isFetching && data?.ownBillingAvailable === true
 	const ready = reportFresh && (!applied.ownBillingOnly || ownBillingAvailable)
 	const scopeKey = JSON.stringify({
 		companyId,
@@ -432,7 +604,6 @@ export function InvoiceReportPanel({
 			`Branch ${applied.branchId}`)
 		: "All available branches"
 	const presets = reportPresets(philippineDay(new Date().toISOString()))
-	const highlights = ready && data ? reportHighlights(data) : null
 
 	function applyFilters(nextForm: FilterForm) {
 		setFilterError(null)
@@ -558,7 +729,7 @@ export function InvoiceReportPanel({
 		companyId &&
 		userId &&
 		connected &&
-		!report.isFetchedAfterMount &&
+		data === undefined &&
 		!report.isError &&
 		report.fetchStatus !== "paused" &&
 		(report.isFetching || report.isPending)
@@ -584,10 +755,11 @@ export function InvoiceReportPanel({
 			<div className={styles.heading}>
 				<div>
 					<h2 id="invoice-report-title" className={styles.title}>
-						Invoice performance
+						Sales movement
 					</h2>
 					<p className={styles.reportPeriod}>
-						{dateRangeLabel(applied.from, applied.to)} · {branchName}
+						Posted invoices, after credits · {dateRangeLabel(applied.from, applied.to)} ·{" "}
+						{branchName}
 					</p>
 				</div>
 				<div className={styles.headingActions}>
@@ -599,7 +771,7 @@ export function InvoiceReportPanel({
 							disabled={report.isFetching}
 							onClick={() => void report.refetch()}
 						>
-							Refresh applied report
+							Refresh
 						</Button>
 					) : null}
 					<Button
@@ -799,7 +971,7 @@ export function InvoiceReportPanel({
 				</p>
 				{unapplied ? (
 					<p className="text-muted-foreground text-xs">
-						Unapplied changes. Totals, preview and CSV still use the applied report filters above.
+						Unapplied changes. Figures and CSV still use the applied report filters above.
 					</p>
 				) : null}
 			</section>
@@ -809,216 +981,41 @@ export function InvoiceReportPanel({
 				</p>
 			) : !online ? (
 				<p role="status" className="text-muted-foreground text-sm">
-					Reports and CSV export require a connection. Last-loaded totals and rows are hidden while
-					offline.
+					Reports and CSV export require a connection. Last-loaded figures are hidden while offline.
 				</p>
 			) : report.isError ? (
 				<p role="alert" className="text-destructive text-sm">
-					The report could not be refreshed. Last-loaded totals and rows are hidden. Retry the
-					applied filters.
+					The report could not be refreshed. Last-loaded figures are hidden. Retry the applied
+					filters.
 				</p>
 			) : !ready ? (
 				<p role="status" className="text-muted-foreground text-sm">
-					Refreshing the applied report…
+					Loading the sales figures…
 				</p>
 			) : null}
-			{data && highlights ? (
+			{data && ready ? (
 				<>
-					<dl className={styles.metrics} data-testid="invoice-report-financial-totals">
-						{highlights.metrics.map(metric => (
-							<div
-								key={metric.key}
-								className={styles.metric}
-								data-metric={metric.key}
-								data-testid={`invoice-dashboard-${metric.key}`}
-							>
-								<dt>{metric.label}</dt>
-								<dd>
-									<strong>{formatInvoiceReportMoney(metric.value)}</strong>
-									<span>{metric.note}</span>
-								</dd>
-							</div>
-						))}
-						<div className={styles.adjustment} data-testid="invoice-dashboard-credits">
-							<dt>Posted credits</dt>
-							<dd>{formatInvoiceReportMoney(data.totals.credits)}</dd>
-						</div>
-						<div className={styles.adjustment} data-testid="invoice-dashboard-refunds">
-							<dt>Recorded tender refunds</dt>
-							<dd>{formatInvoiceReportMoney(data.totals.tenderRefunds)}</dd>
-						</div>
-					</dl>
-					<div className={styles.analytics} data-has-series={Boolean(data.analytics)}>
-						{data.analytics ? (
-							<InvoiceSalesChart
+					<PostedInvoiceFigures data={data} from={applied.from} to={applied.to} />
+					{data.analytics ? (
+						<div className={styles.analytics} data-customers={Boolean(data.analytics.topCustomers)}>
+							<SalesMovement
 								key={appliedKey}
 								from={applied.from}
 								to={applied.to}
 								daily={data.analytics.daily}
 							/>
-						) : null}
-						<section
-							className={styles.activity}
-							aria-labelledby="invoice-dashboard-settlement-title"
-						>
-							<div className={styles.sectionHeading}>
-								<div>
-									<h3 id="invoice-dashboard-settlement-title">Payment summary</h3>
-									<p>For invoices dated in this period</p>
-								</div>
-							</div>
-							{data.totals.netInvoiced !== "0.00" ? (
-								<div className={styles.progress}>
-									<div>
-										<strong>{highlights.appliedShare}%</strong>
-										<span>of net invoiced applied</span>
-									</div>
-									<meter
-										min={0}
-										max={100}
-										value={highlights.appliedShare}
-										aria-label="Share of net invoiced covered by applied payments"
-									/>
-								</div>
-							) : (
-								<p className={styles.zeroBalance}>No net invoiced amount in this selection.</p>
-							)}
-							{data.analytics ? (
-								<dl className={styles.paymentCounts}>
-									<div>
-										<dt>No balance due</dt>
-										<dd>{data.analytics.fullySettledCount.toLocaleString("en-PH")}</dd>
-									</div>
-									<div>
-										<dt>With an open balance</dt>
-										<dd>{data.analytics.openBalanceCount.toLocaleString("en-PH")}</dd>
-									</div>
-								</dl>
+							{data.analytics.topCustomers ? (
+								<TopCustomers
+									customers={data.analytics.topCustomers}
+									net={reportMoneyCents(data.totals.netInvoiced)}
+								/>
 							) : null}
-							<p className={styles.paymentNote}>Payments applied include recorded withholding.</p>
-						</section>
-					</div>
-					<section
-						className={styles.activity}
-						data-testid="invoice-report-counts"
-						aria-labelledby="invoice-dashboard-activity-title"
-					>
-						<div className={styles.sectionHeading}>
-							<h3 id="invoice-dashboard-activity-title">Invoice activity</h3>
-							<p>All matching records</p>
 						</div>
-						<dl className={styles.counts}>
-							{[
-								{ key: "records", label: "Matching records", count: data.totals.recordCount },
-								{ key: "issued", label: "Issued", count: data.totals.issuedCount },
-								{ key: "drafts", label: "Drafts", count: data.totals.draftCount },
-								{ key: "voided", label: "Voided", count: data.totals.voidedCount },
-								{ key: "cancelled", label: "Cancelled", count: data.totals.cancelledCount },
-							].map(item => (
-								<div key={item.key} data-testid={`invoice-dashboard-count-${item.key}`}>
-									<dt>{item.label}</dt>
-									<dd>{item.count.toLocaleString("en-PH")}</dd>
-								</div>
-							))}
-						</dl>
-						<p className={styles.paymentNote}>
-							Verified tender refunds are reported across all matching records and are not
-							subtracted again from net invoiced.
-						</p>
-					</section>
-					<section className={styles.records} aria-labelledby="invoice-dashboard-records-title">
-						<div className={styles.recordsHeading}>
-							<div>
-								<h3 id="invoice-dashboard-records-title">Matching invoice records</h3>
-								<p>Preview of the applied selection</p>
-							</div>
-							<span className={styles.previewCount}>{data.rows.length} preview rows</span>
-						</div>
-						<div className="space-y-3 border-t p-3">
-							<p className="text-muted-foreground text-xs">
-								{data.truncated
-									? `Preview limited to ${data.rowLimit} rows of ${data.totals.recordCount} matching records.`
-									: `${data.rows.length} matching records in this preview.`}{" "}
-								Totals cover all matched records. CSV includes all matching records or fails if the
-								export limit is exceeded; it never silently exports a partial report.
-							</p>
-							<div className={styles.tableViewport}>
-								<table className={styles.table}>
-									<thead className="bg-muted/40">
-										<tr>
-											{[
-												"Invoice",
-												"Invoice date",
-												"Branch",
-												"Customer",
-												"Invoice status",
-												"Email status",
-												"Original amount",
-												"Posted credit",
-												"Net amount",
-												"Outstanding",
-												"Recorded tender refunds",
-												"Sales totals",
-											].map(label => (
-												<th key={label} scope="col" className="px-3 py-2 whitespace-nowrap">
-													{label}
-												</th>
-											))}
-										</tr>
-									</thead>
-									<tbody>
-										{data.rows.map(row => (
-											<tr
-												key={row.id}
-												className="border-t"
-												data-testid={`invoice-report-row-${row.id}`}
-											>
-												<td className="px-3 py-2 whitespace-nowrap">
-													{row.invoiceNo || "Not assigned"}
-												</td>
-												<td className="px-3 py-2 whitespace-nowrap">
-													{row.issueDate || "Not recorded"}
-												</td>
-												<td className="px-3 py-2">{row.branchName || "Not recorded"}</td>
-												<td className="px-3 py-2">{row.customerName || "Not recorded"}</td>
-												<td className="px-3 py-2">
-													<span className={styles.invoiceStatus} data-status={row.status}>
-														{row.status.replaceAll("_", " ")}
-													</span>
-												</td>
-												<td className="px-3 py-2">{deliveryLabels[row.deliveryStatus]}</td>
-												{[
-													row.originalAmount,
-													row.creditAmount,
-													row.netAmount,
-													row.outstanding,
-													row.tenderRefunds,
-												].map((amount, index) => (
-													<td key={index} className="px-3 py-2 whitespace-nowrap tabular-nums">
-														{formatInvoiceReportMoney(amount)}
-													</td>
-												))}
-												<td className="px-3 py-2">
-													{row.includedInTotals
-														? "Included in sales totals"
-														: "Excluded from sales totals"}
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-								{data.rows.length === 0 ? (
-									<p className="text-muted-foreground p-3 text-sm">
-										No invoice records match the applied filters.
-									</p>
-								) : null}
-							</div>
-						</div>
-					</section>
+					) : null}
 					<p className={styles.scopeNote}>
-						Sales totals use confirmed electronic invoices and posted credits. Historical source
-						records and manual paper invoices are excluded. SMTP acceptance does not confirm inbox
-						delivery. Generated {generatedTime(data.generatedAt)}.
+						Sales use posted electronic invoices and posted credits. Historical records and manual
+						paper invoices are not included. The CSV lists every matching invoice, with its credits,
+						balance and refunds.
 					</p>
 				</>
 			) : null}

@@ -363,7 +363,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		const inserted = rows(
 			await tx.execute(sql`
 			INSERT INTO transaction_documents(id,company_id,invoice_id,payment_id,kind,event,document_number,storage_key,snapshot,actor_id)
-			VALUES(${id}::uuid,${source.invoice.company_id},${invoiceId},${paymentId},${kind},${event},${snapshot.receipt.documentNo},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId || null})
+			VALUES(${id}::uuid,${source.invoice.company_id},${invoiceId},${paymentId},${kind},${event},${snapshot.receipt.documentNo || `DRAFT-${invoiceId}`},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId || null})
 			ON CONFLICT(payment_id,kind) DO NOTHING RETURNING id
 		`)
 		)[0]

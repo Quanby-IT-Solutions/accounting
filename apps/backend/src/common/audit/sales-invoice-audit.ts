@@ -4,6 +4,7 @@ import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { AuditEventInput } from "@repo/db/audit-log"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
+import { recordedInvoiceNo } from "@/utils/draft-invoice-number"
 
 export type SalesInvoiceAuditSource = {
 	id: number
@@ -48,7 +49,7 @@ export function salesInvoiceAuditValues(invoice: SalesInvoiceAuditSource) {
 	const values = {
 		status: invoice.status,
 		invoiceNo: invoice.invoiceNo,
-		receiptNo: invoice.receiptNo ?? null,
+		receiptNo: recordedInvoiceNo(null, invoice.receiptNo) || null,
 		salesType: invoice.salesType ?? null,
 		documentType: invoice.documentType ?? null,
 		netAmount: invoice.netAmount ?? null,
@@ -89,7 +90,7 @@ export function salesInvoiceAuditEvent(input: {
 	posting?: LocalPostingEvidence
 	draftLineCount?: number
 }): AuditEventInput {
-	const reference = input.invoice.invoiceNo?.trim() || input.invoice.receiptNo?.trim() || null
+	const reference = recordedInvoiceNo(input.invoice.invoiceNo, input.invoice.receiptNo) || null
 	const posting = input.action === "post" ? input.posting : undefined
 	const draft = input.action === "create" || input.action === "update"
 	return {
@@ -101,7 +102,7 @@ export function salesInvoiceAuditEvent(input: {
 		module: "sales-invoice",
 		entityName: "sales_invoice",
 		entityId: String(input.invoice.id),
-		activity: `${ACTIVITY[input.action]} sales invoice ${reference ?? input.invoice.id}`,
+		activity: `${ACTIVITY[input.action]} sales invoice ${reference ?? (draft ? `draft #${input.invoice.id}` : input.invoice.id)}`,
 		reference,
 		oldValues: input.before ?? null,
 		newValues: {

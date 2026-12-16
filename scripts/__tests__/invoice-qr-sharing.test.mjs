@@ -264,7 +264,7 @@ test("the buyer QR uses its own URL while copy and open use the text link", asyn
 	assert.equal(panel.qr().props.bgColor, "#fff")
 	assert.equal(panel.qr().props.fgColor, "#000")
 	assert.equal(panel.qr().props.marginSize, 4)
-	assert.match(panel.text(), /without seller sign-in.*expire after 7 days/)
+	assert.match(panel.text(), /without seller sign-in/)
 	assert.match(panel.text(), /Expires .*Philippine time/)
 	await panel.flush()
 	panel.render({ open: false })

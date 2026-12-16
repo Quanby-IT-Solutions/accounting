@@ -27,15 +27,7 @@ type InvoiceRow = Outputs["invoices"]["items"][number]
 type AuditRow = Outputs["auditTrail"]["items"][number]
 type InvoiceStatus = NonNullable<V1Inputs["systemAdmin"]["invoices"]["status"]>
 
-const invoiceStatuses: InvoiceStatus[] = [
-	"draft",
-	"posted",
-	"partially_paid",
-	"paid",
-	"refunded",
-	"voided",
-	"cancelled",
-]
+const invoiceStatuses: InvoiceStatus[] = ["draft", "posted", "refunded", "voided", "cancelled"]
 const listOptions = { placeholderData: keepPreviousData, retry: false, staleTime: 10_000 } as const
 
 const ACCESS_LABELS: Record<Outputs["users"]["items"][number]["access"], string> = {

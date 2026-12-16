@@ -1164,7 +1164,7 @@ class _RowTile extends ConsumerWidget {
                     subtitle: Text(
                       disabledReason(availability) ??
                           switch (action.ticket) {
-                            'DLV-1' => 'Creates a link that expires in 7 days.',
+                            'DLV-1' => 'Creates a link the buyer can open.',
                             'CRD-2' => 'For a returned or repriced line.',
                             'QR' => 'Shows the active code, if there is one.',
                             _ => 'Opens the invoice to send it by email.',

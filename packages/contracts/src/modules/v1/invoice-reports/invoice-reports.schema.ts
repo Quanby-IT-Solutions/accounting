@@ -94,6 +94,17 @@ const invoiceReportAnalytics = z.object({
 		)
 		.max(366)
 		.describe("Current net sales and settlement grouped by invoice issue date."),
+	topCustomers: z
+		.array(
+			z.object({
+				customerName: z.string().nullable(),
+				netInvoiced: money,
+				issuedCount: z.number().int().positive(),
+			})
+		)
+		.max(5)
+		.optional()
+		.describe("The customers with the highest net sales, highest first."),
 })
 export const InvoiceReportOverviewSchema = z.object({
 	ownBillingAvailable: z.boolean().optional(),

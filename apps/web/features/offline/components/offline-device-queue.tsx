@@ -120,7 +120,9 @@ export function OfflineDeviceQueue({ compact = false }: { compact?: boolean }) {
 										<Link
 											href={
 												(row.kind === "sales-draft"
-													? `/accounting/sales-invoice?search=${encodeURIComponent(acknowledged)}`
+													? acknowledged.startsWith("Draft #")
+														? "/accounting/sales-invoice?status=draft"
+														: `/accounting/sales-invoice?search=${encodeURIComponent(acknowledged)}`
 													: `/accounting/sales-invoice?invoice=${id}`) as Route
 											}
 											prefetch={false}

@@ -14,7 +14,11 @@ export const HEAD_OFFICE_BRANCH_CODE = "00000"
 /** BIR series branch code. 000 is the head office; 001 is the first branch. */
 export const HEAD_OFFICE_SERIES_CODE = "000"
 export const LEGACY_OFFLINE_REFERENCE = /^OFF-[0-9]{8}-[0-9]{9}-[0-9A-F]{32}$/
-export const BUYER_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * Buyer links and QR codes do not expire (owner, 2026-12-17). The stored date is
+ * required, so it is set a hundred years ahead.
+ */
+export const BUYER_LINK_TTL_MS = 36_525 * 24 * 60 * 60 * 1000
 
 export const DEBIT_MEMO_INCREASE_MESSAGE =
 	"Debit memos cannot increase a price or amount. Issue a new Sales Invoice that references the original invoice."
@@ -654,6 +658,11 @@ export function issueNextOfficialNumber(
 	const claimed = claimReservedOfficialNumber(block, block.nextNo)
 	if ("error" in claimed) return claimed
 	return { number: claimed.number, block: { ...block, nextNo: claimed.number + 1 } }
+}
+
+/** True for a link made without an expiry; links made before that kept seven days. */
+export function buyerAccessPermanent(expiresAt: Date, now = new Date()) {
+	return new Date(expiresAt).getTime() - new Date(now).getTime() > BUYER_LINK_TTL_MS / 2
 }
 
 export function buyerAccessExpired(expiresAt: Date, now = new Date()) {

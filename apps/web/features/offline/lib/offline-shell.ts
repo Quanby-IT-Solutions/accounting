@@ -438,13 +438,21 @@ export async function offlineShellBrowser() {
 				item.append(
 					element(
 						"p",
-						`${mutation.kind === "sales-draft" ? "Server invoice number" : "Server record"}: ${invoiceNo}`,
+						`${mutation.kind === "sales-draft" && !invoiceNo.startsWith("Draft #") ? "Server invoice number" : "Server record"}: ${invoiceNo}`,
 						"caption"
 					)
 				)
 				if (mutation.kind === "sales-draft") {
 					item.append(element("p", "Synchronization result", "caption"))
-					item.append(element("p", `Reference Invoice No. ${invoiceNo}`, "notice"))
+					item.append(
+						element(
+							"p",
+							invoiceNo.startsWith("Draft #")
+								? "Saved as a draft. Posting gives its invoice number."
+								: `Reference Invoice No. ${invoiceNo}`,
+							"notice"
+						)
+					)
 					item.append(
 						element("p", `Original device capture time ${dateText(mutation.createdAt)}`, "notice")
 					)
@@ -457,7 +465,9 @@ export async function offlineShellBrowser() {
 						referenceNo?.trim()
 					) {
 						const review = element("a", "Review synced draft", "button")
-						review.href = `${invoicePath}?search=${encodeURIComponent(referenceNo.trim())}`
+						review.href = referenceNo.trim().startsWith("Draft #")
+							? `${invoicePath}?status=draft`
+							: `${invoicePath}?search=${encodeURIComponent(referenceNo.trim())}`
 						item.append(review)
 					}
 				}

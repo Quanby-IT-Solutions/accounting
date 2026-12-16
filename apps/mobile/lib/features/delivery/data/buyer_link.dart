@@ -18,8 +18,13 @@ class MalformedBuyerLink implements Exception {
   String toString() => 'MalformedBuyerLink';
 }
 
-/// A buyer link from `einvoiceFunctional.createBuyerLink` (DLV-1, M13): an
-/// expiring bearer link, never permanent access. Held only in memory: never
+/// Buyer links do not expire now (owner, 2026-12-17): the server sends a date
+/// about a hundred years ahead. Links made before that keep their own date.
+bool buyerLinkExpires(DateTime expiresAt) =>
+    expiresAt.difference(DateTime.now()).inDays < 50 * 365;
+
+/// A buyer link from `einvoiceFunctional.createBuyerLink` (DLV-1, M13): a
+/// bearer link. Held only in memory: never
 /// cached, logged, sent to analytics or put in an error.
 class BuyerLink {
   const BuyerLink({

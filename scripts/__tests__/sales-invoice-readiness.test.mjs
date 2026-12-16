@@ -677,7 +677,7 @@ async function mount({
 		},
 		async submitBlocked() {
 			const button = nodes(tree).find(
-				node => node.type === "Button" && text(node) === "Create & Post Invoice"
+				node => node.type === "Button" && text(node) === "Save as Draft"
 			)
 			assert.ok(button)
 			assert.equal(button.props.disabled, true)
@@ -733,6 +733,14 @@ test("source links filter the Invoice register by canonical transaction without 
 	assert.equal(page.writes.length, 0)
 })
 
+/** A draft has no number, so the editor never offers one (owner, 2026-12-17). */
+function assertNoInvoiceNumberField(page) {
+	assert.equal(
+		page.nodes().some(node => node.props.id === "invoice-number"),
+		false
+	)
+}
+
 test("a new company with no document series stops loading and shows its draft invoice", async () => {
 	const page = await mount()
 	await page.create()
@@ -747,7 +755,7 @@ test("a new company with no document series stops loading and shows its draft in
 	await page.submitBlocked()
 	assert.equal(
 		page.preview().props.receipt.documentNo,
-		"Not assigned",
+		"",
 		"missing series must not invent an invoice number"
 	)
 })
@@ -769,16 +777,14 @@ test("saving missing numbering reloads the series without losing entered invoice
 	page.input("invoice-line-0-articles", "Entered description")
 	await page.numberingSaved({ prefix: "", nextNo: 80, startNo: 1, endNo: 100 })
 	assert.ok(page.preview())
-	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.customerName, "Entered customer")
 	assert.equal(page.preview().props.receipt.lineItems[0].description, "Entered description")
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
 		false
 	)
-	const button = page
-		.nodes()
-		.find(node => node.type === "Button" && text(node) === "Create & Post Invoice")
+	const button = page.nodes().find(node => node.type === "Button" && text(node) === "Save as Draft")
 	assert.equal(button.props.disabled, false)
 })
 
@@ -799,7 +805,7 @@ test("saving a company-level series displays its client references and PTU date 
 		dateIssued: "2024-02-29",
 	})
 	const receipt = page.preview().props.receipt
-	assert.equal(receipt.documentNo, "000080")
+	assert.equal(receipt.documentNo, "")
 	assert.equal(receipt.atpNo, "CLIENT-ATP")
 	assert.equal(receipt.ptuNo, "CLIENT-PTU")
 	assert.equal(receipt.dateIssued, "2024-02-29")
@@ -969,7 +975,7 @@ test("an existing company with a configured number series still renders its curr
 	const page = await mount({ series: { prefix: "SI-", nextNo: 42, startNo: 1, endNo: 100 } })
 	await page.create()
 	assert.ok(page.preview())
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
 })
 
@@ -979,7 +985,7 @@ test("new invoice previews pad serials to the company's selected digit count", a
 		templateSettings: { invoiceNumberDigits: 12 },
 	})
 	await page.create()
-	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000000000001 to 999999999999")
 })
 
@@ -988,7 +994,7 @@ test("a new live invoice preview is explicitly a draft review copy", async () =>
 	await page.create()
 	assert.equal(page.preview().props.receipt.isDraft, true)
 	assert.equal(page.preview().props.receipt.documentStatus, "draft")
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1011,12 +1017,9 @@ test("opening a new invoice refreshes cached template digits before displaying i
 	assert.match(page.text(), /Loading invoice template settings/)
 	refresh.resolve()
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "00000011")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "00000001 to 00005000")
-	assert.equal(
-		page.nodes().find(node => node.props.id === "invoice-number").props.value,
-		"00000011"
-	)
+	assertNoInvoiceNumberField(page)
 })
 
 test("pending invoice template settings hold preview and creation until the saved width loads", async () => {
@@ -1034,7 +1037,7 @@ test("pending invoice template settings hold preview and creation until the save
 	await page.submitBlocked()
 	templateQueryState.isLoading = false
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "000001000000")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.customerName, "Customer entered while loading")
 	assert.doesNotMatch(page.text(), /Increase the invoice number digits/)
 })
@@ -1053,7 +1056,7 @@ test("failed invoice template settings block creation and retry the template que
 	templateQueryState.isError = false
 	await page.retry()
 	assert.equal(page.templateRefetches, 2)
-	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 })
 
 test("a template response for another company cannot supply invoice numbering", async () => {
@@ -1090,7 +1093,7 @@ test("a pending NON-VAT template cannot inherit branding from the cached VAT tem
 	assert.equal(page.preview().props.template.templateType, "non_vat_invoice")
 	assert.equal(page.preview().props.template.brandName, "Keystar")
 	assert.equal(page.preview().props.receipt.sellerRegisteredName, "Kishine Padios")
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 })
 
 for (const [name, settings, state] of [
@@ -1126,7 +1129,7 @@ test("twelve-digit invoice previews preserve the serial exactly", async () => {
 		templateSettings: { invoiceNumberDigits: 12 },
 	})
 	await page.create()
-	assert.equal(page.preview().props.receipt.documentNo, "123456789012")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 })
 
 test("a serial wider than the selected digits explains the problem and blocks invoice creation", async () => {
@@ -1135,7 +1138,7 @@ test("a serial wider than the selected digits explains the problem and blocks in
 		templateSettings: { invoiceNumberDigits: 6 },
 	})
 	await page.create()
-	assert.equal(page.preview().props.receipt.documentNo, "Number exceeds configured digits")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.match(page.text(), /Increase the invoice number digits in Invoice Template/)
 	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000001 to 9999999")
 	await page.submitBlocked()
@@ -1369,7 +1372,7 @@ test("a failed initial invoice read shows a safe retry state instead of zero tot
 	}
 	await page.retryInvoices()
 	assert.equal(page.invoiceRefetches, 1)
-	assert.match(page.text(), /000128/)
+	assert.match(page.text(), /No number yet/)
 	assert.doesNotMatch(page.text(), /Invoice records could not be loaded/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceReportPanel"),
@@ -1442,7 +1445,7 @@ for (const [transport, error] of [
 		}
 		await page.retryInvoices()
 		assert.equal(page.invoiceRefetches, 1)
-		assert.match(page.text(), /000128/)
+		assert.match(page.text(), /No number yet/)
 		assert.doesNotMatch(page.text(), /Invoice service requires a server update/)
 		assert.equal(page.writes.length, 0)
 	})
@@ -1470,7 +1473,7 @@ test("an invoice server-upgrade failure preserves cached records and their stale
 	})
 	assert.match(page.text(), /Invoice service requires a server update/)
 	assert.match(page.text(), /Showing the last loaded records/)
-	assert.match(page.text(), /000128/)
+	assert.match(page.text(), /No number yet/)
 	assert.doesNotMatch(page.text(), /Check your connection|No invoice records found/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceReportPanel"),
@@ -1484,7 +1487,7 @@ test("a failed invoice refresh keeps cached register records visible without der
 	const page = await mount({ invoices: [numberedInvoice], invoicesQueryState: query })
 	assert.match(page.text(), /Invoice records could not be refreshed/)
 	assert.match(page.text(), /Showing the last loaded records/)
-	assert.match(page.text(), /000128/)
+	assert.match(page.text(), /No number yet/)
 	assert.doesNotMatch(page.text(), /No invoice records found/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceReportPanel"),
@@ -1515,7 +1518,7 @@ for (const seriesFailure of [404, 503]) {
 		})
 		await page.edit()
 		assert.ok(page.preview())
-		assert.equal(page.preview().props.receipt.documentNo, "000128")
+		assert.equal(page.preview().props.receipt.documentNo, "")
 		assert.equal(page.preview().props.receipt.lineItems[0].description, "Saved invoice description")
 		const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save & Post")
 		assert.ok(save)
@@ -1551,7 +1554,7 @@ test("late setup reads cannot assign a branch or terminal to an existing unassig
 	delay.resolve()
 	await page.flush()
 	const receipt = page.preview().props.receipt
-	assert.equal(receipt.documentNo, "000128")
+	assert.equal(receipt.documentNo, "")
 	assert.equal(
 		receipt.branchId,
 		"",
@@ -1585,7 +1588,7 @@ for (const [invoiceNo, currentDigits, expectedRange] of [
 			templateSettings: { invoiceNumberDigits: currentDigits },
 		})
 		await page.edit()
-		assert.equal(page.preview().props.receipt.documentNo, invoiceNo)
+		assert.equal(page.preview().props.receipt.documentNo, "")
 		assert.equal(page.preview().props.receipt.approvedInclusiveSeries, expectedRange)
 		assert.equal(page.preview().props.receipt.isDraft, true)
 		assert.equal(page.preview().props.receipt.documentStatus, "draft")
@@ -1636,11 +1639,11 @@ for (const [documentType, itemType, label] of [
 test("starting a new invoice after editing clears the assigned invoice number", async () => {
 	const page = await mount({ invoices: [numberedInvoice], series: salesSeries })
 	await page.edit()
-	assert.equal(page.preview().props.receipt.documentNo, "000128")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	await page.close()
 	await page.create()
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
+	assertNoInvoiceNumberField(page)
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1648,12 +1651,12 @@ test("reopening a mixed-scope create draft preserves its selected invoice type a
 	const page = await mount({ seriesByType: separateSeries })
 	await page.create()
 	await page.select("invoice-document-type", "service_invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	await page.close()
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000080")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000080")
+	assert.equal(page.preview().props.receipt.documentNo, "")
+	assertNoInvoiceNumberField(page)
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1670,8 +1673,8 @@ test("a commercial invoice keeps its own numbering request and commercial label"
 	await page.create()
 	await page.select("invoice-document-type", "commercial_invoice")
 	assert.equal(page.preview().props.receipt.documentLabel, "Commercial Invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000007")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000007")
+	assert.equal(page.preview().props.receipt.documentNo, "")
+	assertNoInvoiceNumberField(page)
 	assert.ok(page.calls.some(url => url.includes("documentType=commercial_invoice")))
 	assert.equal(page.writes.length, 0)
 })
@@ -1680,8 +1683,8 @@ test("a services-only company starts new drafts with service numbering", async (
 	const page = await mount({ issuingScope: "services_only", seriesByType: separateSeries })
 	await page.create()
 	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000080")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000080")
+	assert.equal(page.preview().props.receipt.documentNo, "")
+	assertNoInvoiceNumberField(page)
 })
 
 test("a pending same-type recheck retains the known number while blocking submission", async () => {
@@ -1692,9 +1695,9 @@ test("a pending same-type recheck retains the known number while blocking submis
 	page.setSeriesResolver(() => held.promise)
 	page.refresh()
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assertNoInvoiceNumberField(page)
 	assert.match(page.text(), /Refreshing Sales Invoice numbering/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
@@ -1703,7 +1706,8 @@ test("a pending same-type recheck retains the known number while blocking submis
 	await page.submitBlocked()
 	held.resolve(reply({ series: { ...salesSeries, nextNo: 43 } }))
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "000043")
+	assert.equal(page.preview().props.receipt.documentNo, "")
+	assert.doesNotMatch(page.text(), /Refreshing Sales Invoice numbering/)
 })
 
 test("a successful numbering callback applies the actual saved result immediately without refetching all setup", async () => {
@@ -1717,11 +1721,11 @@ test("a successful numbering callback applies the actual saved result immediatel
 		ptuNo: "CLIENT-PTU",
 		dateIssued: "2025-01-15",
 	})
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.ptuNo, "CLIENT-PTU")
 	assert.equal(page.preview().props.receipt.dateIssued, "2025-01-15")
 	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
-	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assertNoInvoiceNumberField(page)
 	assert.equal(page.preview().props.receipt.approvedInclusiveSeries, "000001 to 000100")
 	await page.flush()
 	assert.deepEqual(
@@ -1745,10 +1749,10 @@ test("a successful numbering callback cannot be overwritten by an older missing-
 	page.refresh()
 	await page.flush()
 	page.saveNumbering(salesSeries, saved)
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	held.resolve(reply({ series: null }, 404))
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
 		false
@@ -1762,7 +1766,7 @@ test("transient numbering failures keep the saved number visible and retry only 
 	page.setSeriesResolver(async () => reply({ message: "Temporarily unavailable" }, 503))
 	page.refresh()
 	await page.flush()
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.match(page.text(), /Unable to load invoice numbering/)
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
@@ -1772,7 +1776,7 @@ test("transient numbering failures keep the saved number visible and retry only 
 	const before = page.calls.length
 	page.setSeriesResolver(async () => reply({ series: { ...salesSeries, nextNo: 43 } }))
 	await page.retryNumbering()
-	assert.equal(page.preview().props.receipt.documentNo, "000043")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
 	assert.ok(page.calls.length > before)
 	assert.ok(
@@ -1789,7 +1793,7 @@ for (const status of [404, 409]) {
 		page.setSeriesResolver(async () => reply({ message: "Range unavailable" }, status))
 		page.refresh()
 		await page.flush()
-		assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+		assert.equal(page.preview().props.receipt.documentNo, "")
 		assert.equal(page.preview().props.receipt.customerName, "Retained customer")
 		assert.ok(page.nodes().some(node => node.type === "InvoiceSeriesSetup"))
 		await page.submitBlocked()
@@ -1807,13 +1811,13 @@ test("rapid invoice-type changes ignore an older lookup result for a different t
 	)
 	await page.select("invoice-document-type", "service_invoice")
 	await page.select("invoice-document-type", "sales_invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	serviceRead.resolve(
 		reply({ series: { ...serviceSeries, documentType: "service_invoice", ptuNo: "SERVICE-PTU" } })
 	)
 	await page.flush()
 	assert.equal(page.preview().props.receipt.documentLabel, "Sales Invoice")
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.ptuNo, "SALES-PTU")
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
@@ -1828,7 +1832,7 @@ for (const wrongScope of [{ companyId: "another-company" }, { documentType: "ser
 		await page.create()
 		page.saveNumbering({ ...salesSeries, ...wrongScope, ptuNo: "UNRELATED-PTU" })
 		await page.flush()
-		assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+		assert.equal(page.preview().props.receipt.documentNo, "")
 		assert.notEqual(page.preview().props.receipt.ptuNo, "UNRELATED-PTU")
 		assert.ok(page.nodes().some(node => node.type === "InvoiceSeriesSetup"))
 		assert.equal(page.writes.length, 0)
@@ -1942,7 +1946,7 @@ test("verified benefits require an explicit original tax treatment rather than t
 	await verifyStatutoryContext(page)
 	assert.match(page.text(), /original tax treatment/)
 	assert.equal(page.preview().props.receipt.statutoryDiscountBreakdown.length, 0)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -2719,7 +2723,7 @@ test("ambiguous typed directory names cannot create customers or invoices before
 	})
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /Choose a matching active customer/)
 	assert.equal(page.writes.length, 0)
 })
@@ -2732,7 +2736,7 @@ test("an archived exact-name customer remains visible to duplicate checks while 
 		!page.nodes().some(node => node.type === "CommandItem" && node.props.value?.startsWith("41 "))
 	)
 	page.input("invoice-customer-name", archived.name)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /Choose a matching active customer/)
 	assert.equal(page.writes.length, 0)
 })
@@ -2751,7 +2755,7 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	page.input("invoice-line-0-articles", "User entered service")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const customerWrite = page.writes.find(write => write.url === "/api/v1/customers")
 	assert.ok(customerWrite)
 	const body = JSON.parse(customerWrite.options.body)
@@ -2775,16 +2779,16 @@ test("a cash sale saves with no buyer details, while a charge sale or a TIN with
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.select("invoice-sales-type", "credit")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /Choose or enter a customer for a charge sale\./)
 	await page.select("invoice-sales-type", "cash")
 	assert.match(page.text(), /Registered Name \(optional\)/)
 	page.input("invoice-customer-tin", "123-456-789-000")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /Enter the registered name for this TIN or address/)
 	assert.equal(page.writes.length, 0)
 	page.input("invoice-customer-tin", "")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.writes.filter(write => write.url === "/api/v1/customers").length, 0)
 	const created = page.writes.find(write => write.kind === "create")
 	assert.ok(created)
@@ -2803,7 +2807,7 @@ test("a buyer typed by name only is saved without asking for a TIN or address", 
 	page.input("invoice-line-0-articles", "Counter sale")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const customer = page.writes.find(write => write.url === "/api/v1/customers")
 	assert.ok(customer)
 	const body = JSON.parse(customer.options.body)
@@ -2839,7 +2843,7 @@ test("a cash sale with withholding explains automatic settlement and submits the
 	await page.select("invoice-sales-type", "credit")
 	assert.match(page.text(), /Charge Sales CWT is settled when payment is recorded\./)
 	await page.select("invoice-sales-type", "cash")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const created = page.writes.find(write => write.kind === "create")
 	assert.ok(created)
 	assert.equal(created.payload.salesType, "cash")
@@ -2848,15 +2852,15 @@ test("a cash sale with withholding explains automatic settlement and submits the
 })
 
 for (const salesType of ["cash", "credit"]) {
-	test(`new ${salesType} invoices use the automatic posting result without a second Post request`, async () => {
+	test(`new ${salesType} invoices save as a draft without a number and are not posted`, async () => {
 		const page = await mount({
 			series: salesSeries,
 			customers: [directoryCustomerA],
 			onCreate: async payload => ({
 				...numberedInvoice,
 				...payload,
-				status: salesType === "cash" ? "paid" : "posted",
-				postingStatus: "posted",
+				status: "draft",
+				postingStatus: "not_posted",
 			}),
 		})
 		await page.create()
@@ -2865,10 +2869,12 @@ for (const salesType of ["cash", "credit"]) {
 		page.input("invoice-line-0-articles", "User entered service")
 		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "100")
-		assert.match(page.text(), /New invoices post automatically/)
-		await page.submit("Create & Post Invoice")
+		assert.match(page.text(), /This saves a draft with no invoice number/)
+		await page.submit("Save as Draft")
 		assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
-		assert.equal(page.writes.find(write => write.kind === "create").payload.salesType, salesType)
+		const created = page.writes.find(write => write.kind === "create").payload
+		assert.equal(created.salesType, salesType)
+		assert.equal(created.saveAsDraft, true)
 		assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
 		assert.equal(page.editorOpen(), false)
 	})
@@ -2930,49 +2936,34 @@ test("an existing draft can post even when new invoice setup or numbering is una
 	assert.doesNotMatch(page.text(), /The invoice was not posted/)
 })
 
-test("a legacy server's saved draft retries the same invoice and preserves input after posting fails", async () => {
-	const saved = {
-		...numberedInvoice,
-		invoiceNo: "000042",
-		primaryDocumentNo: "000042",
-		postingStatus: "not_posted",
-		postingError: "Temporary posting failure.",
-	}
+test("editing a draft saves it, or saves and posts it, and a failed post keeps the same draft open", async () => {
 	let postAttempts = 0
 	const page = await mount({
+		invoices: [{ ...numberedInvoice }],
 		series: salesSeries,
 		customers: [directoryCustomerA],
-		onCreate: async () => saved,
-		onUpdate: async payload => ({ ...saved, ...payload }),
+		onUpdate: async payload => ({ ...numberedInvoice, ...payload, postingStatus: "not_posted" }),
 		onPost: async () => {
 			postAttempts++
 			if (postAttempts === 1) throw new Error("Posting service is temporarily unavailable.")
-			return { ...saved, status: "posted", postingStatus: "posted" }
+			return { ...numberedInvoice, status: "posted", postingStatus: "posted" }
 		},
 	})
-	await page.create()
+	await page.edit()
 	page.input("invoice-customer-name", directoryCustomerA.name)
-	page.input("invoice-line-0-articles", "Preserve this description")
-	page.input("invoice-line-0-quantity", "1")
-	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
-	assert.equal(page.editorOpen(), true)
-	assert.match(page.text(), /saved as a draft.*Temporary posting failure.*Save & Post/)
-	assert.equal(page.draft().invoiceNo, "000042")
-	assert.equal(page.draft().lineItems[0].description, "Preserve this description")
+	await page.submit("Save Draft")
+	assert.equal(page.editorOpen(), false)
+	assert.equal(page.writes.filter(write => write.kind === "update").length, 1)
+	assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
+	await page.edit()
+	page.input("invoice-customer-name", directoryCustomerA.name)
 	await page.submit("Save & Post")
 	assert.equal(page.editorOpen(), true)
 	assert.match(page.text(), /Posting service is temporarily unavailable/)
-	assert.equal(page.draft().lineItems[0].description, "Preserve this description")
 	await page.submit("Save & Post")
 	assert.equal(page.editorOpen(), false)
-	assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
-	assert.equal(page.writes.filter(write => write.kind === "update").length, 2)
-	assert.ok(
-		page.writes
-			.filter(write => write.kind === "update" || write.kind === "post")
-			.every(write => write.payload.id === saved.id)
-	)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 0)
+	assert.ok(page.writes.every(write => write.payload.id === numberedInvoice.id))
 })
 
 test("Post reports a server response that remains unposted instead of treating it as success", async () => {
@@ -3123,12 +3114,12 @@ for (const priceBasis of ["inclusive", "exclusive"]) {
 		page.input("invoice-withholding-tax", "3.05")
 		page.input("invoice-withholding-vatable", "1.25")
 		page.input("invoice-withholding-vat_exempt", "0.80")
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		assert.equal(page.writes.length, 0, "a partial breakdown cannot be saved")
 		page.input("invoice-withholding-zero_rated", "31.00")
 		assert.match(page.text(), /within each invoice tax class’s sales/)
 		page.input("invoice-withholding-zero_rated", "1.00")
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.deepEqual(
@@ -3387,7 +3378,7 @@ test("a new NON-VAT invoice shows SSPT before Exempt Sales and submits mixed lin
 		/Sales Subject to Percentage Tax \(SSPT\).*100\.00Exempt Sales.*75\.00/
 	)
 	assert.doesNotMatch(text(totals), /VATable Sales|VAT Amount|VAT Exempt Sales|Zero-Rated Sales/)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.ok(saved)
 	assert.deepEqual(
@@ -3645,7 +3636,7 @@ for (const sellerVatRegistrationType of ["vat", "non_vat"]) {
 			.nodes()
 			.find(node => node.type === "Label" && node.props.htmlFor === "invoice-withholding-tax")
 		assert.equal(text(label), "Less: Creditable Withholding Tax (CWT)")
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.equal(saved.payload.withholdingTax, "5.00")
@@ -3738,7 +3729,7 @@ for (const [type, label] of beneficiaryIdCases) {
 			),
 			label
 		)
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.equal(saved.payload.beneficiaryIdType, type)
@@ -3794,7 +3785,7 @@ test("a beneficiary identification category without its number is rejected befor
 	const page = await prepareBeneficiaryInvoice()
 	await page.select("invoice-beneficiary-id-type", "solo_parent")
 	page.input("invoice-beneficiary-id-number", "   ")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(
 		page.text(),
 		/Select the beneficiary identification type and enter its ID number, or clear both/
@@ -3866,7 +3857,7 @@ test("verified PWD benefits preserve the typed ID and never populate a separate 
 	assert.equal(page.preview().props.receipt.statutoryDiscountAmount, 20)
 	await setPwdDiscount(page, false)
 	assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.equal(saved.payload.beneficiaryIdType, "pwd")
 	assert.equal(saved.payload.beneficiaryIdNo, "000-PWD-08")
@@ -3879,7 +3870,7 @@ test("existing SC identification remains SC when verified item benefits are requ
 	await page.select("invoice-beneficiary-id-type", "senior_citizen")
 	page.input("invoice-beneficiary-id-number", "  SC-0007  ")
 	await verifyStatutoryContext(page)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.ok(saved)
 	assert.equal(saved.payload.beneficiaryIdType, "senior_citizen")
@@ -4013,7 +4004,7 @@ for (const [price, base, discount, removedVat, due] of [
 		])
 		page.input("invoice-discount-card-name", "Verified beneficiary")
 		page.input("invoice-discount-card-address", "Verified address")
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.equal(saved.payload.lineItems[0].vatExemptionRate, undefined)
@@ -4330,7 +4321,7 @@ test("verified SC/PWD benefits affect only reviewed eligible lines while other i
 		/classif/i
 	)
 	assert.ok(page.draft().lineItems.every(line => line.taxConfigId === "1"))
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.ok(saved)
 	assert.deepEqual(
@@ -4358,7 +4349,7 @@ test("whole-line companion exclusion retains the ordinary tax and price without 
 		),
 		/exclud/i
 	)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(
 		page.writes.find(write => write.kind === "create").payload.lineItems[0]
 			.excludeFromStatutoryBenefit,
@@ -4435,7 +4426,7 @@ for (const [type, category, due, vat, discount] of [
 		assert.ok(inline)
 		if (type === "solo_parent") assert.match(text(inline), /VAT exemption: 120\.00/)
 		else assert.doesNotMatch(text(inline), /VAT exemption:/)
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.equal(saved.payload.beneficiaryIdType, type)
@@ -4453,11 +4444,11 @@ test("missing programme verification blocks only the requested benefit save and 
 	})
 	await verifyStatutoryContext(page, { type: "solo_parent" })
 	await setCheckbox(page, "invoice-benefit-solo-booklet", false)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.writes.length, 0)
 	assert.match(page.text(), /booklet/i)
 	await setPwdDiscount(page, false)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.ok(saved)
 	assert.equal(saved.payload.statutoryBenefitVerification, null)
@@ -4506,11 +4497,11 @@ test("leaving recorded mode requires explicit original-source review before clea
 test("an explicit benefit request requires a beneficiary ID even when the ordinary sale itself is valid", async () => {
 	const page = await prepareBeneficiaryInvoice()
 	await setPwdDiscount(page, true)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.writes.length, 0)
 	assert.match(page.text(), /beneficiary identification type.*ID number/)
 	await setPwdDiscount(page, false)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.ok(page.writes.find(write => write.kind === "create"))
 })
 
@@ -4548,7 +4539,7 @@ test("unused programme contexts are omitted and unclassified items keep ordinary
 	]) {
 		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem(categories)] })
 		await verifyStatutoryContext(page, { type })
-		await page.submit("Create & Post Invoice")
+		await page.submit("Save as Draft")
 		const saved = page.writes.find(write => write.kind === "create")
 		assert.ok(saved)
 		assert.equal(Object.hasOwn(saved.payload.statutoryBenefitVerification, "bnpc"), false)
@@ -4607,7 +4598,7 @@ test("BNPC help states the retail discount and weekly conditions while a partial
 	)
 	page.input("invoice-discount-card-name", "Verified buyer")
 	page.input("invoice-discount-card-address", "Verified address")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const saved = page.writes.find(write => write.kind === "create")
 	assert.ok(saved, "partial allowance is not subjected to a blanket four-line/kind gate")
 	assert.equal(saved.payload.statutoryBenefitVerification.bnpc.remainingWeeklyAmount, "1000.00")
@@ -4769,7 +4760,7 @@ test("reopened offline invoices keep the provisional reference, original capture
 	await editPage.edit()
 	assert.equal(editPage.preview().props.receipt.offlineReference, invoice.offlineReference)
 	assert.equal(editPage.preview().props.receipt.offlineCreatedAt, invoice.offlineCreatedAt)
-	assert.equal(editPage.preview().props.receipt.documentNo, "000042")
+	assert.equal(editPage.preview().props.receipt.documentNo, "")
 })
 
 test("older offline invoice transaction references do not invent capture metadata or replace the issued serial", async () => {
@@ -4813,7 +4804,7 @@ test("recorded benefit editor keeps its saved effective classification rather th
 	assert.equal(page.writes.length, 0)
 })
 
-test("posted unpaid invoices are labeled Posted while paid invoices retain Paid and compatible filtering", async () => {
+test("every issued invoice is labelled Posted, whether or not it is paid", async () => {
 	const page = await mount({
 		invoices: [
 			{ ...numberedInvoice, status: "posted", postingStatus: "posted", paymentStatus: "unpaid" },
@@ -4829,7 +4820,7 @@ test("posted unpaid invoices are labeled Posted while paid invoices retain Paid 
 	let statuses = page
 		.nodes()
 		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Status")
-	assert.deepEqual(statuses.map(text), ["posted", "paid"])
+	assert.deepEqual(statuses.map(text), ["posted", "posted"])
 	assert.equal(
 		page.nodes().some(node => node.type === "InvoiceReportPanel"),
 		false
@@ -4842,7 +4833,15 @@ test("posted unpaid invoices are labeled Posted while paid invoices retain Paid 
 	statuses = page
 		.nodes()
 		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Status")
-	assert.deepEqual(statuses.map(text), ["posted"])
+	assert.deepEqual(statuses.map(text), ["posted", "posted"])
+	assert.equal(
+		page
+			.nodes()
+			.some(
+				node => node.type === "SelectItem" && ["paid", "partially_paid"].includes(node.props.value)
+			),
+		false
+	)
 	assert.equal(page.invoiceListInputs.at(-1).status, undefined)
 })
 
@@ -4862,7 +4861,7 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 	page.input("invoice-line-0-articles", "Keep entered invoice")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.editorOpen(), true)
 	assert.match(page.text(), /no invoice was saved/)
 	assert.equal(page.draft().lineItems[0].description, "Keep entered invoice")
@@ -4870,7 +4869,7 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 		page.nodes().some(node => node.type === "Button" && text(node) === "Save & Post"),
 		false
 	)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.editorOpen(), false)
 	assert.equal(attempts, 2)
 	assert.equal(
@@ -4907,7 +4906,7 @@ test("an unconfirmed invoice creation keeps the entered invoice open and never r
 	page.input("invoice-line-0-quantity", "2")
 	page.input("invoice-line-0-unit-price", "125")
 	const entered = JSON.stringify(page.draft())
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.equal(page.editorOpen(), true)
 	assert.equal(JSON.stringify(page.draft()), entered)
 	assert.match(
@@ -4980,7 +4979,7 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 		.nodes()
 		.find(node => node.type === "Button" && node.props["aria-label"] === "Product line 1")
 	assert.equal(text(productTrigger), "Use invoice description only")
-	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	assert.equal(page.preview().props.receipt.companyId, "test-company")
 	assert.equal(page.preview().props.receipt.lineItems.length, 0)
 	const emptyHtml = template.buildReceiptDocumentMarkup(
@@ -4998,7 +4997,7 @@ test("a new invoice starts blank and prices inclusive VAT only after the user en
 	assert.equal((emptyLines.match(/class="qb-receipt-blank-line"/g) ?? []).length, 3)
 
 	page.input("invoice-customer-name", directoryCustomerA.name)
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /At least one line item is required/)
 	assert.equal(page.writes.filter(write => write.kind === "create").length, 0)
 
@@ -5392,9 +5391,7 @@ test("invalid saved ATP dates do not block current electronic invoice setup or a
 	await page.create()
 	const preview = page.preview()
 	assert.equal(preview.props.receipt.isElectronicInvoice, true)
-	const save = page
-		.nodes()
-		.find(node => node.type === "Button" && text(node) === "Create & Post Invoice")
+	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save as Draft")
 	assert.equal(save.props.disabled, false)
 	const html = template.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
 	assert.doesNotMatch(html, /AUTHORITY TO PRINT|OLD-ATP|not-a-date/)
@@ -5438,7 +5435,7 @@ test("new electronic draft release identity is separate from the taxpayer name, 
 	assert.equal(preview.props.receipt.sellerTin, "248-732-649-00000")
 	assert.equal(preview.props.template.logoUrl, "/uploads/taxpayer-logo.png")
 	const html = template.buildReceiptDocumentMarkup(preview.props.receipt, preview.props.template)
-	assert.ok(html.includes(`Generated by ${identity.PRODUCT_IDENTITY}`))
+	assert.doesNotMatch(html, /Generated by/)
 	assert.ok(html.includes("Registered Taxpayer Inc"))
 	assert.ok(html.includes("/uploads/taxpayer-logo.png"))
 	assert.equal(page.writes.length, 0)
@@ -5564,7 +5561,7 @@ for (const [status, label] of [
 	["failed", "Email failed"],
 	["unknown", "Legacy delivery"],
 ]) {
-	test(`buyer delivery ${status ?? "unset"} is separate from the paid invoice in the register`, async () => {
+	test(`buyer delivery ${status ?? "unset"} is separate from the posted invoice in the register`, async () => {
 		const invoice = mixedVatInvoice({
 			status: "paid",
 			postingStatus: "posted",
@@ -5586,7 +5583,7 @@ for (const [status, label] of [
 					.nodes()
 					.find(node => node.type === "TableCell" && node.props["data-label"] === "Status")
 			),
-			/Paid/i
+			/Posted/i
 		)
 		assert.equal(
 			page.deliveryHistoryReads.length,
@@ -6183,7 +6180,7 @@ test("an invoice preview uses the selected branch's resolved number and permitte
 	})
 	await page.create()
 	const receipt = page.preview().props.receipt
-	assert.equal(receipt.documentNo, "BR2-000042")
+	assert.equal(receipt.documentNo, "")
 	assert.equal(receipt.approvedInclusiveSeries, "BR2-000040 to BR2-000080")
 	assert.equal(receipt.ptuNo, "PTU-002")
 })
@@ -6195,7 +6192,7 @@ test("a branch cannot use a number returned for the old workspace", async () => 
 		branchWorkspace: { branchId: 22, isAdmin: true },
 	})
 	await page.create()
-	assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+	assert.equal(page.preview().props.receipt.documentNo, "")
 	await page.submitBlocked()
 })
 
@@ -6258,7 +6255,7 @@ test("a new invoice payload uses the active workspace branch and its terminal wi
 	page.input("invoice-line-0-articles", "Workspace-scoped invoice")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	const created = page.writes.find(write => write.kind === "create")
 	assert.ok(created)
 	assert.equal(created.payload.companyId, "test-company")
@@ -6311,7 +6308,7 @@ test("a credited invoice is labelled in the list and keeps its own total and sta
 	const review = page.nodes().find(node => node.type === "InvoiceReviewCard")
 	assert.equal(review.props.creditLabel, "Credited")
 	assert.equal(review.props.credited, review.props.total)
-	assert.equal(review.props.statusLabel, "paid")
+	assert.equal(review.props.statusLabel, "posted")
 })
 
 test("the old automatic walk-in record is recognised by name only, so real buyers stay selectable", () => {
@@ -6327,7 +6324,7 @@ test("typing Walk-in Customer asks for a real name or a blank one, and saves not
 	page.input("invoice-line-0-articles", "Counter sale")
 	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create & Post Invoice")
+	await page.submit("Save as Draft")
 	assert.match(page.text(), /leave the name, TIN and address blank/)
 	assert.equal(page.writes.length, 0)
 })

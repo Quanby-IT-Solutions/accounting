@@ -24,6 +24,7 @@ import { salesInvoices, userPageAccess, users } from "@repo/db/schema"
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceUser } from "@/common/security/workspace-user"
+import { recordedInvoiceNo, UNNUMBERED_DRAFT_LABEL } from "@/utils/draft-invoice-number"
 
 import { offlineNumberClaim } from "../sales-invoice-official-receipt/offline-number-claim"
 import { SalesInvoiceOfficialReceiptService } from "../sales-invoice-official-receipt/sales-invoice-official-receipt.service"
@@ -313,6 +314,7 @@ export class OfflineService {
 				requestHash: salesInvoices.qlegalRequestHash,
 				invoiceNo: salesInvoices.invoiceNo,
 				receiptNo: salesInvoices.receiptNo,
+				status: salesInvoices.status,
 				createdAt: salesInvoices.createdAt,
 				offlineReference: salesInvoices.offlineReference,
 				offlineCreatedAt: salesInvoices.offlineCreatedAt,
@@ -336,7 +338,11 @@ export class OfflineService {
 			mutationId: identity.mutationId,
 			kind: "sales-draft",
 			recordId: String(invoice.id),
-			referenceNo: invoice.invoiceNo ?? invoice.receiptNo,
+			referenceNo:
+				(invoice.status === "draft"
+					? ""
+					: recordedInvoiceNo(invoice.invoiceNo, invoice.receiptNo)) ||
+				`${UNNUMBERED_DRAFT_LABEL} #${invoice.id}`,
 			syncedAt: invoice.createdAt.toISOString(),
 			...(invoice.offlineReference && invoice.offlineCreatedAt
 				? {

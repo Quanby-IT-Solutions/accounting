@@ -18,6 +18,8 @@ import {
 	type ReceiptTaxTreatment,
 } from "@repo/contracts/receipt-template"
 
+import { draftHoldsNoNumber, recordedInvoiceNo } from "@/utils/draft-invoice-number"
+
 import { paymentCode } from "../v1/payments/payment-code"
 import type {
 	ArchivedInvoiceEisPostingFacts,
@@ -383,7 +385,18 @@ export function buildDocumentSnapshot(
 		vatAmount: i.output_vat_amount,
 		zeroRatedSales: i.zero_rated_amount,
 	})
-	const invoiceNo = text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
+	// A draft without a number prints none; posting gives it one.
+	const invoiceNo =
+		i.status === "draft"
+			? draftHoldsNoNumber({
+					status: "draft",
+					recordOrigin: text(i.record_origin),
+					manualSerial: text(i.manual_serial),
+					transactionNo: text(i.transaction_no),
+				})
+				? ""
+				: recordedInvoiceNo(text(i.invoice_no), text(i.receipt_no))
+			: text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
 	const template = sanitizeReceiptTemplate({
 		...DEFAULT_RECEIPT_TEMPLATE,
 		templateType: isPayment

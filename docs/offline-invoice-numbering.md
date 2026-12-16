@@ -59,6 +59,8 @@ queue/PDF displays use Philippine time; saved details also expose the original U
 instant for review. The server selects the Philippine electronic issuance day;
 the device capture instant does not select or backdate that day.
 
+> **Changed by the owner on 2026-12-17:** a draft, online or synced from a phone, has no invoice number. Posting gives the next number, so the sequence follows the posting time. The RON-355 rule below applies only to drafts numbered before this change, and syncing a draft no longer moves any number.
+
 The timestamp controls the offline reference and local queue order. It **does not
 renumber previously issued invoices**. A late offline draft receives the next
 available serial when accepted, with one exception (RON-355, owner decision

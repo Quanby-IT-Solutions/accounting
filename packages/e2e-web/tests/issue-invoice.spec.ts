@@ -5,20 +5,21 @@ import { NORTH_ADMIN, signInAs } from "../fixtures"
 
 /**
  * E2E-5: the invoice journey a cashier runs every day, on the demo seed's North
- * company. Creating and posting is one step in this app ("Create & Post
- * Invoice"); there is no separate draft screen. Money is compared as decimal
- * strings (P05) and the number comes from the server (P07).
+ * company. A new invoice is saved as a draft with no number; posting gives the
+ * number (owner, 2026-12-17). Money is compared as decimal strings (P05) and the
+ * number comes from the server (P07).
  *
  * Buyer-link tokens and PDF URLs are kept out of step titles (P14): the buyer
  * page is opened with `location.assign` inside `evaluate`, whose argument is
  * not printed in the report.
  */
-const NORTH_BRANCH = "00001 · North Branch"
+const NORTH_BRANCH = /North Branch/
 const NORTH_SERIES = /^SI-B001-\d+$/
 
 type IssuedInvoice = {
 	id: number
 	invoiceNo: string | null
+	status: string
 	postingStatus: string
 	totalAmountDue: string
 	netAmount: string
@@ -37,10 +38,11 @@ function groupedMoney(value: string): string {
 async function chooseBranch(page: Page) {
 	const select = page.getByLabel("Branch workspace").first()
 	await expect(select).toBeEnabled()
-	await select.selectOption({ label: NORTH_BRANCH })
+	await select.click()
+	await page.getByRole("option", { name: NORTH_BRANCH }).click()
 	const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Change branch" })
 	if (await confirm.isVisible().catch(() => false)) await confirm.click()
-	await expect(select).toHaveValue(/^\d+$/)
+	await expect(select).toContainText(NORTH_BRANCH)
 }
 
 /** Opens a Select or combobox and picks the first option that matches, or else the first option. */
@@ -76,14 +78,15 @@ test("a client administrator issues an invoice, gets its PDF and shares a buyer 
 
 	let issued!: IssuedInvoice
 	let dialogText = ""
-	await test.step("create and post one invoice", async () => {
+	let draftId = 0
+	await test.step("save one invoice as a draft", async () => {
 		await page
-			.getByRole("button", { name: /^Create (?!& Post)/ })
+			.getByRole("button", { name: /^Create / })
 			.first()
 			.click()
 		const dialog = page
 			.getByRole("dialog")
-			.filter({ has: page.getByRole("button", { name: "Create & Post Invoice" }) })
+			.filter({ has: page.getByRole("button", { name: "Save as Draft" }) })
 		await expect(dialog).toBeVisible()
 
 		await dialog.locator("#invoice-customer-name").fill(customer)
@@ -98,17 +101,39 @@ test("a client administrator issues an invoice, gets its PDF and shares a buyer 
 			/not set|unconfirmed|select/i
 		)
 
+		await expect(dialog.locator("#invoice-number")).toHaveCount(0)
 		dialogText = (await dialog.innerText()).replace(/\s+/g, " ")
 		const created = page.waitForResponse(
 			(res: Response) =>
 				res.request().method() === "POST" &&
 				new URL(res.url()).pathname === "/api/v1/sales-invoice-official-receipt/invoices"
 		)
-		await dialog.getByRole("button", { name: "Create & Post Invoice" }).click()
+		await dialog.getByRole("button", { name: "Save as Draft" }).click()
 		const response = await created
 		expect(response.status(), await response.text()).toBeLessThan(300)
-		issued = (await response.json()) as IssuedInvoice
+		const saved = (await response.json()) as IssuedInvoice
+		expect(saved.status).toBe("draft")
+		expect(saved.invoiceNo).toBeNull()
+		draftId = saved.id
 		await expect(dialog).toBeHidden()
+	})
+
+	await test.step("the draft has no number until it is posted", async () => {
+		await page.getByPlaceholder("Invoice no., transaction no., or customer").fill(customer)
+		const row = page.getByRole("row").filter({ hasText: customer })
+		await expect(row).toHaveCount(1)
+		await expect(row).toContainText("No number yet")
+		await expect(row).toContainText(/draft/i)
+		await expect(row).not.toContainText(/SI-B001-/)
+		const posted = page.waitForResponse(
+			(res: Response) =>
+				res.request().method() === "POST" &&
+				/\/sales-invoice-official-receipt\/invoices\/\d+\/post$/.test(new URL(res.url()).pathname)
+		)
+		await openRowAction(page, `draft ${draftId}`, "Post")
+		const response = await posted
+		expect(response.status(), await response.text()).toBeLessThan(300)
+		issued = (await response.json()) as IssuedInvoice
 	})
 
 	await test.step("the server numbered and posted it, with the totals the form showed", async () => {
@@ -181,7 +206,7 @@ test("a client administrator issues an invoice, gets its PDF and shares a buyer 
 			await expect(buyerPage.getByText(`Invoice ${invoiceNo}`).first()).toBeVisible({
 				timeout: 60_000,
 			})
-			await expect(buyerPage.getByText(/This link expires/)).toBeVisible()
+			await expect(buyerPage.getByText(/This link expires/)).toHaveCount(0)
 			await expect(buyerPage.locator(`iframe[title="Invoice ${invoiceNo}"]`)).toBeVisible({
 				timeout: 60_000,
 			})
@@ -209,7 +234,7 @@ test("a wrong buyer token shows the invalid-link page and the API returns 404", 
 	})
 })
 
-// BUYER_LINK_TTL_MS is a fixed 7 days with no env override, so an expired link
+// New buyer links do not expire; only links made before 2026-12-17 do, and one
 // can't be produced inside a run without changing app code. Not covered
 // anywhere yet; see docs/CRITICAL-JOURNEYS.md.
 test.fixme("an expired buyer link shows the invalid-link page", async () => {})

@@ -87,7 +87,7 @@ These are logical dependencies, not permission to manufacture missing tax regist
 
 Invoice register → concrete workspace branch → buyer → document type and sales type → lines/prices/tax → optional verified statutory benefit/CWT → totals and draft preview → create/save → server posting → confirmed result and saved document.
 
-The current UI offers Create & Post Invoice and its ordinary new-create path expects the backend to return a posted result. The separate post operation handles applicable saved-draft edits/recovery. If an older server returns a saved but unposted draft, reopen that exact ID in Save & Post mode rather than creating a second invoice. Cash sales follow the server's paid-sale path; charge sales remain unpaid until a collection. Never infer success from an optimistic preview or a number alone.
+Since 2026-12-17 the web saves a new invoice as a draft with no number and posting gives the number; the mobile app still creates and posts in one step. The mobile UI offers Create & Post Invoice and its ordinary new-create path expects the backend to return a posted result. The separate post operation handles applicable saved-draft edits/recovery. If an older server returns a saved but unposted draft, reopen that exact ID in Save & Post mode rather than creating a second invoice. Cash sales follow the server's paid-sale path; charge sales remain unpaid until a collection. Never infer success from an optimistic preview or a number alone.
 
 ### F4 Collect a charge invoice
 
@@ -235,7 +235,7 @@ The screen IDs below are proposed mobile work items mapped to existing web pages
 
 **Build:** share eligible issued invoice, create buyer link, send through existing SMTP, delivery attempts, copy/share link, QR scan and authenticated scan result.
 
-**Policies:** link creation and email are separate operations. Existing buyer links expire after seven days; do not promise permanent access. Display pending, failed, unknown and SMTP accepted distinctly. The printed QR opens an authenticated invoice lookup; an optional buyer link is a separate bearer token. Restrict scanned hosts/routes and validate server access before opening staff invoice details.
+**Policies:** link creation and email are separate operations. Buyer links do not expire (owner, 2026-12-17); links made before that keep their seven days. Display pending, failed, unknown and SMTP accepted distinctly. The printed QR opens an authenticated invoice lookup; an optional buyer link is a separate bearer token. Restrict scanned hosts/routes and validate server access before opening staff invoice details.
 
 **Acceptance:** an expired/foreign token reveals no invoice; a scan cannot grant another company's access; a mail timeout is not labelled delivered or automatically resent as a new intent.
 

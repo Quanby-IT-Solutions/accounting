@@ -9,7 +9,7 @@ const KEY_PURPOSE = "quanby/invoicing/printed-invoice-qr/v1"
 const SIGNATURE_LENGTH = 22
 const TOKEN_PATTERN = /^p1_([1-9]\d{0,9})_([A-Za-z0-9_-]{22})$/
 const STAFF_SCAN_PATH = /\/accounting\/sales-invoice\/scan\/\d+$/
-const PRINTED_QR_YEARS = 10
+const PRINTED_QR_YEARS = 100
 
 /** The dedicated key signs when configured; codes signed before it was added stay valid. */
 function printedQrKeys() {
@@ -45,7 +45,7 @@ export function verifyPrintedInvoiceToken(token: string, companyId: string, invo
 	)
 }
 
-/** A printed code opens the public copy for ten years from the invoice date. */
+/** A printed code does not expire (owner, 2026-12-17): a hundred years from the invoice date. */
 export function printedInvoiceQrExpiry(invoiceDate: Date) {
 	const expires = new Date(invoiceDate)
 	expires.setUTCFullYear(expires.getUTCFullYear() + PRINTED_QR_YEARS)

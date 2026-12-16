@@ -67,11 +67,11 @@ describe("the QR printed on an issued invoice", () => {
 		expect(printedInvoiceQrUrl("company-a", 896, "")).toBeNull()
 	})
 
-	it("leaves other buyer tokens to the sharing links and expires after ten years", () => {
+	it("leaves other buyer tokens to the sharing links and does not expire in practice", () => {
 		for (const token of [`p1_0_${"A".repeat(22)}`, `p1_9999999999_${"A".repeat(22)}`, "b1q_abc"])
 			expect(printedInvoiceTokenId(token)).toBeNull()
 		expect(printedInvoiceQrExpiry(new Date("2026-12-16T00:00:00Z")).toISOString()).toBe(
-			"2036-12-16T00:00:00.000Z"
+			"2126-12-16T00:00:00.000Z"
 		)
 	})
 })

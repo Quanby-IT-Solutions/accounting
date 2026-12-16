@@ -68,7 +68,7 @@ it("opens the invoice and PDF without sign-in and audits each opening as a print
 	const { service, token } = fixture({}, new Date("2026-12-16T00:00:00Z"))
 	await expect(service.publicBuyerInvoice(token)).resolves.toEqual({
 		invoiceNo: "INV-000005",
-		expiresAt: "2036-12-16T00:00:00.000Z",
+		expiresAt: "2126-12-16T00:00:00.000Z",
 		html: "<p>Issued invoice</p>",
 	})
 	await expect(service.publicBuyerInvoicePdf(token)).resolves.toMatchObject({
@@ -93,7 +93,7 @@ it("refuses a guessed code and an expired one before reading the invoice", async
 	await expect(service.publicBuyerInvoice(`p1_5_${"A".repeat(22)}`)).rejects.toBeInstanceOf(
 		NotFoundException
 	)
-	const old = fixture({}, new Date("2010-01-01T00:00:00Z"))
+	const old = fixture({}, new Date("1910-01-01T00:00:00Z"))
 	await expect(old.service.publicBuyerInvoice(old.token)).rejects.toBeInstanceOf(NotFoundException)
 	expect(get).not.toHaveBeenCalled()
 	expect(old.get).not.toHaveBeenCalled()

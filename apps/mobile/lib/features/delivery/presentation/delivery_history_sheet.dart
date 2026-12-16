@@ -547,7 +547,9 @@ class _ShareBlockState extends ConsumerState<_ShareBlock> {
       ],
       const SizedBox(height: AppSpacing.s8),
       Text(
-        'Expires ${formatManilaInstant(link.expiresAt)}, Philippine time',
+        buyerLinkExpires(link.expiresAt)
+            ? 'Expires ${formatManilaInstant(link.expiresAt)}, Philippine time'
+            : 'This link does not expire.',
         textAlign: TextAlign.center,
         style: AppTypography.helper(theme),
       ),

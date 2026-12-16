@@ -32,8 +32,6 @@ const INVOICES = "/accounting/sales-invoice"
 const SUPPORT_EMAIL = "support@invoices.ph"
 
 const icons = {
-	alert:
-		"M12 9v4m0 3.5v.01M10.3 4 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0Z",
 	arrow: "m9 6 6 6-6 6",
 	box: "M12 3 4 7v10l8 4 8-4V7l-8-4Zm-8 4 8 4 8-4M12 11v10",
 	branch:
@@ -74,9 +72,9 @@ function Icon({ name }: { name: keyof typeof icons }) {
 
 const invoiceStatuses = {
 	draft: "Draft",
-	posted: "Unpaid",
-	paid: "Paid",
-	partially_paid: "Partly paid",
+	posted: "Posted",
+	paid: "Posted",
+	partially_paid: "Posted",
 	voided: "Voided",
 	refunded: "Refunded",
 	cancelled: "Cancelled",
@@ -181,7 +179,7 @@ function SummaryCard({
 	value,
 	children,
 }: {
-	tone: "red" | "blue" | "purple" | "green"
+	tone: "blue" | "purple" | "green"
 	icon: keyof typeof icons
 	label: string
 	value: string
@@ -210,6 +208,7 @@ function DashboardOverview({
 	workspaceBranchId,
 	online,
 	isAdmin,
+	children,
 }: {
 	companyId: string
 	userId: string
@@ -217,6 +216,8 @@ function DashboardOverview({
 	online: boolean
 	/** The server's verified company administrator flag, never a role name. */
 	isAdmin: boolean
+	/** The sales figures, shown right under the cards. */
+	children: ReactNode
 }) {
 	const options = orpc.invoiceReports.overview.queryOptions({
 		input: dashboardReport(workspaceBranchId),
@@ -261,14 +262,15 @@ function DashboardOverview({
 	// Last-loaded figures are never shown as current while offline or after a failed refresh.
 	const data = online && !report.isError ? report.data : undefined
 	const steps = online && !setup.isError ? setup.data : undefined
+	// Once every step is ready there is nothing left to say.
+	const showSetup = isAdmin && !setupSteps.every(step => steps?.[step.key] === true)
 	const waiting = !online
 		? "Connect to the internet to see this."
 		: report.isError
 			? "This could not be loaded. Reload the page to try again."
 			: "Loading…"
-	const counted = data?.rows.filter(row => row.includedInTotals) ?? []
-	const unpaid = counted.filter(row => row.outstanding !== "0.00").slice(0, 3)
-	const recent = data?.rows.slice(0, 3) ?? []
+	const draftRows = data?.rows.filter(row => row.status === "draft").slice(0, 3) ?? []
+	const recent = data?.rows.filter(row => row.status !== "draft").slice(0, 3) ?? []
 	const drafts = data?.totals.draftCount ?? 0
 	const count = (value: number | undefined) => value?.toLocaleString("en-PH") ?? "—"
 	const money = (value: string | undefined) => (value ? formatInvoiceReportMoney(value) : "—")
@@ -277,23 +279,9 @@ function DashboardOverview({
 		<>
 			<section aria-label="The last 12 months at a glance" className={styles.summary}>
 				<SummaryCard
-					tone="red"
-					icon="alert"
-					label="Action required"
-					value={count(data?.totals.draftCount)}
-				>
-					<span className={styles.plainNote}>
-						{!data
-							? waiting
-							: drafts
-								? `${drafts === 1 ? "Draft" : "Drafts"} still to issue`
-								: "You’re all caught up."}
-					</span>
-				</SummaryCard>
-				<SummaryCard
 					tone="blue"
 					icon="invoice"
-					label="Invoices issued"
+					label="Posted invoices"
 					value={count(data?.totals.issuedCount)}
 				>
 					{data?.analytics ? (
@@ -329,24 +317,27 @@ function DashboardOverview({
 				</SummaryCard>
 			</section>
 
+			{children}
+
 			<div className={styles.lists}>
-				<section className={styles.card} aria-labelledby="dashboard-unpaid-title">
+				<section className={styles.card} aria-labelledby="dashboard-drafts-title">
 					<div className={styles.cardHeading}>
-						<h2 id="dashboard-unpaid-title">
-							<Icon name="clock" /> Waiting for payment
+						<h2 id="dashboard-drafts-title">
+							<Icon name="paper" /> Drafts to post
+							{drafts ? <span className={styles.status}>{count(drafts)}</span> : null}
 						</h2>
 						<Button
 							nativeButton={false}
-							render={<Link href={INVOICES} aria-label="View all unpaid and paid invoices" />}
+							render={<Link href={`${INVOICES}?status=draft`} aria-label="View all drafts" />}
 							variant="outline"
 							size="sm"
 						>
 							View all
 						</Button>
 					</div>
-					{unpaid.length ? (
+					{draftRows.length ? (
 						<ul className={styles.rows}>
-							{unpaid.map(row => {
+							{draftRows.map(row => {
 								const date = dateParts(row.issueDate)
 								return (
 									<li key={row.id}>
@@ -357,17 +348,17 @@ function DashboardOverview({
 										</time>
 										<span className={styles.rowCopy}>
 											<strong>{row.customerName || "Customer not recorded"}</strong>
-											<span>Invoice {row.invoiceNo || "not numbered"}</span>
+											<span>No invoice number until posted</span>
 										</span>
 										<span className={styles.rowAmount}>
-											{formatInvoiceReportMoney(row.outstanding)}
+											{formatInvoiceReportMoney(row.originalAmount)}
 										</span>
 										<Button
 											nativeButton={false}
 											render={
 												<Link
-													href={`${INVOICES}?invoice=${row.id}`}
-													aria-label={`Open invoice ${row.invoiceNo}`}
+													href={`${INVOICES}?status=draft`}
+													aria-label={`Open the draft for ${row.customerName || "a customer not recorded"}`}
 												/>
 											}
 											size="sm"
@@ -382,9 +373,9 @@ function DashboardOverview({
 						<p className={styles.empty}>
 							{!data
 								? waiting
-								: data.analytics?.openBalanceCount
-									? "Your unpaid invoices are older. View all to see them."
-									: "No unpaid invoices in the last 12 months."}
+								: drafts
+									? "Your drafts are older. View all to see them."
+									: "No drafts to post."}
 						</p>
 					)}
 				</section>
@@ -409,22 +400,14 @@ function DashboardOverview({
 								const date = dateParts(row.issueDate)
 								return (
 									<li key={row.id}>
-										<Link
-											// A draft has no saved PDF to open, so show it in the list where it can be edited.
-											href={
-												row.status === "draft"
-													? `${INVOICES}?search=${encodeURIComponent(row.invoiceNo)}`
-													: `${INVOICES}?invoice=${row.id}`
-											}
-											className={styles.rowLink}
-										>
+										<Link href={`${INVOICES}?invoice=${row.id}`} className={styles.rowLink}>
 											<span className={styles.tile}>
 												<Icon name="paper" />
 											</span>
 											<span className={styles.rowCopy}>
 												<strong>{row.customerName || "Customer not recorded"}</strong>
 												<span>
-													{date.month} {date.day} · {row.invoiceNo || "No number yet"}
+													{date.month} {date.day} · {row.invoiceNo}
 												</span>
 											</span>
 											<span className={styles.rowEnd}>
@@ -445,14 +428,14 @@ function DashboardOverview({
 						</ul>
 					) : (
 						<p className={styles.empty}>
-							{data ? "No invoices in the last 12 months yet." : waiting}
+							{data ? "No posted invoices in the last 12 months yet." : waiting}
 						</p>
 					)}
 				</section>
 			</div>
 
-			<div className={styles.tools} data-setup={isAdmin}>
-				{isAdmin ? (
+			<div className={styles.tools} data-setup={showSetup}>
+				{showSetup ? (
 					<section className={styles.card} aria-labelledby="dashboard-setup-title">
 						<div className={styles.cardHeading}>
 							<h2 id="dashboard-setup-title">
@@ -559,14 +542,13 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 		retry: false,
 		networkMode: "always",
 		staleTime: 0,
-		refetchOnWindowFocus: true,
+		refetchOnWindowFocus: false,
 	})
 	const branchesReady = Boolean(
 		identityReady &&
 		online &&
 		directory.data &&
 		!directory.isError &&
-		!directory.isFetching &&
 		!directory.isPending &&
 		!directory.isPlaceholderData &&
 		directory.fetchStatus !== "paused"
@@ -626,34 +608,35 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 						workspaceBranchId={workspace.branchId}
 						online={online}
 						isAdmin={isAdmin}
-					/>
-					{online && directory.isError ? (
-						<div className={styles.branchNotice} role="alert">
-							<p>
-								Branch filters could not be loaded. The overview still follows your authorized
-								invoice scope.
-							</p>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								disabled={directory.isFetching}
-								onClick={() => void directory.refetch()}
-							>
-								Retry branch filters
-							</Button>
-						</div>
-					) : null}
-					<InvoiceReportPanel
-						key={`${userId}:${companyId}:${workspace.branchId ?? "all"}`}
-						companyId={companyId}
-						userId={userId}
-						workspaceBranchId={workspace.branchId}
-						branches={branches}
-						branchesReady={branchesReady}
-						initialPeriod="twelve-months"
-						initialLoadingFallback={<InvoiceLogoLoader />}
-					/>
+					>
+						{online && directory.isError ? (
+							<div className={styles.branchNotice} role="alert">
+								<p>
+									Branch filters could not be loaded. The overview still follows your authorized
+									invoice scope.
+								</p>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={directory.isFetching}
+									onClick={() => void directory.refetch()}
+								>
+									Retry branch filters
+								</Button>
+							</div>
+						) : null}
+						<InvoiceReportPanel
+							key={`${userId}:${companyId}:${workspace.branchId ?? "all"}`}
+							companyId={companyId}
+							userId={userId}
+							workspaceBranchId={workspace.branchId}
+							branches={branches}
+							branchesReady={branchesReady}
+							initialPeriod="twelve-months"
+							initialLoadingFallback={<InvoiceLogoLoader />}
+						/>
+					</DashboardOverview>
 				</>
 			)}
 		</main>

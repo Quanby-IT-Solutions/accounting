@@ -103,7 +103,11 @@ export class SalesInvoiceOfficialReceiptController {
 	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
 			templateResponse(
-				this.service.create({ ...input, cashierId: session.user.id }, {}, session.user.id)
+				this.service.create(
+					{ ...input, cashierId: session.user.id },
+					input.saveAsDraft ? { draftOnly: true } : {},
+					session.user.id
+				)
 			)
 		)
 	}

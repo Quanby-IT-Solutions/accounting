@@ -38,6 +38,9 @@ type InvoiceReviewCardProps = {
 	delivery: string
 	onClose: () => void
 	onOpenInvoice: () => void
+	/** Set only for a draft that is ready to post. */
+	onPost?: () => void
+	posting?: boolean
 	onViewQr?: () => void
 }
 
@@ -58,6 +61,8 @@ export function InvoiceReviewCard({
 	delivery,
 	onClose,
 	onOpenInvoice,
+	onPost,
+	posting = false,
 	onViewQr,
 }: InvoiceReviewCardProps) {
 	return (
@@ -167,6 +172,11 @@ export function InvoiceReviewCard({
 				</div>
 			</CardContent>
 			<CardFooter className="grid gap-3 bg-transparent p-5 [&>button]:h-11">
+				{onPost ? (
+					<Button type="button" disabled={posting} onClick={onPost}>
+						{posting ? "Posting…" : "Post invoice"}
+					</Button>
+				) : null}
 				<Button type="button" variant="outline" onClick={onOpenInvoice}>
 					<HugeiconsIcon icon={ArrowUpRight01Icon} data-icon="inline-start" aria-hidden="true" />
 					Open invoice

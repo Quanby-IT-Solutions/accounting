@@ -1,7 +1,7 @@
 # Buyer link (DLV-1)
 
 For an issued electronic invoice, a user with `invoice.delivery.send` creates
-an expiring buyer link (7 days) and copies or shares it (guide M13, F7). Link
+a buyer link that does not expire (owner, 2026-12-17) and copies or shares it (guide M13, F7). Link
 creation and email (DLV-2) are separate operations. The app never promises
 permanent access.
 
@@ -36,8 +36,7 @@ plus a valid expiry; anything else is a failure.
   - 403: denied.
   - 400, 404 or 409: "This invoice can't be shared with a buyer."
   - Writes paused (WSP-4): checking.
-  - No answer: "No link was confirmed… Each try makes a new link that expires
-    in 7 days".
+  - No answer: "No link was confirmed… Each try makes a new link".
   - Anything else: failed.
 
 ## The sheet
@@ -45,9 +44,9 @@ plus a valid expiry; anything else is a failure.
 `BuyerLinkSheet` shows:
 
 - the link (selectable);
-- "Expires <Manila time>, Philippine time";
-- the note that anyone with the link can view the invoice until it expires,
-  and that it gives no permanent access;
+- "This link does not expire." (a link made before 2026-12-17 shows "Expires
+  <Manila time>, Philippine time");
+- the note that anyone with the link can view the invoice;
 - **Copy link** (clipboard);
 - **Share link** (OS share sheet, `share_plus`, the link as text, subject
   "Invoice <number>").
@@ -128,7 +127,7 @@ one when there is none:
    (`einvoiceFunctional.getBuyerShare`, `no-store`). The first answer with a
    QR link and an expiry still in the future is shown, with its own expiry.
    `null` moves to the next share.
-3. With none, `POST /einvoice/buyer-link` as before (one new link, 7 days).
+3. With none, `POST /einvoice/buyer-link` as before (one new link).
 
 The revealed link follows every DLV-1 rule: held only in memory, never
 cached, logged or put in an error (P14). A failure of the history or the
