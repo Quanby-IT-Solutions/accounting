@@ -149,6 +149,7 @@ function fixture() {
 		},
 		"@/core/lib/app-access": { extractAppRole: user => user?.role ?? null },
 		"@/core/lib/utils": { getApiUrl: () => "/api/v1" },
+		"./credit-memo-document-dialog": { CreditMemoDocumentDialog: "CreditMemoDocumentDialog" },
 		"./credit-memo-editor": { CreditMemoEditor: "CreditMemoEditor" },
 		"./credit-memo-register": { CreditMemoRegister: "CreditMemoRegister" },
 		"./credit-memo-template-preview": { CreditMemoTemplatePreview: "CreditMemoTemplatePreview" },
@@ -588,4 +589,30 @@ test("a background refresh keeps the register, picker and form on screen", () =>
 	f.pick(42)
 	assert.equal(f.editor().props.invoice, f.detail.data)
 	assert.ok(f.nodes().find(node => node.props.id === "credit-memo-invoice"))
+})
+
+test("viewing a memo shows its document only, and an unposted one leads to posting", () => {
+	const f = fixture()
+	const view = () => f.nodes().find(node => node.type === "CreditMemoDocumentDialog")
+	f.registerView().props.onView(f.register.data[0])
+	f.render()
+	assert.equal(view().props.memo, f.register.data[0])
+	assert.equal(f.panel(), undefined)
+	assert.ok(f.registerView(), "the register stays behind the document")
+	view().props.onClose()
+	f.render()
+	assert.equal(view(), undefined)
+	f.registerView().props.onView(f.register.data[0])
+	f.render()
+	view().props.onManage()
+	f.render()
+	assert.equal(view(), undefined)
+	assert.equal(f.panel().type, "InvoiceCreditPanel")
+	f.auth.data.user.role = "viewer"
+	f.registerView()?.props.onView(f.register.data[0])
+	f.render()
+	assert.equal(view().props.onManage, undefined, "read-only access cannot post or reject")
+	f.workspace.branchId = 2
+	f.render()
+	assert.equal(view(), undefined, "a workspace switch closes the document")
 })

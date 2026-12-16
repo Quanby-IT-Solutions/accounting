@@ -18,7 +18,7 @@ import {
 	useReceiptTemplateQuery,
 	type SalesInvoice,
 } from "../api/use-sales-invoice-official-receipt"
-import { buildCreditMemoMarkup } from "../lib/credit-memo-document"
+import { buildCreditMemoMarkup, creditMemoBalance } from "../lib/credit-memo-document"
 import { currency, money, roundMoney, selectClass, uuidPattern } from "./invoice-credit-panel"
 import { InvoicePreviewSkeleton } from "./invoice-preview-skeleton"
 import { ReceiptDocument } from "./receipt-document"
@@ -284,15 +284,7 @@ export function CreditMemoEditor({
 					taxType: selectedLine.taxType,
 				}
 			: null,
-		resultingBalance: facts
-			? Math.max(
-					0,
-					roundMoney(
-						Math.max(0, roundMoney(money(facts.netAfterCredits) - printedAmount)) -
-							money(facts.amountPaid)
-					)
-				)
-			: undefined,
+		resultingBalance: facts ? creditMemoBalance(facts, printedAmount) : undefined,
 	})
 
 	return (

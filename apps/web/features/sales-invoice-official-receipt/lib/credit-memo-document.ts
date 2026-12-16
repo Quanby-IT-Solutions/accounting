@@ -30,6 +30,17 @@ export type CreditMemoDraft = {
 	resultingBalance?: number
 }
 
+const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+/** What stays due on the invoice once this credit is posted, as posting works it out. */
+export function creditMemoBalance(
+	invoice: { netAfterCredits: string; amountPaid: string },
+	credit: number
+) {
+	const net = Math.max(0, cents(Number(invoice.netAfterCredits) - credit))
+	return Math.max(0, cents(net - Number(invoice.amountPaid)))
+}
+
 const text = (value?: string | null) => escapeReceiptHtml(value?.trim() ?? "")
 const peso = (value: number) =>
 	`PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

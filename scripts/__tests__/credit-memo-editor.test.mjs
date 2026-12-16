@@ -238,6 +238,10 @@ async function fixture({
 				}),
 			},
 			"../lib/credit-memo-document": {
+				creditMemoBalance: load(
+					"apps/web/features/sales-invoice-official-receipt/lib/credit-memo-document.ts",
+					{ "@repo/contracts/product-identity": {}, "./receipt-template": {} }
+				).creditMemoBalance,
 				buildCreditMemoMarkup(input) {
 					printed.push(input)
 					return "<article></article>"

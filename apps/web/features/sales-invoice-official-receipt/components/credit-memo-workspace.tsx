@@ -25,6 +25,7 @@ import type { V1Outputs } from "@/services/orpc/contract-types"
 import { useBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 
 import type { SalesInvoice } from "../api/use-sales-invoice-official-receipt"
+import { CreditMemoDocumentDialog } from "./credit-memo-document-dialog"
 import { CreditMemoEditor } from "./credit-memo-editor"
 import { CreditMemoRegister, type CreditMemoRecord } from "./credit-memo-register"
 import { CreditMemoTemplatePreview } from "./credit-memo-template-preview"
@@ -71,6 +72,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 	const [search, setSearch] = useState({ scope, draft: "", applied: "" })
 	const [selection, setSelection] = useState<{ scope: string; id: number } | null>(null)
 	const [workflow, setWorkflow] = useState<{ scope: string; invoiceId?: number } | null>(null)
+	const [viewing, setViewing] = useState<{ scope: string; memo: CreditMemoRecord } | null>(null)
 	const workflowOpen = workflow?.scope === scope
 	const memoInvoiceId = workflowOpen ? workflow.invoiceId : undefined
 	const currentSearch = search.scope === scope ? search : { scope, draft: "", applied: "" }
@@ -428,6 +430,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 						<CreditMemoRegister
 							key={scope}
 							memos={register.data}
+							onView={memo => setViewing({ scope, memo })}
 							onOpenInvoice={memo => setWorkflow({ scope, invoiceId: memo.salesInvoiceId })}
 							toolbarAction={refreshRegister}
 						/>
@@ -443,6 +446,22 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 					)}
 				</section>
 			)}
+			{viewing?.scope === scope && connected && !directory.isError ? (
+				<CreditMemoDocumentDialog
+					key={viewing.memo.id}
+					memo={viewing.memo}
+					companyId={companyId}
+					onClose={() => setViewing(null)}
+					onManage={
+						readOnly
+							? undefined
+							: () => {
+									setViewing(null)
+									setWorkflow({ scope, invoiceId: viewing.memo.salesInvoiceId })
+								}
+					}
+				/>
+			) : null}
 			<Dialog
 				open={workflowOpen && connected && !directory.isError}
 				onOpenChange={open => {

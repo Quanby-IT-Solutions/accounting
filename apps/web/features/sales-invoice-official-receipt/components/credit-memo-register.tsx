@@ -41,10 +41,13 @@ const date = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "
 
 export function CreditMemoRegister({
 	memos,
+	onView,
 	onOpenInvoice,
 	toolbarAction,
 }: {
 	memos: CreditMemoRecord[]
+	onView: (memo: CreditMemoRecord) => void
+	/** Opens the original invoice's credits and refunds. */
 	onOpenInvoice: (memo: CreditMemoRecord) => void
 	toolbarAction: ReactNode
 }) {
@@ -118,7 +121,7 @@ export function CreditMemoRegister({
 											)
 										)
 											return
-										onOpenInvoice(memo)
+										onView(memo)
 									}}
 								>
 									<TableCell data-label="Credit Memo No.">
@@ -126,7 +129,7 @@ export function CreditMemoRegister({
 											type="button"
 											aria-label={`Open credit memo ${reference}`}
 											className="hover:text-primary focus-visible:outline-ring cursor-pointer rounded-sm text-left font-semibold whitespace-nowrap tabular-nums outline-offset-2 hover:underline focus-visible:outline-2"
-											onClick={() => onOpenInvoice(memo)}
+											onClick={() => onView(memo)}
 										>
 											{reference}
 										</button>
@@ -155,14 +158,17 @@ export function CreditMemoRegister({
 									</TableCell>
 									<TableCell data-label="Actions" className="text-right">
 										<RowActionsMenu label={`Actions for ${reference}`}>
+											<Button type="button" size="sm" variant="ghost" onClick={() => onView(memo)}>
+												<HugeiconsIcon icon={Eye} className="mr-2 size-4" />
+												View
+											</Button>
 											<Button
 												type="button"
 												size="sm"
 												variant="ghost"
 												onClick={() => onOpenInvoice(memo)}
 											>
-												<HugeiconsIcon icon={Eye} className="mr-2 size-4" />
-												View
+												Credits and refunds
 											</Button>
 										</RowActionsMenu>
 									</TableCell>
