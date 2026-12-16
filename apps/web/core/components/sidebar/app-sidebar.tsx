@@ -124,7 +124,7 @@ export function AppSidebar({
 				<NavMain items={visibleItems} label="Electronic invoicing" />
 			</SidebarContent>
 			<SidebarFooter className={styles.footer}>
-				<NavUser session={session} allowedRoutes={allowedRoutes} />
+				<NavUser session={session} />
 			</SidebarFooter>
 			<SidebarRail />
 		</Sidebar>

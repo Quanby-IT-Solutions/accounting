@@ -60,6 +60,7 @@ import { SecurityEventsService } from "../security-events/security-events.servic
 import { CreateUserDto, UpdateUserDto } from "./dto"
 import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-account.dto"
 import { EmailService } from "./email.service"
+import { emailLinkUrl } from "./email/link-url"
 
 const PASSWORD_HISTORY_LIMIT = 5
 const logger = new Logger("UsersService")
@@ -1633,8 +1634,7 @@ export class UsersService {
 				updatedAt: new Date(),
 			})
 		})
-		const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3001"
-		const resetUrl = `${frontendUrl}/reset-password?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`
+		const resetUrl = `${emailLinkUrl()}/reset-password?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`
 		await this.emailService.sendForgotPasswordLinkEmail(user.email, user.name, resetUrl, expiresAt)
 	}
 

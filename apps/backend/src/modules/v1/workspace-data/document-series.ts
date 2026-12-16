@@ -9,7 +9,10 @@ import { DATABASE_UPDATE_MESSAGE, schemaCapability } from "@repo/db/schema-capab
 
 import { recordInvoiceSeriesAudit } from "@/common/audit/invoice-series-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
-import { assertNoPrintedSeriesCollision } from "@/modules/v1/einvoice-functional/branch-series-policy"
+import {
+	assertValidPrintedSeriesNamespace,
+	printedSeriesNamespacesCollide,
+} from "@/modules/v1/einvoice-functional/branch-series-policy"
 
 import { SERIES_DOC_TYPES, type SeriesDocType } from "./series-doc-types"
 import type { DataSession } from "./types"
@@ -28,13 +31,16 @@ function rowsOf(result: unknown): RawRow[] {
 	return (result as { rows?: RawRow[] } | null)?.rows ?? []
 }
 
+/**
+ * The company series numbers the head office. Branches number their invoices
+ * independently (RR 18-2012), so their ranges are not compared.
+ */
 async function assertCompanyInvoiceNamespace(
 	tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
 	companyId: string,
 	range: { startNo: number; endNo: number },
 	excludeId?: number
 ) {
-	const ready = await schemaCapability(tx)
 	const [company] = rowsOf(
 		await tx.execute(sql`
 		SELECT invoice_number_digits AS digits FROM companies WHERE id = ${companyId}
@@ -47,15 +53,6 @@ async function assertCompanyInvoiceNamespace(
 		FROM document_series
 		WHERE company_id = ${companyId} AND document_type::text IN ('invoice', 'sales_invoice', 'service_invoice', 'billing_invoice', 'commercial_invoice')
 			AND is_primary = true AND (${excludeId ?? null}::integer IS NULL OR id <> ${excludeId ?? null})
-		${
-			ready.birFunctional
-				? sql`
-		UNION ALL
-		SELECT prefix, start_no AS "startNo", end_no AS "endNo"
-		FROM branch_document_series WHERE company_id = ${companyId}
-		`
-				: sql``
-		}
 	`)
 	).flatMap(row => {
 		const startNo = Number(row.startNo)
@@ -74,7 +71,12 @@ async function assertCompanyInvoiceNamespace(
 	})
 	// Company invoice allocation prints the numeric body, ignoring document_series.prefix.
 	// Retired ranges remain peers because their already-issued numbers cannot be reused.
-	assertNoPrintedSeriesCollision({ prefix: "", ...range, digits }, peers)
+	const candidate = { prefix: "", ...range, digits }
+	assertValidPrintedSeriesNamespace(candidate)
+	if (peers.some(peer => printedSeriesNamespacesCollide(candidate, peer)))
+		throw new BadRequestException(
+			"This range overlaps another invoice number range in your company, such as the one for another invoice type. Use numbers that do not overlap."
+		)
 }
 
 function seriesId(value: unknown): number | null {
@@ -333,7 +335,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					if (startNo <= previousEnd) {
 						return Response.json(
 							{
-								message: `The new range must start after ${previousEnd} to avoid reusing invoice numbers. Changing the prefix does not reset invoice numbering.`,
+								message: `The new range must start after ${previousEnd} to avoid reusing invoice numbers.`,
 							},
 							{ status: 400 }
 						)

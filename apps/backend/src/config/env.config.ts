@@ -117,6 +117,8 @@ export const env = createEnv({
 		ONBOARDING_ADMIN_USER_IDS: z.string().optional(),
 		// Unset = nobody views records across companies. Also requires ONBOARDING_ADMIN_USER_IDS.
 		SYSTEM_ADMIN_USER_IDS: z.string().optional(),
+		// New branches and branch registration changes need review. Only "false" turns it off.
+		BRANCH_APPROVAL_REQUIRED: z.enum(["true", "false"]).optional(),
 		ONBOARDING_GOOGLE_REVIEWER_IDENTITY: z
 			.string()
 			.trim()
@@ -133,6 +135,8 @@ export const env = createEnv({
 		// Transactional email (optional)
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_FROM_EMAIL: z.string().optional(),
+		// Where links in emails open. Unset = FRONTEND_URL.
+		EMAIL_LINK_URL: z.union([z.literal(""), z.url({ protocol: /^https?$/ })]).optional(),
 	},
 	runtimeEnv: process.env,
 	skipValidation: !!process.env.CI || process.env.npm_lifecycle_event === "lint",

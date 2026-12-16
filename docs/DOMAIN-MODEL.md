@@ -170,6 +170,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `PLATFORM_ADMIN_USER_IDS` | backend (existing) | unchanged; mobile never shows platform tools | FND-4 |
 | `GOOGLE_OAUTH_ENABLED` | backend | unset keeps the Google signup and web buttons disabled | Applicant onboarding |
 | `ONBOARDING_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset uses existing platform reviewers | Applicant onboarding |
+| `BRANCH_APPROVAL_REQUIRED` | backend, `true` or `false` | unset: on. New branches and branch registration changes need a reviewer's approval (owner decision, 2026-12-16); `false` restores direct saves | Branch requests |
 | `SYSTEM_ADMIN_USER_IDS` | backend, comma-separated staff user IDs | unset: nobody has access across companies | System administration |
 | `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` | backend, one existing user ID and verified Google email in `user-id:email` format | unset preserves the existing applicant restrictions | Applicant onboarding |
 | `APP_LINK_ANDROID_PACKAGE`, `APP_LINK_ANDROID_SHA256_CERT_FINGERPRINTS` | web server env (runtime) | unset = `/.well-known/assetlinks.json` answers 404 (today) | DLV-4 |
@@ -178,6 +179,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `MOBILE_MIN_VERSION_ANDROID`, `MOBILE_MIN_VERSION_IOS` | backend env (`x.y.z`) | unset = every mobile build may write (today); an invalid value counts as unset | REL-8 |
 | `APP_STORE_URL` | mobile `--dart-define` | unset = App Store search for invoices.ph | REL-8 |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
+| `EMAIL_LINK_URL` | backend, the site that links in emails open; it must use the same database | unset: links use `FRONTEND_URL` | Transactional email |
 
 The app-link association files are served by env-gated web routes (DLV-4, owner decision): `apps/web/app/.well-known/assetlinks.json/route.ts` (Android package, e.g. `com.quanby.einvoicing`, and its signing certificate SHA-256 fingerprints) and `apps/web/app/.well-known/apple-app-site-association/route.ts` (team ID + bundle ID). Both list only `/reset-password`, `/buyer-invoice/*` and `/accounting/sales-invoice/scan/*`, hold public values only, and answer 404 until their keys are set.
 

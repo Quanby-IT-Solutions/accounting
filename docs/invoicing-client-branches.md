@@ -78,3 +78,18 @@ The schema was applied to the verified `invoicing` database (124 tables), and al
 Backend access checks passed 466 tests; authentication passed 25 tests with four optional database checks skipped, and first-sign-in checks passed all three cases. Database tests passed 114 with 25 optional checks skipped. The changed frontend test files passed 254 checks with one optional check skipped. Backend build and backend/web/contracts type checks passed.
 
 Broader legacy suites retain four unrelated assertion failures: two supplier contract fixtures omit the existing required company ID, and two invoice-readiness assertions expect an older setup-error message and omit the existing `ownBilling: false` default. The new branch, proxy, offline and Team checks pass; these legacy failures do not change the active invoicing route catalog.
+
+## Branch approval
+
+A new branch, and any change to an approved branch's registration (name, address, TIN suffix, RDO), is a request that an applicant reviewer decides. `BRANCH_APPROVAL_REQUIRED=false` restores direct saves.
+
+- The company administrator sends the request from Branch & Numbering with the branch's BIR Form 2303. Proof of BIR notification and the branch's PTI document are optional, and the reviewer sees "Not provided" when they are missing (owner decision, 2026-12-16).
+- Requests live in `gam_page_collections` (`branch-requests-v1`). The `branches` row is written only on approval, so nothing can select or issue from an unapproved branch.
+- Every company has its main branch (`000`) automatically: `ensureHeadOffice` creates it from the Company Profile when the application is approved, when the profile is saved, or when an administrator first opens a workspace that lacks it. It follows later Company Profile changes unless the branch itself was edited. There is no "Add head office" button.
+- The branches table lists open requests beside the branches, with a status.
+- `POST /einvoice/branches` and `POST /workspace-data/branches` answer 409 for anything that needs a request, including from the mobile app.
+- Reviewers decide at `/accounting/onboarding-applications/branches`. Nobody decides their own request. Each step is in the audit trail, and the client is emailed after a decision.
+
+## Branch invoice numbers
+
+The head office and each branch have their own independent invoice series (RR 18-2012), so two branches can both use 1 to 50,000. Ranges may not overlap only inside one branch. The database keeps an invoice number unique per company, branch and invoice type. `sales_invoice.receipt_no` is unique across the company, so for a branch it is saved as the branch code plus the number (`002-000001`); `invoice_no` is always the official printed number.

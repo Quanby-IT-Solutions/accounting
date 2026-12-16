@@ -76,6 +76,8 @@ export class HarnessBackend {
 				DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT: process.env.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT,
 				DEPLOYMENT_MODE: "onpremise",
 				BACKGROUND_JOBS_ENABLED: "false",
+				// SET-5 saves branches directly; branch-requests.e2e-spec.ts turns approval on.
+				BRANCH_APPROVAL_REQUIRED: process.env.E2E_BRANCH_APPROVAL ?? "false",
 				CORS_ORIGINS: this.origin,
 				BETTER_AUTH_TRUSTED_ORIGINS: this.origin,
 				BETTER_AUTH_URL: this.origin,
@@ -136,7 +138,12 @@ export class HarnessBackend {
 					...(body === undefined ? {} : { "content-type": "application/json" }),
 					...headers,
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				body:
+					body === undefined
+						? undefined
+						: body instanceof Uint8Array
+							? Buffer.from(body)
+							: JSON.stringify(body),
 			})
 			for (const cookie of response.headers.getSetCookie()) {
 				const [pair] = cookie.split(";")

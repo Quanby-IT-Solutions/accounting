@@ -7,6 +7,11 @@ import {
 } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
+import {
+	APPLICANT_ONBOARDING_COLLECTION,
+	ApplicantDetailsSchema,
+	type ApplicantDetails,
+} from "@repo/contracts/applicant-onboarding"
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { PRODUCT_NAME, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
 import { createDBClient, type DBClient } from "@repo/db/client"
@@ -14,6 +19,7 @@ import { schemaCapability } from "@repo/db/schema-capability"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { publicCompanyTin } from "@/common/company/company-identity"
+import { ensureHeadOffice } from "@/common/company/head-office"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
 import {
@@ -24,6 +30,10 @@ import {
 } from "@/common/security/setup-completion"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
+import {
+	companyDetailsFromApplication,
+	tinWithBranchCode,
+} from "../applicant-onboarding/applicant-company-details"
 import { ensureWalkInCustomer } from "../workspace-data/walk-in-customer"
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
@@ -744,6 +754,29 @@ export class SetupService {
 		return { ok: true, redirectTo: "/accounting/sales-invoice", ...(await this.getState(userId)) }
 	}
 
+	/**
+	 * What the owner of a company approved through applicant onboarding already
+	 * told us. Read only: it fills blanks in a profile that was never saved.
+	 */
+	private async approvedApplicationDetails(companyId: string) {
+		const row = rowsFromExecuteResult<{ details: ApplicantDetails; email: string }>(
+			await this.db.execute(sql`
+				SELECT application.payload->'details' AS "details", owner.email AS "email"
+				FROM companies company
+				JOIN users owner ON owner.id = company.created_by_id AND owner.company_id = company.id
+				JOIN gam_page_collections application
+					ON application.module_key = ${APPLICANT_ONBOARDING_COLLECTION}
+					AND application.collection_key = owner.id
+				WHERE company.id = ${companyId}
+					AND company.status = 'draft'
+					AND application.payload->>'status' = 'approved'
+				LIMIT 1
+			`)
+		)[0]
+		const details = ApplicantDetailsSchema.safeParse(row?.details)
+		return row && details.success ? companyDetailsFromApplication(details.data, row.email) : null
+	}
+
 	async listModuleRecords(userId: string, moduleKey: string | undefined) {
 		const companyId = await this.getUserCompanyId(userId)
 
@@ -898,6 +931,19 @@ export class SetupService {
 					records[0].eInvoicePermitIssuedAt = extra.eInvoicePermitIssuedAt ?? ""
 					records[0].eInvoicePermitValidUntil = extra.eInvoicePermitValidUntil ?? ""
 					records[0].statutoryDiscountAccountCode = extra.statutoryDiscountAccountCode ?? ""
+				}
+			}
+			const draftProfile = records[0]
+			if (draftProfile?.status === "Draft") {
+				const application = await this.approvedApplicationDetails(companyId)
+				if (application) {
+					draftProfile.tin = tinWithBranchCode(draftProfile.tin, draftProfile.branchCode)
+					for (const key of ["registeredEmail", "registeredPhone", "zipCode"] as const)
+						draftProfile[key] ||= application[key]
+					draftProfile.registeringOffice ||=
+						application.registeringOffice === "head_office" ? "Head office" : "Branch"
+					// The column defaults to "small", so an unsaved profile never holds the owner's answer.
+					draftProfile.vatTaxpayerClassification = application.vatTaxpayerClassification
 				}
 			}
 
@@ -1299,6 +1345,7 @@ export class SetupService {
 				previousProfile,
 				permitSettings
 			)
+			await ensureHeadOffice(db, existingCompanyId, userId, previousProfile)
 			return existingCompanyId
 		}
 

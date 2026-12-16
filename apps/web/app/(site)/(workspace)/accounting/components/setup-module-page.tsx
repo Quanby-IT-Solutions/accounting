@@ -16,7 +16,6 @@ import { toast } from "sonner"
 import type { AppCapability } from "@repo/contracts"
 import { BRAND_NAME } from "@repo/contracts/product-identity"
 
-import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -103,6 +102,23 @@ export type SetupFormSection = {
 	fields: readonly string[]
 }
 
+/**
+ * A shorter profile form for first-time setup: `needed` is asked, `onFile` is
+ * shown as a summary while it is complete (and asked otherwise), and whatever is
+ * left goes to `optional`. `profileOnly` fields are kept for the full profile;
+ * setup saves their stored value unchanged and shows one only to correct it.
+ */
+export type SetupOnboardingLayout = {
+	description: string
+	needed: SetupFormSection
+	onFile: SetupFormSection
+	sections: readonly SetupFormSection[]
+	optional: Omit<SetupFormSection, "fields">
+	profileOnly: readonly string[]
+}
+
+type ProfileFormSection = SetupFormSection & { kind?: "on-file" | "optional" }
+
 export type SetupRequirement = {
 	label: string
 	detail: string
@@ -136,6 +152,7 @@ export type SetupModulePageProps = {
 	columnsByTab?: Record<string, SetupColumn[]>
 	fields: SetupFormField[]
 	formSections?: readonly SetupFormSection[]
+	onboardingLayout?: SetupOnboardingLayout
 	metrics: (records: SetupRecord[]) => SetupMetric[]
 	requirements: SetupRequirement[] | ((records: SetupRecord[]) => SetupRequirement[])
 	previewSections: SetupPreviewSection[]
@@ -190,8 +207,7 @@ export function SetupOnboardingShell({
 	return (
 		<main className="text-foreground dark:bg-background min-h-screen bg-slate-50 px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
-				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-					<QAccountingBrand priority />
+				<header className="flex justify-end">
 					<div className="flex w-fit flex-wrap items-center gap-2">
 						<Badge
 							variant="outline"
@@ -216,7 +232,7 @@ export function SetupOnboardingShell({
 				<SetupStepNavigation disabled={busy} />
 
 				<section
-					className={`mx-auto w-full ${maxWidth} bg-background overflow-hidden rounded-3xl border shadow-2xl shadow-slate-900/10`}
+					className={`mx-auto w-full ${maxWidth} bg-background overflow-clip rounded-3xl border shadow-2xl shadow-slate-900/10`}
 				>
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -324,6 +340,7 @@ export function SetupModulePage({
 	columnsByTab,
 	fields,
 	formSections = [],
+	onboardingLayout,
 	metrics,
 	previewSections,
 	linkedActions = [],
@@ -352,12 +369,19 @@ export function SetupModulePage({
 	const pathname = usePathname()
 	const router = useRouter()
 	const signOutMutation = useSignOutMutation()
+	const pageDescription = (isOnboarding && onboardingLayout?.description) || description
 	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
 	const draftCompanyId = useRef(setupProgress.state.companyId)
 	if (!draftCompanyId.current && setupProgress.state.companyId)
 		draftCompanyId.current = setupProgress.state.companyId
 	const retainedDraft =
 		isOnboarding && setupStep === "company" ? setupProgress.drafts.company : undefined
+	const typedForm =
+		isOnboarding && (setupStep === "company" || setupStep === "tax") ? setupStep : null
+	const typedValues = (typedForm ? setupProgress.typed?.[typedForm] : undefined) as
+		SetupRecord | undefined
+	// A tax code is typed in a dialog, so its draft returns only when that dialog opens.
+	const typedProfile = typedForm === "company" ? typedValues : undefined
 	const [hasMounted, setHasMounted] = useState(false)
 	const [recordsLoading, setRecordsLoading] = useState(Boolean(initialLoad))
 	const profileReadSucceeded = useRef(!initialLoad)
@@ -381,8 +405,8 @@ export function SetupModulePage({
 		retainedDraft
 			? ({ ...retainedDraft } as SetupRecord)
 			: deriveDraft
-				? deriveDraft(makeDraft(fields, draftDefaults))
-				: makeDraft(fields, draftDefaults)
+				? deriveDraft({ ...makeDraft(fields, draftDefaults), ...typedProfile })
+				: { ...makeDraft(fields, draftDefaults), ...typedProfile }
 	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [focusField, setFocusField] = useState<string | null>(null)
@@ -561,8 +585,10 @@ export function SetupModulePage({
 				setRows(loadedRecords)
 				if (isOnboarding && profileLayout && loadedRecords[0]) {
 					setSelectedRecord(loadedRecords[0])
-					if (!retainedDraft)
-						setDraft(deriveDraft ? deriveDraft({ ...loadedRecords[0] }) : { ...loadedRecords[0] })
+					if (!retainedDraft) {
+						const loadedDraft = { ...loadedRecords[0], ...typedProfile }
+						setDraft(deriveDraft ? deriveDraft(loadedDraft) : loadedDraft)
+					}
 				}
 			})
 			.catch(error => {
@@ -620,6 +646,9 @@ export function SetupModulePage({
 
 	function updateDraftValue(key: string, value: string) {
 		setSavedStepAt(null)
+		// Edits to a saved tax code belong to that record, not to the new one being typed.
+		if (typedForm === "company" || (typedForm && !selectedRecord))
+			setupProgress.keepTyped?.(typedForm, { [key]: value })
 		setDraft(current => {
 			const next = { ...current, [key]: value }
 			return deriveDraft ? deriveDraft(next, key) : next
@@ -694,6 +723,66 @@ export function SetupModulePage({
 	function optionsForField(field: SetupFormField) {
 		if (!selectedRecord && dialogMode !== "edit" && field.createOptions) return field.createOptions
 		return fieldOptions?.[field.key] ?? field.options
+	}
+
+	/** Stored values such as "no" or "micro" read as words; the value itself never changes. */
+	function displayValue(value: string) {
+		return value === "Unconfigured" ? "Not set yet" : value.charAt(0).toUpperCase() + value.slice(1)
+	}
+
+	function profileFormSections(): ProfileFormSection[] {
+		if (!isOnboarding || !onboardingLayout) return [...formSections]
+		const { needed, onFile, sections, optional, profileOnly } = onboardingLayout
+		// Group by what was saved, not by what is being typed, so fields never move mid-entry.
+		const saved = selectedRecord
+			? deriveDraft
+				? deriveDraft({ ...selectedRecord })
+				: selectedRecord
+			: null
+		const complete = new Set(
+			onFile.fields.filter(key => {
+				const field = fieldByKey.get(key)
+				return Boolean(saved && field && profileFieldComplete(field, saved))
+			})
+		)
+		const asked = [...onFile.fields.filter(key => !complete.has(key)), ...needed.fields]
+		const placed = new Set([
+			...asked,
+			...onFile.fields,
+			...sections.flatMap(section => [...section.fields]),
+		])
+		return [
+			{ ...needed, fields: asked },
+			...(complete.size ? [{ ...onFile, kind: "on-file" as const, fields: [...complete] }] : []),
+			...sections,
+			{
+				...optional,
+				kind: "optional",
+				fields: formSections
+					.flatMap(section => [...section.fields])
+					.filter(
+						key => !placed.has(key) && (!profileOnly.includes(key) || Boolean(draftIssues[key]))
+					),
+			},
+		]
+	}
+
+	function renderOnFileSummary(keys: readonly string[]) {
+		return (
+			<dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+				{keys.map(key => (
+					<div
+						key={key}
+						className={fieldByKey.get(key)?.type === "textarea" ? "sm:col-span-2" : "min-w-0"}
+					>
+						<dt className="text-xs text-slate-500 dark:text-slate-400">{fieldLabel(key)}</dt>
+						<dd className="text-foreground mt-1 text-sm font-medium break-words">
+							{displayValue(fieldValue(key, draft)) || "Not provided"}
+						</dd>
+					</div>
+				))}
+			</dl>
+		)
 	}
 
 	function renderProfileField(field: SetupFormField, idPrefix: string) {
@@ -793,7 +882,7 @@ export function SetupModulePage({
 						<option value="">Select {field.label.toLowerCase()}</option>
 						{optionsForField(field)?.map(option => (
 							<option key={option} value={option}>
-								{option}
+								{displayValue(option)}
 							</option>
 						))}
 					</select>
@@ -844,6 +933,25 @@ export function SetupModulePage({
 		)
 	}
 
+	function renderSectionFields(section: SetupFormSection, idPrefix: string) {
+		return (
+			<div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+				{section.fields
+					.map(key => fieldByKey.get(key))
+					.filter((field): field is SetupFormField =>
+						Boolean(
+							field &&
+							((field.visibleWhen?.(draft) ?? true) ||
+								(field.keepVisibleWhileEditing &&
+									selectedRecord &&
+									(field.visibleWhen?.(selectedRecord) ?? true)))
+						)
+					)
+					.map(field => renderProfileField(field, idPrefix))}
+			</div>
+		)
+	}
+
 	function renderProfileForm(idPrefix: string, showRail = false) {
 		idPrefix = idPrefix.replace(/\s+/g, "-")
 		const requiredFields = fields.filter(
@@ -852,6 +960,8 @@ export function SetupModulePage({
 		const completedFields = requiredFields.filter(field =>
 			profileFieldComplete(field, draft)
 		).length
+		const sections = profileFormSections()
+		const compact = isOnboarding && Boolean(onboardingLayout)
 		return (
 			<div
 				className={
@@ -868,7 +978,9 @@ export function SetupModulePage({
 							</div>
 							<h2 className="mt-3 text-xl font-semibold tracking-tight">Company details</h2>
 							<p className="mt-2 text-xs leading-5 text-slate-300">
-								These details appear on your invoices, tax forms, and financial reports.
+								{compact
+									? "These details are printed on your invoices, as the BIR requires."
+									: "These details appear on your invoices, tax forms, and financial reports."}
 							</p>
 							<div className="mt-6 flex items-baseline justify-between text-xs">
 								<span className="text-slate-300">Required fields</span>
@@ -897,7 +1009,7 @@ export function SetupModulePage({
 							aria-label="Company profile sections"
 							className="mt-3 grid grid-cols-2 gap-1 lg:grid-cols-1"
 						>
-							{formSections.map((section, index) => {
+							{sections.map((section, index) => {
 								const required = section.fields
 									.map(key => fieldByKey.get(key))
 									.filter((field): field is SetupFormField =>
@@ -916,7 +1028,7 @@ export function SetupModulePage({
 									<a
 										key={section.id}
 										href={`#${idPrefix}-${section.id}`}
-										className="group text-foreground dark:hover:bg-card flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition-colors hover:bg-white hover:text-[#204888] focus-visible:outline-2 focus-visible:outline-[#204888] dark:hover:text-blue-200"
+										className="text-foreground dark:hover:bg-card group flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition-colors hover:bg-white hover:text-[#204888] focus-visible:outline-2 focus-visible:outline-[#204888] dark:hover:text-blue-200"
 									>
 										<span
 											className={`flex size-7 shrink-0 items-center justify-center rounded-lg border text-[11px] ${issueCount ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "dark:border-border dark:bg-card border-slate-200 bg-white text-slate-500 dark:text-slate-400"}`}
@@ -940,8 +1052,8 @@ export function SetupModulePage({
 					</aside>
 				) : null}
 				<div className="min-w-0 space-y-5">
-					{renderReadinessSummary(draft, draftIssues, idPrefix)}
-					{formSections.map((section, index) => (
+					{compact ? null : renderReadinessSummary(draft, draftIssues, idPrefix)}
+					{sections.map((section, index) => (
 						<section
 							key={section.id}
 							id={`${idPrefix}-${section.id}`}
@@ -969,19 +1081,23 @@ export function SetupModulePage({
 									</p>
 								</div>
 							</div>
-							<div className="grid gap-x-6 gap-y-4 p-5 sm:grid-cols-2 sm:p-6">
-								{section.fields
-									.map(key => fieldByKey.get(key))
-									.filter((field): field is SetupFormField =>
-										Boolean(
-											field &&
-											((field.visibleWhen?.(draft) ?? true) ||
-												(field.keepVisibleWhileEditing &&
-													selectedRecord &&
-													(field.visibleWhen?.(selectedRecord) ?? true)))
-										)
-									)
-									.map(field => renderProfileField(field, idPrefix))}
+							<div className="p-5 sm:p-6">
+								{section.kind === "on-file" ? renderOnFileSummary(section.fields) : null}
+								{section.kind ? (
+									<details
+										open={section.fields.some(key => draftIssues[key]) || undefined}
+										className={section.kind === "on-file" ? "mt-5" : undefined}
+									>
+										<summary className="w-fit cursor-pointer rounded-md py-1 text-sm font-medium text-[#204888] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#204888] dark:text-blue-300">
+											{section.kind === "on-file"
+												? "Change these details"
+												: "Show optional details"}
+										</summary>
+										<div className="mt-4">{renderSectionFields(section, idPrefix)}</div>
+									</details>
+								) : (
+									renderSectionFields(section, idPrefix)
+								)}
 							</div>
 						</section>
 					))}
@@ -997,7 +1113,14 @@ export function SetupModulePage({
 		}
 		resetDraft()
 		if (showOnboardingRecords)
-			setDraft(current => ({ ...current, accountCode: "", accountName: "", code: "", name: "" }))
+			setDraft(current => ({
+				...current,
+				accountCode: "",
+				accountName: "",
+				code: "",
+				name: "",
+				...typedValues,
+			}))
 		setDialogMode("create")
 	}
 
@@ -1271,6 +1394,7 @@ export function SetupModulePage({
 		}
 
 		if (setupStep === "company") setupProgress.clearDraft("company")
+		if (typedForm && !editing) setupProgress.clearTyped?.(typedForm)
 		void setupProgress.refresh()
 		setFormError(null)
 		setSavedStepAt(new Date().toLocaleString("en-PH"))
@@ -1391,7 +1515,7 @@ export function SetupModulePage({
 				}
 				mode={isOnboarding ? "onboarding" : "workspace"}
 				title={title}
-				description={description}
+				description={pageDescription}
 				breadcrumbs={breadcrumbs}
 			/>
 		)
@@ -1730,8 +1854,7 @@ export function SetupModulePage({
 		return (
 			<main className="text-foreground dark:bg-background min-h-screen bg-slate-50 px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
-					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-						<QAccountingBrand priority />
+					<header className="flex justify-end">
 						<div className="flex w-fit flex-wrap items-center gap-2">
 							<Badge
 								variant="outline"
@@ -1786,7 +1909,7 @@ export function SetupModulePage({
 										{title}
 									</h1>
 									<p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-										{description}
+										{pageDescription}
 									</p>
 								</div>
 								{profileLayout ? (
@@ -2080,6 +2203,8 @@ export function SetupModulePage({
 								<div className="text-sm font-medium text-[#204888] dark:text-blue-300">
 									Saved {savedStepAt}
 								</div>
+							) : typedValues ? (
+								<p className="text-muted-foreground text-xs">Draft saved on this device</p>
 							) : null}
 							{setupStep ? (
 								<SkipSetupStepButton

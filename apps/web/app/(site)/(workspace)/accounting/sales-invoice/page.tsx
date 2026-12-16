@@ -2371,6 +2371,11 @@ export default function SalesInvoicePage() {
 						: branchWorkspace?.branchId === null
 							? "All branches (reporting only)"
 							: "Loading active branch workspace…"
+	// The active branch issues the invoice; show a branch only when it is missing or differs.
+	const showIssuingBranch =
+		!branchWorkspace ||
+		branchWorkspace.branchId === null ||
+		Boolean(formState.branchId && formState.branchId !== String(branchWorkspace.branchId))
 	const selectedBranchIsHeadOffice =
 		(activeWorkspaceBranch?.isHeadOffice === true &&
 			String(activeWorkspaceBranch.id) === formState.branchId) ||
@@ -4025,7 +4030,11 @@ export default function SalesInvoicePage() {
 												}
 											>
 												<SelectTrigger id="sales-invoice-status" className="h-9 w-full">
-													<SelectValue placeholder="Status" />
+													<SelectValue>
+														{value =>
+															statusFilterLabel((value || "all") as (typeof statusFilters)[number])
+														}
+													</SelectValue>
 												</SelectTrigger>
 												<SelectContent>
 													{statusFilters.map(status => (
@@ -4745,6 +4754,7 @@ export default function SalesInvoicePage() {
 														"isAdmin" in session.user &&
 														session.user.isAdmin === true
 													)}
+													rangeOnly
 													onSaved={handleNumberingSaved}
 												/>
 											)}
@@ -4806,71 +4816,81 @@ export default function SalesInvoicePage() {
 															: "From this workspace’s invoice series. The number is confirmed when saved."}
 												</p>
 											</div>
-											<div className="min-w-0 space-y-2 md:col-span-2">
-												<Label htmlFor="invoice-branch">Issuing branch</Label>
-												{branchWorkspace ? (
-													<Input id="invoice-branch" readOnly value={workspaceIssuingBranchLabel} />
-												) : setupOptionsLoading ? (
-													<p role="status" className="text-muted-foreground text-sm">
-														Loading branches…
-													</p>
-												) : setupOptionsError ? (
-													<p role="alert" className="text-destructive text-sm">
-														{setupOptionsError}
-													</p>
-												) : setupOptions.branches.length === 0 ? (
-													<p className="text-muted-foreground text-sm">
-														No branch is set up yet. Add one in{" "}
-														<a className="text-primary underline" href="/settings/branches">
-															Settings
-														</a>
-														.
-													</p>
-												) : (
-													<Select
-														value={formState.branchId}
-														disabled={hasNumberedDraft || isRecordedBenefitMode}
-														onValueChange={value => updateForm("branchId", value ?? "")}
-													>
-														<SelectTrigger id="invoice-branch" className="h-9 w-full">
-															<SelectValue placeholder="Select a branch">
-																{value => {
-																	const branch = setupOptions.branches.find(
-																		item => item.id === value
-																	)
-																	return branch
-																		? `${branch.seriesCode || branch.code} · ${branch.name}`
-																		: "Select a branch"
-																}}
-															</SelectValue>
-														</SelectTrigger>
-														<SelectContent>
-															{setupOptions.branches.map(branch => (
-																<SelectItem key={branch.id} value={branch.id}>
-																	{branch.seriesCode || branch.code} · {branch.name}
-																</SelectItem>
-															))}
-														</SelectContent>
-													</Select>
-												)}
-												<p className="text-muted-foreground text-xs">
-													{branchWorkspace
-														? branchWorkspace.branchId === null
-															? "Choose a branch using Branch workspace before creating an invoice."
-															: "This invoice uses the active branch workspace and its numbering series."
-														: "Choose the issuing branch and its invoice numbering series."}
-												</p>
-												{draftBranchIdentityError ? (
-													<p role="alert" className="text-destructive text-xs">
-														{draftBranchIdentityError}{" "}
-														{branchWorkspace?.branchId !== null ? (
-															<a className="underline" href="/settings/branches">
-																Open Branch settings
-															</a>
-														) : null}
-													</p>
-												) : null}
-											</div>
+											{showIssuingBranch || draftBranchIdentityError ? (
+												<div className="min-w-0 space-y-2 md:col-span-2">
+													{showIssuingBranch ? (
+														<>
+															<Label htmlFor="invoice-branch">Issuing branch</Label>
+															{branchWorkspace ? (
+																<Input
+																	id="invoice-branch"
+																	readOnly
+																	value={workspaceIssuingBranchLabel}
+																/>
+															) : setupOptionsLoading ? (
+																<p role="status" className="text-muted-foreground text-sm">
+																	Loading branches…
+																</p>
+															) : setupOptionsError ? (
+																<p role="alert" className="text-destructive text-sm">
+																	{setupOptionsError}
+																</p>
+															) : setupOptions.branches.length === 0 ? (
+																<p className="text-muted-foreground text-sm">
+																	No branch is set up yet. Add one in{" "}
+																	<a className="text-primary underline" href="/settings/branches">
+																		Settings
+																	</a>
+																	.
+																</p>
+															) : (
+																<Select
+																	value={formState.branchId}
+																	disabled={hasNumberedDraft || isRecordedBenefitMode}
+																	onValueChange={value => updateForm("branchId", value ?? "")}
+																>
+																	<SelectTrigger id="invoice-branch" className="h-9 w-full">
+																		<SelectValue placeholder="Select a branch">
+																			{value => {
+																				const branch = setupOptions.branches.find(
+																					item => item.id === value
+																				)
+																				return branch
+																					? `${branch.seriesCode || branch.code} · ${branch.name}`
+																					: "Select a branch"
+																			}}
+																		</SelectValue>
+																	</SelectTrigger>
+																	<SelectContent>
+																		{setupOptions.branches.map(branch => (
+																			<SelectItem key={branch.id} value={branch.id}>
+																				{branch.seriesCode || branch.code} · {branch.name}
+																			</SelectItem>
+																		))}
+																	</SelectContent>
+																</Select>
+															)}
+															<p className="text-muted-foreground text-xs">
+																{branchWorkspace
+																	? branchWorkspace.branchId === null
+																		? "Choose a branch using Branch workspace before creating an invoice."
+																		: "This draft belongs to a different branch from the one you have open."
+																	: "Choose the issuing branch and its invoice numbering series."}
+															</p>
+														</>
+													) : null}
+													{draftBranchIdentityError ? (
+														<p role="alert" className="text-destructive text-xs">
+															{draftBranchIdentityError}{" "}
+															{branchWorkspace?.branchId !== null ? (
+																<a className="underline" href="/settings/branches">
+																	Open Branch settings
+																</a>
+															) : null}
+														</p>
+													) : null}
+												</div>
+											) : null}
 											{isHistoricalRecord ? (
 												<div className="space-y-4 md:col-span-2">
 													<div className="space-y-2">
@@ -4882,7 +4902,13 @@ export default function SalesInvoicePage() {
 															}
 														>
 															<SelectTrigger id="invoice-evidence-type">
-																<SelectValue />
+																<SelectValue>
+																	{value =>
+																		value === "original_invoice"
+																			? "Original invoice"
+																			: "Client ledger extract"
+																	}
+																</SelectValue>
 															</SelectTrigger>
 															<SelectContent>
 																<SelectItem value="client_ledger_extract">
@@ -4914,7 +4940,15 @@ export default function SalesInvoicePage() {
 															}
 														>
 															<SelectTrigger id="invoice-historical-vat-registration">
-																<SelectValue placeholder="Unconfirmed — select only when supported" />
+																<SelectValue>
+																	{value =>
+																		value === "vat"
+																			? "VAT-registered"
+																			: value === "non_vat"
+																				? "NON-VAT"
+																				: "Unconfirmed — select only when supported"
+																	}
+																</SelectValue>
 															</SelectTrigger>
 															<SelectContent>
 																<SelectItem value="non_vat">NON-VAT</SelectItem>
@@ -5004,7 +5038,7 @@ export default function SalesInvoicePage() {
 												</Label>
 												<Input
 													id="invoice-date"
-													disabled={isRecordedBenefitMode}
+													disabled={isRecordedBenefitMode || !isSourceDatedRecord}
 													type="date"
 													value={formState.transactionDate}
 													readOnly={!isSourceDatedRecord}
@@ -5314,7 +5348,13 @@ export default function SalesInvoicePage() {
 														}
 													>
 														<SelectTrigger id="invoice-beneficiary-id-type" className="w-full">
-															<SelectValue />
+															<SelectValue>
+																{value =>
+																	BENEFICIARY_ID_TYPES.includes(value)
+																		? beneficiaryTypeLabels[value as BeneficiaryIdType]
+																		: "None"
+																}
+															</SelectValue>
 														</SelectTrigger>
 														<SelectContent>
 															<SelectItem value="__none__">None</SelectItem>

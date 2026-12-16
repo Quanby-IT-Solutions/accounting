@@ -3,10 +3,8 @@
 import { useRouter } from "next/navigation"
 import {
 	BadgeCheck,
-	HelpCircleIcon,
 	LogoutIcon,
 	Moon02Icon,
-	Settings01Icon,
 	Sun03Icon,
 	UnfoldMoreIcon,
 } from "@hugeicons/core-free-icons"
@@ -14,7 +12,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
 
 import type { AuthSession } from "@repo/auth"
-import { SERVICE_NOTICES_ROUTE, SUPPORT_TICKETS_ROUTE } from "@repo/contracts"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
 import {
@@ -32,20 +29,12 @@ import {
 	SidebarMenuItem,
 	useSidebar,
 } from "@/core/components/ui/sidebar"
-import { extractAppRoleOrDefault } from "@/core/lib/app-access"
-import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getInitials } from "@/core/lib/utils"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
 import styles from "./workspace-sidebar.module.css"
 
-export function NavUser({
-	session,
-	allowedRoutes,
-}: {
-	session: AuthSession
-	allowedRoutes: readonly string[]
-}) {
+export function NavUser({ session }: { session: AuthSession }) {
 	const { isMobile } = useSidebar()
 	const router = useRouter()
 	const { theme, resolvedTheme, setTheme } = useTheme()
@@ -54,21 +43,6 @@ export function NavUser({
 	const displayName = session.user?.name ?? ""
 	const accountSubtitle = session.user.isBusinessOwner ? "Business Owner" : session.user.email
 	const isDarkMode = theme === "system" ? resolvedTheme === "dark" : theme === "dark"
-	const canViewInvoiceSetup = canAccessRouteForUser(
-		extractAppRoleOrDefault(session.user),
-		"/accounting/invoice-setup",
-		allowedRoutes
-	)
-	const canManageTeam = canAccessRouteForUser(
-		extractAppRoleOrDefault(session.user),
-		"/accounting/user-management",
-		allowedRoutes
-	)
-	const canManageBranches = canAccessRouteForUser(
-		extractAppRoleOrDefault(session.user),
-		"/settings/branches",
-		allowedRoutes
-	)
 
 	const handleLogout = async () => {
 		signOutMutation.mutate()
@@ -133,30 +107,6 @@ export function NavUser({
 								<HugeiconsIcon icon={BadgeCheck} strokeWidth={2} />
 								Account
 							</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => router.push(SUPPORT_TICKETS_ROUTE)}>
-								<HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />
-								Support
-							</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => router.push(SERVICE_NOTICES_ROUTE)}>
-								<HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />
-								Service Notices
-							</DropdownMenuItem>
-							{canViewInvoiceSetup ? (
-								<DropdownMenuItem onClick={() => router.push("/accounting/invoice-setup")}>
-									<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
-									Invoice Setup
-								</DropdownMenuItem>
-							) : null}
-							{canManageBranches ? (
-								<DropdownMenuItem onClick={() => router.push("/settings/branches")}>
-									Branches
-								</DropdownMenuItem>
-							) : null}
-							{canManageTeam ? (
-								<DropdownMenuItem onClick={() => router.push("/accounting/user-management")}>
-									Team
-								</DropdownMenuItem>
-							) : null}
 						</DropdownMenuGroup>
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>

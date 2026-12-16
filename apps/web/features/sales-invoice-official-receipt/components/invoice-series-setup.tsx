@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
@@ -19,6 +19,13 @@ type InvoiceSeriesSetupProps = {
 	documentType: InvoiceNumbering["documentType"]
 	onSaved: (series: InvoiceNumbering) => void
 	canConfigure: boolean
+	/** Ask for the number range only. BIR references and branch series are entered elsewhere. */
+	rangeOnly?: boolean
+	/** Numbers typed earlier and not saved yet. */
+	draft?: Record<string, unknown>
+	onDraftChange?: (draft: Record<string, string>) => void
+	/** Lets the page's own button save the range. It answers false when the user must fix it. */
+	saveRef?: RefObject<(() => Promise<boolean>) | null>
 }
 
 const EMPTY_FIELDS = {
@@ -45,19 +52,19 @@ const NUMBER_FIELDS = [
 	{
 		key: "startNo",
 		label: "Starting number",
-		help: "First serial number in the client's registered range.",
+		help: "First number in your registered range.",
 		numeric: true,
 	},
 	{
 		key: "nextNo",
 		label: "Next unused number",
-		help: "Same as the starting number for a new range. Otherwise, the first number not yet issued.",
+		help: "For a new range, the same as the starting number.",
 		numeric: true,
 	},
 	{
 		key: "endNo",
 		label: "Last allowed number",
-		help: "Final serial number available in this range, not the last invoice already issued.",
+		help: "The end of the range, not the last invoice issued.",
 		numeric: true,
 	},
 ] as const satisfies readonly Field[]
@@ -154,12 +161,18 @@ export function InvoiceFooterSettings({
 	documentType,
 	canConfigure,
 	onSeriesChange,
+	rangeOnly = false,
+	draft,
+	onDraftChange,
+	saveRef,
 }: {
 	companyId: string
 	documentType: InvoiceNumbering["documentType"]
 	canConfigure: boolean
 	onSeriesChange: (series: InvoiceNumbering | null) => void
-}) {
+	/** During setup, confirm a saved range instead of asking for its permit. */
+	rangeOnly?: boolean
+} & Pick<InvoiceSeriesSetupProps, "draft" | "onDraftChange" | "saveRef">) {
 	const [current, setCurrent] = useState<{ id: number; series: InvoiceNumbering } | null>(null)
 	const [fields, setFields] = useState<FooterFields>({
 		looseLeafPermitNo: "",
@@ -286,13 +299,45 @@ export function InvoiceFooterSettings({
 		}
 	}
 
+	// Without a series there is no footer to edit yet, so the numbering setup is the whole section.
+	if (missingSeries && !branchSeries)
+		return (
+			<div className="mt-5">
+				<InvoiceSeriesSetup
+					companyId={companyId}
+					documentType={documentType}
+					canConfigure={canConfigure}
+					rangeOnly
+					draft={draft}
+					onDraftChange={onDraftChange}
+					saveRef={saveRef}
+					onSaved={series => {
+						onSeriesChange(series)
+						setLoadAttempt(value => value + 1)
+					}}
+				/>
+			</div>
+		)
+
+	if (rangeOnly && current)
+		return (
+			<section className="bg-card mt-5 space-y-1 rounded-lg border p-5" role="status">
+				<h3 className="text-base font-medium">Invoice numbering is saved</h3>
+				<p className="text-muted-foreground text-sm">
+					Numbers {current.series.startNo} to {current.series.endNo}
+					{branchSeries && current.series.prefix ? `, prefix ${current.series.prefix}` : ""}. Next
+					unused number: {current.series.nextNo}.
+				</p>
+			</section>
+		)
+
 	return (
 		<section
-			className="mt-5 space-y-4 rounded-lg border p-4"
+			className="bg-card mt-5 space-y-5 rounded-lg border p-5"
 			aria-labelledby="invoice-footer-title"
 		>
 			<div className="space-y-1">
-				<h2 id="invoice-footer-title" className="text-sm font-semibold">
+				<h2 id="invoice-footer-title" className="text-base font-medium">
 					Invoice footer details
 				</h2>
 				<p className="text-muted-foreground text-xs leading-relaxed">
@@ -310,22 +355,12 @@ export function InvoiceFooterSettings({
 				<a className="text-primary text-sm underline" href="/settings/branches">
 					Manage this branch’s invoice series and permit
 				</a>
-			) : missingSeries ? (
-				<InvoiceSeriesSetup
-					companyId={companyId}
-					documentType={documentType}
-					canConfigure={canConfigure}
-					onSaved={series => {
-						onSeriesChange(series)
-						setLoadAttempt(value => value + 1)
-					}}
-				/>
 			) : null}
 			{current ? (
 				<>
 					<fieldset
 						disabled={saving || !canConfigure}
-						className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2"
+						className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
 					>
 						<legend className="sr-only">Invoice footer registrations</legend>
 						{FOOTER_FIELDS.map(field => {
@@ -333,11 +368,12 @@ export function InvoiceFooterSettings({
 							const id = `invoice-footer-${documentType}-${key}`
 							return (
 								<div key={key} className="space-y-1.5">
-									<Label htmlFor={id} className="text-xs">
+									<Label htmlFor={id} className="text-sm">
 										{field.label}
 									</Label>
 									<Input
 										id={id}
+										className="h-10"
 										type={field.type ?? "text"}
 										value={fields[key]}
 										aria-invalid={error?.field === key || undefined}
@@ -391,9 +427,9 @@ export function InvoiceFooterSettings({
 
 export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 	return (
-		<section className="bg-background space-y-4 rounded-md border p-4">
-			<div className="space-y-1">
-				<h3 className="text-sm font-semibold">
+		<section className="bg-card rounded-lg border">
+			<div className="space-y-1 border-b p-5">
+				<h3 className="text-base font-medium">
 					Set up{" "}
 					{props.documentType === "service_invoice"
 						? "service"
@@ -402,29 +438,49 @@ export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 							: "sales"}{" "}
 					invoice numbering
 				</h3>
-				<p className="text-muted-foreground text-xs leading-relaxed">
-					No active numbering series is configured for this invoice type.
+				<p className="text-muted-foreground text-sm">
+					You need a saved number range before you can issue this type of invoice.
 				</p>
 			</div>
-			<BranchSeriesSetup documentType={props.documentType} canConfigure={props.canConfigure} />
-			{props.canConfigure ? (
-				<InvoiceSeriesSetupForm key={`${props.companyId}:${props.documentType}`} {...props} />
-			) : (
-				<p className="text-muted-foreground text-sm">
-					Ask your company administrator to configure invoice numbering before saving an invoice.
-				</p>
+			<div className="p-5">
+				{props.canConfigure ? (
+					<InvoiceSeriesSetupForm key={`${props.companyId}:${props.documentType}`} {...props} />
+				) : (
+					<p className="text-muted-foreground text-sm">
+						Ask your company administrator to configure invoice numbering before saving an invoice.
+					</p>
+				)}
+			</div>
+			{props.rangeOnly ? null : (
+				<div className="border-t p-5">
+					<BranchSeriesSetup documentType={props.documentType} canConfigure={props.canConfigure} />
+				</div>
 			)}
 		</section>
 	)
 }
 
-function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSeriesSetupProps) {
-	const [fields, setFields] = useState(EMPTY_FIELDS)
+function InvoiceSeriesSetupForm({
+	companyId,
+	documentType,
+	onSaved,
+	rangeOnly = false,
+	draft,
+	onDraftChange,
+	saveRef,
+}: InvoiceSeriesSetupProps) {
+	const [fields, setFields] = useState(() => {
+		const initial = { ...EMPTY_FIELDS }
+		for (const key of ["startNo", "nextNo", "endNo"] as const)
+			if (typeof draft?.[key] === "string") initial[key] = draft[key]
+		return initial
+	})
 	const [saving, setSaving] = useState(false)
 	const [registrationOpen, setRegistrationOpen] = useState(false)
 	const [error, setError] = useState<{ field?: Field["key"]; message: string } | null>(null)
 	const request = useRef<AbortController | null>(null)
 	const mounted = useRef(false)
+	const errorRef = useRef<HTMLDivElement | null>(null)
 	const documentTitle =
 		documentType === "service_invoice"
 			? "Service Invoice"
@@ -440,8 +496,8 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 		}
 	}, [])
 
-	async function saveSeries() {
-		if (request.current) return
+	async function saveSeries(): Promise<boolean> {
+		if (request.current) return false
 		setError(null)
 		for (const field of NUMBER_FIELDS) {
 			const value = fields[field.key].trim()
@@ -454,7 +510,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				message = `${field.label} cannot exceed 999,999,999,999.`
 			if (message) {
 				setError({ field: field.key, message })
-				return
+				return false
 			}
 		}
 		const startNo = Number(fields.startNo.trim())
@@ -462,14 +518,14 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 		const endNo = Number(fields.endNo.trim())
 		if (startNo > endNo) {
 			setError({ field: "endNo", message: "Starting number cannot exceed the last number." })
-			return
+			return false
 		}
 		if (nextNo < startNo) {
 			setError({
 				field: "nextNo",
 				message: "Next unused number cannot be lower than the starting number.",
 			})
-			return
+			return false
 		}
 		if (nextNo > endNo) {
 			setError({
@@ -477,13 +533,13 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				message:
 					"Next unused number exceeds the last number. This range has no unused numbers; check the range or set up a new one.",
 			})
-			return
+			return false
 		}
 		const footerError = footerReferenceError(fields)
 		if (footerError) {
 			setRegistrationOpen(true)
 			setError(footerError)
-			return
+			return false
 		}
 		if (
 			fields.dateIssued &&
@@ -493,7 +549,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 		) {
 			setRegistrationOpen(true)
 			setError({ field: "dateIssued", message: "Enter a valid client PTU issue date." })
-			return
+			return false
 		}
 		if (fields.dateIssued && !fields.ptuNo.trim()) {
 			setRegistrationOpen(true)
@@ -501,7 +557,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				field: "ptuNo",
 				message: "Enter the client's PTU number for this issue date, or leave the PTU date blank.",
 			})
-			return
+			return false
 		}
 
 		const controller = new AbortController()
@@ -529,7 +585,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				}),
 			})
 			const payload: unknown = await response.json().catch(() => null)
-			if (!mounted.current || controller.signal.aborted) return
+			if (!mounted.current || controller.signal.aborted) return false
 			if (signal.aborted) throw signal.reason
 			if (!response.ok && response.status !== 409) {
 				setError({
@@ -538,7 +594,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 						"Unable to save invoice numbering. Please try again."
 					),
 				})
-				return
+				return false
 			}
 			const savedSeries = response.ok
 				? normalizeInvoiceNumbering(
@@ -549,7 +605,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				: null
 			if (savedSeries) {
 				onSaved(savedSeries)
-				return
+				return true
 			}
 			// A conflict or incomplete save response does not prove a usable series
 			// exists. Verify once, within the original request deadline.
@@ -558,7 +614,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				{ cache: "no-store", signal }
 			)
 			const verifiedPayload: unknown = await verification.json().catch(() => null)
-			if (!mounted.current || controller.signal.aborted) return
+			if (!mounted.current || controller.signal.aborted) return false
 			if (signal.aborted) throw signal.reason
 			if (!verification.ok) {
 				setError({
@@ -567,7 +623,7 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 						"Unable to verify invoice numbering. Please try again."
 					),
 				})
-				return
+				return false
 			}
 			const verifiedSeries = normalizeInvoiceNumbering(
 				(verifiedPayload as { series?: unknown } | null)?.series,
@@ -579,37 +635,56 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					message:
 						"The saved invoice numbering could not be verified. Check the range and try again.",
 				})
-				return
+				return false
 			}
 			onSaved(verifiedSeries)
+			return true
 		} catch {
 			if (mounted.current && !controller.signal.aborted)
 				setError({
 					message: "Unable to save invoice numbering. Check your connection and try again.",
 				})
+			return false
 		} finally {
 			if (request.current === controller) request.current = null
 			if (mounted.current && !controller.signal.aborted) setSaving(false)
 		}
 	}
 
+	// The page's save button reads the latest entries. A blank range can be set up later.
+	useEffect(() => {
+		if (!saveRef) return
+		saveRef.current = async () => {
+			if (Object.values(fields).every(value => !value.trim())) return true
+			const saved = await saveSeries()
+			if (!saved) errorRef.current?.scrollIntoView({ block: "center" })
+			return saved
+		}
+		return () => {
+			saveRef.current = null
+		}
+	})
+
 	function renderField(field: Field) {
 		const id = `invoice-series-${documentType}-${field.key}`
 		const invalid = error?.field === field.key
 		return (
 			<div key={field.key} className="space-y-1.5">
-				<Label htmlFor={id} className="text-xs">
+				<Label htmlFor={id} className="text-sm">
 					{field.label}
 				</Label>
 				<Input
 					id={id}
+					className="h-10"
 					type={field.type ?? "text"}
 					inputMode={field.numeric ? "numeric" : undefined}
 					aria-invalid={invalid || undefined}
 					aria-describedby={`${id}-help${invalid ? ` invoice-series-${documentType}-error` : ""}`}
 					value={fields[field.key]}
 					onChange={event => {
-						setFields(current => ({ ...current, [field.key]: event.target.value }))
+						const { value } = event.target
+						setFields(current => ({ ...current, [field.key]: value }))
+						onDraftChange?.({ [field.key]: value })
 						setError(null)
 					}}
 				/>
@@ -621,60 +696,73 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 	}
 
 	return (
-		<div className="space-y-4">
-			<p className="text-muted-foreground text-xs leading-relaxed">
-				Use the actual {documentTitle.toLowerCase()} range registered to this client. Starting ≤
-				next unused ≤ last. Leading zeros are accepted: 00001 means 1.
+		<div className="space-y-5">
+			<p className="text-muted-foreground text-sm">
+				Enter the {documentTitle.toLowerCase()} range registered to your company. Leading zeros are
+				accepted: 00001 means 1.
 			</p>
-			<fieldset disabled={saving} className="min-w-0 space-y-4">
+			<fieldset disabled={saving} className="min-w-0 space-y-5">
 				<legend className="sr-only">Client invoice numbering</legend>
-				<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+				<div
+					className={`grid min-w-0 grid-cols-1 gap-4 ${rangeOnly ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4"}`}
+				>
 					{NUMBER_FIELDS.map(renderField)}
-					{renderField({
-						key: "prefix",
-						label: "Prefix (optional)",
-						help: "Use the prefix assigned to this series, if any.",
-					})}
+					{/* Company invoices print the number alone. Only a branch series prints its prefix. */}
+					{rangeOnly
+						? null
+						: renderField({
+								key: "prefix",
+								label: "Prefix (optional)",
+								help: "Printed before the number, if you use one.",
+							})}
 				</div>
-				<details
-					className="rounded-md border p-3"
-					open={registrationOpen}
-					onToggle={event => setRegistrationOpen(event.currentTarget.open)}
-				>
-					<summary className="cursor-pointer text-xs font-medium">
-						Client BIR references (optional)
-					</summary>
-					<div className="mt-3 space-y-4">
-						<p className="text-muted-foreground text-xs leading-relaxed">
-							Record existing client references only when applicable. Provider references are
-							separate source information; entering either does not verify approval for this
-							product.
-						</p>
-						<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-							{REGISTRATION_FIELDS.map(renderField)}
+				{rangeOnly ? null : (
+					<details
+						className="border-t pt-4"
+						open={registrationOpen}
+						onToggle={event => setRegistrationOpen(event.currentTarget.open)}
+					>
+						<summary className="w-fit cursor-pointer text-sm font-medium">
+							Client BIR references (optional)
+						</summary>
+						<div className="mt-4 space-y-4">
+							<p className="text-muted-foreground text-xs leading-relaxed">
+								Record existing client references only when applicable. Provider references are
+								separate source information; entering either does not verify approval for this
+								product.
+							</p>
+							<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+								{REGISTRATION_FIELDS.map(renderField)}
+							</div>
+							<p className="text-muted-foreground text-xs leading-relaxed">
+								Leave references blank when no applicable source document is available. Do not
+								substitute references or issue dates from a different document.
+							</p>
 						</div>
-						<p className="text-muted-foreground text-xs leading-relaxed">
-							Leave references blank when no applicable source document is available. Do not
-							substitute references or issue dates from a different document.
-						</p>
-					</div>
-				</details>
+					</details>
+				)}
 			</fieldset>
-			{error ? (
-				<p
-					id={`invoice-series-${documentType}-error`}
-					role="alert"
-					className="text-destructive text-xs"
-				>
-					{error.message}
+			<div ref={errorRef}>
+				{error ? (
+					<p
+						id={`invoice-series-${documentType}-error`}
+						role="alert"
+						className="text-destructive text-xs"
+					>
+						{error.message}
+					</p>
+				) : null}
+			</div>
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				<p className="text-muted-foreground text-xs leading-relaxed">
+					Saving these settings does not register the client or grant BIR approval.
 				</p>
-			) : null}
-			<p className="text-muted-foreground text-xs leading-relaxed">
-				Saving these settings does not register the client or grant BIR approval.
-			</p>
-			<Button type="button" disabled={saving} onClick={() => void saveSeries()}>
-				{saving ? "Saving numbering…" : "Save invoice numbering"}
-			</Button>
+				{saveRef ? null : (
+					<Button type="button" disabled={saving} onClick={() => void saveSeries()}>
+						{saving ? "Saving numbering…" : "Save invoice numbering"}
+					</Button>
+				)}
+			</div>
 		</div>
 	)
 }

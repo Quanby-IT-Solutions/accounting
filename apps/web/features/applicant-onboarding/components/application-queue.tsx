@@ -186,7 +186,9 @@ export function ApplicationQueue({
 												entry.status === "changes_requested"
 													? "Corrections"
 													: entry.status === "submitted"
-														? "Pending"
+														? entry.resubmitted
+															? "Resubmitted"
+															: "Pending"
 														: statusLabel[entry.status]
 											}
 										/>

@@ -81,7 +81,7 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 						Track sales, payments and outstanding balances for your workspace.
 					</p>
 				</div>
-				<Button render={<Link href="/accounting/sales-invoice" />} size="lg">
+				<Button nativeButton={false} render={<Link href="/accounting/sales-invoice" />} size="lg">
 					View invoices <span aria-hidden="true">→</span>
 				</Button>
 			</header>

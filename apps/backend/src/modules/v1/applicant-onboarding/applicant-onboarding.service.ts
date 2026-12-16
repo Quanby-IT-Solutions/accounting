@@ -41,19 +41,23 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { ensureHeadOffice } from "@/common/company/head-office"
 import { assertOnboardingAdministrator } from "@/common/security/onboarding-administration"
 
 import { S3Service } from "../../s3/s3.service"
 import { detectUploadType, validateUpload } from "../../upload/upload-policy"
 import { EmailService } from "../users/email.service"
+import { emailLinkUrl } from "../users/email/link-url"
 import { buildApplicationApprovedEmailTemplate } from "../users/email/templates/application-approved-email.template"
 import { buildApplicationCorrectionsEmailTemplate } from "../users/email/templates/application-corrections-email.template"
+import { companyDetailsFromApplication } from "./applicant-company-details"
 import {
 	assertApplicantVersion,
 	assertCanSubmitApplication,
 	assertEditableApplication,
 	normalizedApplicantTin,
 } from "./applicant-onboarding-policy"
+import { buildApplicantRevision } from "./applicant-revision"
 
 const storedApplication = ApplicantApplicationSchema.omit({
 	userId: true,
@@ -65,6 +69,8 @@ const storedApplication = ApplicantApplicationSchema.omit({
 	consentedAt: z.iso.datetime().optional(),
 	reviewedAt: z.iso.datetime().optional(),
 	reviewedById: z.string().optional(),
+	// The application as it was when corrections were requested. Never sent to the browser.
+	beforeCorrections: ApplicantApplicationSchema.pick({ details: true, documents: true }).optional(),
 })
 
 const selection = {
@@ -110,7 +116,8 @@ function applicationKey(userId: string) {
 }
 
 function presentApplication(row: ApplicationRow): ApplicantApplication {
-	const { status, version, details, documents, reviewNote, corrections, submittedAt } = row.payload
+	const { status, version, details, documents, reviewNote, corrections, revision, submittedAt } =
+		row.payload
 	return {
 		userId: row.userId,
 		email: row.email,
@@ -123,6 +130,7 @@ function presentApplication(row: ApplicationRow): ApplicantApplication {
 		documents,
 		reviewNote,
 		...(corrections?.length ? { corrections } : {}),
+		...(revision ? { revision } : {}),
 		submittedAt,
 	}
 }
@@ -281,6 +289,15 @@ export class ApplicantOnboardingService {
 				status: "submitted",
 				reviewNote: null,
 				corrections: undefined,
+				beforeCorrections: undefined,
+				...(payload.status === "changes_requested"
+					? {
+							revision: buildApplicantRevision(payload, payload.beforeCorrections, {
+								details,
+								documents: payload.documents,
+							}),
+						}
+					: {}),
 				details,
 				submittedAt: now,
 				consentedAt: now,
@@ -439,6 +456,7 @@ export class ApplicantOnboardingService {
 				status: row.payload.status,
 				legalName: row.payload.details.legalName ?? "",
 				submittedAt: row.payload.submittedAt,
+				resubmitted: Boolean(row.payload.revision),
 				updatedAt: row.updatedAt.toISOString(),
 			}
 		})
@@ -483,6 +501,15 @@ export class ApplicantOnboardingService {
 						status: approved ? "approved" : "changes_requested",
 						reviewNote: input.note ?? null,
 						corrections,
+						...(approved
+							? {}
+							: {
+									revision: undefined,
+									beforeCorrections: {
+										details: row.payload.details,
+										documents: row.payload.documents,
+									},
+								}),
 						reviewedById: reviewer.id,
 						reviewedAt: reviewedAt.toISOString(),
 					}
@@ -522,7 +549,7 @@ export class ApplicantOnboardingService {
 		const recipient = {
 			name: application.name,
 			businessName: application.details.legalName || "your business",
-			frontendUrl: process.env.FRONTEND_URL || "http://localhost:3001",
+			frontendUrl: emailLinkUrl(),
 		}
 		try {
 			const sent =
@@ -572,8 +599,7 @@ export class ApplicantOnboardingService {
 			rdoCode: details.rdo,
 			birCertificateOfRegistrationNo: "",
 			businessAddress: details.address,
-			registeredEmail: "",
-			registeredPhone: "",
+			...companyDetailsFromApplication(details, row.email),
 			workspaceType: "business",
 			workspaceStatus: "active",
 			status: "draft",
@@ -609,6 +635,7 @@ export class ApplicantOnboardingService {
 				}))
 			)
 			.onConflictDoNothing()
+		await ensureHeadOffice(tx as DBClient, id, reviewerId)
 		return id
 	}
 }

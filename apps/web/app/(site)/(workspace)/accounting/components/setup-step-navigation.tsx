@@ -56,11 +56,11 @@ export function SetupStepNavigation({ disabled = false }: { disabled?: boolean }
 									event.preventDefault()
 									void navigate(step.href)
 								}}
-								className={`rounded-xl border px-3 py-3 text-left transition ${isActive ? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm" : isDone ? "border-[#204888]/20 bg-blue-50 text-[#204888] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200" : "dark:border-border border-slate-200 bg-white text-slate-700 hover:bg-[#204888]/5 dark:bg-slate-900 dark:text-slate-200"} ${pending || disabled ? "pointer-events-none opacity-60" : ""}`}
+								className={`rounded-xl border px-3 py-3 text-left transition ${isActive ? "border-[#204888] bg-[#204888] text-white shadow-sm" : isDone ? "border-[#204888]/20 bg-blue-50 text-[#204888] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200" : "dark:border-border border-slate-200 bg-white text-slate-700 hover:bg-[#204888]/5 dark:bg-slate-900 dark:text-slate-200"} ${pending || disabled ? "pointer-events-none opacity-60" : ""}`}
 							>
 								<div className="flex items-center gap-2">
 									<span
-										className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${isActive ? "bg-white text-[#d72f35]" : isDone ? "bg-[#204888] text-white" : "bg-muted text-muted-foreground"}`}
+										className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${isActive ? "bg-white text-[#204888]" : isDone ? "bg-[#204888] text-white" : "bg-muted text-muted-foreground"}`}
 									>
 										{isDone ? (
 											<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />

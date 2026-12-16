@@ -1,6 +1,5 @@
 "use client"
 
-import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { DataTableSkeleton } from "@/core/components/data-table/data-table-skeleton"
 import type { PageBreadcrumb } from "@/core/components/page-header"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -356,19 +355,15 @@ export function SetupLoadingSkeleton({
 	return (
 		<main className="text-foreground dark:bg-background min-h-screen bg-slate-50 px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
-				<header
-					aria-hidden="true"
-					className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
-				>
-					<QAccountingBrand />
+				<header aria-hidden="true" className="flex justify-end">
 					<div className="flex gap-2">
 						<Skeleton className="h-6 w-20 rounded-full" />
 						<Skeleton className="h-8 w-24" />
 					</div>
 				</header>
 				<div aria-hidden="true" className="bg-background overflow-hidden rounded-2xl border p-2">
-					<div className="grid min-w-220 grid-cols-5 gap-2">
-						{Array.from({ length: 5 }, (_, index) => (
+					<div className="grid min-w-120 grid-cols-3 gap-2">
+						{Array.from({ length: 3 }, (_, index) => (
 							<div key={index} className="space-y-2 rounded-xl border px-3 py-3">
 								<Skeleton className="h-6 w-28" />
 								<Skeleton className="h-3 w-32" />

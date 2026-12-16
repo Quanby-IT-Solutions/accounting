@@ -118,7 +118,6 @@ const SETUP_LINKS = [
 	["/accounting/invoice-setup", "Invoice Setup"],
 	["/accounting/tax-configuration", "Tax Settings"],
 	["/settings/branches", "Branch & Numbering"],
-	["/accounting/pos-terminals", "Terminals"],
 	["/accounting/customers", "Customers"],
 	["/accounting/products-services", "Products and Services"],
 	["/accounting/user-management", "User Management"],

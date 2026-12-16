@@ -45,6 +45,7 @@ import {
 	ClientWorkspaceSwitcher,
 } from "@/features/client-workspaces/components/client-workspaces-provider"
 import { OfflineProvider } from "@/features/offline/components/offline-provider"
+import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
 import { CompanyAssignmentRequired } from "./accounting/components/company-assignment-required"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
@@ -239,7 +240,12 @@ export default async function RootLayout({
 		return companyShell(
 			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
 				<SessionActivity />
-				<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
+				<SetupOnboardingProvider
+					key={session.user.id}
+					userId={session.user.id}
+					active
+					initialState={setupState}
+				>
 					<header
 						data-qacctg-workspace=""
 						className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
@@ -284,7 +290,20 @@ export default async function RootLayout({
 										</div>
 									</div>
 									<div className={styles.actions}>
-										<BranchWorkspaceSwitcher />
+										<PageTourLauncher
+											key={session.user.id}
+											userId={session.user.id}
+											companyId={setupState.companyId}
+											accountCreatedAt={
+												session.user.createdAt
+													? new Date(session.user.createdAt).toISOString()
+													: null
+											}
+											allowedRoutes={userRouteAccess.allowedRoutes}
+										/>
+										<div data-tour="branch" className="min-w-0">
+											<BranchWorkspaceSwitcher />
+										</div>
 										<ConnectionStatus />
 									</div>
 								</div>

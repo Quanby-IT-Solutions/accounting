@@ -130,6 +130,7 @@ export class EinvoiceFunctionalService {
 				const digits = await this.assertSeriesNamespace(
 					tx,
 					companyId,
+					seriesCode,
 					branchSeries,
 					"branch",
 					branchSeries.id
@@ -217,6 +218,7 @@ export class EinvoiceFunctionalService {
 			const digits = await this.assertSeriesNamespace(
 				tx,
 				companyId,
+				seriesCode,
 				{ ...series, prefix: "" },
 				"company",
 				series.id
@@ -397,7 +399,15 @@ export class EinvoiceFunctionalService {
 					endNo: input.endNo,
 					updatedAt: new Date(),
 				}
-				await this.assertSeriesNamespace(tx, companyId, values, "branch", current?.id, true)
+				await this.assertSeriesNamespace(
+					tx,
+					companyId,
+					seriesCode,
+					{ ...values, documentType: input.documentType },
+					"branch",
+					current?.id,
+					true
+				)
 				const [row] = current
 					? await tx
 							.update(branchDocumentSeries)
@@ -423,7 +433,7 @@ export class EinvoiceFunctionalService {
 					await tx.execute(sql`
 					UPDATE branch_document_series
 					SET atp_no = CASE WHEN ${input.atpNo !== undefined} THEN ${input.atpNo?.trim() || null} ELSE atp_no END,
-						ptu_no = ${input.ptuNo?.trim() || null}, branch_id = ${branch.id}
+						ptu_no = COALESCE(${input.ptuNo?.trim() || null}, CASE WHEN ${input.ptuNo === undefined} THEN ptu_no END), branch_id = ${branch.id}
 					WHERE id = ${row.id} AND company_id = ${companyId}
 					RETURNING atp_no AS "atpNo", ptu_no AS "ptuNo"
 				`)
@@ -516,10 +526,16 @@ export class EinvoiceFunctionalService {
 		return matches[0]
 	}
 
+	/**
+	 * The head office and each branch number their invoices independently
+	 * (RR 18-2012), so only ranges of the same branch may not overlap.
+	 * Adjustment numbers stay unique across the company.
+	 */
 	private async assertSeriesNamespace(
 		tx: SeriesTransaction,
 		companyId: string,
-		candidate: { prefix: string; startNo: number; endNo: number },
+		seriesCode: string,
+		candidate: { prefix: string; startNo: number; endNo: number; documentType: string },
 		scope: "branch" | "company",
 		currentId?: number,
 		requirePrintableRange = false
@@ -539,6 +555,7 @@ export class EinvoiceFunctionalService {
 		})
 		const proposed = requirePrintableRange ? { ...candidate, digits } : printable(candidate)
 		assertValidPrintedSeriesNamespace(proposed)
+		const companyWide = Boolean(adjustmentSeriesByType(candidate.documentType))
 		const peers = rowsOf<{
 			scope: string
 			id: number
@@ -549,10 +566,11 @@ export class EinvoiceFunctionalService {
 		}>(
 			await tx.execute(sql`
 			SELECT 'company' AS scope, id, document_type::text AS "documentType", prefix, start_no AS "startNo", end_no AS "endNo"
-			FROM document_series WHERE company_id = ${companyId}
+			FROM document_series WHERE company_id = ${companyId} AND (${companyWide || seriesCode === HEAD_OFFICE_SERIES_CODE})
 			UNION ALL
 			SELECT 'branch' AS scope, id, document_type AS "documentType", prefix, start_no AS "startNo", end_no AS "endNo"
 			FROM branch_document_series WHERE company_id = ${companyId}
+				AND (${companyWide} OR branch_code IN (${seriesCode}, ${fiveDigitBranchCode(seriesCode)}))
 		`)
 		)
 		// Keep retired ranges reserved too: prior issued numbers retain their printed identity.
@@ -701,6 +719,22 @@ export class EinvoiceFunctionalService {
 			branches,
 			series,
 		}
+	}
+
+	/** A branch without numbering starts with the invoice type the company registered. */
+	async newBranchSeries(actorId: string) {
+		const { companyId } = await requireCompanyActor(actorId)
+		const [row] = rowsOf<{
+			documentType: "sales_invoice" | "service_invoice" | "commercial_invoice"
+		}>(
+			await this.db.execute(sql`
+			SELECT document_type::text AS "documentType" FROM document_series
+			WHERE company_id = ${companyId} AND is_primary = true AND is_active = true
+				AND document_type::text IN ('sales_invoice', 'service_invoice', 'commercial_invoice')
+			ORDER BY id LIMIT 1
+		`)
+		)
+		return { documentType: row?.documentType ?? ("sales_invoice" as const) }
 	}
 
 	async saveBranch(input: V1Inputs["einvoiceFunctional"]["saveBranch"], actorId: string) {

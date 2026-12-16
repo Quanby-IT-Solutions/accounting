@@ -3,6 +3,8 @@
 import type { CSSProperties, ReactNode } from "react"
 import { usePathname } from "next/navigation"
 
+import { BRANCH_REQUESTS_ROUTE } from "@repo/contracts"
+
 import { Badge } from "@/core/components/ui/badge"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
 import { SessionActivity } from "@/features/auth/components/session-activity"
@@ -31,7 +33,9 @@ export function ApplicantReviewShell({
 	const title =
 		pathname === "/system-admin"
 			? "Overview"
-			: (SYSTEM_DATA_NAVIGATION.find(item => item.url === pathname)?.title ?? "Applications")
+			: pathname === BRANCH_REQUESTS_ROUTE
+				? "Branch requests"
+				: (SYSTEM_DATA_NAVIGATION.find(item => item.url === pathname)?.title ?? "Applications")
 
 	return (
 		<SidebarProvider className={styles.workspace} style={sidebarStyle}>

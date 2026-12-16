@@ -26,6 +26,7 @@ const activeInvoiceContract = {
 	accountDeletion: v1Contract.accountDeletion,
 	accountingAudit: v1Contract.accountingAudit,
 	applicantOnboarding: v1Contract.applicantOnboarding,
+	branchRequests: v1Contract.branchRequests,
 	einvoiceFunctional,
 	health: v1Contract.health,
 	incidentReports: v1Contract.incidentReports,

@@ -52,6 +52,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	}),
 	"/account": workspace("account", "Account", { actions: 0 }),
 	"/settings/branches": register("Branches", 0, 7, 0),
+	"/settings/branches/request": workspace("setup", "Request a new branch", { actions: 0 }),
 	"/accounting": {
 		...register("Sales Invoice", 4, 9, 4, 0, 2),
 		redirectTo: "/accounting/sales-invoice",

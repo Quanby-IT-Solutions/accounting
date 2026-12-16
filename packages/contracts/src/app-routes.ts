@@ -173,6 +173,9 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 		/^\/accounting\/sales-invoice\/scan\/[1-9]\d*$/.test(pathname)
 	)
 		return hasInvoiceGrant
+	// Same grant as the branch request routes on the server.
+	if (pathname === "/settings/branches/request")
+		return allowedRoutes.includes("/accounting/company-profile")
 	if (pathname === "/settings/branches") {
 		return hasInvoiceGrant || allowedRoutes.includes("/accounting/company-profile")
 	}

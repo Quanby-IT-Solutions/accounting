@@ -17,6 +17,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { LinkButton } from "@/core/components/ui/link-button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
 import { useOptionalBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
@@ -42,6 +43,9 @@ export default function BranchSettingsPage() {
 	const branches = data?.branches ?? []
 	const series = data?.series ?? []
 	const canWrite = data?.ready === true && data.canWrite
+	// New branches and registration changes wait for approval. The main branch comes
+	// from the Company Profile, so nobody adds it.
+	const approvalRequired = data?.approvalRequired === true
 
 	const [editor, setEditor] = useState<Editor | null>(null)
 	const [registration, setRegistration] = useState<{
@@ -52,7 +56,6 @@ export default function BranchSettingsPage() {
 	}>({})
 	const [selectedType, setDocumentType] = useState<DocumentType | null>(null)
 	const [numbering, setNumbering] = useState<{
-		prefix?: string
 		startNo?: string
 		endNo?: string
 		ptuNo?: string
@@ -80,6 +83,7 @@ export default function BranchSettingsPage() {
 		selectedType ??
 		DOCUMENT_TYPES.find(option => branchSeries.some(row => row.documentType === option.value))
 			?.value ??
+		data?.newSeries?.documentType ??
 		"sales_invoice"
 	const currentSeries = branchSeries.find(row => row.documentType === documentType)
 	const readOnlySeries = isSeries && (code === "000" || !canWrite)
@@ -87,6 +91,8 @@ export default function BranchSettingsPage() {
 		currentSeries &&
 		((currentSeries.lastIssued !== null && currentSeries.lastIssued !== undefined) ||
 			currentSeries.nextNo > currentSeries.startNo)
+
+	const startNo = numbering.startNo ?? String(currentSeries?.startNo ?? "")
 
 	function openEditor(next: Editor, type: DocumentType | null = null) {
 		setRegistration({})
@@ -109,7 +115,7 @@ export default function BranchSettingsPage() {
 		saveInFlight.current = true
 		try {
 			if (isSeries) {
-				const startText = numbering.startNo ?? String(currentSeries?.startNo ?? "")
+				const startText = startNo
 				const endText = numbering.endNo ?? String(currentSeries?.endNo ?? "")
 				const start = Number(startText)
 				const end = Number(endText)
@@ -123,13 +129,13 @@ export default function BranchSettingsPage() {
 					return
 				}
 				if (end < start) {
-					setFormError("Range end cannot be lower than range start.")
+					setFormError("Last allowed number cannot be lower than the starting number.")
 					return
 				}
 				await saveSeries.mutateAsync({
 					branchCode: code,
 					documentType,
-					prefix: (numbering.prefix ?? currentSeries?.prefix)?.trim() || undefined,
+					prefix: currentSeries?.prefix.trim() || undefined,
 					startNo: start,
 					nextNo: currentSeries?.nextNo ?? start,
 					endNo: end,
@@ -197,7 +203,12 @@ export default function BranchSettingsPage() {
 						Manage branch registrations and invoice numbering.
 					</p>
 				</div>
-				{canWrite ? (
+				{canWrite && approvalRequired ? (
+					<LinkButton href="/settings/branches/request" variant="default">
+						<HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+						Request new branch
+					</LinkButton>
+				) : canWrite ? (
 					<Button type="button" onClick={() => openEditor({ kind: "add" })}>
 						<HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
 						Add branch
@@ -235,8 +246,10 @@ export default function BranchSettingsPage() {
 			) : (
 				<BranchTable
 					branches={branches}
+					requests={data?.requests}
 					series={series}
 					canWrite={canWrite}
+					approvalRequired={approvalRequired}
 					onEditBranch={branchId => openEditor({ kind: "edit", branchId })}
 					onManageSeries={(branchId, type) => openEditor({ kind: "series", branchId }, type)}
 				/>
@@ -299,45 +312,22 @@ export default function BranchSettingsPage() {
 													? currentSeries
 														? "This series is registered to the selected branch."
 														: "No series is configured for this invoice type."
-													: "Enter the approved range. Use a distinct prefix or a range that does not overlap another series."}
+													: "Enter this branch’s approved range. Each branch has its own numbers, so it can start at 1."}
 										</p>
 										<div className="space-y-1.5">
-											<Label htmlFor="series-prefix">Prefix (optional)</Label>
-											<Input
-												id="series-prefix"
-												maxLength={12}
-												readOnly={readOnlySeries || Boolean(hasUsedNumbers)}
-												value={numbering.prefix ?? currentSeries?.prefix ?? ""}
-												onChange={event =>
-													setNumbering({ ...numbering, prefix: event.target.value })
-												}
-											/>
-										</div>
-										<div className="space-y-1.5">
-											<Label htmlFor="ptu-no">PTU number</Label>
-											<Input
-												id="ptu-no"
-												readOnly={readOnlySeries}
-												value={numbering.ptuNo ?? currentSeries?.ptuNo ?? ""}
-												onChange={event =>
-													setNumbering({ ...numbering, ptuNo: event.target.value })
-												}
-											/>
-										</div>
-										<div className="space-y-1.5">
-											<Label htmlFor="range-start">Range start</Label>
+											<Label htmlFor="range-start">Starting number</Label>
 											<Input
 												id="range-start"
 												readOnly={readOnlySeries || Boolean(hasUsedNumbers)}
 												inputMode="numeric"
-												value={numbering.startNo ?? String(currentSeries?.startNo ?? "")}
+												value={startNo}
 												onChange={event =>
 													setNumbering({ ...numbering, startNo: event.target.value })
 												}
 											/>
 										</div>
 										<div className="space-y-1.5">
-											<Label htmlFor="range-end">Range end</Label>
+											<Label htmlFor="range-end">Last allowed number</Label>
 											<Input
 												id="range-end"
 												readOnly={readOnlySeries}
@@ -348,11 +338,22 @@ export default function BranchSettingsPage() {
 												}
 											/>
 										</div>
+										<div className="space-y-1.5 sm:col-span-2">
+											<Label htmlFor="ptu-no">PTU number (if applicable)</Label>
+											<Input
+												id="ptu-no"
+												readOnly={readOnlySeries}
+												value={numbering.ptuNo ?? currentSeries?.ptuNo ?? ""}
+												onChange={event =>
+													setNumbering({ ...numbering, ptuNo: event.target.value })
+												}
+											/>
+										</div>
 										{currentSeries ? (
 											<p className="text-muted-foreground text-sm sm:col-span-2">
 												{currentSeries.nextNo > currentSeries.endNo
 													? "This range is exhausted."
-													: `Next serial: ${currentSeries.nextNo}`}
+													: `Next unused number: ${currentSeries.nextNo}`}
 											</p>
 										) : null}
 									</fieldset>
@@ -365,7 +366,7 @@ export default function BranchSettingsPage() {
 												inputMode="numeric"
 												maxLength={3}
 												value={code}
-												readOnly={!isAdd}
+												readOnly={!isAdd || approvalRequired}
 												onChange={event =>
 													setRegistration({ ...registration, code: event.target.value })
 												}

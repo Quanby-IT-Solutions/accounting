@@ -4,6 +4,7 @@ import { AccountDeletionModule } from "./account-deletion/account-deletion.modul
 import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { ApplicantOnboardingModule } from "./applicant-onboarding/applicant-onboarding.module"
 import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
+import { BranchRequestsModule } from "./branch-requests/branch-requests.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
 import { HealthModule } from "./health/health.module"
@@ -26,6 +27,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 @Module({
 	imports: [
 		ApplicantOnboardingModule,
+		BranchRequestsModule,
 		WorkspaceDataModule,
 		HealthModule,
 		BirMonitoringModule,

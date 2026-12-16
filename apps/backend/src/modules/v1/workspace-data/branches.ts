@@ -1,4 +1,4 @@
-import { HttpException } from "@nestjs/common"
+import { ConflictException, HttpException } from "@nestjs/common"
 import { sql } from "drizzle-orm"
 
 import { fiveDigitBranchCode, seriesBranchCode } from "@repo/contracts/bir-functional"
@@ -10,6 +10,7 @@ import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/securit
 import { requireCompanyBranchScope } from "@/common/security/company-branch-scope"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
+import { assertDirectBranchSaveAllowed } from "../branch-requests/branch-approval"
 import type { DataSession } from "./types"
 
 type QueryRow = Record<string, unknown>
@@ -208,6 +209,20 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		}
 		const headOfficeFlag =
 			seriesCodeValue === "000" || String(body.isHeadOffice ?? "No").toLowerCase() === "yes"
+		await assertDirectBranchSaveAllowed(
+			session.user.id,
+			{
+				id: mode === "edit" ? Number(id) : undefined,
+				code: branchCode,
+				name: String(body.name ?? ""),
+				address: String(body.address ?? ""),
+				tinBranchSuffix: tinSuffix || undefined,
+				rdoCode: String(body.rdoCode ?? ""),
+				isHeadOffice: headOfficeFlag,
+				active: status === "active",
+			},
+			db
+		)
 		const existingCode = rows<{ id: number }>(
 			await db.execute(
 				ready.branchSeries
@@ -337,6 +352,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		if (msg.includes("duplicate key") || msg.includes("unique constraint")) {
 			return Response.json({ message: "Branch code must be unique." }, { status: 409 })
 		}
+		if (error instanceof ConflictException) return Response.json({ message: msg }, { status: 409 })
 		return Response.json({ message: msg || "Unable to save branch." }, { status: 500 })
 	}
 }
