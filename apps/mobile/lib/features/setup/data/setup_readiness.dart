@@ -70,7 +70,11 @@ class SetupReadiness {
     required this.onboardingFinished,
     required this.steps,
     required this.missing,
+    this.companyId,
   });
+
+  /// The company the server answered for (RON-369).
+  final String? companyId;
 
   /// The server's `isComplete`: the seller may issue.
   final bool ready;
@@ -100,7 +104,9 @@ SetupReadiness parseSetupReadiness(Object? json) {
       complete is! bool) {
     throw const MalformedSetupState();
   }
+  final company = json['companyId'];
   return SetupReadiness(
+    companyId: company is String ? company : null,
     ready: complete,
     onboardingFinished: json['onboardingFinished'] == true || complete,
     steps: {

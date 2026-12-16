@@ -15,10 +15,12 @@ class ScrollToTopButton extends StatefulWidget {
   final ScrollController controller;
   final double threshold;
 
-  /// [list] with the button 16 dp from its bottom-right corner.
+  /// [list] with the button 16 dp from its bottom-right corner, or above a
+  /// floating action [above] high.
   static Widget overlay({
     required ScrollController controller,
     required Widget list,
+    double above = 0,
   }) => Stack(
     children: [
       Positioned.fill(child: list),
@@ -29,7 +31,7 @@ class ScrollToTopButton extends StatefulWidget {
         child: Builder(
           builder: (context) => Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom,
+              bottom: MediaQuery.paddingOf(context).bottom + above,
             ),
             child: ScrollToTopButton(controller: controller),
           ),

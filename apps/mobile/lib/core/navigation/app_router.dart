@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:mobile/features/accounting_audit/presentation/accounting_audit_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_paper_record_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
@@ -22,6 +23,7 @@ import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/features/search/presentation/global_search_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/branch_request_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
@@ -46,10 +48,12 @@ import 'package:mobile/features/auth/presentation/screens/two_factor_screen.dart
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
 import 'package:mobile/features/admin/presentation/incident_reports_screen.dart';
+import 'package:mobile/features/admin/presentation/branch_review_screens.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
 import 'package:mobile/features/admin/presentation/operations_report_screen.dart';
 import 'package:mobile/features/admin/presentation/platform_tools_screen.dart';
 import 'package:mobile/features/admin/presentation/release_log_screen.dart';
+import 'package:mobile/features/admin/presentation/system_admin_routes.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_page_transitions.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -63,11 +67,14 @@ import 'package:mobile/features/credits/presentation/screens/refund_request_scre
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_detail_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_tools.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_edit_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_editor_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
@@ -505,20 +512,23 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (context, state) => const RegisterScreen(),
+        builder: (context, state) => const CentredPage(child: RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.twoFactor,
-        builder: (context, state) => const TwoFactorScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: TwoFactorScreen()),
       ),
       GoRoute(
         path: AppRoutes.changePassword,
-        builder: (context, state) => const ChangePasswordScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: ChangePasswordScreen()),
       ),
       // ACC-9: the applicant's onboarding application, outside the shell.
       GoRoute(
         path: AppRoutes.applicantOnboarding,
-        builder: (context, state) => const ApplicantOnboardingScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: ApplicantOnboardingScreen()),
       ),
       GoRoute(
         path: AppRoutes.onboardingReview,
@@ -529,17 +539,23 @@ GoRouter appRouter(Ref ref) {
             signOut: true,
           ),
         ),
-        routes: onboardingReviewRoutes(
-          AppRoutes.onboardingReview,
-          wrap: _reviewerPage,
-        ),
+        routes: [
+          // RON-368: before `:applicant`, so "system" is never an account ID.
+          systemAdminRoute(_reviewerPage),
+          ...onboardingReviewRoutes(
+            AppRoutes.onboardingReview,
+            wrap: _reviewerPage,
+          ),
+        ],
       ),
       // A platform administrator with no company, outside the shell.
       platformRoute(),
       GoRoute(
         path: AppRoutes.forgotPassword,
-        builder: (context, state) => ForgotPasswordScreen(
-          initialEmail: state.extra is String ? state.extra as String : null,
+        builder: (context, state) => CentredPage(
+          child: ForgotPasswordScreen(
+            initialEmail: state.extra is String ? state.extra as String : null,
+          ),
         ),
       ),
       GoRoute(
@@ -548,10 +564,12 @@ GoRouter appRouter(Ref ref) {
           final email = state.uri.queryParameters['email'] ?? '';
           final token = state.uri.queryParameters['token'] ?? '';
           // A second link starts a new form, never reuses the first one's.
-          return ResetPasswordScreen(
-            key: ValueKey((email, token)),
-            email: email,
-            token: token,
+          return CentredPage(
+            child: ResetPasswordScreen(
+              key: ValueKey((email, token)),
+              email: email,
+              token: token,
+            ),
           );
         },
       ),
@@ -567,9 +585,11 @@ GoRouter appRouter(Ref ref) {
       // DLV-4: the public buyer view, outside the staff shell.
       GoRoute(
         path: '$buyerInvoiceLinkPrefix:token',
-        builder: (context, state) => PublicBuyerInvoiceScreen(
-          key: ValueKey(state.pathParameters['token']),
-          token: state.pathParameters['token'] ?? '',
+        builder: (context, state) => CentredPage(
+          child: PublicBuyerInvoiceScreen(
+            key: ValueKey(state.pathParameters['token']),
+            token: state.pathParameters['token'] ?? '',
+          ),
         ),
       ),
       // PUB-1, PUB-2: the web's public pages, outside the staff shell.
@@ -588,12 +608,14 @@ GoRouter appRouter(Ref ref) {
       // Search (RON-332), full-screen. The results follow the page grants.
       GoRoute(
         path: searchRoute,
-        builder: (context, state) => const GlobalSearchScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: GlobalSearchScreen()),
       ),
       // Delete my account, full-screen (ACC-5). The screen gates itself.
       GoRoute(
         path: deleteAccountRoute,
-        builder: (context, state) => const DeleteAccountScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: DeleteAccountScreen()),
       ),
       // Saved PDF versions and a draft's preview, full-screen (INV-2).
       GoRoute(
@@ -633,13 +655,14 @@ GoRouter appRouter(Ref ref) {
       // RON-333: the first-run setup wizard, outside the tabs.
       GoRoute(
         path: setupWizardRoute,
-        builder: (context, state) => const SetupWizardScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: SetupWizardScreen()),
       ),
       ShellRoute(
         observers: [shellForms],
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
-          child: AppShell(formOpen: shellForms, child: child),
+          child: AppShell(formOpen: shellForms, sideRail: true, child: child),
         ),
         routes: [
           GoRoute(
@@ -664,7 +687,14 @@ GoRouter appRouter(Ref ref) {
                 if (destination.path.startsWith('/more/'))
                   GoRoute(
                     path: destination.path.substring('/more/'.length),
-                    builder: (context, state) => destinationScreen(destination),
+                    builder: _listPaneWords.containsKey(destination.path)
+                        ? null
+                        : (context, state) => destinationScreen(destination),
+                    // RON-379: the open record shows beside its list.
+                    pageBuilder: _listPaneWords.containsKey(destination.path)
+                        ? (context, state) =>
+                              _listPane(state, destination, tabRoot: false)
+                        : null,
                     routes: [
                       // Account security (ACC-7), under Account. The screen
                       // gates itself.
@@ -694,6 +724,19 @@ GoRouter appRouter(Ref ref) {
                             editedFrom: state.extra is String
                                 ? state.uri.queryParameters['from']
                                 : null,
+                          ),
+                        ),
+                      // The branch request form (RON-366), with the web's
+                      // `id` and `branch`.
+                      if (destination.path == '/more/branch-numbering')
+                        GoRoute(
+                          path: 'request',
+                          builder: (context, state) => BranchRequestScreen(
+                            key: ValueKey(state.uri.query),
+                            requestId: state.uri.queryParameters['id'],
+                            branchId: int.tryParse(
+                              state.uri.queryParameters['branch'] ?? '',
+                            ),
                           ),
                         ),
                       // A client's staff access (RON-320).
@@ -759,6 +802,15 @@ GoRouter appRouter(Ref ref) {
                                 : OfflineNoticeScreen(noticeId: id);
                           },
                         ),
+                      // One accounting audit entry (RON-364).
+                      if (destination.path == accountingAuditPath)
+                        GoRoute(
+                          path: ':entry',
+                          builder: (context, state) =>
+                              AccountingAuditEntryScreen(
+                                entryId: state.pathParameters['entry']!,
+                              ),
+                        ),
                       if (destination.path == '/more/account')
                         GoRoute(
                           path: AppRoutes.security.substring(
@@ -775,7 +827,10 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: destination.path,
                 pageBuilder: (context, state) =>
-                    _tabPage(state, destinationScreen(destination)),
+                    // RON-382: an open record shows beside its list.
+                    _listPaneWords.containsKey(destination.path)
+                    ? _listPane(state, destination)
+                    : _tabPage(state, destinationScreen(destination)),
                 routes: [
                   // Invoice screens opened from the register or the
                   // dashboard (U1b): children of /invoices, so going to one
@@ -815,13 +870,16 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'reconciliation' => const OfflineReconciliationScreen(),
   // The administrator-only audit trail (RON-360).
   'audit-trail' => const AuditTrailScreen(),
+  // The general accounting audit trail (RON-364).
+  'accounting-audit' => const AccountingAuditScreen(),
   // The downtime report and its export (OFF-7).
   'downtime-report' => const DowntimeReportScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
-  'account' => const AccountScreen(),
+  'account' => const AccountScreen(appearance: ThemeRow()),
   // The dashboard's own screen (DSH-1).
-  'dashboard' => const DashboardScreen(),
+  // RON-369: with setup status and quick actions under the figures.
+  'dashboard' => const DashboardScreen(tools: DashboardTools()),
   // The invoice register (INV-1).
   'invoices' => const InvoiceRegisterScreen(),
   // Credit memos and refunds, by source invoice (CRD-1).
@@ -869,7 +927,8 @@ GoRoute platformRoute() {
   );
   return GoRoute(
     path: AppRoutes.platform,
-    builder: (context, state) => const PlatformToolsScreen(),
+    builder: (context, state) =>
+        const CentredPage(child: PlatformToolsScreen()),
     routes: [
       page(
         'client-workspaces',
@@ -900,9 +959,11 @@ GoRoute platformRoute() {
 }
 
 /// A dedicated reviewer's screens have no shell, so they bring their own bar.
-Widget _reviewerPage(String title, Widget body) => Scaffold(
-  appBar: AppBar(title: Text(title)),
-  body: SafeArea(child: body),
+Widget _reviewerPage(String title, Widget body) => CentredPage(
+  child: Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: SafeArea(child: body),
+  ),
 );
 
 /// An application and one of its documents, under [basePath] (RON-321).
@@ -910,6 +971,40 @@ List<RouteBase> onboardingReviewRoutes(
   String basePath, {
   Widget Function(String title, Widget body)? wrap,
 }) => [
+  // RON-367: the branch requests, before `:applicant` takes the segment.
+  GoRoute(
+    path: 'branches',
+    builder: (context, state) {
+      final screen = BranchReviewScreen(basePath: basePath);
+      return wrap?.call('Branch requests', screen) ?? screen;
+    },
+    routes: [
+      GoRoute(
+        path: ':request',
+        builder: (context, state) {
+          final id = state.pathParameters['request']!;
+          final screen = BranchRequestReviewScreen(
+            key: ValueKey(id),
+            requestId: id,
+            basePath: basePath,
+          );
+          return wrap?.call('Branch request', screen) ?? screen;
+        },
+        routes: [
+          GoRoute(
+            path: 'documents/:document',
+            builder: (context, state) {
+              final screen = BranchReviewDocumentScreen(
+                requestId: state.pathParameters['request']!,
+                documentId: state.pathParameters['document']!,
+              );
+              return wrap?.call('Branch document', screen) ?? screen;
+            },
+          ),
+        ],
+      ),
+    ],
+  ),
   GoRoute(
     path: ':applicant',
     builder: (context, state) {
@@ -942,7 +1037,7 @@ final invoiceChildRoutes = <RouteBase>[
   // Registered before :id so "new" is never read as an invoice ID.
   GoRoute(
     path: 'new',
-    builder: (context, state) => const InvoiceEditorScreen(),
+    builder: (context, state) => const InvoiceEditorScreen(steps: true),
   ),
   // The editor's historical mode (INV-14). Gated by the screen; also
   // registered before :id.
@@ -979,14 +1074,19 @@ final invoiceChildRoutes = <RouteBase>[
   // facts and PDF versions (INV-1 AC4, INV-2).
   GoRoute(
     path: ':id',
-    builder: (context, state) {
+    pageBuilder: (context, state) {
       final id = int.tryParse(state.pathParameters['id'] ?? '');
-      return id == null || id <= 0
-          ? const StateView(ViewState.failed)
-          : InvoiceDetailScreen(
-              id: id,
-              buyerHint: state.extra is String ? state.extra as String : null,
-            );
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : InvoiceDetailScreen(
+                key: ValueKey(id),
+                id: id,
+                buyerHint: state.extra is String ? state.extra as String : null,
+              ),
+      );
     },
     routes: [
       // Collect a payment on a charge invoice (COL-1).
@@ -1034,21 +1134,50 @@ final creditMemoRegisterRoutes = <RouteBase>[
     path: 'register',
     builder: (context, state) => const CreditMemoRegisterScreen(),
   ),
+  // RON-379: a memo opened from the list of every memo is a child of that
+  // list, so it shows beside it and Back returns to it. Registered before
+  // the same path under invoices/:id, which it answers for.
+  GoRoute(
+    path: 'invoices/:id/memos/:memoId',
+    pageBuilder: (context, state) => DetailPanePage(
+      key: state.pageKey,
+      location: state.matchedLocation,
+      child: _memoDetail(state),
+    ),
+  ),
 ];
+
+Widget _memoDetail(GoRouterState state) {
+  final id = int.tryParse(state.pathParameters['id'] ?? '');
+  final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
+  return id == null || id <= 0 || memo == null || memo <= 0
+      ? const StateView(ViewState.failed)
+      : CreditMemoDetailScreen(
+          key: ValueKey(memo),
+          invoiceId: id,
+          memoId: memo,
+        );
+}
 
 /// Screens under Credit Memos (U1b). Paths are relative to /credit-memos.
 final creditMemoChildRoutes = <RouteBase>[
   // An invoice's credit memo and refund histories, and one memo (CRD-1).
   GoRoute(
     path: 'invoices/:id',
-    builder: (context, state) {
+    pageBuilder: (context, state) {
       final id = int.tryParse(state.pathParameters['id'] ?? '');
-      return id == null || id <= 0
-          ? const StateView(ViewState.failed)
-          : InvoiceCreditsScreen(
-              invoiceId: id,
-              invoiceNo: state.extra is String ? state.extra as String : null,
-            );
+      // RON-379: beside the Credit Memos on a wide window.
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : InvoiceCreditsScreen(
+                key: ValueKey(id),
+                invoiceId: id,
+                invoiceNo: state.extra is String ? state.extra as String : null,
+              ),
+      );
     },
     routes: [
       // Request a credit memo for one of the invoice's lines (CRD-2).
@@ -1088,17 +1217,38 @@ final creditMemoChildRoutes = <RouteBase>[
       ),
       GoRoute(
         path: 'memos/:memoId',
-        builder: (context, state) {
-          final id = int.tryParse(state.pathParameters['id'] ?? '');
-          final memo = int.tryParse(state.pathParameters['memoId'] ?? '');
-          return id == null || id <= 0 || memo == null || memo <= 0
-              ? const StateView(ViewState.failed)
-              : CreditMemoDetailScreen(invoiceId: id, memoId: memo);
-        },
+        builder: (context, state) => _memoDetail(state),
       ),
     ],
   ),
 ];
+
+/// The lists that show their open record beside them on a wide window, and
+/// the words of their empty right pane (RON-382, RON-379).
+const _listPaneWords = {
+  '/invoices': ('No invoice open', 'Choose an invoice to see it here.'),
+  '/credit-memos': (
+    'Nothing open',
+    'Choose an invoice or a credit memo to see it here.',
+  ),
+  '/more/customers': ('No customer open', 'Choose a customer to see it here.'),
+  '/more/products-services': ('No item open', 'Choose an item to see it here.'),
+};
+
+Page<void> _listPane(
+  GoRouterState state,
+  Destination destination, {
+  bool tabRoot = true,
+}) {
+  final (title, message) = _listPaneWords[destination.path]!;
+  return ListPanePage(
+    key: state.pageKey,
+    tabRoot: tabRoot,
+    emptyTitle: title,
+    emptyMessage: message,
+    child: destinationScreen(destination),
+  );
+}
 
 /// A tab root's page (UIUX-P4, P6): tabs are unrelated destinations, so one
 /// fades through to the next instead of sliding in like a sub-screen.

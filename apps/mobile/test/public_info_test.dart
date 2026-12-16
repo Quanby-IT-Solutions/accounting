@@ -171,7 +171,7 @@ void main() {
       expect(content.howItWorks.title, 'From onboarding to e-invoices');
       expect(content.howItWorksSteps, hasLength(6));
       expect(content.pricingPlans.map((p) => p.title), ['Free', 'Contact us']);
-      expect(content.documentChecklist, hasLength(9));
+      expect(content.documentChecklist, hasLength(4));
       expect(content.faqTopics.map((t) => t.id), [
         'deadline',
         'rules',

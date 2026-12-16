@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -7,8 +8,11 @@ import 'package:mobile/features/offline/presentation/sign_out_with_drafts.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
+import 'package:mobile/shared/widgets/brand_logo.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/display/step_progress_bar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/profile_check_view.dart';
 
@@ -33,6 +37,10 @@ const _rejectedNotice =
 /// heading names the job, the company is a row with its avatar, branches
 /// are large rows in one hairline group, "All branches" stands apart under
 /// "Reporting", and Continue is pinned at the bottom.
+///
+/// RON-375 (mockup 02): the two steps show their progress bar, the firm
+/// stands apart from its client companies, and the company already open in
+/// the session has its own pinned "Continue with".
 class WorkspaceScreen extends ConsumerWidget {
   const WorkspaceScreen({super.key});
 
@@ -42,7 +50,7 @@ class WorkspaceScreen extends ConsumerWidget {
     final controller = ref.read(workspaceControllerProvider.notifier);
     final step = state.isLoading || state.hasError ? null : state.value;
 
-    final Widget body;
+    final Widget? body;
     if (state.hasError && !state.isLoading) {
       body = _Message(
         title: 'Workspace not loaded',
@@ -60,31 +68,65 @@ class WorkspaceScreen extends ConsumerWidget {
           key: ValueKey(step.directory.companyId),
           step: step,
         ),
-        // The web's "Checking your profile" view while the workspace loads.
-        _ => const Center(child: ProfileCheckView()),
+        // The start screen's loader, over the whole window.
+        _ => null,
       };
     }
 
-    return Scaffold(
-      appBar: authBar(
-        actions: [
-          TextButton(
-            style: authLinkStyle,
-            onPressed: () => signOutWithDraftCheck(context, ref),
-            child: const Text('Sign out'),
-          ),
-          const SizedBox(width: AppSpacing.s8),
-        ],
+    if (body == null) return const ProfileCheckView();
+
+    // The logo never scales with the text, so at large text it makes room
+    // for the one thing to do up here.
+    final showLogo = MediaQuery.textScalerOf(context).scale(1) <= 1.5;
+    return CentredPage(
+      child: Scaffold(
+        appBar: authBar(
+          leading: showLogo
+              ? const Padding(
+                  padding: EdgeInsetsDirectional.only(start: AppSpacing.s4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: BrandLogo(width: _logoWidth),
+                  ),
+                )
+              : null,
+          leadingWidth: showLogo
+              ? AppSpacing.s4 +
+                    BrandLogo.sizeFor(
+                      BrandLogoLayout.horizontal,
+                      width: _logoWidth,
+                    ).width
+              : null,
+          actions: [
+            TextButton(
+              style: authLinkStyle,
+              onPressed: () => signOutWithDraftCheck(context, ref),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.logOut, size: 18),
+                  SizedBox(width: AppSpacing.s8),
+                  Text('Sign out'),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.s8),
+          ],
+        ),
+        body: SafeArea(child: body),
       ),
-      body: SafeArea(child: body),
     );
   }
 }
 
+/// The logo in the bar: its smallest size (BRAND-1).
+const _logoWidth = BrandLogo.minHorizontalWidth;
+
+/// The same side margin as the pinned button's bar, so the two line up.
 const _pagePadding = EdgeInsets.fromLTRB(
-  AppSpacing.s24,
+  AppSpacing.s16,
   AppSpacing.s8,
-  AppSpacing.s24,
+  AppSpacing.s16,
   AppSpacing.s24,
 );
 
@@ -216,72 +258,135 @@ class _CompanyListState extends ConsumerState<_CompanyList> {
   Widget build(BuildContext context) {
     final step = widget.step;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final searchable = step.companies.length > workspaceSearchThreshold;
     final query = searchable ? _query.trim().toLowerCase() : '';
     final companies = [
       for (final company in step.companies)
         if (company.displayName.toLowerCase().contains(query)) company,
     ];
-    return ListView(
-      padding: _pagePadding,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      children: [
-        const AuthHeading(
-          'Choose workspace',
-          subtitle: 'Pick the company you’re working for.',
-        ),
-        const SizedBox(height: AppSpacing.s24),
-        if (step.rejected) const _Notice(_rejectedNotice),
-        if (searchable) ...[
-          TextField(
-            onChanged: (value) => setState(() => _query = value),
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              labelText: 'Search companies',
-              prefixIcon: Icon(Icons.search),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s16),
-        ],
-        const AppGroupLabel('Seller company'),
-        if (companies.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.s16),
-            child: Text(
-              'No companies match.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          )
-        else
-          GroupedListCard(
-            dividerIndent: 72,
-            children: [
-              for (final company in companies)
-                ListTile(
-                  minTileHeight: 64,
-                  leading: AppAvatar(name: company.displayName),
-                  title: Text(
-                    company.displayName,
-                    style: AppTypography.rowTitle(theme),
+    final controller = ref.read(workspaceControllerProvider.notifier);
+    ClientWorkspace? current;
+    for (final company in step.companies) {
+      if (company.id == step.currentCompanyId) current = company;
+    }
+    final open = current;
+    final firm = [
+      for (final company in companies)
+        if (company.isHome) company,
+    ];
+    final clients = [
+      for (final company in companies)
+        if (!company.isHome) company,
+    ];
+    return ActionFooterLayout(
+      actions: [
+        if (open != null)
+          AppButton(
+            onPressed: () => controller.chooseCompany(open.id),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    'Continue with ${open.displayName}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: company.isHome ? const Text('Your firm') : null,
-                  selected: company.id == step.currentCompanyId,
-                  selectedColor: colors.onSurface,
-                  selectedTileColor: colors.surfaceContainer,
-                  trailing: company.id == step.currentCompanyId
-                      ? const Icon(Icons.check)
-                      : const Icon(Icons.chevron_right),
-                  onTap: () => ref
-                      .read(workspaceControllerProvider.notifier)
-                      .chooseCompany(company.id),
                 ),
-            ],
+                const SizedBox(width: AppSpacing.s8),
+                const ExcludeSemantics(
+                  child: Icon(LucideIcons.arrowRight, size: 20),
+                ),
+              ],
+            ),
           ),
       ],
+      builder: (context, inline) => ListView(
+        padding: _pagePadding,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          const StepProgressBar(step: 1, total: 2),
+          const SizedBox(height: AppSpacing.s4),
+          const AuthHeading(
+            'Choose workspace',
+            subtitle: 'Pick the company you’re working for.',
+          ),
+          const SizedBox(height: AppSpacing.s16),
+          if (step.rejected) const _Notice(_rejectedNotice),
+          if (searchable) ...[
+            TextField(
+              onChanged: (value) => setState(() => _query = value),
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                labelText: 'Search companies',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (firm.isNotEmpty) ...[
+            const AppGroupLabel('Seller company'),
+            _group(firm),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (clients.isNotEmpty) ...[
+            const AppGroupLabel('Client companies'),
+            _group(clients),
+          ],
+          if (companies.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Text(
+                'No companies match.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ...inline,
+        ],
+      ),
+    );
+  }
+
+  Widget _group(List<ClientWorkspace> companies) => GroupedListCard(
+    dividerIndent: 72,
+    children: [for (final company in companies) _row(company)],
+  );
+
+  /// A tap opens the company. The one already open in the session is tinted
+  /// and checked, never colour alone.
+  Widget _row(ClientWorkspace company) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selected = company.id == widget.step.currentCompanyId;
+    final tin = company.tin;
+    return ListTile(
+      minTileHeight: 64,
+      leading: AppAvatar(name: company.displayName),
+      title: Text(company.displayName, style: AppTypography.rowTitle(theme)),
+      subtitle: company.isHome || tin != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (company.isHome)
+                  Text('Your firm', style: AppTypography.helper(theme)),
+                if (tin != null)
+                  Text('TIN $tin', style: AppTypography.helper(theme)),
+              ],
+            )
+          : null,
+      selected: selected,
+      selectedColor: colors.onSurface,
+      selectedTileColor: colors.surfaceContainer,
+      trailing: selected
+          ? Icon(Icons.check_circle, color: colors.primary)
+          : Icon(Icons.chevron_right, color: colors.outline),
+      onTap: () => ref
+          .read(workspaceControllerProvider.notifier)
+          .chooseCompany(company.id),
     );
   }
 }
@@ -342,6 +447,11 @@ class _BranchListState extends ConsumerState<_BranchList> {
       builder: (context, inline) => ListView(
         padding: _pagePadding,
         children: [
+          // An account with one company has no first step to count.
+          if (step.canSwitchCompany) ...[
+            const StepProgressBar(step: 2, total: 2),
+            const SizedBox(height: AppSpacing.s4),
+          ],
           const AuthHeading(
             'Choose workspace',
             subtitle: 'Pick the branch you’re working in.',

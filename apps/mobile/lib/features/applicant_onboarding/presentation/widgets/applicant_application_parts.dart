@@ -4,7 +4,6 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 /// The pill tone of each application status: a word and an icon, never
@@ -152,131 +151,317 @@ class ApplicantUnconfirmedNotice extends StatelessWidget {
   }
 }
 
-/// One document category: its files and, while the application can be
-/// changed, Add and Remove.
-class ApplicantDocumentGroup extends StatelessWidget {
-  const ApplicantDocumentGroup({
+/// The business details by group (RON-374), in the form and in the review.
+/// The contact group starts with the account email.
+const applicantDetailGroups = [
+  (title: 'Your business', fields: ['legalName', 'tradeName', 'address']),
+  (
+    title: 'Tax registration',
+    fields: ['tin', 'branchCode', 'rdo', 'taxpayerSize'],
+  ),
+  (title: applicantContactGroup, fields: ['contactName', 'position', 'phone']),
+];
+
+const applicantContactGroup = 'Contact';
+
+ApplicantField applicantFieldById(String id) =>
+    applicantBusinessFields.firstWhere((field) => field.id == id);
+
+/// A short group label over one hairline card.
+class ApplicantGroup extends StatelessWidget {
+  const ApplicantGroup({
+    super.key,
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppGroupLabel(title, trailing: trailing),
+        // Material, not a plain box: rows inside paint their ink on it.
+        Material(
+          color: AppSurfaces.cardFill(colors),
+          shape: AppSurfaces.cardShape(colors),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+      ],
+    );
+  }
+}
+
+/// Where the upload of one document category stands (RON-374).
+enum ApplicantDocumentState {
+  missing('Missing', StatusTone.neutral),
+  uploading('Uploading', StatusTone.outlined),
+
+  /// The upload's answer was lost: neither uploaded nor failed (P08).
+  unconfirmed('Not confirmed', StatusTone.outlined),
+  uploaded('Uploaded', StatusTone.strong),
+  failed('Upload failed', StatusTone.danger);
+
+  const ApplicantDocumentState(this.label, this.tone);
+
+  final String label;
+  final StatusTone tone;
+}
+
+/// One document category: its status, its files with Remove, why the last
+/// upload failed, and Add.
+class ApplicantDocumentRow extends StatelessWidget {
+  const ApplicantDocumentRow({
     super.key,
     required this.kind,
+    required this.state,
     required this.documents,
-    this.showRequirement = false,
+    this.error,
     this.onAdd,
     this.onRemove,
   });
 
   final ApplicantDocumentKind kind;
+  final ApplicantDocumentState state;
   final List<ApplicantDocument> documents;
-  final bool showRequirement;
+
+  /// Why the last upload failed and what to do next.
+  final String? error;
 
   /// Null: Add is disabled (busy, or the category or application is full).
   final VoidCallback? onAdd;
+
+  /// Null: Remove is disabled.
   final ValueChanged<ApplicantDocument>? onRemove;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final remove = onRemove;
-    return GroupedListCard(
-      title: kind.title,
-      footer: showRequirement
-          ? (kind.required ? 'Required' : 'Optional')
-          : null,
-      dividerIndent: AppSpacing.s16,
-      children: [
-        for (final document in documents)
-          ListTile(
-            leading: const AppAvatar(icon: Icons.description_outlined),
-            title: Text(document.name),
-            trailing: remove == null && !showRequirement
-                ? null
-                : IconButton(
+    final problem = error;
+    // An optional document is not missing.
+    final label = state == ApplicantDocumentState.missing && !kind.required
+        ? 'Not added'
+        : state.label;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s16,
+        AppSpacing.s16,
+        AppSpacing.s8,
+        AppSpacing.s4,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: AppSpacing.s8),
+            child: Text(kind.title, style: AppTypography.rowTitle(theme)),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          StatusPill(label, tone: state.tone),
+          if (problem != null) ...[
+            const SizedBox(height: AppSpacing.s8),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: AppSpacing.s8),
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                child: Text(problem, style: theme.textTheme.bodyMedium),
+              ),
+            ),
+          ],
+          for (final document in documents)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s4),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.description_outlined,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(
+                    child: Text(
+                      document.name,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  IconButton(
                     tooltip: 'Remove ${document.name}',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: remove == null ? null : () => remove(document),
                   ),
+                ],
+              ),
+            ),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsetsDirectional.only(end: AppSpacing.s16),
+            ),
+            onPressed: onAdd,
+            icon: const Icon(Icons.add, size: 20),
+            label: Text(
+              'Add a file',
+              semanticsLabel: 'Add a file, ${kind.title}',
+            ),
           ),
-        if (showRequirement)
-          ListTile(
-            leading: const AppAvatar(icon: Icons.add),
-            title: const Text('Add a file'),
-            subtitle: documents.length >= applicantDocumentMaxPerKind
-                ? Text(
-                    'This category has 3 files.',
-                    style: AppTypography.helper(theme),
-                  )
-                : null,
-            enabled: onAdd != null,
-            onTap: onAdd,
-          ),
-      ],
+          if (documents.length >= applicantDocumentMaxPerKind)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s12),
+              child: Text(
+                'This category has 3 files.',
+                style: AppTypography.helper(theme),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-/// The saved details, as the web's `BusinessReview`: the account email and
-/// every filled field.
-class ApplicantDetailsReview extends StatelessWidget {
-  const ApplicantDetailsReview({super.key, required this.application});
+/// What the application says, read-only: the details by group, then the
+/// documents, as the web's `BusinessReview` (the account email and every
+/// filled field). When [editable], each group has its own Edit; [twoColumns]
+/// puts the groups side by side.
+class ApplicantReview extends StatelessWidget {
+  const ApplicantReview({
+    super.key,
+    required this.application,
+    this.editable = false,
+    this.onEditDetails,
+    this.onEditDocuments,
+    this.twoColumns = false,
+  });
 
   final ApplicantApplication application;
 
-  @override
-  Widget build(BuildContext context) {
+  /// Shows the Edit actions; a null callback then disables them.
+  final bool editable;
+  final VoidCallback? onEditDetails;
+  final VoidCallback? onEditDocuments;
+  final bool twoColumns;
+
+  Widget _group(String title, List<Widget> rows, VoidCallback? onEdit) =>
+      ApplicantGroup(
+        title: title,
+        trailing: editable
+            ? TextButton(
+                onPressed: onEdit,
+                child: Text('Edit', semanticsLabel: 'Edit, $title'),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, row) in rows.indexed) ...[
+              if (index > 0) const Divider(indent: AppSpacing.s16),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.s16,
+                  vertical: AppSpacing.s12,
+                ),
+                child: row,
+              ),
+            ],
+          ],
+        ),
+      );
+
+  List<Widget> _groups(BuildContext context) {
+    final theme = Theme.of(context);
     final details = application.details;
     final categories = applicantCategoriesOf(details);
     final notes = applicantText(details, applicantNotesField.id);
-    final rows = <Widget>[
-      FactRow('Account email', application.email),
-      for (final field in applicantBusinessFields)
-        if (applicantText(details, field.id).isNotEmpty)
-          FactRow(field.label, applicantText(details, field.id)),
-      if (categories.isNotEmpty)
-        FactRow('Business categories', categories.join(', ')),
-      if (notes.isNotEmpty) FactRow(applicantNotesField.label, notes),
-    ];
-    return GroupedListCard(
-      title: 'Business details',
-      children: [
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s16,
-              vertical: AppSpacing.s12,
+    final groups = <Widget>[];
+    for (final group in applicantDetailGroups) {
+      final rows = [
+        if (group.title == applicantContactGroup)
+          FactRow('Account email', application.email),
+        for (final field in group.fields.map(applicantFieldById))
+          if (applicantText(details, field.id).isNotEmpty)
+            FactRow(field.label, applicantText(details, field.id)),
+      ];
+      if (rows.isNotEmpty) {
+        groups.add(_group(group.title, rows, onEditDetails));
+      }
+    }
+    if (categories.isNotEmpty || notes.isNotEmpty) {
+      groups.add(
+        _group('About your business', [
+          if (categories.isNotEmpty)
+            FactRow('Business categories', categories.join(', ')),
+          if (notes.isNotEmpty) FactRow(applicantNotesField.label, notes),
+        ], onEditDetails),
+      );
+    }
+    groups.add(
+      _group('Documents', [
+        for (final kind in ApplicantDocumentKind.values)
+          if (application.documentsOf(kind).isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(kind.title, style: AppTypography.helper(theme)),
+                for (final file in application.documentsOf(kind))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.s4),
+                    child: Text(file.name, style: theme.textTheme.bodyMedium),
+                  ),
+              ],
             ),
-            child: row,
-          ),
-      ],
+        if (application.documents.isEmpty)
+          Text('No documents uploaded.', style: AppTypography.helper(theme)),
+      ], onEditDocuments),
     );
+    return groups;
   }
-}
 
-/// The saved documents by category, only the categories that have one.
-class ApplicantDocumentsReview extends StatelessWidget {
-  const ApplicantDocumentsReview({super.key, required this.application});
+  static Widget _column(List<Widget> items) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final (index, item) in items.indexed) ...[
+        if (index > 0) const SizedBox(height: AppSpacing.s16),
+        item,
+      ],
+    ],
+  );
 
-  final ApplicantApplication application;
+  /// Read, and focused, to its end before the next column.
+  static Widget _side(List<Widget> items) => Expanded(
+    child: FocusTraversalGroup(
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: _column(items),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final kinds = ApplicantDocumentKind.values
-        .where((kind) => application.documentsOf(kind).isNotEmpty)
-        .toList();
-    if (kinds.isEmpty) {
-      return Text(
-        'No documents uploaded.',
-        style: AppTypography.helper(Theme.of(context)),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final groups = _groups(context);
+    if (!twoColumns) return _column(groups);
+    final half = groups.length ~/ 2;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final kind in kinds) ...[
-          if (kind != kinds.first) const SizedBox(height: AppSpacing.s16),
-          ApplicantDocumentGroup(
-            kind: kind,
-            documents: application.documentsOf(kind),
-          ),
-        ],
+        _side(groups.sublist(0, half)),
+        const SizedBox(width: AppSpacing.s16),
+        _side(groups.sublist(half)),
       ],
     );
   }

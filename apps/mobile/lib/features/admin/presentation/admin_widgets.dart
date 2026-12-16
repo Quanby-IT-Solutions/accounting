@@ -12,7 +12,15 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 /// Shows [builder] only to an account [allowed] by the server's session
 /// facts; anyone else sees denied, also on a typed or remembered route.
 class AdminGate extends ConsumerWidget {
-  const AdminGate({super.key, required this.allowed, required this.builder});
+  const AdminGate({
+    super.key,
+    required this.allowed,
+    required this.builder,
+    this.denied = const StateView(ViewState.denied),
+  });
+
+  /// What any other account sees.
+  final Widget denied;
 
   final bool Function(AccessFacts facts) allowed;
   final WidgetBuilder builder;
@@ -25,16 +33,12 @@ class AdminGate extends ConsumerWidget {
         ? ref.watch(noCompanyProvider)
         : null;
     if (noCompany != null) {
-      return allowed(noCompany.facts)
-          ? builder(context)
-          : const StateView(ViewState.denied);
+      return allowed(noCompany.facts) ? builder(context) : denied;
     }
     final access = ref.watch(accessProvider);
     final facts = access.value?.facts;
     if (facts != null) {
-      return allowed(facts)
-          ? builder(context)
-          : const StateView(ViewState.denied);
+      return allowed(facts) ? builder(context) : denied;
     }
     return access.hasError
         ? StateView(

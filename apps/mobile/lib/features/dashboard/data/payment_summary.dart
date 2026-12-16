@@ -104,3 +104,16 @@ List<ReportPreset> reportPresets(BusinessDate today) {
     ReportPreset('Last 90 days', _daysBefore(today, 89), today),
   ];
 }
+
+/// The period chips (RON-376): the web's [reportPresets], with Today and This
+/// week (Monday to today) after the month. Philippine dates.
+List<ReportPreset> periodChips(BusinessDate today) {
+  final [month, ...earlier] = reportPresets(today);
+  final weekday = today.toUtcMidnight().weekday;
+  return [
+    month,
+    ReportPreset('Today', today, today),
+    ReportPreset('This week', _daysBefore(today, weekday - 1), today),
+    ...earlier,
+  ];
+}

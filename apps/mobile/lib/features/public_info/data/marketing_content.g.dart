@@ -6,7 +6,7 @@
 
 /// SHA-256 of the web sources this content was written from.
 const marketingContentSourceHash =
-    'd30fea84122f94b68e84890a39e00996abf381868a9f9232d4265cb6a9f60460';
+    '165baf09ef9d18ff911c685caba2f2513fc335550e4ce8934fc072697f3f3899';
 
 /// The web sources, relative to the repository root.
 const marketingContentSources = [
@@ -75,32 +75,12 @@ const marketingContentJson = r'''
    "title": "Valid government ID of the authorized representative"
   },
   {
-   "kind": "system-details",
-   "title": "Invoicing system details and branch list"
-  },
-  {
-   "kind": "cas-permit",
-   "title": "CAS/CBA Acknowledgement Certificate or Permit to Use (if any)"
-  },
-  {
-   "kind": "representative-authority",
-   "title": "Proof of authority of the representative"
-  },
-  {
    "kind": "business-registration",
    "title": "SEC, DTI or CDA registration"
   },
   {
    "kind": "business-permit",
    "title": "Mayor's or business permit (current year)"
-  },
-  {
-   "kind": "provider-certification",
-   "title": "Provider or developer certification"
-  },
-  {
-   "kind": "sample-invoice",
-   "title": "Sample invoice from your current system"
   }
  ],
  "pricingPlans": [

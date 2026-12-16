@@ -292,7 +292,32 @@ enum WriteOperation {
   releaseCreate('release.create', replaySafe: false),
   supportContacts('support.contacts', replaySafe: false),
   noticePublish('notice.publish', replaySafe: false),
-  noticeWithdraw('notice.withdraw', replaySafe: false);
+  noticeWithdraw('notice.withdraw', replaySafe: false),
+
+  /// RON-366: sends a branch request, or a corrected one, with its documents
+  /// (`POST /branch-requests`, multipart). The `operation_record` UUID is the
+  /// key. Never resent automatically: the server's receipt is taken before
+  /// the parts are read, so it cannot tell a changed body. After a lost
+  /// answer the app re-reads the open requests first, and only the user's
+  /// Try again resends the same UUID and payload. The server also allows one
+  /// open request per branch code and per branch.
+  branchRequestSubmit('branchRequest.submit', replaySafe: false),
+
+  /// RON-366: cancels one open branch request
+  /// (`POST /branch-requests/{id}/cancel`, `{version}`). The
+  /// `operation_record` UUID is the key. Never resent automatically: after a
+  /// lost answer the open requests are re-read, and only the user's Try again
+  /// resends the same UUID and payload.
+  branchRequestCancel('branchRequest.cancel', replaySafe: false),
+
+  /// RON-367: approves a branch request or asks for corrections
+  /// (`POST /onboarding/branch-requests/{id}/decision`, with the version that
+  /// was read). The `operation_record` UUID is the key. Never resent
+  /// automatically: a dedicated reviewer has no company, so the server keeps
+  /// no receipt. After a lost answer the request is re-read, and only the
+  /// user's Try again resends the same UUID and payload; the server refuses a
+  /// version that was already decided.
+  branchRequestDecide('branchRequest.decide', replaySafe: false);
 
   const WriteOperation(this.id, {required this.replaySafe});
 

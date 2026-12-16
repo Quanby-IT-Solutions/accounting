@@ -14,6 +14,8 @@ import {
 	DowntimeReportQuerySchema,
 	DowntimeReportSchema,
 	GetBuyerShareSchema,
+	LocalArchiveChecksInputSchema,
+	LocalArchiveChecksSchema,
 	ManualInvoiceQuerySchema,
 	ManualInvoiceRowSchema,
 	NoticePdfSchema,
@@ -226,6 +228,17 @@ export const einvoiceFunctionalContract = {
 			tags: [TAG],
 		})
 		.output(OfflineReconciliationSchema),
+
+	// RON-365: never reads EIS data; certification checks stay in birEis.
+	localArchiveChecks: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/local-archive-checks",
+			summary: "Check issued invoices against their saved archives",
+			tags: [TAG],
+		})
+		.input(LocalArchiveChecksInputSchema)
+		.output(LocalArchiveChecksSchema),
 
 	offlineSyncNoticePdf: oc
 		.route({

@@ -61,6 +61,17 @@ class BusinessDate implements Comparable<BusinessDate> {
   /// `Dec 10, 2026`.
   String get label => '${_months[month - 1]} $day, $year';
 
+  /// The period from this date to [other], without repeating what the two
+  /// share: `Dec 1 – 15, 2026`, `Nov 20 – Dec 5, 2026`, or both in full.
+  String rangeLabelTo(BusinessDate other) {
+    if (this == other) return label;
+    if (year != other.year) return '$label – ${other.label}';
+    final from = '${_months[month - 1]} $day';
+    return month == other.month
+        ? '$from – ${other.day}, $year'
+        : '$from – ${other.label}';
+  }
+
   /// The same calendar day as a UTC midnight, for date pickers.
   DateTime toUtcMidnight() => DateTime.utc(year, month, day);
 

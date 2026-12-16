@@ -208,6 +208,11 @@ class ApiConstants {
   static String get offlineReconciliation =>
       '$versionedUrl/einvoice/offline-reconciliation';
 
+  /// Issued invoices checked against their saved archives
+  /// (`einvoiceFunctional.localArchiveChecks`, RON-365). Read-only.
+  static String get localArchiveChecks =>
+      '$versionedUrl/einvoice/local-archive-checks';
+
   /// The administrator-only offline and numbering audit trail
   /// (`offlineAuditTrail.list`, RON-360). Read-only: no write route exists.
   static String get offlineAuditTrail => '$versionedUrl/offline-audit-trail';
@@ -249,4 +254,16 @@ class ApiConstants {
   /// `?mode=records` for the records only, none for the archive with PDFs.
   /// An export, not a change: sent without an `Idempotency-Key`.
   static String get taxpayerExport => '$versionedUrl/taxpayer-export';
+
+  /// The general accounting audit trail, paged (`accountingAudit.page`,
+  /// RON-364).
+  static String get accountingAuditEntries =>
+      '$versionedUrl/accounting-audit-entries';
+
+  /// Its CSV, and the record of a print or PDF. Exports, not changes: sent
+  /// without an `Idempotency-Key`.
+  static String get accountingAuditExport =>
+      '$versionedUrl/accounting-audit/export';
+  static String get accountingAuditRecordOutput =>
+      '$versionedUrl/accounting-audit/record-output';
 }

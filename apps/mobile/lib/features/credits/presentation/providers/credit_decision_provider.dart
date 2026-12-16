@@ -130,6 +130,7 @@ class CreditDecision extends _$CreditDecision {
       reason: trimmed,
     );
     void refresh() => ref
+      ..invalidate(creditMemoRegisterProvider)
       ..invalidate(invoiceCreditMemosProvider(invoiceId))
       ..invalidate(invoiceRefundsProvider(invoiceId));
     void end(CreditDecisionPhase phase, [CreditDecisionFailure? failure]) {

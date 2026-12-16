@@ -7,6 +7,7 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
+import 'package:mobile/shared/widgets/amount_text.dart';
 
 /// "Collect payment" on an issued charge invoice's detail (COL-1). Disabled
 /// with the reason in a read-only or All branches workspace, or while access
@@ -40,9 +41,17 @@ class PaymentsAndReceiptsButton extends ConsumerWidget {
 }
 
 class CollectPaymentButton extends ConsumerWidget {
-  const CollectPaymentButton({super.key, required this.invoiceId});
+  const CollectPaymentButton({
+    super.key,
+    required this.invoiceId,
+    this.balance,
+  });
 
   final int invoiceId;
+
+  /// RON-377: the server's balance (a decimal string), shown as "Balance
+  /// due" before the button. Null shows the button alone.
+  final String? balance;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,28 +66,71 @@ class CollectPaymentButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final reason = disabledReason(availability);
+    // UIUX-P5: the record's one primary action, a 56 dp pill.
+    final button = FilledButton.icon(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(AppSizes.control),
+        shape: const StadiumBorder(),
+      ),
+      onPressed: availability == ActionAvailability.enabled
+          ? () => context.push('/invoices/$invoiceId/collect')
+          : null,
+      icon: const Icon(Icons.point_of_sale_outlined),
+      label: const Text('Collect payment'),
+    );
+    final due = balance;
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // UIUX-P5: the record's one primary action, a 56 dp pill.
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(AppSizes.control),
-            shape: const StadiumBorder(),
+        if (due == null)
+          button
+        else if (stacked) ...[
+          _BalanceDue(due),
+          const SizedBox(height: AppSpacing.s8),
+          button,
+        ] else
+          Row(
+            children: [
+              // The button keeps its words; a long balance is scaled down.
+              Expanded(flex: 2, child: _BalanceDue(due)),
+              const SizedBox(width: AppSpacing.s16),
+              Expanded(flex: 3, child: button),
+            ],
           ),
-          onPressed: availability == ActionAvailability.enabled
-              ? () => context.push('/invoices/$invoiceId/collect')
-              : null,
-          icon: const Icon(Icons.point_of_sale_outlined),
-          label: const Text('Collect payment'),
-        ),
         if (reason != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.s8),
             child: ActionNote(reason),
           ),
       ],
+    );
+  }
+}
+
+/// "Balance due" and the server's figure, beside the action that settles it.
+class _BalanceDue extends StatelessWidget {
+  const _BalanceDue(this.balance);
+
+  final String balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Balance due', style: AppTypography.helper(theme)),
+          AmountText(
+            balance,
+            style: AppTypography.moneyRow(theme).copyWith(fontSize: 18),
+            alignment: AlignmentDirectional.centerStart,
+          ),
+        ],
+      ),
     );
   }
 }

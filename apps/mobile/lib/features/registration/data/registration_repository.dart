@@ -45,6 +45,9 @@ class RegistrationRepository {
   }
 }
 
+/// The fields `POST /registration` takes, as the server names them.
+const registrationFields = ['name', 'email', 'password'];
+
 /// Why `POST /registration` failed, from the status only.
 enum RegistrationFailureReason {
   /// 400: the server refused the details (password policy, breach, email).
@@ -67,7 +70,12 @@ enum RegistrationFailureReason {
 }
 
 class RegistrationFailure implements Exception {
-  const RegistrationFailure(this.reason, {this.serverMessage});
+  const RegistrationFailure(
+    this.reason, {
+    this.serverMessage,
+    this.fieldMessages = const {},
+    this.formMessage,
+  });
 
   factory RegistrationFailure.from(DioException error) {
     final response = error.response;
@@ -78,7 +86,8 @@ class RegistrationFailure implements Exception {
             : RegistrationFailureReason.unconfirmed,
       );
     }
-    final message = _serverMessage(response.data);
+    final issues = _serverIssues(response.data);
+    final message = _joined(issues.map((issue) => issue.message));
     final reason = switch (response.statusCode) {
       400 => RegistrationFailureReason.rejected,
       409 => RegistrationFailureReason.emailTaken,
@@ -88,11 +97,23 @@ class RegistrationFailure implements Exception {
       503 when message != null => RegistrationFailureReason.unavailable,
       _ => RegistrationFailureReason.unconfirmed,
     };
+    if (reason == RegistrationFailureReason.unconfirmed) {
+      return RegistrationFailure(reason);
+    }
     return RegistrationFailure(
       reason,
-      serverMessage: reason == RegistrationFailureReason.unconfirmed
-          ? null
-          : message,
+      serverMessage: message,
+      fieldMessages: {
+        for (final field in registrationFields)
+          field: ?_joined([
+            for (final issue in issues)
+              if (issue.field == field) issue.message,
+          ]),
+      },
+      formMessage: _joined([
+        for (final issue in issues)
+          if (issue.field == null) issue.message,
+      ]),
     );
   }
 
@@ -101,29 +122,53 @@ class RegistrationFailure implements Exception {
   /// The server's own words, shown as they are.
   final String? serverMessage;
 
-  /// Reads `{error: {message, details: {errors: [{message}]}}}`. The
-  /// validation issues are the specific messages (`error.message` is then only
-  /// "Validation failed"). Text that is long or carries a URL is dropped (P14).
-  static String? _serverMessage(Object? data) {
-    if (data is! Map || data['error'] is! Map) return null;
+  /// The part of [serverMessage] the server tied to one of
+  /// [registrationFields], by field (RON-373).
+  final Map<String, String> fieldMessages;
+
+  /// The part of [serverMessage] that names no field.
+  final String? formMessage;
+
+  /// Reads `{error: {message, details: {field, errors: [{message, path}]}}}`.
+  /// The validation issues are the specific messages (`error.message` is then
+  /// only "Validation failed"). Text that is long or carries a URL is dropped
+  /// (P14).
+  static List<({String? field, String message})> _serverIssues(Object? data) {
+    if (data is! Map || data['error'] is! Map) return const [];
     final error = data['error'] as Map;
     final details = error['details'];
     final issues = details is Map ? details['errors'] : null;
-    var parts = [
+    String? known(Object? field) =>
+        registrationFields.contains(field) ? field as String : null;
+    var parts = <(Object?, Object?)>[
       if (issues is List)
         for (final issue in issues)
-          if (issue is Map) issue['message'],
+          if (issue is Map)
+            (
+              switch (issue['path']) {
+                [final first, ...] => first,
+                _ => null,
+              },
+              issue['message'],
+            ),
     ];
     if (parts.isEmpty && error['message'] != 'Validation failed') {
-      parts = [error['message']];
+      parts = [(details is Map ? details['field'] : null, error['message'])];
     }
     final url = RegExp(r'https?://|www\.', caseSensitive: false);
-    final safe = {
-      for (final part in parts.whereType<String>())
-        if (part.trim().isNotEmpty && part.length <= 300 && !url.hasMatch(part))
-          part.trim(),
-    };
-    return safe.isEmpty ? null : safe.join('\n');
+    return [
+      for (final (field, part) in parts)
+        if (part is String &&
+            part.trim().isNotEmpty &&
+            part.length <= 300 &&
+            !url.hasMatch(part))
+          (field: known(field), message: part.trim()),
+    ];
+  }
+
+  static String? _joined(Iterable<String> messages) {
+    final distinct = messages.toSet();
+    return distinct.isEmpty ? null : distinct.join('\n');
   }
 
   @override
