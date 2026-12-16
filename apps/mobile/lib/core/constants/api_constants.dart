@@ -231,6 +231,11 @@ class ApiConstants {
   /// The answer holds a bearer link: never cached or logged (P14).
   static String get buyerShares => '$versionedUrl/einvoice/buyer-shares';
 
+  /// The public address printed on an issued invoice
+  /// (`einvoiceFunctional.printedInvoiceQr`, `{invoiceId}`, RON-413). The
+  /// answer holds a signed public code: never cached or logged (P14).
+  static String get printedInvoiceQr => '$versionedUrl/einvoice/printed-qr';
+
   /// The credit memo layout with example data (`GET /adjustment-documents/
   /// credit-memo-template.pdf`, CRD-9). Not a real document.
   static String get creditMemoTemplatePdf =>

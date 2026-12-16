@@ -176,11 +176,13 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 ),
                 if (sends) BuyerLinkNotes(invoiceId: invoice.id),
                 if (sends) BuyerEmailNotes(invoiceId: invoice.id),
-                // QR-1: the staff QR, as printed on the invoice.
+                // QR-1, RON-413: the public QR printed on an issued invoice,
+                // or the staff QR.
                 if (!invoice.isDraft)
                   InvoiceQrRow(
                     invoiceId: invoice.id,
                     invoiceNumber: invoice.number,
+                    shareable: shareable,
                   ),
                 // INV-8: why a posted invoice can't be edited; for a draft,
                 // what its preview is.

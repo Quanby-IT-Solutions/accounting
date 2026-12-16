@@ -624,10 +624,10 @@ void main() {
       server.lineCount = 60;
       await pump(tester, size: const Size(400, 900));
       expect(find.text('View PDF').hitTestable(), findsOneWidget); // RON-420
-      // RON-420: without the versions list the lines start on the first screen.
       expect(
-        tester.getBottomLeft(find.text('View PDF')).dy,
-        lessThan(tester.getTopLeft(find.text('Lines (60)')).dy),
+        find.text('Lines (60)'),
+        findsNothing,
+        reason: 'below, built lazily',
       );
     });
 

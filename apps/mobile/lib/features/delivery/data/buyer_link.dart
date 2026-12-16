@@ -125,6 +125,41 @@ class BuyerLinkRepository {
     if (body == null || body == '') return null;
     return parseBuyerLink(body);
   }
+
+  /// `GET /einvoice/printed-qr/{invoiceId}` (RON-413): the public address
+  /// printed on an issued invoice, or null when only signed-in staff may
+  /// open it. `no-store`, never cached or logged (P14).
+  Future<PrintedInvoiceQr?> printedQr(int invoiceId) async {
+    final response = await _dio.get<Object?>(
+      '${ApiConstants.printedInvoiceQr}/$invoiceId',
+      options: Options(headers: {'Cache-Control': 'no-store'}),
+    );
+    return parsePrintedInvoiceQr(response.data);
+  }
+}
+
+/// The public address printed on an issued invoice (RON-413). It holds a
+/// signed code, so it is treated like a buyer link: in memory only.
+class PrintedInvoiceQr {
+  const PrintedInvoiceQr(this.url);
+
+  final String url;
+
+  /// Never the address itself (P14).
+  @override
+  String toString() => 'PrintedInvoiceQr';
+}
+
+PrintedInvoiceQr? parsePrintedInvoiceQr(Object? body) {
+  if (body is! Map || !body.containsKey('url')) {
+    throw const MalformedBuyerLink();
+  }
+  final url = body['url'];
+  if (url == null) return null;
+  if (url is! String || !_isBuyerUrl(Uri.tryParse(url))) {
+    throw const MalformedBuyerLink();
+  }
+  return PrintedInvoiceQr(url);
 }
 
 @riverpod

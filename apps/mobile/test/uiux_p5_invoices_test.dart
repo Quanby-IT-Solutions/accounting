@@ -615,7 +615,7 @@ void main() {
         top(find.text('Email history')),
       ];
       expect(order, [...order]..sort());
-      expect(find.byType(GroupedListCard), findsNWidgets(4)); // RON-420
+      expect(find.byType(GroupedListCard), findsNWidgets(5)); // RON-413
       expect(find.text('NB'), findsOneWidget, reason: 'the buyer avatar');
       expect(find.text('North Trading Demo Sample Buyer'), findsOneWidget);
 
@@ -646,7 +646,8 @@ void main() {
         const InvoiceDetailScreen(id: 1),
         size: const Size(390, 3200),
       );
-      final totals = find.byType(GroupedListCard).at(2); // RON-420
+      // RON-413: the first card is the invoice QR row.
+      final totals = find.byType(GroupedListCard).at(3);
       Finder inTotals(String text) =>
           find.descendant(of: totals, matching: find.text(text));
       for (final label in ['Gross', 'Discount', 'VAT', 'Net', 'Paid']) {
