@@ -41,10 +41,14 @@ class InvoiceTemplate {
     required this.sellerRegisteredName,
     required this.sellerTin,
     required this.sellerAddress,
+    this.logoUrl = '',
   });
 
   final String companyId;
   final String templateType;
+
+  /// RON-406: the saved logo's address, empty when there is none.
+  final String logoUrl;
 
   /// `vat`, `non_vat` or `unconfigured`.
   final String sellerVatRegistrationType;
@@ -76,6 +80,7 @@ InvoiceTemplate parseInvoiceTemplate(Object? json) {
     sellerRegisteredName: text('sellerRegisteredName'),
     sellerTin: text('sellerTin'),
     sellerAddress: text('sellerAddress'),
+    logoUrl: text('logoUrl'),
   );
 }
 

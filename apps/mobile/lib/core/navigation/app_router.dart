@@ -1132,6 +1132,8 @@ final invoiceChildRoutes = <RouteBase>[
 final creditMemoRegisterRoutes = <RouteBase>[
   // The register's old address (CRD-8).
   GoRoute(path: 'register', redirect: (_, _) => '/credit-memos'),
+  // RON-406: a new credit memo, its invoice picked on the form.
+  GoRoute(path: 'new', builder: (_, _) => const CreditRequestScreen()),
   // RON-379: a memo opened from the list of every memo is a child of that
   // list, so it shows beside it and Back returns to it. Registered before
   // the same path under invoices/:id, which it answers for.

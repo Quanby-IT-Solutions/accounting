@@ -12,7 +12,6 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
-import 'package:mobile/features/credits/presentation/widgets/credit_invoice_picker.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/list_detail.dart';
@@ -230,13 +229,6 @@ class _NewCreditMemoButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    Future<void> open() async {
-      final row = await pickCreditInvoice(context);
-      if (row != null && context.mounted) {
-        context.push('/credit-memos/invoices/${row.id}/request');
-      }
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -247,7 +239,10 @@ class _NewCreditMemoButton extends ConsumerWidget {
         ],
         FilledButton.icon(
           style: primaryActionStyle(),
-          onPressed: availability == ActionAvailability.enabled ? open : null,
+          // RON-406: the form finds the invoice itself.
+          onPressed: availability == ActionAvailability.enabled
+              ? () => context.push('/credit-memos/new')
+              : null,
           icon: Icon(action.icon),
           label: Text(action.label),
         ),

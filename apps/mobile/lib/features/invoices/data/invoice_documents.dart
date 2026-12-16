@@ -31,7 +31,12 @@ class InvoiceLine {
     this.vatAmount,
     this.vatInclusive,
     this.unit = '',
+    this.taxType,
   });
+
+  /// RON-406: the line's tax class (`vatable`, `vat_exempt`, `zero_rated`),
+  /// when the server sends it.
+  final String? taxType;
 
   /// RON-377: the saved unit ("month"), empty when not sent.
   final String unit;
@@ -179,6 +184,7 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
               ? line['vatInclusive'] as bool
               : null,
           unit: line['unit'] is String ? (line['unit'] as String).trim() : '',
+          taxType: line['taxType'] is String ? line['taxType'] as String : null,
         )
       else
         throw const MalformedDocument(),

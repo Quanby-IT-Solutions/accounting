@@ -242,6 +242,49 @@ void main() {
       expect(find.text('Open credit memo PDF'), findsOneWidget);
     });
 
+    testWidgets('RON-406: a pending memo is approved and then posted in one '
+        'step, with no approval reason asked', (tester) async {
+      server.unposted = 'pending';
+      await pump(tester);
+      expect(find.bySemanticsLabel('Status, Not posted'), findsOneWidget);
+      await confirmPost(tester);
+      expect(posts().map((r) => r.uri.path), [
+        '/api/v1/invoice-credits/3/approve',
+        '/api/v1/invoice-credits/3/post',
+      ]);
+      expect(posts().first.data, {'id': 3});
+      expect(
+        posts().map((p) => p.headers['Idempotency-Key']).toSet(),
+        hasLength(2),
+      );
+      expect(find.text('PDF 3'), findsOneWidget);
+    });
+
+    testWidgets('RON-406: a refused approval posts nothing; a lost post is '
+        'retried without approving again', (tester) async {
+      server
+        ..unposted = 'pending'
+        ..postAnswers = [400];
+      await pump(tester);
+      await confirmPost(tester);
+      expect(posts(), hasLength(1));
+      expect(find.text(CreditPostFailure.refused.message), findsOneWidget);
+
+      server.postAnswers = [200, null];
+      await confirmPost(tester);
+      expect(posts(), hasLength(3));
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Check and try again'),
+      );
+      await tester.pumpAndSettle();
+      expect(posts().skip(1).map((r) => r.uri.path.split('/').last), [
+        'approve',
+        'post',
+        'post',
+      ]);
+      expect(find.text('PDF 3'), findsOneWidget);
+    });
+
     testWidgets('AC2: a lost answer is not resent; the history is read first '
         'and, showing it posted, settles it with no second post', (
       tester,
@@ -391,6 +434,9 @@ class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool posted = false;
 
+  /// RON-406: what the memo's approval record says before it is posted.
+  String unposted = 'approved';
+
   /// The answer is lost, but the server did post it.
   bool postedAnyway = false;
   Completer<void>? hold;
@@ -420,11 +466,14 @@ class _Server implements HttpClientAdapter {
       return _json(<Object>[]);
     }
     if (path.endsWith('/invoice-credits') && options.method == 'GET') {
-      return _json([_memo(3, approval: posted ? 'posted' : 'approved')]);
+      return _json([_memo(3, approval: posted ? 'posted' : unposted)]);
     }
     if (options.method == 'POST') {
       final key = options.headers['Idempotency-Key'] as String;
-      recordAtPost ??= await records.find(CacheContext.of(_workspace()), key);
+      final approving = path.endsWith('/approve'); // RON-406
+      if (!approving) {
+        recordAtPost ??= await records.find(CacheContext.of(_workspace()), key);
+      }
       final status = postAnswers.isEmpty ? 200 : postAnswers.removeAt(0);
       if (status == null) {
         if (postedAnyway) posted = true;
@@ -438,6 +487,10 @@ class _Server implements HttpClientAdapter {
           'success': false,
           'error': {'code': 'FORBIDDEN', 'message': 'anything'},
         }, status: status);
+      }
+      if (approving) {
+        unposted = 'approved';
+        return _json(_memo(3));
       }
       posted = true;
       return _json(_memo(3, approval: 'posted'));

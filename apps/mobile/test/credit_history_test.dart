@@ -15,6 +15,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -401,6 +402,11 @@ void main() {
                 const Scaffold(body: CreditMemosScreen()),
           ),
           GoRoute(
+            path: '/credit-memos/new', // RON-406
+            builder: (context, state) =>
+                const Scaffold(body: CreditRequestScreen()),
+          ),
+          GoRoute(
             path: '/credit-memos/invoices/:id',
             builder: (context, state) => Scaffold(
               body: InvoiceCreditsScreen(
@@ -462,7 +468,7 @@ void main() {
       expect(find.text('Credit memos'), findsOneWidget);
       expect(find.text('Refunds'), findsOneWidget);
       expect(find.text('CM-0001 · Posted'), findsOneWidget);
-      expect(find.text('SR-000002 · Pending'), findsOneWidget);
+      expect(find.text('SR-000002 · Not posted'), findsOneWidget); // RON-406
       expect(find.text('RF-000001 · Pending'), findsOneWidget);
       expect(
         find.textContaining('Source invoice 0000770007'),
@@ -474,21 +480,23 @@ void main() {
     Future<void> openPicker(WidgetTester tester) async {
       await tester.tap(find.widgetWithText(FilledButton, 'New credit memo'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Find an invoice')); // RON-406: on the form
+      await tester.pumpAndSettle();
     }
 
-    // RON-415: the source invoices moved from the tab to the picker.
-    testWidgets('the picker lists issued invoices and opens the form', (
-      tester,
-    ) async {
-      final router = await pump(tester, location: '/credit-memos');
+    // RON-415: the source invoices moved from the tab to the picker, which
+    // RON-406 puts on the form.
+    testWidgets('the form\'s picker lists issued invoices and fills in the '
+        'chosen one', (tester) async {
+      await pump(tester, location: '/credit-memos');
       await openPicker(tester);
       expect(find.text('Invoice 0000770007'), findsOneWidget);
       expect(find.text('Invoice 0000770008'), findsNothing);
       await tester.tap(find.text('Invoice 0000770007'));
       await tester.pumpAndSettle();
       expect(
-        router.routerDelegate.currentConfiguration.last.matchedLocation,
-        '/credit-memos/invoices/7/request',
+        find.bySemanticsLabel('Original invoice, 0000770007'), // RON-406
+        findsOneWidget,
       );
     });
 
@@ -564,7 +572,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(find.text('SR-000002 · Pending'));
+      await tester.tap(find.text('SR-000002 · Not posted')); // RON-406
       await tester.pumpAndSettle();
       expect(find.text('Open credit memo PDF'), findsNothing);
       expect(find.textContaining('has no PDF'), findsOneWidget);

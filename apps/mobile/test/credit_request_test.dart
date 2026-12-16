@@ -1,4 +1,4 @@
-// CRD-2: request a credit memo from an issued invoice line.
+// CRD-2, RON-406: create and post a credit memo for an issued invoice line.
 import 'dart:async';
 import 'dart:convert';
 
@@ -16,6 +16,7 @@ import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_request_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
+import 'package:mobile/features/credits/presentation/widgets/credit_memo_paper.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -138,6 +139,23 @@ Map<String, Object?> _invoice({
   'balanceDue': '0.00',
 };
 
+/// What `GET /invoice-credits/source` answers for the invoice (RON-406).
+const _source = <String, Object?>{
+  'salesInvoiceId': 7,
+  'originalDocumentNo': '0000770007',
+  'transactionNo': 'T-7',
+  'transactionDate': '2026-12-01',
+  'seller': {
+    'registeredName': 'North Trading Corp',
+    'tradeName': 'North Trading',
+    'tin': '123-456-789-00000',
+    'address': '1 Sample St',
+  },
+  'customer': {'name': 'ACME Trading', 'tin': null, 'address': 'Manila'},
+  'netAfterCredits': '1120.00',
+  'amountPaid': '500.00',
+};
+
 Workspace _workspace() => const Workspace(
   userId: 'u1',
   companyId: 'north',
@@ -169,6 +187,8 @@ InvoiceLine _line(Map<String, Object?> invoice, int index) =>
     parseInvoiceDetail(invoice).lines[index];
 
 List<CreditMemo> _memos() => [for (final m in _history) parseCreditMemo(m)];
+
+const _postedText = 'Credit memo CM-000009 was created and posted.';
 
 void main() {
   group('access (AC5)', () {
@@ -259,18 +279,16 @@ void main() {
         'restock': false,
       });
       expect(
-        CreditDraft.restockOffered(
-          CreditKind.priceReduction,
-          ItemCondition.good,
-        ),
+        CreditDraft.restockOffered(CreditKind.priceReduction), // RON-406
         isFalse,
       );
     });
 
-    test('restock is offered only for returned items in good condition', () {
+    // RON-406: the web offers it for any condition of a quantity return.
+    test('restock is offered for returned goods in any condition', () {
       expect(
         draft(condition: ItemCondition.damaged).payload('k')['restock'],
-        isFalse,
+        isTrue, // RON-406
       );
       expect(draft().payload('k')['restock'], isTrue);
     });
@@ -308,6 +326,7 @@ void main() {
       Size size = const Size(800, 2400),
       double textScale = 1,
       bool shellBackground = false,
+      String opens = '/credit-memos/invoices/7/request',
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -328,13 +347,23 @@ void main() {
       final router = GoRouter(
         initialLocation: '/credit-memos/invoices/7',
         routes: [
+          // RON-406: where a posted credit memo returns to.
+          GoRoute(
+            path: '/credit-memos',
+            builder: (context, state) =>
+                const Scaffold(body: Text('Credit memo list')),
+          ),
+          GoRoute(
+            path: '/credit-memos/new',
+            builder: (context, state) =>
+                const Scaffold(body: CreditRequestScreen()),
+          ),
           GoRoute(
             path: '/credit-memos/invoices/:id',
             builder: (context, state) => Scaffold(
               body: Center(
                 child: TextButton(
-                  onPressed: () =>
-                      context.push('/credit-memos/invoices/7/request'),
+                  onPressed: () => context.push(opens),
                   child: const Text('History'),
                 ),
               ),
@@ -373,7 +402,7 @@ void main() {
 
     Future<void> fill(WidgetTester tester, {String amount = '224.00'}) async {
       await tester.enterText(
-        find.widgetWithText(TextField, 'Credit amount (VAT included)'),
+        find.widgetWithText(TextField, 'Credit amount (including any VAT)'),
         amount,
       );
       await tester.enterText(
@@ -384,7 +413,20 @@ void main() {
     }
 
     Finder submit() =>
-        find.widgetWithText(FilledButton, 'New credit memo'); // RON-415
+        find.widgetWithText(FilledButton, 'Create & Post Credit Memo');
+    Future<void> choose(WidgetTester tester, String from, String to) async {
+      // The memo preview may say the same words below the form.
+      await tester.tap(find.text(from).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(to).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> priceReduction(WidgetTester tester) => choose(
+      tester,
+      CreditKind.quantityReturn.label,
+      CreditKind.priceReduction.label,
+    );
     List<RequestOptions> posts() =>
         server.requests.where((r) => r.method == 'POST').toList();
 
@@ -396,21 +438,28 @@ void main() {
         '/api/v1/sales-invoice-official-receipt/invoices/7',
         '/api/v1/invoice-credits',
         '/api/v1/invoice-credits/refunds',
+        // RON-406: what the preview prints, and the template with the logo.
+        '/api/v1/invoice-credits/source',
+        '/api/v1/sales-invoice-official-receipt/receipt-template/north',
       });
       for (final r in server.requests) {
         expect(r.headers['Cache-Control'], 'no-store');
       }
-      expect(find.bySemanticsLabel('Remaining quantity 1'), findsOneWidget);
-      expect(find.bySemanticsLabel('Remaining value ₱448.00'), findsOneWidget);
-      expect(find.bySemanticsLabel('Remaining VAT ₱48.00'), findsOneWidget);
-      expect(find.textContaining('Up to ₱448.00'), findsOneWidget);
+      // RON-406: the web's words, under the item.
+      expect(
+        find.text('Remaining quantity 1; remaining credit ₱448.00.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextField, '448.00'), findsOneWidget);
+      expect(find.textContaining('VAT in this credit: ₱48.00'), findsOneWidget);
 
       // The second line has its own remaining values.
-      await tester.tap(find.text('Line 1: Synthetic item'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Line 2: Second item').last);
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Remaining value ₱62.00'), findsOneWidget);
+      await choose(tester, '1. Synthetic item', '2. Second item');
+      expect(
+        find.text('Remaining quantity 1; remaining credit ₱62.00.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextField, '62.00'), findsOneWidget);
     });
 
     final spentLine = _memo(
@@ -428,14 +477,18 @@ void main() {
       expect(
         tester
             .widget<TextField>(
-              find.widgetWithText(TextField, 'Credit amount (VAT included)'),
+              find.widgetWithText(
+                TextField,
+                'Credit amount (including any VAT)',
+              ),
             )
             .enabled,
         isFalse,
       );
       expect(tester.widget<FilledButton>(submit()).onPressed, isNull);
       expect(
-        find.text('Choose a line that still has something to credit.'),
+        // RON-406: the web says "item".
+        find.text('Choose an item that still has something to credit.'),
         findsOneWidget,
       );
     });
@@ -456,7 +509,7 @@ void main() {
       expect(
         tester
             .widget<TextField>(
-              find.widgetWithText(TextField, 'Returned quantity'),
+              find.widgetWithText(TextField, 'Quantity returned'),
             )
             .controller!
             .text,
@@ -482,11 +535,20 @@ void main() {
     testWidgets('AC2: a price reduction has no quantity and offers no '
         'restock; zero quantity is sent', (tester) async {
       await pump(tester);
-      expect(find.text('Return items to stock'), findsOneWidget);
-      await tester.tap(find.text('Reduce price'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextField, 'Returned quantity'), findsNothing);
-      expect(find.text('Return items to stock'), findsNothing);
+      const restock = 'Restore returned goods to stock'; // RON-406
+      expect(find.text(restock), findsOneWidget);
+      expect(find.text('Item condition'), findsOneWidget);
+      await priceReduction(tester);
+      expect(find.widgetWithText(TextField, 'Quantity returned'), findsNothing);
+      expect(find.text(restock), findsNothing);
+      expect(find.text('Item condition'), findsNothing); // RON-406
+      expect(
+        find.text(
+          'Returned quantity is zero. This amount reduction does not restore '
+          'stock.',
+        ),
+        findsOneWidget,
+      );
       await fill(tester, amount: '100.00');
       await tester.tap(submit());
       await tester.pumpAndSettle();
@@ -497,7 +559,7 @@ void main() {
     });
 
     testWidgets('AC3: the operation_record (UUID and exact payload) is saved '
-        'first; requestCreditMemo uses that UUID as requestId and key', (
+        'first; issueCreditMemo uses that UUID as requestId and key', (
       tester,
     ) async {
       await pump(tester);
@@ -508,7 +570,7 @@ void main() {
       final post = posts().single;
       final key = post.headers['Idempotency-Key'] as String;
       final body = post.data as Map<String, Object?>;
-      expect(post.uri.path, '/api/v1/invoice-credits');
+      expect(post.uri.path, '/api/v1/invoice-credits/issue'); // RON-406
       expect(body['requestId'], key);
       expect(body, {
         'requestId': key,
@@ -519,38 +581,41 @@ void main() {
         'returnAmount': 224,
         'returnReason': 'Item returned',
         'itemCondition': 'good',
-        'restock': true,
+        'restock': false, // RON-406: off until asked for, as on the web
       });
       // Seen by the server stub as the request arrived: already saved,
       // pending, with exactly the payload sent.
       final atDispatch = server.recordAtPost!;
       expect(atDispatch.operationUuid, key);
       expect(atDispatch.state, OperationState.pending.name);
-      expect(atDispatch.kind, 'credit.request');
+      expect(atDispatch.kind, 'credit.issue'); // RON-406
       expect(jsonDecode(atDispatch.payloadJson), body);
       expect(
         atDispatch.payloadHash,
         OperationRecordStore.hashOf(atDispatch.payloadJson),
       );
-      // Then confirmed with the memo's ID, and back to the history.
+      // Then confirmed with the memo's ID, and back to the list (RON-406).
       final saved = (await records.find(CacheContext.of(_workspace()), key))!;
       expect(saved.state, OperationState.confirmed.name);
       expect(saved.serverRecordId, '9');
-      expect(find.text(requestedMessage), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
+      expect(find.text(_postedText), findsOneWidget);
+      expect(find.text('Credit memo list'), findsOneWidget);
     }, skip: false);
 
     testWidgets('AC4: a refusal (over-credit, incompatible, modified replay) '
-        'shows the reason, re-reads the histories and sends nothing more', (
-      tester,
-    ) async {
+        'shows the reason, keeps the entries, re-reads the histories and '
+        'sends nothing more', (tester) async {
       await pump(tester);
       server.postStatus = [400];
       await fill(tester);
       final readsBefore = server.requests.length;
       await tester.tap(submit());
       await tester.pumpAndSettle();
-      expect(find.text(CreditRequestFailure.refused.message), findsOneWidget);
+      // RON-406: the server's own reason, and the entries stay.
+      expect(find.text('The credit exceeds what remains.'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '224.00'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Item returned'), findsOneWidget);
+      expect(tester.widget<FilledButton>(submit()).onPressed, isNotNull);
       expect(posts(), hasLength(1));
       // Both histories read again.
       final after = server.requests
@@ -571,15 +636,15 @@ void main() {
       );
     });
 
-    testWidgets('AC4: a lost answer is resent once with the same key and '
-        'body; if still lost, the form is locked and Try again resends the '
-        'same request, never a new one', (tester) async {
+    // RON-406: posting is not replay-safe, so nothing is resent on its own.
+    testWidgets('AC4: after a lost answer the form is locked and only Try '
+        'again resends the same request, never a new one', (tester) async {
       await pump(tester);
-      server.postStatus = [null, null];
+      server.postStatus = [null];
       await fill(tester);
       await tester.tap(submit());
       await tester.pumpAndSettle();
-      expect(posts(), hasLength(2));
+      expect(posts(), hasLength(1)); // RON-406
       expect(find.text(creditUnknownMessage), findsOneWidget);
       // Locked: no edit can change this intent.
       final reason = tester.widget<TextField>(
@@ -589,12 +654,169 @@ void main() {
       // UIUX-P5: Try again is the bottom bar's filled primary action.
       await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
       await tester.pumpAndSettle();
-      expect(posts(), hasLength(3));
+      expect(posts(), hasLength(2)); // RON-406
       final keys = posts().map((p) => p.headers['Idempotency-Key']).toSet();
       final bodies = posts().map((p) => jsonEncode(p.data)).toSet();
       expect(keys, hasLength(1));
       expect(bodies, hasLength(1));
-      expect(find.text(requestedMessage), findsOneWidget);
+      expect(find.text(_postedText), findsOneWidget);
+    });
+
+    testWidgets('RON-406: reopened after a lost answer, the form shows what '
+        'was sent, locked, and Try again sends that', (tester) async {
+      await pump(tester);
+      server.postStatus = [500];
+      await priceReduction(tester);
+      await fill(tester, amount: '100.01');
+      await tester.tap(submit());
+      await tester.pumpAndSettle();
+      // Nothing typed is lost, so leaving asks nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('History'), findsOneWidget);
+
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text(creditUnknownMessage), findsOneWidget);
+      expect(find.text(CreditKind.priceReduction.label), findsOneWidget);
+      expect(find.widgetWithText(TextField, '100.01'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Item returned'), findsOneWidget);
+      expect(submit(), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+      await tester.pumpAndSettle();
+      expect(posts(), hasLength(2));
+      expect(posts().map((p) => jsonEncode(p.data)).toSet(), hasLength(1));
+      expect(
+        posts().map((p) => p.headers['Idempotency-Key']).toSet(),
+        hasLength(1),
+      );
+      expect(find.text(_postedText), findsOneWidget);
+    });
+
+    testWidgets('RON-406: after a lost answer, a 403 is not proof that '
+        'nothing was posted: the form stays locked', (tester) async {
+      await pump(tester);
+      server.postStatus = [null, 403];
+      await fill(tester);
+      await tester.tap(submit());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text(CreditRequestFailure.denied.message), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Try again'), findsOneWidget);
+      final key = posts().first.headers['Idempotency-Key'] as String;
+      expect(
+        (await records.find(CacheContext.of(_workspace()), key))!.state,
+        OperationState.unknown.name,
+      );
+    });
+
+    testWidgets('RON-406: an answer that is not a posted memo is not a '
+        'success', (tester) async {
+      await pump(tester);
+      server.answerPosted = false;
+      await fill(tester);
+      await tester.tap(submit());
+      await tester.pumpAndSettle();
+      expect(find.text(creditUnknownMessage), findsOneWidget);
+      expect(find.text('Credit memo list'), findsNothing);
+    });
+
+    testWidgets('RON-406: without an invoice every field is locked until one '
+        'is found', (tester) async {
+      await pump(tester, opens: '/credit-memos/new');
+      expect(
+        find.text('Select an invoice above to unlock these fields.'),
+        findsOneWidget,
+      );
+      for (final field in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        expect(field.enabled, isFalse);
+      }
+      expect(tester.widget<FilledButton>(submit()).onPressed, isNull);
+      expect(find.text('Credit memo preview'), findsNothing);
+
+      await tester.tap(find.text('Find an invoice'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Invoice 0000770007'));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel('Original invoice, 0000770007'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Remaining quantity 1; remaining credit ₱448.00.'),
+        findsOneWidget,
+      );
+      await fill(tester);
+      await tester.tap(submit());
+      await tester.pumpAndSettle();
+      expect((posts().single.data as Map)['salesInvoiceId'], 7);
+      expect(find.text('Credit memo list'), findsOneWidget);
+    });
+
+    testWidgets('RON-406: older unposted memos are named, with the CWT note', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(
+        find.text(
+          '1 earlier credit memo on this invoice is not posted yet and '
+          'already reserves part of its value. Open it from the register to '
+          'post or reject it.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('withholding tax (CWT) corrections only'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('RON-406: the preview follows the form', (tester) async {
+      await pump(tester);
+      await fill(tester);
+      final paper = find.byType(CreditMemoPaper);
+      Finder inPaper(String text) => find.descendant(
+        of: paper,
+        matching: find.textContaining(text, findRichText: true),
+      );
+      for (final text in [
+        'North Trading Corp',
+        'TIN: 123-456-789-00000',
+        'Credit Memo No.: Assigned when posted',
+        'Registered Name: ACME Trading',
+        'TIN: -',
+        'Reference Invoice No. 0000770007',
+        'Invoice Date: 12/01/2026',
+        'Reason for Credit: Item returned',
+        '1. Synthetic item',
+        'Qty. returned: 1',
+        'VAT credited: PHP 24.00',
+        'Amount credited: PHP 224.00',
+        'VATable amount credited: PHP 200.00',
+        'VAT-exempt amount credited: PHP 0.00',
+        // 1,120.00 − 224.00 − 500.00 paid.
+        'Resulting invoice balance: PHP 396.00',
+      ]) {
+        expect(inPaper(text), findsWidgets, reason: text);
+      }
+    });
+
+    testWidgets('RON-406: the preview stays when the buyer and seller fail '
+        'to load', (tester) async {
+      server.sourceStatus = 500;
+      await pump(tester);
+      expect(
+        find.text('The buyer and seller details could not be loaded.'),
+        findsOneWidget,
+      );
+      expect(find.text('Reference Invoice No. 0000770007'), findsOneWidget);
+      server.sourceStatus = 200;
+      await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('North Trading Corp'), findsOneWidget);
     });
 
     testWidgets('AC4: stale history: while either history reloads or failed, '
@@ -608,8 +830,7 @@ void main() {
       );
       expect(
         find.text(
-          'The credit history could not be loaded, so the remaining values '
-          'are unknown.',
+          'This invoice’s credit history could not be loaded.', // RON-406
         ),
         findsOneWidget,
       );
@@ -619,7 +840,7 @@ void main() {
     testWidgets('AC5: without credit.memo.request nothing is asked; a forced '
         'request answered 403 shows denied and is not resent', (tester) async {
       await pump(tester, access: _access({'/accounting/credit-memo'}));
-      expect(find.textContaining('can’t request credit memos'), findsOneWidget);
+      expect(find.textContaining('can’t create credit memos'), findsOneWidget);
       expect(server.requests, isEmpty);
     });
 
@@ -638,7 +859,10 @@ void main() {
     testWidgets('under the shell\'s background the restock switch raises no '
         'ink assertion', (tester) async {
       await pump(tester, shellBackground: true);
-      expect(find.text('Return items to stock'), findsOneWidget);
+      expect(
+        find.text('Restore returned goods to stock'), // RON-406
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -648,19 +872,19 @@ void main() {
       server.invoice = _invoice(status: 'draft');
       await pump(tester);
       expect(
-        find.textContaining('Only an issued electronic invoice'),
+        find.textContaining('This invoice is no longer eligible'), // RON-406
         findsOneWidget,
       );
-      expect(submit(), findsNothing);
+      expect(tester.widget<FilledButton>(submit()).onPressed, isNull);
     });
 
     testWidgets('a2y: errors are visible, Tab reaches the controls, and 320 '
         'px at 200 % text has no overflow', (tester) async {
-      await pump(tester, size: const Size(320, 4000), textScale: 2);
+      await pump(tester, size: const Size(320, 6000), textScale: 2);
       expect(tester.takeException(), isNull);
       await tester.enterText(find.widgetWithText(TextField, 'Reason'), '');
       await tester.enterText(
-        find.widgetWithText(TextField, 'Credit amount (VAT included)'),
+        find.widgetWithText(TextField, 'Credit amount (including any VAT)'),
         '9999',
       );
       await tester.tap(submit());
@@ -709,6 +933,10 @@ class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   Map<String, Object?> invoice = _invoice();
   int refundStatus = 200;
+  int sourceStatus = 200;
+
+  /// Whether the answered memo says it is posted.
+  bool answerPosted = true;
   List<Map<String, Object?>> memos = _history;
 
   /// Answers for successive POSTs: a status, or `null` for a lost answer.
@@ -735,7 +963,10 @@ class _Server implements HttpClientAdapter {
     final path = options.uri.path;
     final refused = {
       'success': false,
-      'error': {'code': 'BAD_REQUEST', 'message': 'anything'},
+      'error': {
+        'code': 'BAD_REQUEST',
+        'message': 'The credit exceeds what remains.',
+      },
     };
     if (path.endsWith('/sales-invoice-official-receipt/invoices/7')) {
       return _json(invoice);
@@ -747,7 +978,24 @@ class _Server implements HttpClientAdapter {
     if (path.endsWith('/invoice-credits') && options.method == 'GET') {
       return _json(memos);
     }
-    if (path.endsWith('/invoice-credits') && options.method == 'POST') {
+    if (path.endsWith('/invoice-credits/source')) {
+      return sourceStatus == 200
+          ? _json(_source)
+          : _json(refused, status: sourceStatus);
+    }
+    if (path.endsWith('/sales-invoice-official-receipt/invoices')) {
+      return _json([
+        {
+          ..._invoice(),
+          'source': 'electronic',
+          'transactionNo': 'T-7',
+          'receiptNo': '0000770007',
+          'branchId': 1,
+          'customerName': 'ACME Trading',
+        },
+      ]);
+    }
+    if (path.endsWith('/invoice-credits/issue') && options.method == 'POST') {
       final key = options.headers['Idempotency-Key'] as String;
       recordAtPost ??= await records.find(CacheContext.of(_workspace()), key);
       final status = postStatus.isEmpty ? 200 : postStatus.removeAt(0);
@@ -760,8 +1008,14 @@ class _Server implements HttpClientAdapter {
       if (status != 200) return _json(refused, status: status);
       final body = options.data as Map;
       return _json({
-        ..._memo(9, approval: 'pending', amount: '224.00', vat: '24.00'),
+        ..._memo(
+          9,
+          approval: answerPosted ? 'posted' : 'pending',
+          amount: '224.00',
+          vat: '24.00',
+        ),
         'memoKind': body['memoKind'],
+        if (answerPosted) 'adjustmentDocumentNo': 'CM-000009',
       });
     }
     return _json({'message': 'not found'}, status: 404);

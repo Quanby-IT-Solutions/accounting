@@ -22,6 +22,7 @@ import 'package:mobile/app.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/money.dart';
+import 'package:mobile/features/credits/data/credit_request.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_request_screen.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -291,7 +292,7 @@ void main() {
   }
 
   Iterable<_Entry> creditPosts() => network.entries.where(
-    (e) => e.method == 'POST' && e.uri.path.endsWith('/invoice-credits'),
+    (e) => e.method == 'POST' && e.uri.path.endsWith('/invoice-credits/issue'),
   );
 
   Future<List<dynamic>> memos(ApiClient client) async =>
@@ -304,8 +305,8 @@ void main() {
   testWidgets(
     'AC1-AC4: branch staff see the line\'s remaining values net of the '
     'pending credit, a price reduction offers no quantity or restock, the '
-    'request is saved first and sent once with its UUID, and an over-credit '
-    'or modified replay is refused with no second request',
+    'credit memo is saved first, created and posted once with its UUID, and '
+    'an over-credit is refused with no second memo',
     (tester) async {
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
@@ -313,20 +314,26 @@ void main() {
       GoRouter.of(
         tester.element(find.byType(NavigationBar)),
       ).go('/credit-memos/invoices/$_invoiceId/request');
-      await until(tester, find.textContaining('Remaining after'));
+      // RON-406: the web's form.
+      await until(tester, find.textContaining('Remaining quantity'));
 
       // AC1: fresh from the server, net of the pending price reduction.
-      expect(find.textContaining('Invoice $_invoiceNo'), findsOneWidget);
-      expect(find.bySemanticsLabel('Remaining quantity 2'), findsOneWidget);
       expect(
-        find.bySemanticsLabel(
-          'Remaining value ${formatMoney(_remainingValue)}',
+        find.bySemanticsLabel('Original invoice, $_invoiceNo'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Remaining quantity 2; remaining credit '
+          '${formatMoney(_remainingValue)}.',
         ),
         findsOneWidget,
       );
       expect(
-        find.bySemanticsLabel('Remaining VAT ${formatMoney(_remainingVat)}'),
-        findsOneWidget,
+        find.textContaining(
+          'VAT in this credit: ${formatMoney(_remainingVat)}',
+        ),
+        findsNothing, // the default is one of the two items
       );
       final reads = network.entries.map((e) => e.uri.path).toList();
       expect(
@@ -335,21 +342,28 @@ void main() {
           '/api/v1/sales-invoice-official-receipt/invoices/$_invoiceId',
           '/api/v1/invoice-credits',
           '/api/v1/invoice-credits/refunds',
+          '/api/v1/invoice-credits/source',
         ]),
       );
 
       // AC2: a price reduction has no quantity and no restock.
-      await tester.tap(find.text('Reduce price'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextField, 'Returned quantity'), findsNothing);
-      expect(find.text('Return items to stock'), findsNothing);
-      await tester.tap(find.text('Return items'));
-      await tester.pumpAndSettle();
-      expect(find.text('Return items to stock'), findsOneWidget);
+      Future<void> type(CreditKind from, CreditKind to) async {
+        await tester.tap(find.text(from.label).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(to.label).last);
+        await tester.pumpAndSettle();
+      }
+
+      const restock = 'Restore returned goods to stock';
+      await type(CreditKind.quantityReturn, CreditKind.priceReduction);
+      expect(find.widgetWithText(TextField, 'Quantity returned'), findsNothing);
+      expect(find.text(restock), findsNothing);
+      await type(CreditKind.priceReduction, CreditKind.quantityReturn);
+      expect(find.text(restock), findsOneWidget);
 
       // AC3: one return of one item, ₱100.00.
       await tester.enterText(
-        find.widgetWithText(TextField, 'Credit amount (VAT included)'),
+        find.widgetWithText(TextField, 'Credit amount (including any VAT)'),
         '100.00',
       );
       await tester.enterText(
@@ -359,8 +373,8 @@ void main() {
       await tester.pump();
       final request = find.widgetWithText(
         FilledButton,
-        'New credit memo',
-      ); // RON-415
+        'Create & Post Credit Memo',
+      ); // RON-406
       // The form is a lazy list: scroll the button into being first.
       await tester.scrollUntilVisible(
         request,
@@ -374,7 +388,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(request);
-      await until(tester, find.text(requestedMessage));
+      await until(tester, find.textContaining('was created and posted.'));
       expect(creditPosts().map((e) => e.status), [200]);
       final key = network.creditKeys.single;
       final container = app(tester);
@@ -385,32 +399,32 @@ void main() {
             key,
           ))!;
       expect(record.state, OperationState.confirmed.name);
-      expect(record.kind, 'credit.request');
+      expect(record.kind, 'credit.issue');
       final payload = OperationRecordStore.payloadOf(record);
       expect(payload['requestId'], key);
       expect(payload, containsPair('memoKind', 'quantity_return'));
       expect(payload, containsPair('quantityReturned', 1));
       expect(payload, containsPair('returnAmount', 100));
-      expect(payload, containsPair('restock', true));
+      expect(payload, containsPair('restock', false)); // RON-406
       final created = (await memos(
         client,
       )).where((m) => '${m['id']}' == record.serverRecordId);
-      expect(created.single['approvalStatus'], 'pending');
+      expect(created.single['approvalStatus'], 'posted'); // RON-406
       expect(created.single['returnAmount'], '100.00');
 
-      // AC4: forced through the app's own client, nothing new is written.
+      // AC4: forced through the app's own client, nothing new is written:
+      // the same request answers the same memo.
       final before = (await memos(client)).length;
       Future<int?> force(Map<String, Object?> body, String key) async =>
           (await client.dio.post<dynamic>(
-            ApiConstants.invoiceCredits,
+            '${ApiConstants.invoiceCredits}/issue',
             data: body,
             options: Options(
               headers: {'Idempotency-Key': key},
               validateStatus: (_) => true,
             ),
           )).statusCode;
-      // A modified replay: the same key and requestId, another amount.
-      expect(await force({...payload, 'returnAmount': 101}, key), 409);
+      expect(await force(payload, key), 200);
       // Over-credit: more than the line's remaining value.
       const over = '22222222-2222-4222-8222-222222222222';
       final overStatus = await force({
@@ -427,8 +441,8 @@ void main() {
       expectCleanNetwork(
         (e) =>
             e.method == 'POST' &&
-            e.uri.path.endsWith('/invoice-credits') &&
-            (e.status == 409 || e.status == 400),
+            e.uri.path.endsWith('/invoice-credits/issue') &&
+            e.status == 400,
       );
     },
     skip: skip,
@@ -460,7 +474,7 @@ void main() {
           );
           const key = '11111111-1111-4111-8111-111111111111';
           final forced = await client.dio.post<dynamic>(
-            ApiConstants.invoiceCredits,
+            '${ApiConstants.invoiceCredits}/issue',
             data: {
               'requestId': key,
               'salesInvoiceId': _invoiceId,

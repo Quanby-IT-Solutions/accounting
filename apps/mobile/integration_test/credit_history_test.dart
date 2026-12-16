@@ -335,7 +335,7 @@ void main() {
 
   testWidgets(
     'AC1-AC3: branch staff with the invoice grant (no Credit Memo view '
-    'grant needed) open the tab, pick the issued invoice, and see both '
+    'grant needed) open the tab, open a memo\'s invoice, and see both '
     'histories with status and source invoice number; writes wait for both '
     'histories; the posted memo opens its PDF, the pending one has none',
     (tester) async {
@@ -357,24 +357,21 @@ void main() {
               matching: find.text('Credit Memos'),
             ),
           );
-          await until(tester, find.text('Search invoices'));
-          await tester.enterText(
-            find.widgetWithText(TextField, 'Search invoices'),
-            _invoiceNo,
-          );
-          await tester.testTextInput.receiveAction(TextInputAction.search);
-          await until(tester, find.text('Invoice $_invoiceNo'));
-          final sources = network.entries.lastWhere(
-            (e) =>
-                e.uri.path.endsWith('/sales-invoice-official-receipt/invoices'),
-          );
-          expect(sources.uri.queryParameters['source'], 'electronic');
+          // RON-415: the tab is the register, searched on the phone; a memo's
+          // menu opens its invoice's credits and refunds.
+          await until(tester, find.text('New credit memo'));
+          await tester.enterText(find.byType(TextField).first, _invoiceNo);
+          await tester.pumpAndSettle();
+          final menu = find.byTooltip(RegExp('^Actions for credit memo'));
+          await until(tester, menu);
+          await tester.ensureVisible(menu.first);
+          await tester.pumpAndSettle();
+          await tester.tap(menu.first);
+          await until(tester, find.text('Credits and refunds'));
 
           // AC2: the refund history held → writes paused, with the reason.
           gate.hold = Completer<void>();
-          await tester.ensureVisible(find.text('Invoice $_invoiceNo'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Invoice $_invoiceNo'));
+          await tester.tap(find.text('Credits and refunds')); // RON-415
           await until(tester, find.text(historyLoadingReason));
           expect(
             button(tester, 'New credit memo').onPressed,
@@ -416,7 +413,7 @@ void main() {
             expect(read.uri.queryParameters, {'salesInvoiceId': '$_invoiceId'});
           }
           expect(find.text('$_posted · Posted'), findsOneWidget);
-          expect(find.text('$_pending · Pending'), findsOneWidget);
+          expect(find.text('$_pending · Not posted'), findsOneWidget);
           expect(
             find.textContaining('Source invoice $_invoiceNo'),
             findsNWidgets(3),
@@ -424,9 +421,9 @@ void main() {
           expect(find.textContaining('for $_posted'), findsOneWidget);
 
           // AC3: the pending memo has no PDF and asks for none.
-          await tester.ensureVisible(find.text('$_pending · Pending'));
+          await tester.ensureVisible(find.text('$_pending · Not posted'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('$_pending · Pending'));
+          await tester.tap(find.text('$_pending · Not posted'));
           await until(tester, find.textContaining('has no PDF'));
           expect(find.text('Open credit memo PDF'), findsNothing);
           GoRouter.of(tester.element(find.byType(NavigationBar))).pop();

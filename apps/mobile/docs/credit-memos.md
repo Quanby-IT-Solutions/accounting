@@ -27,7 +27,8 @@ unchanged and belong to their own tickets.
 
 `GET /invoice-credits/refunds` answers one invoice only, so there is no list
 of every refund. Each memo and refund row shows its status
-(`approvalStatus`: pending, approved, rejected, posted) and the source
+(a memo: Not posted, Posted or Rejected; a refund: Pending, Approved,
+Rejected or Posted) and the source
 invoice number (`originalReceiptNo`, leading zeros kept). Amounts are decimal
 strings shown with `formatMoney`; a number where money is expected fails the
 whole answer (P05). Instants (requested, posted) are shown as Manila wall
@@ -111,10 +112,8 @@ removed: the web has none of them.
   A tap opens the memo. The row's menu has "View" and "Credits and refunds",
   which opens the original invoice's credits (`/credit-memos/invoices/:id`).
   "Show more credit memos" pages the loaded list.
-- **New credit memo** asks for the issued invoice first
-  (`pickCreditInvoice`: `salesInvoices.list` in register mode,
-  `source=electronic`, keeping rows that are `isIssuedElectronic`; the server
-  searches), then opens the form.
+- **New credit memo** opens the form (`/credit-memos/new`), where the issued
+  invoice is picked ([`credit-request.md`](credit-request.md)).
 - On an expanded window a memo, or an invoice's credits, opens beside the
   register (RON-382).
 - **Access:** `credit.memo.view`, the same rule and the same audited
