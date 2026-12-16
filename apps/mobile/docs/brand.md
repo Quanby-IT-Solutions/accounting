@@ -164,7 +164,9 @@ Motion explains where something came from. It never decorates.
 - **Reduced motion:** when the system asks for it, nothing animates: screens
   and states are simply there (`AppMotion.reduced`, `AppMotion.of`).
 - Nothing loops, bounces or plays for its own sake, and nothing runs longer
-  than 300 ms.
+  than 300 ms. One exception (owner, 2026-12-16): the loading screen
+  (`StartupScreen`) shows the reversed logo on black with the web loader's
+  letter wave (`BrandLogo(wave: true)`, 1.65 s loop). Use it nowhere else.
 
 ## The P5 look (UIUX-P5)
 
@@ -257,16 +259,18 @@ name in a typeface as a logo.
   - **Older Android:** the rounded tile, in `mipmap-*dpi/ic_launcher.png`.
   - **iOS:** the square tile at every `AppIcon.appiconset` size, with no
     alpha channel.
-- **Launch screen:** the receipt icon, centred: full colour on white, and
-  reversed (mint) on near-black `#0A1F19` in dark mode.
+- **Launch screen:** the receipt icon, centred. Android: mint on black in
+  light and dark, so it runs into the black loading screen (owner,
+  2026-12-16). iOS: full colour on white, and mint on near-black `#0A1F19`
+  in dark mode.
   - **Android 12+ (BRAND-2):** the system splash. `values-v31/styles.xml`
     and `values-night-v31/styles.xml` set `windowSplashScreenBackground`
     and `windowSplashScreenAnimatedIcon` (`@drawable/splash_icon`). The
     icon is the receipt alone, 140 dp high on the 288 dp canvas, inside the
-    192 dp circle: forest in `drawable-*dpi`, mint in `drawable-night-*dpi`.
-    There is no forest disc on the dark splash.
+    192 dp circle: mint in `drawable-*dpi` and `drawable-night-*dpi`.
+    There is no forest disc.
   - **Android 11 and older:** `drawable/` and `drawable-v21/`
-    `launch_background.xml` (white) and `drawable-night/` (`#0A1F19`),
+    `launch_background.xml` and `drawable-night/`, all black,
     through `values/` and `values-night/styles.xml`, as in BRAND-1.
   - **iOS (BRAND-2):** `LaunchScreen.storyboard` uses the named colour
     `LaunchBackground` (white; dark `#0A1F19`) and `LaunchImage`, which has
@@ -297,7 +301,7 @@ committed. After a run, look at the pictures and run
 | `android/…/res/mipmap-*dpi/ic_launcher.png`, `ic_launcher_foreground.png`            | `assets/brand/launcher/tile-rounded.svg`, `foreground.svg`                                                                                      | CairoSVG                         |
 | `android/…/res/drawable-*dpi/launch_icon.png`, `drawable-night-*dpi/launch_icon.png` | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
 | `android/…/res/mipmap-*dpi/ic_launcher_monochrome.png`                               | `assets/brand/launcher/foreground.svg`, made one colour                                                                                         | CairoSVG, Pillow                 |
-| `android/…/res/drawable-*dpi/splash_icon.png`, `drawable-night-*dpi/splash_icon.png` | `assets/brand/launcher/splash.svg`, made one colour (forest; mint at night)                                                                     | CairoSVG, Pillow                 |
+| `android/…/res/drawable-*dpi/splash_icon.png`, `drawable-night-*dpi/splash_icon.png` | `assets/brand/launcher/splash.svg`, made one colour (mint)                                                                                      | CairoSVG, Pillow                 |
 | `ios/…/AppIcon.appiconset/*.png`                                                     | `assets/brand/launcher/tile-square.svg` at 1024 px                                                                                              | CairoSVG, Pillow (alpha removed) |
 | `ios/…/LaunchImage.imageset/LaunchImage*.png`, `LaunchImageDark*.png`                | `logos/png-transparent/invoices-ph-icon-{full,reversed}.png`                                                                                    | `sips`                           |
 

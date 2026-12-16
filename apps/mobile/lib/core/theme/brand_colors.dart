@@ -20,6 +20,10 @@ class BrandColors {
 
   static const Color white = Color(0xFFFFFFFF);
 
+  /// The launch screen's canvas: pure black behind the reversed logo, as on the
+  /// web's loading screen.
+  static const Color launchBlack = Color(0xFF000000);
+
   /// A QR code's modules: black on [white] in both themes, so any scanner
   /// reads it.
   static const Color qrInk = Color(0xFF000000);
