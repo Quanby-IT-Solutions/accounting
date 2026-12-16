@@ -24,6 +24,7 @@ import {
 	OfflineNumberReservationQuerySchema,
 	OfflineNumberReservationSchema,
 	OfflineReconciliationSchema,
+	PrintedInvoiceQrSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
 	RecordDowntimePaperResultSchema,
@@ -189,6 +190,16 @@ export const einvoiceFunctionalContract = {
 		})
 		.input(GetBuyerShareSchema)
 		.output(BuyerShareLinkSchema.nullable()),
+
+	printedInvoiceQr: oc
+		.route({
+			method: "GET",
+			path: "/einvoice/printed-qr/{id}",
+			summary: "Read the public address printed on an issued invoice",
+			tags: [TAG],
+		})
+		.input(SendBuyerInvoiceSchema)
+		.output(PrintedInvoiceQrSchema),
 
 	publicInvoice: oc
 		.route({

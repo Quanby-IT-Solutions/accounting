@@ -7,6 +7,6 @@ import { RealtimeService } from "./realtime.service"
 @Global()
 @Module({
 	providers: [RealtimeGateway, RealtimeBusService, RealtimeService],
-	exports: [RealtimeService],
+	exports: [RealtimeBusService, RealtimeService],
 })
 export class RealtimeModule {}

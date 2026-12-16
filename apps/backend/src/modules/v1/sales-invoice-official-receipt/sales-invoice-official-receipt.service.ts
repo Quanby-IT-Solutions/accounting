@@ -110,6 +110,7 @@ import {
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
+import { RealtimeBusService } from "@/common/realtime/realtime-bus.service"
 import {
 	canWriteCompanyAccounting,
 	isPlatformAdministrator,
@@ -129,6 +130,7 @@ import type { InvoicePostingCostLine } from "@/modules/document-archive/archive-
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import {
 	printedInvoiceQrExpiry,
+	printedInvoiceQrUrl,
 	printedInvoiceTokenId,
 	verifyPrintedInvoiceToken,
 } from "@/modules/document-archive/invoice-printed-qr"
@@ -922,7 +924,8 @@ export class SalesInvoiceOfficialReceiptService {
 		private readonly paymentsService: PaymentsService,
 		private readonly documentArchive: DocumentArchiveService,
 		@Optional() @Inject(BIR_EIS_CAPTURE) private readonly birEis?: EisInvoiceCapture,
-		@Optional() private readonly email?: EmailService
+		@Optional() private readonly email?: EmailService,
+		@Optional() private readonly realtime?: RealtimeBusService
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
@@ -6243,6 +6246,19 @@ export class SalesInvoiceOfficialReceiptService {
 		].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
 	}
 
+	/** The public code printed on an issued invoice. Null while only signed-in staff may open it. */
+	async printedInvoiceQr(
+		invoiceId: number,
+		actorId: string
+	): Promise<V1Outputs["einvoiceFunctional"]["printedInvoiceQr"]> {
+		if (!actorId?.trim()) throw new ForbiddenException("An authenticated account is required.")
+		const invoice = await this.get(invoiceId, actorId)
+		if (!invoice.companyId || invoice.manualSerial || !this.buyerInvoiceIsShareable(invoice))
+			return { url: null }
+		const url = printedInvoiceQrUrl(invoice.companyId, invoice.id)
+		return { url: url?.includes("/buyer-invoice/") ? url : null }
+	}
+
 	async publicBuyerInvoice(token: string) {
 		const link = await this.buyerLink(token)
 		const invoice = await this.get(link.salesInvoiceId)
@@ -6306,13 +6322,32 @@ export class SalesInvoiceOfficialReceiptService {
 					sha256: createHash("sha256").update(content).digest("hex"),
 				},
 			})
-			if (event) return
+			if (event) {
+				this.announceBuyerAccess(invoice.companyId)
+				return
+			}
 		} catch {
 			// Return a safe availability error without including request or credential details.
 		}
 		throw new ServiceUnavailableException(
 			"The requested buyer copy could not be audited. Try again."
 		)
+	}
+
+	/** A buyer open is a read, so no mutation announces it to the seller's open screens. */
+	private announceBuyerAccess(companyId: string | null | undefined) {
+		if (!companyId) return
+		try {
+			this.realtime?.publish({
+				companyId,
+				moduleKey: "sales-invoices",
+				collectionKey: "*",
+				updatedAt: new Date().toISOString(),
+				actorId: null,
+			})
+		} catch {
+			// A missed live update never blocks the buyer's recorded copy.
+		}
 	}
 
 	/** Buyer copies keep the identity captured at issuance, without repairing or rewriting the archive. */

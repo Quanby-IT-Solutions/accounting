@@ -15,11 +15,6 @@
     @media (prefers-reduced-motion: reduce) {
       .glyph { animation: none; }
     }
-
-    @media (prefers-color-scheme: dark) {
-      path[fill="#0b3c2f"] { fill: #eafbf1; }
-      path[fill="#0faa68"] { fill: #3edc99; }
-    }
   </style>
   <g transform="translate(21.0325 15.565)">
     <g transform="scale(0.49746)">

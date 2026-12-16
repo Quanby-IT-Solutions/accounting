@@ -1211,6 +1211,10 @@ export class EinvoiceFunctionalService {
 		return this.invoices.getBuyerShare(id, shareId, actorId)
 	}
 
+	printedInvoiceQr(id: number, actorId: string) {
+		return this.invoices.printedInvoiceQr(id, actorId)
+	}
+
 	publicInvoice(token: string) {
 		return this.invoices.publicBuyerInvoice(token)
 	}

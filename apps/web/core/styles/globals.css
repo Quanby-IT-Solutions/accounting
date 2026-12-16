@@ -3,7 +3,7 @@
 @custom-variant dark (&:is(.dark *));
 
 .invoice-loading-screen {
-	@apply fixed inset-0 z-[10000] grid place-items-center bg-black px-6;
+	@apply fixed inset-0 z-[10000] grid place-items-center bg-white px-6;
 }
 
 .invoice-logo-artwork {
@@ -17,8 +17,17 @@
 	background-size: calc(100% - 2.5rem) auto;
 }
 
-.invoice-loading-screen .invoice-logo-artwork {
-	color-scheme: dark;
+/* The loader follows the app theme, which can differ from the device's. */
+.dark .invoice-loading-screen {
+	@apply bg-black;
+}
+
+.dark .invoice-logo-artwork:not(.invoice-logo-artwork-static) {
+	background-image: url("/brand/invoices-ph-loader-reversed.svg");
+}
+
+.dark .invoice-logo-artwork-static {
+	background-image: url("/brand/invoices-ph-horizontal-reversed.svg");
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -27,7 +36,7 @@
 		background-size: calc(100% - 2.5rem) auto;
 	}
 
-	.invoice-loading-screen .invoice-logo-artwork {
+	.dark .invoice-logo-artwork:not(.invoice-logo-artwork-static) {
 		background-image: url("/brand/invoices-ph-horizontal-reversed.svg");
 	}
 }

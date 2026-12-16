@@ -4539,7 +4539,8 @@ export default function SalesInvoicePage() {
 									<InvoiceReviewCard
 										key={reviewPanelInvoice.id}
 										invoiceNumber={invoiceNumber(reviewPanelInvoice)}
-										staffQrInvoiceId={
+										qrIssued={canShareBuyerInvoice(reviewPanelInvoice)}
+										qrInvoiceId={
 											Number.isSafeInteger(reviewPanelInvoice.id) &&
 											reviewPanelInvoice.id > 0 &&
 											!reviewPanelInvoice.pendingSync

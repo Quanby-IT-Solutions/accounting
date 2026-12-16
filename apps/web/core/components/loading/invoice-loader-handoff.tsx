@@ -36,9 +36,8 @@ function flyToSidebar(start: DOMRect, target: HTMLImageElement) {
 	background.setAttribute("aria-hidden", "true")
 
 	const logo = document.createElement("img")
-	logo.src = wordmark
-		? "/brand/invoices-ph-horizontal-reversed.svg"
-		: "/brand/invoices-ph-icon-reversed.svg"
+	const artwork = document.documentElement.classList.contains("dark") ? "reversed" : "full"
+	logo.src = `/brand/invoices-ph-${wordmark ? "horizontal" : "icon"}-${artwork}.svg`
 	logo.alt = ""
 	logo.setAttribute("aria-hidden", "true")
 	Object.assign(logo.style, {

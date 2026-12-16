@@ -16,12 +16,14 @@ import {
 import { Separator } from "@/core/components/ui/separator"
 import { cn } from "@/core/lib/utils"
 
-import { InvoiceStaffQr } from "./invoice-qr"
+import { InvoiceCardQr } from "./invoice-card-qr"
 import styles from "./invoice-review-card.module.css"
 
 type InvoiceReviewCardProps = {
 	invoiceNumber: string
-	staffQrInvoiceId?: number
+	qrInvoiceId?: number
+	/** An issued invoice's code opens its public copy; any other keeps the staff code. */
+	qrIssued?: boolean
 	customerName: string
 	statusLabel: string
 	paid: boolean
@@ -38,7 +40,8 @@ type InvoiceReviewCardProps = {
 
 export function InvoiceReviewCard({
 	invoiceNumber,
-	staffQrInvoiceId,
+	qrInvoiceId,
+	qrIssued = false,
 	customerName,
 	statusLabel,
 	paid,
@@ -103,7 +106,7 @@ export function InvoiceReviewCard({
 				<div
 					className={cn(
 						"grid items-center gap-3 rounded-lg bg-[color-mix(in_srgb,var(--brand-verified)_8%,var(--card))] p-3",
-						staffQrInvoiceId ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "justify-items-center"
+						qrInvoiceId ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "justify-items-center"
 					)}
 				>
 					<Button
@@ -137,10 +140,14 @@ export function InvoiceReviewCard({
 							</span>
 						</span>
 					</Button>
-					{staffQrInvoiceId ? (
+					{qrInvoiceId ? (
 						<div className="grid min-w-0 justify-items-center gap-1.5 border-l pl-3">
-							<span className="text-muted-foreground text-center text-xs">Staff QR</span>
-							<InvoiceStaffQr invoiceId={staffQrInvoiceId} label={invoiceNumber} />
+							<InvoiceCardQr
+								key={qrInvoiceId}
+								invoiceId={qrInvoiceId}
+								label={invoiceNumber}
+								issued={qrIssued}
+							/>
 						</div>
 					) : null}
 				</div>

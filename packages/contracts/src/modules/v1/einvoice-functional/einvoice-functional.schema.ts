@@ -305,6 +305,9 @@ export const GetBuyerShareSchema = SendBuyerInvoiceSchema.extend({
 	shareId: z.number().int().positive(),
 })
 
+/** The public address printed on an issued invoice; null until a buyer can open it. */
+export const PrintedInvoiceQrSchema = z.object({ url: z.url().nullable() })
+
 export const BuyerDeliveryResultSchema = z.object({
 	status: z.enum(["pending", "sent", "failed"]),
 	expiresAt: z.string().nullable(),

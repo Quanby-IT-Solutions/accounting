@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import type { Route } from "next"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -71,8 +70,8 @@ export function ForcePasswordChangeForm({ redirectTo = "/dashboard" }: { redirec
 			setCurrentPassword("")
 			setNewPassword("")
 			setConfirmPassword("")
-			router.push(redirectTo as Route)
-			router.refresh()
+			// A full page load follows the workspace's redirect to setup; an in-app one stays blank.
+			window.location.assign(redirectTo)
 		} catch (error: any) {
 			toast.error(error?.message || "Failed to update password")
 		}
