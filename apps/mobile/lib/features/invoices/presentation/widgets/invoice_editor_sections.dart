@@ -6,6 +6,7 @@ import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_steps.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -347,17 +348,6 @@ class InvoiceLinesSection extends StatelessWidget {
   final VoidCallback? onAddFreeText;
   final VoidCallback? onCreateItem;
 
-  /// The server's line for the row at [index], only while the preview
-  /// answers the current entries.
-  PreviewLine? _server(int index) {
-    final preview = controller.preview;
-    if (preview == null || controller.previewStale) return null;
-    for (final line in preview.lines) {
-      if (line.lineNo == index + 1) return line;
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final lines = controller.lines;
@@ -381,7 +371,7 @@ class InvoiceLinesSection extends StatelessWidget {
               controller: controller,
               index: index,
               line: line,
-              server: _server(index),
+              server: _serverLine(controller, index),
             ),
           ],
         const EditorDivider(indent: 0),
@@ -403,6 +393,247 @@ class InvoiceLinesSection extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The server's line for the row at [index], only while the preview answers
+/// the current entries.
+PreviewLine? _serverLine(InvoiceDraftController controller, int index) {
+  final preview = controller.preview;
+  if (preview == null || controller.previewStale) return null;
+  for (final line in preview.lines) {
+    if (line.lineNo == index + 1) return line;
+  }
+  return null;
+}
+
+/// RON-378: the lines as the steps show them: one short row each (what,
+/// quantity and price, the server's amount). Edit opens the same entries
+/// [InvoiceLinesSection] has, in place; a line the server refused opens by
+/// itself. Without the add actions it is the read-only list of Review.
+class InvoiceStepLinesSection extends StatefulWidget {
+  const InvoiceStepLinesSection({
+    super.key,
+    required this.controller,
+    this.onAddItem,
+    this.onAddFreeText,
+    this.onCreateItem,
+    this.readOnly = false,
+  });
+
+  final InvoiceDraftController controller;
+  final VoidCallback? onAddItem;
+  final VoidCallback? onAddFreeText;
+  final VoidCallback? onCreateItem;
+  final bool readOnly;
+
+  @override
+  State<InvoiceStepLinesSection> createState() =>
+      _InvoiceStepLinesSectionState();
+}
+
+class _InvoiceStepLinesSectionState extends State<InvoiceStepLinesSection> {
+  /// The lines whose entries are open, by [InvoiceDraftController.lineKey].
+  final _open = <int>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final controller = widget.controller;
+    final lines = controller.lines;
+    final add = widget.onAddItem;
+    if (!widget.readOnly) {
+      for (var i = 0; i < lines.length; i++) {
+        // Stays open once refused: it must not close while it is corrected.
+        if (lineNeedsFix(controller, i)) _open.add(controller.lineKey(i));
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        EditorGroup(
+          title: 'Lines (${lines.length})',
+          trailing: add == null
+              ? null
+              : TextButton.icon(
+                  key: const ValueKey('invoice-add-item'),
+                  onPressed: add,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add item'),
+                ),
+          flush: true,
+          children: [
+            if (lines.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                child: Text(
+                  'No items yet.',
+                  style: AppTypography.helper(theme),
+                ),
+              ),
+            for (final (index, line) in lines.indexed) ...[
+              if (index > 0) const EditorDivider(),
+              if (!widget.readOnly &&
+                  _open.contains(controller.lineKey(index))) ...[
+                _LineRow(
+                  key: ValueKey('invoice-line-${controller.lineKey(index)}'),
+                  controller: controller,
+                  index: index,
+                  line: line,
+                  server: _serverLine(controller, index),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      end: AppSpacing.s8,
+                      bottom: AppSpacing.s4,
+                    ),
+                    child: TextButton(
+                      key: ValueKey('line-$index-done'),
+                      onPressed: () => setState(
+                        () => _open.remove(controller.lineKey(index)),
+                      ),
+                      child: Text(
+                        'Done',
+                        semanticsLabel: 'Done, ${line.label}',
+                      ),
+                    ),
+                  ),
+                ),
+              ] else
+                _LineSummary(
+                  key: ValueKey('line-$index-summary'),
+                  line: line,
+                  server: _serverLine(controller, index),
+                  onEdit: widget.readOnly
+                      ? null
+                      : () => setState(
+                          () => _open.add(controller.lineKey(index)),
+                        ),
+                ),
+            ],
+          ],
+        ),
+        if (widget.onAddFreeText != null || widget.onCreateItem != null) ...[
+          const SizedBox(height: AppSpacing.s12),
+          Wrap(
+            spacing: AppSpacing.s8,
+            children: [
+              if (widget.onAddFreeText case final onTap?)
+                ActionChip(
+                  avatar: const Icon(Icons.edit_note, size: 18),
+                  label: const Text('Free-text line'),
+                  shape: const StadiumBorder(),
+                  onPressed: onTap,
+                ),
+              if (widget.onCreateItem case final onTap?)
+                ActionChip(
+                  avatar: const Icon(Icons.add_box_outlined, size: 18),
+                  label: const Text('New catalog item'),
+                  shape: const StadiumBorder(),
+                  onPressed: onTap,
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One line, closed: its description, "2 pcs × ₱500.00", and the server's
+/// gross amount once it answered these entries (P05).
+class _LineSummary extends StatelessWidget {
+  const _LineSummary({
+    super.key,
+    required this.line,
+    required this.server,
+    required this.onEdit,
+  });
+
+  final LinePick line;
+  final PreviewLine? server;
+
+  /// Null on Review: the row is only read there.
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final gross = server?.grossAmount ?? '';
+    final edit = onEdit;
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(line.label, style: AppTypography.rowTitle(theme)),
+        Text(
+          [
+            line.quantity,
+            if (line.unit.isNotEmpty) line.unit,
+            '\u00d7',
+            moneyOrTyped(line.unitPrice),
+          ].join(' '),
+          style: AppTypography.helper(theme),
+        ),
+        if (line.isFreeText)
+          Text(line.detail, style: AppTypography.helper(theme)),
+      ],
+    );
+    final amount = gross.isEmpty
+        ? null
+        : AmountText(
+            gross,
+            alignment: large
+                ? AlignmentDirectional.centerStart
+                : AlignmentDirectional.centerEnd,
+          );
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        AppSpacing.s16,
+        AppSpacing.s8,
+        edit == null ? AppSpacing.s16 : AppSpacing.s4,
+        AppSpacing.s8,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: MergeSemantics(
+              // At large text the amount goes under the words, so a
+              // description isn't broken inside a word.
+              child: large
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [words, ?amount],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: words),
+                        if (amount != null) ...[
+                          const SizedBox(width: AppSpacing.s12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: amount,
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
+          if (edit != null)
+            IconButton(
+              tooltip: 'Edit ${line.label}',
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: edit,
+            ),
+        ],
+      ),
     );
   }
 }

@@ -30,7 +30,11 @@ class InvoiceLine {
     this.id,
     this.vatAmount,
     this.vatInclusive,
+    this.unit = '',
   });
+
+  /// RON-377: the saved unit ("month"), empty when not sent.
+  final String unit;
 
   final int lineNo;
   final String description;
@@ -174,6 +178,7 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
           vatInclusive: line['vatInclusive'] is bool
               ? line['vatInclusive'] as bool
               : null,
+          unit: line['unit'] is String ? (line['unit'] as String).trim() : '',
         )
       else
         throw const MalformedDocument(),

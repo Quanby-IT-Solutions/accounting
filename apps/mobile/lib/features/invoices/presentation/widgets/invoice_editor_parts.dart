@@ -330,6 +330,11 @@ final ButtonStyle primaryActionStyle = FilledButton.styleFrom(
   minimumSize: const Size.fromHeight(AppSizes.control),
 );
 
+/// [amount] as money, or as it is while it is not an amount yet (a price
+/// being typed).
+String moneyOrTyped(String amount) =>
+    isDecimalString(amount.trim()) ? formatMoney(amount) : amount;
+
 /// What the footer calls the figure beside its button: the server's
 /// preview of the amount due, never a figure worked out on the phone.
 const footerTotalCaption = 'Amount due \u00b7 preview';

@@ -179,6 +179,9 @@ class AppLayout {
   static const double listPaneWidth = 360.0;
   static const double navRailWidth = 96.0;
 
+  /// A form with its summary beside it in an expanded window (RON-378).
+  static const double formWithPanelWidth = contentWidth + listPaneWidth;
+
   /// The floating navigation pill's height, and at large text (> 1.3x).
   static const double navHeight = 68.0;
   static const double navHeightLargeText = 76.0;
