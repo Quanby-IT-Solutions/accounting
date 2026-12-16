@@ -357,6 +357,8 @@ export const SalesInvoiceSchema = z.object({
 	buyerEmail: z.string().nullable().optional(),
 	buyerDeliveryStatus: z.enum(["pending", "sent", "failed", "unknown"]).nullable().optional(),
 	buyerDeliveryAt: DateTimeStringSchema.nullable().optional(),
+	/** Posted credit memos on this invoice, in lists only. Absent without one; `netAmount` never changes. */
+	creditedAmount: z.string().optional(),
 	buyerAccessModes: z.array(z.enum(["email", "link", "qr", "legacy"])).optional(),
 	buyerCreatedModes: z.array(z.enum(["link", "qr"])).optional(),
 	sendToBuyerOnPost: z.boolean().nullable().optional(),

@@ -1155,6 +1155,14 @@ function itemUnitPrice(item: ProductServiceOption | null | undefined, fallback: 
 	return item?.unitPrice || fallback
 }
 
+/** Posted credit memos against an invoice; its own total and status never change. */
+function registerCreditLabel(invoice: SalesInvoiceRow) {
+	if (!invoice.creditedAmount) return null
+	return Number(invoice.creditedAmount) >= Number(invoice.netAmount)
+		? "Credited"
+		: "Partly credited"
+}
+
 function registerStatusLabel(invoice: SalesInvoiceRow) {
 	return invoice.recordOrigin === "historical" && !invoice.historicalFactsConfirmed
 		? "Historical · Unconfirmed"
@@ -4308,6 +4316,11 @@ export default function SalesInvoicePage() {
 																		</span>
 																	) : null}
 																	{formatCurrency(invoice.netAmount)}
+																	{invoice.creditedAmount ? (
+																		<span className="text-muted-foreground block text-xs font-normal">
+																			Credited {formatCurrency(invoice.creditedAmount)}
+																		</span>
+																	) : null}
 																</div>
 															</TableCell>
 															<TableCell
@@ -4332,6 +4345,11 @@ export default function SalesInvoicePage() {
 																		/>
 																		{registerStatusLabel(invoice)}
 																	</Badge>
+																	{registerCreditLabel(invoice) ? (
+																		<Badge variant="secondary" className="mt-1 block w-fit">
+																			{registerCreditLabel(invoice)}
+																		</Badge>
+																	) : null}
 																	{incompleteFields.length ? (
 																		<p className="text-muted-foreground mt-1 text-xs">
 																			Review {incompleteFields.join(", ").toLowerCase()}
@@ -4557,6 +4575,12 @@ export default function SalesInvoicePage() {
 										}
 										customerName={registerCustomerName(reviewPanelInvoice)}
 										statusLabel={registerStatusLabel(reviewPanelInvoice)}
+										creditLabel={registerCreditLabel(reviewPanelInvoice) ?? undefined}
+										credited={
+											reviewPanelInvoice.creditedAmount
+												? formatCurrency(reviewPanelInvoice.creditedAmount)
+												: undefined
+										}
 										paid={
 											reviewPanelInvoice.status === "paid" &&
 											!isUnconfirmedHistoricalInvoice(reviewPanelInvoice)

@@ -56,7 +56,10 @@ describe("Create and post a credit memo in one step (e2e)", () => {
 	const count = async (sql: string, id: number) =>
 		Number((await db.query<{ count: string }>(sql, [String(id)])).rows[0]!.count)
 	const memos = () =>
-		count(`SELECT count(*) AS count FROM sales_returns WHERE sales_invoice_id::text = $1`, invoiceId)
+		count(
+			`SELECT count(*) AS count FROM sales_returns WHERE sales_invoice_id::text = $1`,
+			invoiceId
+		)
 
 	beforeAll(async () => {
 		buildBackend()
@@ -150,6 +153,20 @@ describe("Create and post a credit memo in one step (e2e)", () => {
 			)
 		).toBe(1)
 		expect((await source()).json.netAfterCredits).toBe("1008.00")
+	})
+
+	it("shows the credited amount in the invoice list and leaves the invoice total alone", async () => {
+		const invoices = "/sales-invoice-official-receipt/invoices"
+		for (const path of [`${invoices}?limit=100`, invoices]) {
+			const list = await (await staff()).call("GET", path)
+			expect(list.status).toBe(200)
+			const rows = list.json as { id: number; netAmount: string; creditedAmount?: string }[]
+			expect(rows.find(row => row.id === invoiceId)).toMatchObject({
+				netAmount: "1120.00",
+				creditedAmount: "112.00",
+			})
+			expect(rows.filter(row => row.id !== invoiceId && row.creditedAmount)).toEqual([])
+		}
 	})
 
 	it("leaves no memo behind when the amount is refused", async () => {

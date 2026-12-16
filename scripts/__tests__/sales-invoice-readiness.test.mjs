@@ -6284,3 +6284,32 @@ test("a saved draft keeps its recorded branch when another workspace branch is a
 	assert.equal(branchDisplay.props.value, "Recorded branch 21")
 	assert.equal(page.writes.length, 0)
 })
+
+test("a credited invoice is labelled in the list and keeps its own total and status", async () => {
+	const full = mixedVatInvoice({ status: "paid" })
+	full.creditedAmount = full.netAmount
+	const partial = mixedVatInvoice({ id: 129, primaryDocumentNo: "000129", status: "paid" })
+	partial.creditedAmount = "1.00"
+	const plain = mixedVatInvoice({ id: 130, primaryDocumentNo: "000130", status: "paid" })
+	const page = await mount({ invoices: [full, partial, plain] })
+	const labels = id => {
+		const row = page
+			.nodes()
+			.find(
+				node =>
+					node.type === "TableRow" &&
+					nodes(node.props.children).some(child => child.props.id === `review-invoice-${id}`)
+			)
+		return nodes(row.props.children)
+			.filter(node => node.type === "Badge")
+			.map(node => node.props.children)
+			.filter(value => typeof value === "string" && /credited/i.test(value))
+	}
+	assert.equal(labels(full.id).join(), "Credited")
+	assert.equal(labels(129).join(), "Partly credited")
+	assert.equal(labels(130).length, 0)
+	const review = page.nodes().find(node => node.type === "InvoiceReviewCard")
+	assert.equal(review.props.creditLabel, "Credited")
+	assert.equal(review.props.credited, review.props.total)
+	assert.equal(review.props.statusLabel, "paid")
+})

@@ -10,7 +10,7 @@ import {
 	ServiceUnavailableException,
 } from "@nestjs/common"
 import { createHash, createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto"
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { classifyAuthSecret } from "@repo/auth/secret-schema"
@@ -93,6 +93,7 @@ import {
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
+	salesReturns,
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
@@ -956,7 +957,7 @@ export class SalesInvoiceOfficialReceiptService {
 						.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 				: await query.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 
-		const invoices = await this.hydrateInvoices(rows)
+		const invoices = await this.hydrateInvoices(rows, { credits: true })
 		const search = normalizeSearch(input.search)
 		const filtered = search
 			? invoices.filter(invoice =>
@@ -1057,7 +1058,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.orderBy(desc(salesInvoices.transactionDate), desc(salesInvoices.id))
 			.limit(input.limit!)
 			.offset(input.offset ?? 0)
-		const invoices = await this.hydrateInvoices(rows)
+		const invoices = await this.hydrateInvoices(rows, { credits: true })
 		const customerIds = [
 			...new Set(rows.map(row => row.customerId).filter((id): id is number => id !== null)),
 		]
@@ -4523,7 +4524,31 @@ export class SalesInvoiceOfficialReceiptService {
 		return ensureInvoicePostingAccount(db, companyId, accountCode, purpose)
 	}
 
-	private async hydrateInvoices(rows: SalesInvoiceRow[]): Promise<SalesInvoiceOutput[]> {
+	/** Posted credit memos per invoice, by the report's rule: posted, and not rejected. */
+	private async postedCredits(invoiceIds: number[]) {
+		const rows = await this.db
+			.select({
+				invoiceId: salesReturns.salesInvoiceId,
+				amount: sql<string>`sum(${salesReturns.returnAmount})::numeric(16,2)::text`,
+			})
+			.from(salesReturns)
+			.where(
+				and(
+					inArray(salesReturns.salesInvoiceId, invoiceIds),
+					isNotNull(salesReturns.reversalJournalEntryId),
+					sql`${salesReturns.returnedAt} > '1970-01-01'::timestamp`,
+					sql`${salesReturns.reason} !~* ${/^\s*\[REJECTED\]/i.source}`
+				)
+			)
+			.groupBy(salesReturns.salesInvoiceId)
+			.having(sql`sum(${salesReturns.returnAmount}) > 0`)
+		return new Map(rows.map(row => [row.invoiceId, row.amount] as const))
+	}
+
+	private async hydrateInvoices(
+		rows: SalesInvoiceRow[],
+		options: { credits?: boolean } = {}
+	): Promise<SalesInvoiceOutput[]> {
 		if (rows.length === 0) return []
 
 		const invoiceIds = rows.map(row => row.id)
@@ -4590,14 +4615,17 @@ export class SalesInvoiceOfficialReceiptService {
 
 		const extras = await this.invoiceExtras(rows.map(row => row.id))
 		const offlineSerials = await this.offlineSerialColumns(rows.map(row => row.id))
+		const credits = options.credits ? await this.postedCredits(invoiceIds) : undefined
 
 		return rows.map(row => {
+			const creditedAmount = credits?.get(row.id)
 			const payments = paymentMap.get(row.id) ?? []
 			const documentType = normalizedInvoiceDocumentType(row.documentType)
 			const documentLabel = documentLabelForType(documentType)
 			const enteredAdditionalVat = toNumber(row.additionalVat)
 			return {
 				id: row.id,
+				...(creditedAmount ? { creditedAmount } : {}),
 				sellerVatRegistrationType: row.sellerVatRegistrationType ?? null,
 				companyId: row.companyId,
 				branchId: row.branchId,
