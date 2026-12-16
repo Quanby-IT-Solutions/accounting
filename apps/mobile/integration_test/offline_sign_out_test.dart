@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/access/access_provider.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -258,7 +259,7 @@ void main() {
     );
     await until(tester, find.text('Offline capture is ready.'));
     router.go('/more/offline-queue');
-    await until(tester, find.byType(OfflineQueueScreen));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     final container = app(tester);
     for (var i = 0; i < 40; i++) {
       if ((await container.read(offlineCustomersProvider.future)).isNotEmpty) {
@@ -285,7 +286,7 @@ void main() {
     _airplane.blocked = true;
     // From the queue: going to the same location again would do nothing.
     router.go('/more/offline-queue');
-    await until(tester, find.text('Prepare for offline'));
+    await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
     router.go('/more/offline-queue/new');
     await until(tester, find.byKey(const ValueKey('line-0-description')));
     await tester.enterText(
@@ -426,7 +427,7 @@ void main() {
       final userB = app(tester).read(currentWorkspaceProvider)!.userId;
       expect(userB, isNot(userA));
       routerOf(tester).go('/more/offline-queue');
-      await until(tester, find.text('No offline drafts for this workspace.'));
+      await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
       await tester.pumpAndSettle();
       expect(find.text(draftNotIssued), findsNothing);
       expect(find.textContaining('OFF-4 kept'), findsNothing);
@@ -452,10 +453,11 @@ void main() {
       await until(tester, find.byType(NavigationBar));
       await tester.pumpAndSettle();
       routerOf(tester).go('/more/offline-queue');
-      await until(
-        tester,
-        find.bySemanticsLabel(RegExp('Synced: server draft #')),
-      );
+      // RON-417: in the Invoices tab a synced draft leaves the group.
+      await until(tester, find.byType(InvoiceRegisterScreen));
+      for (var i = 0; i < 80 && syncs().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
       expect(network.syncIds, [kept.operationUuid]);
       expect(syncs().map((e) => e.status), [200]);
 

@@ -278,7 +278,7 @@ void main() {
   }
 
   testWidgets(
-    'AC1, AC3: branch staff prepare from More > Offline Queue; the answer of '
+    'AC1, AC3: branch staff prepare by hand (RON-417); the answer of '
     'GET /offline/prepare is stored encrypted as this context\'s '
     'prepared_snapshot, the screen shows who, company, branch and expiry, '
     'and offline capture is ready only while the lease and session last',
@@ -288,13 +288,10 @@ void main() {
       await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = GoRouter.of(tester.element(find.byType(NavigationBar)));
-      router.go('/more/offline-queue');
-      await until(tester, find.text('Prepare for offline'));
-      await tester.tap(find.text('Prepare for offline'));
+      router.go('/more/offline-queue/prepare'); // RON-417
       await until(tester, find.textContaining('Offline capture is off'));
       final container = app(tester);
       expect(container.read(offlineCaptureReadyProvider), isFalse);
-      // The Offline Queue page below has the same action: tap the top one.
       await tester.tap(
         find.widgetWithText(FilledButton, 'Prepare for offline').last,
       );

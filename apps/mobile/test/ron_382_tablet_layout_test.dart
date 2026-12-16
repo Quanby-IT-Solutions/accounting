@@ -19,6 +19,7 @@ import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
@@ -211,6 +212,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
       overrides: [
+        // RON-417: nothing waits on this phone.
+        offlineDraftsProvider.overrideWith((ref) async => const []),
         dioProvider.overrideWithValue(
           Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
             ..httpClientAdapter = _Server(),
@@ -573,6 +576,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
       overrides: [
+        // RON-417: nothing waits on this phone.
+        offlineDraftsProvider.overrideWith((ref) async => const []),
         dioProvider.overrideWithValue(
           Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
             ..httpClientAdapter = _Server(),

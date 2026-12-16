@@ -1,6 +1,6 @@
 # Downtime report (OFF-7)
 
-Setup → Downtime Report (`/more/downtime-report`) is a read-only view of
+Invoices → More actions → Downtime Report (`/more/downtime-report`) is a read-only view of
 what was issued during downtime (M27, G04): offline invoices, the paper
 register and legacy manual invoices, with the server's totals and a CSV or
 PDF export of exactly the same filters. It records nothing (recording a

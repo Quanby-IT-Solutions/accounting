@@ -33,17 +33,19 @@ Platform and firm administrators also see, after these, Client Workspaces, Onboa
 
 **Not on the menu** (`DestinationGroup.unlisted`): Terminals (`/accounting/pos-terminals`) is opened from Search, and Service Notices from Support or Search.
 
-**Offline and downtime** (below the eight items until RON-417 moves them to Invoices):
+**Offline and downtime** (RON-417, `DestinationGroup.offline`) are in the Invoices tab, not in Setup. The drafts waiting on the phone are the "Waiting to sync" group above the invoice list ([offline-sync.md](offline-sync.md)). The tab's "More actions" menu opens Prepare for offline, Saved records and the pages below, each by its own grant:
 
 | Destination      | Web route                                                     |
 | ---------------- | ------------------------------------------------------------- |
-| Offline Queue    | the device's draft queue (no web page; `offline-protocol.md`) |
 | Downtime Records | `/accounting/manual-invoices`                                 |
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
 | Offline Audit Trail | the offline and numbering events only (RON-360, no web page); the general trail is the Audit Trail tab |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
 
-Below those, in this order:
+- **Paths are unchanged.** Every one is still `/more/...`, lights the Invoices tab, and Back returns there. `/more/offline-queue` opens the Invoices tab; its `new`, `prepare` and `records` pages open as before.
+- **Without the Invoices tab** (no invoice grant), Setup lists the pages above that the user may open, and "Offline Queue" while a draft on the phone is not synced. That user still gets the Offline Queue page itself.
+
+Setup then shows, below the eight items:
 
 **Account**: the card names who is signed in; profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
 
@@ -74,7 +76,7 @@ Company and branch selection stay reachable from the context banner under the ap
 | Shell (bottom navigation, Setup, denied deep links, leaving a revoked destination)                                                                                                              | `lib/core/navigation/shell/app_shell.dart`  |
 | Shared P11 states: loading, refreshing, empty, denied, failed, offline, unconfirmed                                                                                                            | `lib/shared/widgets/states/view_state.dart` |
 
-- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`, `accounting.audit.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). Offline Queue needs `invoice.draft.write`, so it is hidden in "All branches" and in read-only workspaces.
+- **Tabs** use their `*.view` key (`dashboard.report.view`, `invoice.register.view`, `credit.memo.view`, `accounting.audit.view`). Setup destinations need only their page grant, as on the web; Invoice Setup and Branch & Numbering follow the web's wider rule (`isRouteAllowedByUser`). The Offline Queue opens in any company workspace, so unsynced drafts are never hidden.
 - **Mobile paths** are `/dashboard`, `/invoices`, `/credit-memos`, `/more` and `/more/<destination>`. Only these exact paths are accepted as a sign-in return-to.
 - **Deep links** to a destination the user may not see show the denied state, never the screen. The exception is Account, which opens read-only without `account.profile.manage` ([account-profile.md](account-profile.md), ACC-6).
 - **Read-only workspaces**: an action whose key is missing only because of `isReadOnlyWorkspace` is shown disabled with the reason "This workspace is read-only. Changes, uploads and retries are turned off." Any other missing key hides it.

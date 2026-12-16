@@ -21,6 +21,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -322,7 +323,7 @@ void main() {
       );
       await until(tester, find.text('Offline capture is ready.'));
       router.go('/more/offline-queue');
-      await until(tester, find.text('No offline drafts for this workspace.'));
+      await until(tester, find.byType(InvoiceRegisterScreen)); // RON-417
       final container = app(tester);
       for (var i = 0; i < 40; i++) {
         if ((await container.read(

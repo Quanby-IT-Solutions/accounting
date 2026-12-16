@@ -26,7 +26,7 @@ const editOfflineText =
     'sends them when you reconnect. Posting needs a connection.';
 const editQueuedText =
     'Saved on this phone, will sync. The server still has the earlier draft, '
-    'so post it after the change is sent (Setup \u2192 Offline Queue).';
+    'so post it after the change is sent (Invoices \u2192 Waiting changes).';
 const updateRefusedText =
     'The server did not save these changes. The draft keeps what was last '
     'saved, and your entries are still here. Check the reasons below.';

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
+import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/offline/presentation/waiting_to_sync.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -377,6 +379,15 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     ) {
       if (search != _search.text.trim()) _search.text = search;
     });
+    // RON-417: a draft that just synced leaves "Waiting to sync", so the
+    // server's list is read again to show it, once for the run.
+    ref.listen(offlineSyncProvider, (previous, next) {
+      if (previous?.running == true &&
+          !next.running &&
+          (next.lastRun?.synced ?? 0) > 0) {
+        ref.read(invoiceRegisterProvider.notifier).refreshInPlace();
+      }
+    });
     _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
@@ -405,6 +416,8 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).
       const SetupReadinessPanel(),
+      // RON-417: this phone's own drafts, apart from the server's rows.
+      const WaitingToSyncGroup(),
       const SizedBox(height: 12),
     ];
 

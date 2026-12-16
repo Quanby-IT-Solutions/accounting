@@ -58,7 +58,7 @@ class _InvoiceEditorScreenState extends ConsumerState<InvoiceEditorScreen> {
             (ref.watch(serverUnreachableProvider) &&
                 ref.watch(offlineCaptureReadyProvider)))) {
       _offline = true;
-      return const OfflineDraftScreen(doneLabel: 'Done');
+      return const OfflineDraftScreen();
     }
     // Readiness is asked only when the grant is there, as on the shell's
     // New invoice button.

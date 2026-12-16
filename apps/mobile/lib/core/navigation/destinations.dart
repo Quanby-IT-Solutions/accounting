@@ -4,7 +4,9 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 
 /// Where a destination sits in the shell (guide §1, `docs/navigation.md`).
-/// [unlisted] ones are on no menu; search and other screens open them.
+/// [offline] ones open from the Invoices menu (RON-417), or from Setup for a
+/// user without that tab. [unlisted] ones are on no menu; search and other
+/// screens open them.
 enum DestinationGroup { tab, setup, offline, support, account, unlisted }
 
 /// One action on a placeholder screen, gated by a capability key. Feature
@@ -291,8 +293,8 @@ const shellDestinations = <Destination>[
     visible: _platformAdmin,
     ticket: 'RON-322',
   ),
-  // Offline and downtime. RON-417 moves these to Invoices; until then they
-  // stay in Setup, below the eight items, so each can still be opened.
+  // Offline and downtime, in the Invoices tab (RON-417). They keep their
+  // /more paths, so old links work; the queue's own opens that tab.
   Destination(
     id: 'offline-queue',
     label: 'Offline Queue',

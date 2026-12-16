@@ -27,7 +27,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'downtime_paper_record_screen.g.dart';
 
-/// The paper register form (More → Downtime Report → Record paper invoice).
+/// The paper register form (Downtime Report → Record paper invoice).
 const downtimePaperRecordPath = '$downtimeReportPath/record';
 
 /// Where a paper record is (P08).

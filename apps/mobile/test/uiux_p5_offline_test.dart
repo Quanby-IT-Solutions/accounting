@@ -515,14 +515,12 @@ void main() {
       for (final draft in _drafts) {
         expect(find.text(draft.offReference), findsOneWidget);
       }
-      for (final word in [
-        'Captured',
-        'Waiting',
-        'Synced',
-        'Failed',
-        'Unconfirmed',
-      ]) {
-        expect(find.widgetWithText(StatusPill, word), findsOneWidget);
+      for (final word in ['Waiting', 'Synced', 'Failed', 'Unconfirmed']) {
+        expect(
+          find.widgetWithText(StatusPill, word),
+          // RON-417: a captured draft reads "Waiting" too.
+          word == 'Waiting' ? findsNWidgets(2) : findsOneWidget,
+        );
       }
       // Never colour alone: every status pill carries an icon.
       for (final pill in tester.widgetList<StatusPill>(
