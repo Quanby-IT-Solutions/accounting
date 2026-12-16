@@ -165,7 +165,8 @@ void main() {
       });
       // Amounts are the server's decimal strings, shown as pesos.
       expect(find.textContaining('₱'), findsWidgets);
-      expect(find.textContaining('Philippine time.'), findsOneWidget);
+      // RON-423
+      expect(find.textContaining('Generated '), findsOneWidget);
 
       final filters = app(tester).read(dashboardFiltersProvider.notifier);
       filters.setStatus(ReportStatus.posted);

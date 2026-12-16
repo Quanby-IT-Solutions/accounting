@@ -352,7 +352,7 @@ void main() {
     (tester) async {
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
 
       // AC1: the register's button opens the scanner.

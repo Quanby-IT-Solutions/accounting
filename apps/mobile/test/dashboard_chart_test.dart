@@ -366,8 +366,11 @@ void main() {
       ];
       expect(order, [...order]..sort());
       // The period of the filters: Dec 1 to Dec 10 (the harness clock).
-      expect(find.text('Dec 1'), findsOneWidget);
-      expect(find.text('Dec 10'), findsOneWidget);
+      // RON-423: the sales chart below has its own dates.
+      Finder inHero(String text) =>
+          find.descendant(of: hero, matching: find.text(text));
+      expect(inHero('Dec 1'), findsOneWidget);
+      expect(inHero('Dec 10'), findsOneWidget);
       // One request: the chart is the same answer as the totals.
       expect(server.overviews, hasLength(1));
     });
@@ -481,7 +484,13 @@ void main() {
       expect(server.overviews, hasLength(2));
       expect(find.text('Show period total'), findsNothing);
       expect(find.text('Original invoiced less posted credits.'), findsOne);
-      expect(find.text('Dec 9'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(HeroSummaryCard), // RON-423
+          matching: find.text('Dec 9'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('semantics: one labelled chart, a node per day with '
@@ -512,7 +521,13 @@ void main() {
       }
       // Days with nothing issued are left out, and so are the axis labels.
       expect(find.semantics.byLabel(RegExp(r'^Dec 1$')), findsNothing);
-      expect(find.semantics.byLabel(RegExp(r'^Dec \d+, ')), findsExactly(3));
+      expect(
+        find.semantics.descendant(
+          of: chart, // RON-423
+          matching: find.semantics.byLabel(RegExp(r'^Dec \d+, ')),
+        ),
+        findsExactly(3),
+      );
 
       // The chart is one control: period total, then each day in order.
       var data = chart.evaluate().single.getSemanticsData();

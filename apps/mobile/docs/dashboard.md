@@ -7,9 +7,9 @@ The Dashboard tab shows the server's invoice totals and counts for a period, bra
 Everything comes from `invoiceReports.overview`, `GET /api/v1/invoice-reports`, with `from` and `to` (Philippine dates), and optionally `branchId`, `status`, `deliveryStatus` and `search`.
 
 - **Totals and counts are the server's:**
-  - Amounts: net invoiced, original invoiced, posted credits, outstanding, recorded tender refunds.
-  - Counts: matching records, issued, drafts, voided, cancelled.
-  - The app never sums rows or adds anything up. Drafts, void and cancelled invoices, and historical imports are left out of the amounts by the server.
+  - Amounts: net invoiced, original invoiced, posted credits, outstanding.
+  - Counts: posted invoices, drafts.
+  - The app never sums rows. Only "Sales movement" (below) adds the server's days up. Drafts, void and cancelled invoices, and historical imports are left out of the amounts by the server.
 - **Amounts are decimal strings.** `core/format/money.dart` (`formatMoney`) shows them digit for digit (`"1234567.5"` → `₱1,234,567.50`). It never parses them into a `double` and never rounds. Anything that is not a decimal string is refused, and the report shows "failed".
 - **Dates are Asia/Manila.** `core/format/business_date.dart` takes "today" from the instant plus eight hours, whatever the phone's time zone. The dashboard opens on the last 12 months, as the web does (RON-412): 365 days ending today, inside the report's 366-day limit. `generatedAt` is shown as Manila time.
 - **Nothing is cached.** A refused, failed or offline load shows its P11 state with Retry and no numbers, not even numbers from an earlier answer. A new workspace (switch or resume) starts again from the last 12 months.
@@ -31,15 +31,30 @@ Everything comes from `invoiceReports.overview`, `GET /api/v1/invoice-reports`, 
 - **The report** is checked by the server against the `/accounting/sales-invoice` grant (the same rule the web dashboard has). A refusal is **403** and is **audited**: `@AuditPageDenial` on the invoice-reports controller makes `FreshActorGuard` write one masked `audit_logs` row (`module = invoice-reports`, `outcome = denied`). The row holds the route and the grants required, not the dates or the search. The app shows the denied state with no numbers.
 - **Without the key** (if the server ever stopped granting `/dashboard`), a deep link still asks the server, which decides and audits. The app shows only the denied state, whatever the answer.
 
-## Matching invoices (DSH-2)
+## Sales movement (RON-423)
 
-Below the totals, the dashboard lists the invoices behind them (M05).
+Under the main cards, one section replaces "Amounts", "Invoice counts", "Payment summary" and "Matching invoices", as on the web (`invoice-report-panel.tsx`). It reads the same `invoiceReports.overview` answer as the cards; there is no second request. The search heads it and narrows every figure on the screen.
 
-- **Same answer, same filters.** The rows come from the `rows`, `rowLimit` and `truncated` fields of the same `invoiceReports.overview` response as the totals, so the preview can never use different filters. There is no second request.
-- **At most 100 rows.** The server sends at most `rowLimit` (100) rows. When more match, the screen says "Showing the first 100 of N matching invoices." A response with more rows than `rowLimit`, or more than 100, is refused as malformed, and the report shows "failed".
-- **Each row** shows the invoice number as the server wrote it (leading zeros kept), the issue date, the customer (or "No customer"), the branch in All branches, the status, the net amount and what is outstanding. Recorded tender refunds are a separate line and never subtracted from the net amount. A row the server leaves out of the amounts (`includedInTotals: false`) is tagged "Not in sales totals". The app never sums the rows.
-- **Tap** opens the invoice detail (INV-2) when the user has `invoice.register.view`.
-- Rows follow the totals' rules: nothing is cached, and a refused, failed or reloading report shows no rows.
+- **Four figures:**
+  - Sales of the latest month in the period, against the same days of the month before. A finished month is compared with all of the month before; a day the shorter month doesn't have ends at its last day. When the period doesn't hold those earlier days, it says "Sales in the latest month shown".
+  - Average posted invoice: net sales over posted invoices, to the nearest cent.
+  - Best day: the day with the highest net sales.
+  - Posted credits, with the original amount they were taken off.
+- **Net sales by day, week or month:** up to 16 days by day, up to 112 by week (counted from the first day), longer by month. One bar is always read out: the latest with sales, until another is picked. A part of a week or month is never compared with a whole one; an unfinished month says "(so far)" or "(part)".
+- **View as a table** lists the same bars, newest first.
+- **Top customers:** at most five, from `analytics.topCustomers`. An older server doesn't send it, and the card is not shown. An empty list says there are no sales.
+- **No sales:** "No posted sales match the selected period and filters."
+- **No `analytics`** (older server): only the average and the credits.
+
+**Calculation.** `data/sales_movement.dart` adds the server's days up in whole cents (`BigInt`) with the web's rules. A change is in tenths of a percent, cut, not rounded. Nothing is a `double` (P05). This is the only place where the dashboard adds amounts.
+
+**Refresh.** Figures stay, dimmed, while the same report is read again. New filters, a new workspace, a failure or no connection drop them. With "ESP own billing only" they are dropped while the right to them is checked again, as on the web.
+
+**Accessibility.** The chart is one control that steps through its bars; by touch, the whole height above a date picks the bar. The reading is a live region. Directions are words ("Up 12.5%"), not only an arrow or a colour.
+
+The report's `rows` are still checked for shape, but not shown. Tender refunds and the rows are in the CSV.
+
+Tests: `test/ron_423_sales_movement_test.dart`.
 
 ## CSV export (DSH-2)
 
@@ -57,15 +72,6 @@ Below the totals, the dashboard lists the invoices behind them (M05).
 Android's share plugin copies the file into its own `cache/share_plus` folder for the receiving app. The plugin clears that folder on the next share.
 
 **Access.** The button follows `dashboard.report.view` through `actionAvailability` (disabled while access is rechecked after a resume, WSP-4). The server checks `/accounting/sales-invoice` on the CSV route, the same as the overview. A refusal is 403 and is audited by the class-level `@AuditPageDenial` on `InvoiceReportsController`, which covers both routes.
-## Payment summary (DSH-4)
-
-Below the metric cards, "Payment summary — for invoices dated in this period", as on the web's report panel. It reads the `analytics` object of the same `invoiceReports.overview` answer; there is no second request and nothing is cached.
-
-- **Payments applied** (`appliedPayments`) is the "Collected" metric card since RON-376, so it is not repeated here. The note "Payments applied include recorded withholding." is the web's.
-- **Share of net invoiced** ("75.97% of net invoiced applied") is the only figure the phone works out: `appliedShare` divides the two decimal strings in exact cents (`BigInt`) and truncates to hundredths, formatted like the web (`50`, `12.5`, `75.97`). With a net of `0.00` it says "No net invoiced amount in this selection." It is never a `double`.
-- **No balance due** and **With an open balance** are the server's `fullySettledCount` and `openBalanceCount`.
-- **No `analytics` in the answer** (an older server): the section is not shown. The web works out a net-outstanding fallback there; the phone does not compute money the server didn't send (standing decision, P05).
-- The `daily` series in `analytics` is not read here; the daily chart is DSH-3's.
 
 ## Tests
 
@@ -74,8 +80,8 @@ Below the metric cards, "Payment summary — for invoices dated in this period",
 | Money and date kit, query building, every acceptance criterion through the screen, accessibility (labels, announced amounts, keyboard, 320 px at 200 % text), no cache      | `test/dashboard_test.dart`                                                                                          |
 | On a device against the sandbox: totals and filters, an invalid period is not sent, All branches and one branch, a staff member without the invoice grants refused with 403 | `integration_test/dashboard_test.dart`                                                                              |
 | Backend: allowed 200 with decimal totals and no audit; refused 403 with one audit row; unmarked endpoints write none                                                        | `apps/backend/test/invoice-report-denial.e2e-spec.ts`, `apps/backend/src/common/security/audit-page-denial.spec.ts` |
-| DSH-4: analytics parser, `appliedShare`, quick periods (month ends, leap year, January), own-billing query and CSV name, payment summary and own-billing screens (offered, applied, refused, cleared), 320 px at 200 % | `test/dashboard_payment_summary_test.dart` |
-| DSH-2: preview parser and screen (one request, 100-row cap, tender refunds apart, 320 px at 200 %); CSV check; export flow (limit, query parity, exact bytes, temp file, every failure) | `test/dashboard_preview_test.dart`, `test/csv_safety_test.dart`, `test/dashboard_export_test.dart` |
+| DSH-4: analytics parser, quick periods (month ends, leap year, January), own-billing query and CSV name, own-billing screens (offered, applied, refused, cleared), 320 px at 200 % | `test/dashboard_payment_summary_test.dart` |
+| DSH-2: preview parser (100-row cap) and screen (one request, 320 px at 200 %); CSV check; export flow (limit, query parity, exact bytes, temp file, every failure) | `test/dashboard_preview_test.dart`, `test/csv_safety_test.dart`, `test/dashboard_export_test.dart` |
 
 ## Layout (UIUX-P4)
 
@@ -92,7 +98,7 @@ Below the metric cards, "Payment summary — for invoices dated in this period",
   CSV. It is the brand's forest gradient; everything on it reads
   `BrandColors.onHero`, and the bars use `BrandColors.heroBar`.
 - **Metric cards** (`dashboard_metrics.dart`): Outstanding, Collected, Posted
-  credits and Drafts, each with a short caption. Every figure is the server's
+  invoices and Drafts, each with a short caption. Every figure is the server's
   and appears once on the screen. Without `analytics` there is no Collected
   card.
 - **Windows** (RON-382 width classes): two by two on a phone (one column above
@@ -102,7 +108,7 @@ Below the metric cards, "Payment summary — for invoices dated in this period",
 
 ## Setup status and quick actions (RON-369)
 
-Below the metric cards, as on the web dashboard (`dashboard_tools.dart`). They
+Below "Sales movement", as on the web dashboard (`dashboard_tools.dart`). They
 show in every report state except a refusal.
 
 - **Setup status** reads `GET /setup/state` through `setupReadinessProvider`:
@@ -128,7 +134,7 @@ The hero shows one bar per Philippine day of the selected period, from `analytic
 - **Days with nothing issued** are not in the server's list. Each is drawn as a 2 dp neutral stub and cannot be picked, because the server sent no figure for it.
 - **Picking a day.** Tap a bar, or drag across the plot. The hero then shows that day's `netInvoiced`, and the caption reads "Dec 9 · 3 invoices issued · ₱1,200.00 collected" (`issuedCount` and that day's `appliedPayments`). Tap the same bar again, or "Show period total", to go back. A new answer from the server drops the picked day.
 - **Summary line.** Under the chart: "Collected ₱10,800.00 · 2 settled · 1 with a balance", from `analytics.appliedPayments`, `fullySettledCount` and `openBalanceCount`.
-- **Long periods.** Bars thin down to 2 dp with a 1 dp gap. If the period still does not fit the width, the chart shows the most recent days that fit and says "Showing the last N days of this period". It never groups days into weeks, because that would mean adding amounts on the phone.
+- **Long periods.** Bars thin down to 2 dp with a 1 dp gap. If the period still does not fit the width, the chart shows the most recent days that fit and says "Showing the last N days of this period". It never groups days; "Net sales by …" below does (RON-423).
 - **Labels.** Up to 7 days: every day. 8 to 31 days: the first, the last and every 7th. Longer, or text above 130 %: the first and the last.
 - **Parsing is strict.** A malformed `analytics` block (an amount that is not a decimal string, an invalid date, a day listed twice, more than 366 days) makes the whole report "failed".
 
@@ -143,10 +149,4 @@ The hero shows one bar per Philippine day of the selected period, from `analytic
 
 **No chart package.** `lib/shared/widgets/cards/daily_bar_chart.dart` is drawn with ordinary Flutter widgets. That keeps per-bar semantics, the touch area, the brand colour rules and "no timers on build" under our control. Tests: `test/dashboard_chart_test.dart`.
 
-DSH-4 adds the payment summary, quick periods and the ESP own-billing filter
-(sections above); it does not read `analytics.daily`.
-
-## Preview row columns (RON-319)
-
-Each preview row also shows the original amount, the posted credit and the
-email status (`originalAmount`, `creditAmount`, `deliveryStatus`).
+DSH-4 adds the quick periods and the ESP own-billing filter (above).

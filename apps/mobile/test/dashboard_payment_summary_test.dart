@@ -139,17 +139,6 @@ void main() {
         throwsA(isA<MalformedReport>()),
       );
     });
-
-    test('the share applied is worked out in cents and written as the web '
-        'writes it', () {
-      expect(appliedShare('949.25', '1249.50'), '75.97');
-      expect(appliedShare('624.75', '1249.50'), '50');
-      expect(appliedShare('125.00', '1000.00'), '12.5');
-      expect(appliedShare('0.01', '100.00'), '0.01');
-      expect(appliedShare('1500.00', '1000.00'), '150');
-      expect(appliedShare('1.00', '0.00'), isNull);
-      expect(appliedShare('x', '1.00'), isNull);
-    });
   });
 
   group('filters', () {
@@ -204,32 +193,6 @@ void main() {
     });
     tearDown(() {
       if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-
-    testWidgets('AC1: the payment summary shows the server\'s figures', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      await pumpDashboard(tester, server, exportDir: dir);
-      expect(find.text('Payment summary'), findsOneWidget);
-      expect(find.text('For invoices dated in this period'), findsOneWidget);
-      expect(find.text('₱949.25'), findsOneWidget);
-      expect(find.text('75.97% of net invoiced applied'), findsOneWidget);
-      expect(find.bySemanticsLabel('No balance due, 1'), findsOneWidget);
-      expect(find.bySemanticsLabel('With an open balance, 1'), findsOneWidget);
-      expect(
-        find.text('Payments applied include recorded withholding.'),
-        findsOneWidget,
-      );
-      handle.dispose();
-    });
-
-    testWidgets('AC1: no analytics, no payment summary (nothing is worked '
-        'out on the phone)', (tester) async {
-      server.analytics = null;
-      await pumpDashboard(tester, server, exportDir: dir);
-      expect(find.text('Payment summary'), findsNothing);
-      expect(find.textContaining('of net invoiced applied'), findsNothing);
     });
 
     testWidgets('AC2: a quick period applies at once and is marked', (
@@ -313,7 +276,7 @@ void main() {
         server.overviews.last.queryParameters.containsKey('ownBillingOnly'),
         isFalse,
       );
-      expect(find.text('Payment summary'), findsOneWidget);
+      expect(find.text('Sales movement'), findsOneWidget); // RON-423
     });
 
     testWidgets('320 px wide at 200 % text: no overflow', (tester) async {
@@ -325,7 +288,7 @@ void main() {
         textScale: 2,
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('Payment summary'), findsOneWidget);
+      expect(find.text('Sales movement'), findsOneWidget); // RON-423
       expect(find.text('Last 90 days'), findsOneWidget);
     });
   });

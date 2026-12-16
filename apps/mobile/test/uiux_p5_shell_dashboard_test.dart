@@ -331,8 +331,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('period, figure, export, amounts, counts, then the search '
-        'with its invoices', (tester) async {
+    testWidgets('period, figure, export, then sales movement with the '
+        'search', (tester) async {
       await pump(tester, theme: _themes['light']!);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final hero = find.byType(HeroSummaryCard);
@@ -340,13 +340,9 @@ void main() {
         top(find.byTooltip('Filters')),
         top(hero),
         top(find.text('Export CSV')),
-        top(find.text('Amounts')),
-        top(find.byType(UnifiedKpiCard)),
-        top(find.text('Invoice counts')),
-        top(find.text('Matching invoices')),
+        top(find.text('Sales movement')), // RON-423
         top(find.byType(TextField)),
-        top(find.text('2 matching invoices.')),
-        top(find.byType(GroupedListCard).last),
+        top(find.byType(UnifiedKpiCard)),
       ];
       expect(order, [...order]..sort());
       // The figure, its caption and the bar are one panel.

@@ -53,29 +53,6 @@ bool parseOwnBillingAvailable(Object? value) {
   throw const MalformedReport();
 }
 
-/// [part] as a percentage of [whole], both decimal strings with two places,
-/// cut (not rounded) to two decimals and written as the web writes it
-/// (`12.5`, `100`, `0.01`). Whole-number arithmetic on the cents, never a
-/// `double` (P05). Null when [whole] is not above zero or either is not a
-/// decimal string.
-String? appliedShare(String part, String whole) {
-  BigInt? cents(String value) {
-    final match = RegExp(r'^(\d+)\.(\d{2})$').firstMatch(value.trim());
-    if (match == null) return null;
-    return BigInt.parse('${match.group(1)}${match.group(2)}');
-  }
-
-  final paid = cents(part);
-  final total = cents(whole);
-  if (paid == null || total == null || total <= BigInt.zero) return null;
-  final hundredths = paid * BigInt.from(10000) ~/ total;
-  final integer = hundredths ~/ BigInt.from(100);
-  final fraction = (hundredths % BigInt.from(100)).toInt();
-  if (fraction == 0) return '$integer';
-  final digits = fraction.toString().padLeft(2, '0');
-  return '$integer.${digits.endsWith('0') ? digits[0] : digits}';
-}
-
 /// One of the dashboard's quick periods (DSH-4), as the web offers them.
 class ReportPreset {
   const ReportPreset(this.label, this.from, this.to);

@@ -251,15 +251,16 @@ void main() {
         'to': '2026-12-10',
       });
       expect(find.text('₱12,345,678,901,234,567,890.12'), findsOneWidget);
-      expect(find.text('₱1,500.00'), findsOneWidget); // original
-      expect(find.text('₱250.50'), findsOneWidget); // credits
-      expect(find.text('₱300.25'), findsOneWidget); // outstanding
-      expect(find.text('₱10.00'), findsOneWidget); // tender refunds
-      expect(find.text('1,204'), findsOneWidget); // records
+      // RON-423: the original amount is the credits' caption.
       expect(
-        find.text('Generated Dec 10, 2026, 7:47 AM Philippine time.'),
+        find.text('Taken off ₱1,500.00 originally invoiced'),
         findsOneWidget,
       );
+      expect(find.text('₱250.50'), findsOneWidget); // credits
+      expect(find.text('₱300.25'), findsOneWidget); // outstanding
+      // RON-423: tender refunds and the record count are in the CSV only.
+      expect(find.text('₱10.00'), findsNothing);
+      expect(find.text('Generated 7:47 AM'), findsOneWidget);
     });
 
     testWidgets('AC1: each filter is sent to the server', (tester) async {
@@ -368,7 +369,7 @@ void main() {
       tester,
     ) async {
       final c = await pump(tester);
-      expect(find.text('₱1,500.00'), findsOneWidget);
+      expect(find.textContaining('₱1,500.00'), findsOneWidget); // RON-423
       server.status = 403;
       c.invalidate(dashboardReportProvider);
       await tester.pumpAndSettle();
@@ -378,7 +379,7 @@ void main() {
       server.status = 200;
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
-      expect(find.text('₱1,500.00'), findsOneWidget);
+      expect(find.textContaining('₱1,500.00'), findsOneWidget); // RON-423
     });
 
     testWidgets('AC4: All branches covers the company and says reporting; '

@@ -381,7 +381,7 @@ void main() {
       _airplane.blocked = false;
       final client = await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = await prepare(tester);
       await capture(tester, router, 'OFF-3 first');
@@ -452,7 +452,7 @@ void main() {
       _airplane.blocked = false;
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final router = await prepare(tester);
       await capture(tester, router, 'OFF-3 denied');

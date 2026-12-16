@@ -349,7 +349,7 @@ void main() {
           await signIn(tester, 'branch-staff');
           // The first tab has finished loading: a tap sooner can be lost
           // while the app lands on it after sign-in.
-          await until(tester, find.text('Matching invoices'));
+          await until(tester, find.text('Sales movement')); // RON-423
           await tester.pumpAndSettle();
           await tester.tap(
             find.descendant(

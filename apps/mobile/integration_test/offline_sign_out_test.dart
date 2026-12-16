@@ -377,7 +377,7 @@ void main() {
       _airplane.blocked = false;
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Matching invoices'));
+      await until(tester, find.text('Sales movement')); // RON-423
       await tester.pumpAndSettle();
       final container = app(tester);
       final userA = container.read(currentWorkspaceProvider)!.userId;
