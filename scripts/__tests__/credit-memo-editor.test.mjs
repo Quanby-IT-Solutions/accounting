@@ -518,3 +518,9 @@ test("a missing reason, lost connection or unread history never sends a credit m
 	}
 	assert.equal(page.writes.length, 0)
 })
+
+test("a background history refresh keeps the fields open and only holds sending", async () => {
+	const page = await fixture({ queryState: { listCreditMemos: { isFetching: true } } })
+	assert.equal(page.form().props.disabled, false)
+	assert.equal(page.submitButton().props.disabled, true)
+})

@@ -106,7 +106,8 @@ export function CreditMemoEditor({
 	})
 	const template = useReceiptTemplateQuery(companyId)
 	const issueCredit = useMutation({
-		...orpc.invoiceCredits.issueCreditMemo.mutationOptions(),
+		// The window shows a refusal itself, and the page names the posted memo.
+		...orpc.invoiceCredits.issueCreditMemo.mutationOptions({ meta: { toast: { silent: true } } }),
 		retry: false,
 		networkMode: "always",
 	})
@@ -165,9 +166,10 @@ export function CreditMemoEditor({
 	const creditAmount = form.amount === "" ? amountCap : Number(form.amount)
 	const estimatedVat =
 		remainingGross > 0 ? roundMoney((remainingVat * creditAmount) / remainingGross) : 0
-	const historyReady = !credits.isLoading && !credits.isFetching && !credits.isError
-	const blocked = !invoice || !userId || !online || busy || !historyReady
-	const locked = blocked || intent !== null
+	const unavailable = !invoice || !userId || !online || busy || credits.isLoading || credits.isError
+	// A background refresh never interrupts typing; only sending waits for the current history.
+	const blocked = unavailable || credits.isFetching
+	const locked = unavailable || intent !== null
 	const update = (changes: Partial<CreditForm>) => setForm(current => ({ ...current, ...changes }))
 
 	function storeIntent(body: CreditRequest) {

@@ -88,6 +88,7 @@ function fixture() {
 		queries: [],
 		requests: [],
 		refetches: [],
+		toasts: [],
 		jsonReads: 0,
 		directory: { data: { actorBranchId: null, branches: [] } },
 		register: { data: [{ id: 7, salesInvoiceId: 42, branchId: 2 }] },
@@ -134,6 +135,7 @@ function fixture() {
 				}
 			},
 		},
+		"sonner": { toast: { success: message => state.toasts.push(message) } },
 		"@/services/orpc/client": {
 			orpc: {
 				einvoiceFunctional: { branchDirectory: options("directory") },
@@ -263,7 +265,7 @@ test("register reads are restricted to the live authorized branch and reject off
 	assert.equal(f.jsonReads, 1)
 	for (const change of [
 		() => {
-			f.directory.isFetching = true
+			f.directory.isPending = true
 		},
 		() => {
 			f.online = false
@@ -347,7 +349,6 @@ for (const [name, change] of [
 
 for (const flags of [
 	{ isError: true },
-	{ isFetching: true },
 	{ isPending: true },
 	{ isPlaceholderData: true },
 	{ fetchStatus: "paused" },
@@ -560,7 +561,7 @@ test("a new credit memo opens in a window over the register, and closing it clea
 	assert.equal(dialog().props.open, false)
 })
 
-test("the new credit memo form is open before an invoice is chosen, and posting shows its history", () => {
+test("the new credit memo form is open before an invoice is chosen, and posting returns to the register", () => {
 	const f = fixture()
 	f.openPicker()
 	assert.equal(f.editor().props.invoice, null)
@@ -568,9 +569,23 @@ test("the new credit memo form is open before an invoice is chosen, and posting 
 	f.editor().props.onCreated({ salesInvoiceId: 42, adjustmentDocumentNo: "CM-000007" })
 	f.render()
 	assert.equal(f.editor(), undefined)
-	assert.equal(f.panel().type, "InvoiceCreditPanel")
-	assert.match(f.text(), /Credit memo CM-000007 was created and posted/)
+	assert.equal(f.panel(), undefined, "no second window opens after posting")
+	assert.equal(f.query("register").enabled, true)
+	assert.deepEqual(f.toasts, ["Credit memo CM-000007 was created and posted."])
+	f.registerView().props.onOpenInvoice(f.register.data[0])
+	f.render()
 	f.panel().props.onNewCreditMemo()
 	f.render()
 	assert.equal(f.editor().props.invoice.id, 42, "another memo starts on the same invoice")
+})
+
+test("a background refresh keeps the register, picker and form on screen", () => {
+	const f = fixture()
+	for (const kind of ["directory", "register", "list", "detail"]) f[kind].isFetching = true
+	f.render()
+	assert.equal(f.registerView().props.memos, f.register.data)
+	f.openPicker()
+	f.pick(42)
+	assert.equal(f.editor().props.invoice, f.detail.data)
+	assert.ok(f.nodes().find(node => node.props.id === "credit-memo-invoice"))
 })

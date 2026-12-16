@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { Button } from "@/core/components/ui/button"
@@ -43,18 +44,18 @@ const connectionSnapshot = () => navigator.onLine
 const serverConnectionSnapshot = () => false
 type ReadState = {
 	isError: boolean
-	isFetching: boolean
 	isPending: boolean
 	isPlaceholderData: boolean
 	fetchStatus: string
 }
+/**
+ * Loaded live and not known to be wrong. A background refresh (every minute, on a
+ * live update or on returning to the tab) keeps the last answer on screen until the
+ * new one arrives; a failed or paused one hides it. The server rechecks every write.
+ */
 function fresh(query: ReadState) {
 	return (
-		!query.isError &&
-		!query.isFetching &&
-		!query.isPending &&
-		!query.isPlaceholderData &&
-		query.fetchStatus !== "paused"
+		!query.isError && !query.isPending && !query.isPlaceholderData && query.fetchStatus !== "paused"
 	)
 }
 
@@ -69,11 +70,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 	const scope = JSON.stringify({ companyId, userId, branchId: workspace.branchId })
 	const [search, setSearch] = useState({ scope, draft: "", applied: "" })
 	const [selection, setSelection] = useState<{ scope: string; id: number } | null>(null)
-	const [workflow, setWorkflow] = useState<{
-		scope: string
-		invoiceId?: number
-		notice?: string
-	} | null>(null)
+	const [workflow, setWorkflow] = useState<{ scope: string; invoiceId?: number } | null>(null)
 	const workflowOpen = workflow?.scope === scope
 	const memoInvoiceId = workflowOpen ? workflow.invoiceId : undefined
 	const currentSearch = search.scope === scope ? search : { scope, draft: "", applied: "" }
@@ -120,8 +117,7 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 		retry: false,
 		networkMode: "always",
 		staleTime: 0,
-		// A window-focus check would lock the credit memo form while it is being filled in.
-		refetchOnWindowFocus: !workflowOpen,
+		refetchOnWindowFocus: true,
 	})
 	const branchReady =
 		connected &&
@@ -474,13 +470,12 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 								userId={userId}
 								online={online}
 								onCancel={closeWorkflow}
-								onCreated={memo =>
-									setWorkflow({
-										scope,
-										invoiceId: memo.salesInvoiceId,
-										notice: `Credit memo ${memo.adjustmentDocumentNo || memo.returnNo} was created and posted.`,
-									})
-								}
+								onCreated={memo => {
+									closeWorkflow()
+									toast.success(
+										`Credit memo ${memo.adjustmentDocumentNo || memo.returnNo} was created and posted.`
+									)
+								}}
 							>
 								{branchReady ? picker : verifyingAccess}
 								{listReady && selectedId !== null && !invoice ? selectionState : null}
@@ -488,14 +483,6 @@ export function CreditMemoWorkspace({ companyId, userId }: { companyId: string; 
 						) : (
 							<>
 								<div className={styles.dialogBody}>
-									{workflow.notice ? (
-										<p
-											role="status"
-											className="rounded-md border border-(--brand-verified)/40 bg-(--brand-verified)/10 px-3 py-2 text-sm font-medium"
-										>
-											{workflow.notice}
-										</p>
-									) : null}
 									<DialogDescription>
 										The original invoice remains unchanged. Refund records do not transfer money.
 									</DialogDescription>
