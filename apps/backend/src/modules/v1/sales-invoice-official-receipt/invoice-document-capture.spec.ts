@@ -1,4 +1,6 @@
-import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import { branches, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+
+import * as companyBranchScope from "@/common/security/company-branch-scope"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -6,6 +8,18 @@ jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
 }))
+
+// The real lookup reads the users table; these tests supply the signed-in company user instead.
+beforeEach(() => {
+	jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+		async (actorId, options) =>
+			({
+				companyId: "company-a",
+				branchId: options?.requireConcrete ? 3 : null,
+				actor: { id: actorId, companyId: "company-a", role: "accountant" },
+			}) as never
+	)
+})
 
 function fixture() {
 	const state = {
@@ -17,10 +31,15 @@ function fixture() {
 	const tx = {
 		execute: jest.fn(async () => ({ rows: [{ id: 2, nextNo: state.nextNumber, endNo: 1000 }] })),
 		select: () => {
-			const query = {
-				from: () => query,
+			let table: unknown
+			const query: any = {
+				from: (value: unknown) => {
+					table = value
+					return query
+				},
 				where: () => query,
-				limit: () => query,
+				limit: () =>
+					table === branches ? Promise.resolve([{ code: "000", isHeadOffice: true }]) : query,
 				for: async () => (state.invoice ? [state.invoice] : []),
 			}
 			return query

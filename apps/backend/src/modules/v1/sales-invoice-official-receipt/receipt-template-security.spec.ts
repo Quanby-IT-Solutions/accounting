@@ -74,12 +74,12 @@ describe("receipt HTML sinks", () => {
 		expect(RECEIPT_DOCUMENT_CSS).toMatch(/\.qb-payment-number\s*\{\s*color: #000000;/)
 	})
 	it.each([
-		"<img src=x onerror=window.pwned=1>",
-		"<svg onload='window.pwned=1'></svg>",
-		'<iframe srcdoc="<script>window.pwned=1</script>"></iframe>',
-		'<a href="javascript:window.pwned=1">click</a>',
-		"<scr<script>ipt>alert(1)</scr</script>ipt>",
-	])("encodes historical and new footers as plain text: %s", payload => {
+		["<img src=x onerror=window.pwned=1>", undefined],
+		["<svg onload='window.pwned=1'></svg>", undefined],
+		['<iframe srcdoc="<script>window.pwned=1</script>"></iframe>', "window.pwned=1&quot;&gt;"],
+		['<a href="javascript:window.pwned=1">click</a>', "click"],
+		["<scr<script>ipt>alert(1)</scr</script>ipt>", "ipt&gt;alert(1)ipt&gt;"],
+	])("encodes historical and new footers as plain text: %s", (payload, printed) => {
 		for (const templateType of ["vat_invoice", "payment_receipt"] as const) {
 			const markup = buildReceiptDocumentMarkup(receipt, {
 				...DEFAULT_RECEIPT_TEMPLATE,
@@ -87,11 +87,21 @@ describe("receipt HTML sinks", () => {
 				footerHtml: payload,
 			})
 			expect(markup).not.toContain(payload)
-			expect(markup).toContain("&lt;")
+			expect(markup.match(/<div class="qb-receipt-footer-note">([\s\S]*?)<\/div>/)?.[1]).toBe(
+				printed
+			)
 			expect(markup).not.toMatch(
 				/<\s*(?:img|svg|iframe|script|a)\b[^>]*(?:onerror|onload|srcdoc|javascript:)/i
 			)
 		}
+	})
+	it("keeps a footer tag that was saved already encoded as harmless text", () => {
+		const markup = buildReceiptDocumentMarkup(receipt, {
+			...DEFAULT_RECEIPT_TEMPLATE,
+			footerHtml: "&lt;img src=x onerror=window.pwned=1&gt;",
+		})
+		expect(markup).toContain("&lt;img src=x onerror=window.pwned=1&gt;")
+		expect(markup).not.toMatch(/<\s*img\b[^>]*onerror/i)
 	})
 	it("preserves plain footer text and line breaks without double escaping", () => {
 		const template = sanitizeReceiptTemplate({ footerHtml: "Thank you & welcome\nKeep this copy" })

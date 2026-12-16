@@ -1,6 +1,20 @@
 import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
+import * as companyBranchScope from "@/common/security/company-branch-scope"
+
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+// The real lookup reads the users table; these tests supply the signed-in company user instead.
+beforeEach(() => {
+	jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+		async (actorId, options) =>
+			({
+				companyId: "company-a",
+				branchId: options?.requireConcrete ? 3 : null,
+				actor: { id: actorId, companyId: "company-a", role: "accountant" },
+			}) as never
+	)
+})
 
 describe("accounting invoice saving", () => {
 	const input = {

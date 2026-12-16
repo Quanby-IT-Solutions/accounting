@@ -40,6 +40,14 @@ const receipt: ReceiptPreviewData = {
 	netAmount: 100,
 }
 
+/** The buyer's statutory ID label and number printed beside the signature box. */
+function printedBeneficiaryId(html: string) {
+	const match = html.match(
+		/<div class="qb-receipt-beneficiary-id-label">([\s\S]*?)<\/div>\s*<div class="qb-receipt-signature-boxes"><span>([\s\S]*?)<\/span><\/div>/
+	)
+	return { label: match?.[1], idNo: match?.[2] }
+}
+
 const inputTaxNotice = "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX"
 
 it.each([
@@ -336,8 +344,7 @@ it.each([
 		source.invoice.beneficiary_id_no = "CHANGED-LATER"
 		const snapshot = JSON.parse(saved)
 		const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
-		const buyer = html.match(/<section class="qb-receipt-sold-to">([\s\S]*?)<\/section>/)?.[1]
-		expect(buyer).toContain(`<strong>${label}</strong><span>SAVED-ID-00004567</span>`)
+		expect(printedBeneficiaryId(html)).toEqual({ label, idNo: "SAVED-ID-00004567" })
 		expect(html).not.toContain("CHANGED-LATER")
 		expect(snapshot.receipt).toMatchObject({
 			netAmount: 1120,
@@ -373,10 +380,11 @@ it("prints an unknown saved identity as generic and escapes the complete identif
 		"invoice"
 	)
 	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
-	expect(html).toContain(
-		"<strong>Beneficiary ID No.</strong><span>PWD-LOOKING-000&lt;&amp;&gt;</span>"
-	)
-	expect(html).not.toContain("<strong>PWD ID No.</strong>")
+	expect(printedBeneficiaryId(html)).toEqual({
+		label: "Beneficiary ID No.",
+		idNo: "PWD-LOOKING-000&lt;&amp;&gt;",
+	})
+	expect(html).not.toContain("PWD ID No.")
 	expect(html).not.toContain("OTHER-LEGACY-ID")
 })
 
@@ -400,7 +408,10 @@ it("retains an old untyped ID with the grouped legacy label and no guessed categ
 		"invoice"
 	)
 	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
-	expect(html).toContain("<strong>OSCA/SC/PWD ID No.</strong><span>LEGACY-ID-0001</span>")
+	expect(printedBeneficiaryId(html)).toEqual({
+		label: "SC/PWD/NAAC/MOV/<br />Solo Parent ID No.:",
+		idNo: "LEGACY-ID-0001",
+	})
 	expect(snapshot.receipt.beneficiaryIdType).toBeNull()
 	expect(snapshot.receipt.discountDetails).toEqual([])
 })
@@ -740,9 +751,7 @@ it("prints the two saved Non-VAT sales buckets in order without charging VAT or 
 	source.invoice.net_amount = "9999.00"
 	const snapshot = JSON.parse(saved)
 	const html = await buildInvoicePdfHtml(snapshot.receipt, snapshot.template)
-	const breakdown = html.match(
-		/<table[^>]*qb-receipt-mixed-sales-table[^>]*>([\s\S]*?)<\/table>/
-	)?.[1]
+	const breakdown = html.match(/<table[^>]*qb-receipt-vat-breakdown[^>]*>([\s\S]*?)<\/table>/)?.[1]
 	expect(breakdown).toBeDefined()
 	expect(
 		[...breakdown!.matchAll(/<tr><th>(.*?)<\/th><td>(.*?)<\/td><\/tr>/g)].map(match => [
@@ -974,9 +983,16 @@ describe("invoice PDF network policy", () => {
 			}
 			const close = jest.fn()
 			jest.mocked(chromium.launch).mockResolvedValue({ newPage: async () => page, close } as never)
-			await expect(renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE)).resolves.toEqual(
-				Buffer.from("%PDF-test")
+			mockGetFile.mockResolvedValueOnce(
+				Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 			)
+			await expect(
+				renderInvoicePdf(receipt, {
+					...DEFAULT_RECEIPT_TEMPLATE,
+					logoUrl:
+						"/upload/file?key=companies%2Fcompany-a%2Fprofile%2F11111111-1111-4111-8111-111111111111.png",
+				})
+			).resolves.toEqual(Buffer.from("%PDF-test"))
 			expect(close).toHaveBeenCalled()
 			if (deploymentMode === "onpremise") {
 				expect(route.abort).toHaveBeenCalled()
@@ -1235,13 +1251,14 @@ it("prints EXEMPT when a NON-VAT sale is explicitly exempt from business tax", a
 			...receipt,
 			sellerVatRegistrationType: "non_vat",
 			taxTreatment: "vat_exempt",
+			vatAndPercentageTaxExempt: true,
 			vatableSales: 0,
 			nonVatSales: 0,
 			exemptSales: 100,
 		},
 		DEFAULT_RECEIPT_TEMPLATE
 	)
-	expect(html).toContain("Tax treatment: EXEMPT")
+	expect(html).toContain('<div class="qb-receipt-exempt-legend">EXEMPT</div>')
 	expect(html).not.toContain("Tax treatment: VAT Exempt Sales")
 })
 

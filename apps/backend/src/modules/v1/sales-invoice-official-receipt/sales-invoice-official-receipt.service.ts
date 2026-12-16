@@ -4088,7 +4088,17 @@ export class SalesInvoiceOfficialReceiptService {
 				: undefined
 			if (decision?.status === "verification_required")
 				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
-			if (decision?.status === "not_eligible" && decision.policyCode && !decision.benefit)
+			// A used-up weekly BNPC allowance leaves the rest of the sale at its ordinary price.
+			const weeklyAllowanceUsed =
+				decision?.policyCode?.startsWith("bnpc_") &&
+				(benefitState?.remainingWeeklyCents === 0n ||
+					benefitState?.remainingWeeklyDiscountCents === 0n)
+			if (
+				decision?.status === "not_eligible" &&
+				decision.policyCode &&
+				!decision.benefit &&
+				!weeklyAllowanceUsed
+			)
 				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
 			const calculated = calculateInvoiceAmounts({
 				lines: [

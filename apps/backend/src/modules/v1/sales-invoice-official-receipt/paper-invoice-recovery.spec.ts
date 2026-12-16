@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import * as companyBranchScope from "@/common/security/company-branch-scope"
 import {
 	assertOfflineFinalIssuanceAllowed,
 	assertPaperInvoiceRecoveryAllowed,
@@ -29,6 +30,18 @@ jest.mock(
 	() => ({ buildInvoicePdfHtml: jest.fn(async () => "existing frozen paper copy") }),
 	{ virtual: true }
 )
+
+// The real lookup reads the users table; these tests supply the signed-in company user instead.
+beforeEach(() => {
+	jest.spyOn(companyBranchScope, "requireCompanyBranchScope").mockImplementation(
+		async (actorId, options) =>
+			({
+				companyId: "company-a",
+				branchId: options?.requireConcrete ? 3 : null,
+				actor: { id: actorId, companyId: "company-a", role: "accountant" },
+			}) as never
+	)
+})
 
 const input = {
 	companyId: "company-a",

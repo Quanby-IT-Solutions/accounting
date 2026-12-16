@@ -445,7 +445,8 @@ export function buildDocumentSnapshot(
 		documentNo: invoiceNo,
 		offlineReference: text(i.offline_reference) || null,
 		offlineCreatedAt: i.offline_created_at ? new Date(i.offline_created_at).toISOString() : null,
-		documentLabel: template.documentTitle,
+		// Payment titles are normalized to a receipt type; a refund keeps its own name.
+		documentLabel: kind === "refund-receipt" ? "Refund Receipt" : template.documentTitle,
 		isDraft: i.status === "draft",
 		documentStatus: text(i.status),
 		sellerRegisteredName: template.sellerRegisteredName,
