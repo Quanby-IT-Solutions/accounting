@@ -167,11 +167,11 @@ class _OverviewState extends ConsumerState<_Overview> {
             value: data['pendingApplications'] as int?,
             path: systemReviewPath,
           ),
-          // The app has no branch request screen to open.
           _Figure(
             label: 'Branch requests to review',
             icon: Icons.store_outlined,
             value: branchRequests,
+            path: '$systemReviewPath/branches',
           ),
           _Figure(
             label: 'Active companies',

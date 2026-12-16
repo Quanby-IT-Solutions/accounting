@@ -82,6 +82,10 @@ Future<SystemApp> pumpSystem(
               body: SafeArea(child: body),
             ),
           ),
+          GoRoute(
+            path: 'branches',
+            builder: (_, _) => const Scaffold(body: Text('Branch queue')),
+          ),
         ],
       ),
     ],

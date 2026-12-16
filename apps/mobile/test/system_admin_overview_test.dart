@@ -105,6 +105,14 @@ void main() {
     expect(find.text('Review queue'), findsOneWidget);
   });
 
+  testWidgets('the branch request count opens the review list (RON-367)', (
+    tester,
+  ) async {
+    await pumpSystem(tester, server());
+    await tapAdmin(tester, find.text('Branch requests to review'));
+    expect(find.text('Branch queue'), findsOneWidget);
+  });
+
   testWidgets('a system with nothing yet', (tester) async {
     await pumpSystem(tester, server(empty: true));
     expect(find.text('No invoices yet.'), findsOneWidget);

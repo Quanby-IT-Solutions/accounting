@@ -36,7 +36,7 @@ session check with `isOnboardingAdmin` and `canViewSystemData`.
 - The system audit trail is not the company's own audit trail
   (`/more/audit-trail`).
 - The overview is read again every 30 seconds while the app is in front, as on
-  the web. Branch requests show a count only: the app has no screen for them.
+  the web. The branch request count opens the review list (RON-367).
 - All lists use `SystemDirectory`: the server searches (after a 300 ms pause),
   filters and pages (25 rows). `?company=<id>` shows one company until it is
   cleared; a company's details link to its invoices, customers, users and
