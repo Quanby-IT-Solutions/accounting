@@ -37,6 +37,9 @@ abstract class UserModel with _$UserModel {
     /// pages (every company's records, view only). From `get-session` only,
     /// never derived from a role or from `isPlatformAdmin` (PRD D6).
     @Default(false) bool canViewSystemData,
+    /// RON-381: whether email two-factor is on, as `get-session` says it;
+    /// null when the answer doesn't.
+    bool? twoFactorEnabled,
 
     /// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
     String? restrictedRedirectPath,

@@ -21,6 +21,7 @@ _UserModel _$UserModelFromJson(Map<String, dynamic> json) => _UserModel(
   onboardingRequired: json['onboardingRequired'] as bool? ?? false,
   isOnboardingAdmin: json['isOnboardingAdmin'] as bool? ?? false,
   canViewSystemData: json['canViewSystemData'] as bool? ?? false,
+  twoFactorEnabled: json['twoFactorEnabled'] as bool?,
   restrictedRedirectPath: json['restrictedRedirectPath'] as String?,
   createdAt: json['createdAt'] == null
       ? null
@@ -46,6 +47,7 @@ Map<String, dynamic> _$UserModelToJson(_UserModel instance) =>
       'onboardingRequired': instance.onboardingRequired,
       'isOnboardingAdmin': instance.isOnboardingAdmin,
       'canViewSystemData': instance.canViewSystemData,
+      'twoFactorEnabled': instance.twoFactorEnabled,
       'restrictedRedirectPath': instance.restrictedRedirectPath,
       'createdAt': instance.createdAt?.toIso8601String(),
       'updatedAt': instance.updatedAt?.toIso8601String(),

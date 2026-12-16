@@ -15,7 +15,8 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 // in use. Both keep their State when the window changes size.
 //
 // To adopt: give the list's GoRoute a ListPanePage, the record's a
-// DetailPanePage, and add the pair to [listPaneRoot].
+// DetailPanePage, and add the pair to [listPaneRoot]. A record that opens as
+// a form with its own app bar is pushed with a [FormPaneRoute] instead.
 
 /// The list whose pair of panes [location] belongs to, or null. The shell
 /// gives these the whole width on an expanded window, under the list's own
@@ -25,6 +26,16 @@ String? listPaneRoot(String location) {
   return switch (parts) {
     ['invoices'] => '/invoices',
     ['invoices', final id] when int.tryParse(id) != null => '/invoices',
+    // RON-379: an invoice's credits, or one memo, beside the Credit Memos.
+    ['credit-memos'] => '/credit-memos',
+    ['credit-memos', 'invoices', final id] when int.tryParse(id) != null =>
+      '/credit-memos',
+    ['credit-memos', 'invoices', final id, 'memos', final memo]
+        when int.tryParse(id) != null && int.tryParse(memo) != null =>
+      '/credit-memos',
+    // RON-379: their records open as forms, with a FormPaneRoute.
+    ['more', 'customers'] => '/more/customers',
+    ['more', 'products-services'] => '/more/products-services',
     _ => null,
   };
 }
@@ -53,18 +64,21 @@ class _OpenRecord extends InheritedNotifier<ValueNotifier<String?>> {
   const _OpenRecord({required super.notifier, required super.child});
 }
 
-/// The page of a list: a tab root, so it fades through from another tab. On
-/// an expanded window it takes the left pane, and [emptyTitle] with
-/// [emptyMessage] fill the right one until a record is open.
+/// The page of a list. On an expanded window it takes the left pane, and
+/// [emptyTitle] with [emptyMessage] fill the right one until a record is
+/// open. A tab root fades through from another tab; with [tabRoot] false it
+/// opens like any other sub-screen (a list under More).
 class ListPanePage extends Page<void> {
   const ListPanePage({
     required this.child,
     required this.emptyTitle,
     required this.emptyMessage,
+    this.tabRoot = true,
     super.key,
   });
 
   final Widget child;
+  final bool tabRoot;
   final String emptyTitle;
   final String emptyMessage;
 
@@ -82,9 +96,9 @@ class _ListPaneRoute extends PageRoute<void> {
   Route<dynamic>? _next;
 
   /// The record shown beside the list, if any.
-  _DetailPaneRoute? get _detail {
+  _DetailPaneRoute<dynamic>? get _detail {
     final next = _next;
-    return next is _DetailPaneRoute && next._beside ? next : null;
+    return next is _DetailPaneRoute<dynamic> && next._beside ? next : null;
   }
 
   /// Nothing is open once the record is gone. After the frame: the
@@ -96,7 +110,7 @@ class _ListPaneRoute extends PageRoute<void> {
   @override
   void didChangeNext(Route<dynamic>? nextRoute) {
     _next = nextRoute;
-    if (nextRoute is! _DetailPaneRoute) _close();
+    if (nextRoute is! _DetailPaneRoute<dynamic>) _close();
     super.didChangeNext(nextRoute);
   }
 
@@ -183,16 +197,22 @@ class _ListPaneRoute extends PageRoute<void> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => AppPageTransitions.fadeThrough(
-    context,
-    animation,
+  ) {
     // A record beside the list doesn't replace it. What covers the record
     // covers the list too, so the two leave together.
-    _twoPanes(context)
+    final covered = _twoPanes(context)
         ? _detail?.secondaryAnimation ?? secondaryAnimation
-        : secondaryAnimation,
-    child,
-  );
+        : secondaryAnimation;
+    return _page.tabRoot
+        ? AppPageTransitions.fadeThrough(context, animation, covered, child)
+        : Theme.of(context).pageTransitionsTheme.buildTransitions<void>(
+            this,
+            context,
+            animation,
+            covered,
+            child,
+          );
+  }
 }
 
 /// The page of a record opened from a [ListPanePage]. On an expanded window
@@ -212,14 +232,62 @@ class DetailPanePage extends Page<void> {
   final Widget child;
 
   @override
-  Route<void> createRoute(BuildContext context) => _DetailPaneRoute(this);
+  Route<void> createRoute(BuildContext context) => _DetailPageRoute(this);
 }
 
-class _DetailPaneRoute extends PageRoute<void>
-    with MaterialRouteTransitionMixin<void> {
-  _DetailPaneRoute(DetailPanePage page) : super(settings: page);
+class _DetailPageRoute extends _DetailPaneRoute<void> {
+  _DetailPageRoute(DetailPanePage page) : super(settings: page);
 
   DetailPanePage get _page => settings as DetailPanePage;
+
+  @override
+  String get _location => _page.location;
+
+  @override
+  Widget _child(BuildContext context) => _page.child;
+}
+
+/// A record that is a form with its own app bar, opened over a
+/// [ListPanePage] with `Navigator.push` and popping its result (RON-379). On
+/// an expanded window it covers the right pane only; otherwise it is the
+/// full-screen form a `MaterialPageRoute` gives.
+class FormPaneRoute<T> extends _DetailPaneRoute<T> {
+  FormPaneRoute({required this.location, required this.builder});
+
+  /// A name for the record, for [isOpenBeside]. Not a path of the router.
+  final String location;
+  final WidgetBuilder builder;
+
+  /// Whether the form has its list beside it at the window's present width.
+  bool get isBesideList => _beside;
+
+  @override
+  String get _location => location;
+
+  @override
+  Widget _child(BuildContext context) => builder(context);
+}
+
+/// Whether [context] is in a form that has its list beside it: the list's
+/// bar has the ←, so the form shows a close button.
+bool isFormBesideList(BuildContext context) =>
+    context.dependOnInheritedWidgetOfExactType<_BesideList>()?.beside ?? false;
+
+class _BesideList extends InheritedWidget {
+  const _BesideList({required this.beside, required super.child});
+
+  final bool beside;
+
+  @override
+  bool updateShouldNotify(_BesideList old) => old.beside != beside;
+}
+
+abstract class _DetailPaneRoute<T> extends PageRoute<T>
+    with MaterialRouteTransitionMixin<T> {
+  _DetailPaneRoute({super.settings});
+
+  String get _location;
+  Widget _child(BuildContext context);
 
   /// Out of the way in the first third, as a fade through does.
   static final _leave = Tween<double>(
@@ -259,7 +327,7 @@ class _DetailPaneRoute extends PageRoute<void>
       if (animation?.isCompleted ?? false) {
         overlayEntries.first.opaque = opaque;
       }
-      _list?._open.value = _beside ? _page.location : null;
+      _list?._open.value = _beside ? _location : null;
     });
   }
 
@@ -302,7 +370,10 @@ class _DetailPaneRoute extends PageRoute<void>
             // above names the list.
             child: ShellTitleScope(
               titles: beside ? null : ShellTitleScope.of(context),
-              child: ContentWidth(child: _page.child),
+              child: _BesideList(
+                beside: beside,
+                child: ContentWidth(child: _child(context)),
+              ),
             ),
           ),
         ),

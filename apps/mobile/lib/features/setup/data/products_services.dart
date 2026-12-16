@@ -53,6 +53,10 @@ class CatalogItem {
   String get status => text('status');
   bool get active => status == 'Active';
 
+  /// The code of the item's tax ("VAT12" of the server's "VAT12 - Output
+  /// VAT"), empty when the item names none.
+  String get taxLabel => text('taxCode').split(' - ').first.trim();
+
   /// The reviewed statutory classification, as a label: "Unclassified",
   /// "Not eligible", or the reviewed categories.
   String get statutoryLabel {
