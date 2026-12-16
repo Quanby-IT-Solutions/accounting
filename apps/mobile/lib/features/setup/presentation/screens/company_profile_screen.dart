@@ -40,6 +40,7 @@ class CompanyField {
     this.key,
     this.label, {
     this.hint,
+    this.hintMaxLines = 2,
     this.choices,
     this.keyboard = TextInputType.text,
     this.maxLines = 1,
@@ -52,6 +53,9 @@ class CompanyField {
   final String label;
   final String? hint;
 
+  /// The lines [hint] may take before it is cut.
+  final int hintMaxLines;
+
   /// A `YYYY-MM-DD` date, picked from a calendar.
   bool get isDate => keyboard == TextInputType.datetime;
 
@@ -59,6 +63,9 @@ class CompanyField {
   final List<(String, String)>? choices;
   final TextInputType keyboard;
 }
+
+/// An old reference kept for companies that have one saved (RON-371).
+const _legacyCorKey = 'birCertificateOfRegistrationNo';
 
 /// The single-value fields: identity and registration (SET-1, M16 part 1),
 /// permits and tax relief (SET-2, M16 part 2). Registered taxes and the logo
@@ -119,9 +126,15 @@ const companySections = <(String, List<CompanyField>)>[
         choices: [('Head office', 'Head office'), ('Branch', 'Branch')],
       ),
       CompanyField('rdoCode', 'Revenue district office (RDO) code'),
+      // RON-371: the web's words. Shown only while one is saved.
       CompanyField(
-        'birCertificateOfRegistrationNo',
-        'Certificate of registration (COR) number',
+        _legacyCorKey,
+        'Legacy COR reference (optional)',
+        hint:
+            'An existing reference saved with this profile. Clear any '
+            'placeholder, or keep the actual reference if available. This is '
+            'not required from your certificate.',
+        hintMaxLines: 12,
       ),
       CompanyField('taxpayerType', 'Taxpayer type'),
       CompanyField(
@@ -646,13 +659,24 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   bool _stillHere(Object? workspace) =>
       mounted && ref.read(currentWorkspaceProvider) == workspace;
 
+  /// The web's rule for the legacy COR reference (RON-371): shown while one
+  /// is saved or typed, so it stays while it is being cleared and goes once
+  /// the cleared profile is saved. Hidden, its blank value is still sent. A
+  /// refusal always has its field to show on.
+  bool _shown(CompanyField field) =>
+      field.key != _legacyCorKey ||
+      (_saved[field.key] ?? '').trim().isNotEmpty ||
+      _text[field.key]!.text.trim().isNotEmpty ||
+      _errors.containsKey(field.key);
+
   Widget _field(
     CompanyField field, {
     required bool canEdit,
     required String databaseNotice,
     int errorMaxLines = 3,
-    int helperMaxLines = 2,
+    int? helperLines,
   }) {
+    final helperMaxLines = helperLines ?? field.hintMaxLines;
     final enabled =
         canEdit &&
         (databaseNotice.isEmpty || !_permitColumns.contains(field.key));
@@ -731,7 +755,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         canEdit: canEdit,
         databaseNotice: databaseNotice,
         errorMaxLines: 6,
-        helperMaxLines: 6,
+        helperLines: 6,
       ),
     );
     return [
@@ -763,7 +787,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               );
             },
           )
-        else if (field.key != 'branchCode')
+        else if (field.key != 'branchCode' && _shown(field))
           single(field),
     ];
   }
