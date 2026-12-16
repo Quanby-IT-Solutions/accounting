@@ -24,7 +24,9 @@ mixin _$UserModel {
 /// carries the stored [restrictedRedirectPath] instead.
  bool get onboardingRequired;/// ACC-9: the account is a dedicated onboarding reviewer, who may only
 /// review applications (on the web). From `get-session` only.
- bool get isOnboardingAdmin;/// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
+ bool get isOnboardingAdmin;/// RON-381: whether email two-factor is on, as `get-session` says it;
+/// null when the answer doesn't.
+ bool? get twoFactorEnabled;/// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
  String? get restrictedRedirectPath; DateTime? get createdAt; DateTime? get updatedAt;
 /// Create a copy of UserModel
 /// with the given fields replaced by the non-null parameter values.
@@ -38,16 +40,16 @@ $UserModelCopyWith<UserModel> get copyWith => _$UserModelCopyWithImpl<UserModel>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserModel&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.image, image) || other.image == image)&&(identical(other.emailVerified, emailVerified) || other.emailVerified == emailVerified)&&(identical(other.mustChangePassword, mustChangePassword) || other.mustChangePassword == mustChangePassword)&&(identical(other.isAdmin, isAdmin) || other.isAdmin == isAdmin)&&(identical(other.isFirmAdmin, isFirmAdmin) || other.isFirmAdmin == isFirmAdmin)&&(identical(other.isReadOnlyWorkspace, isReadOnlyWorkspace) || other.isReadOnlyWorkspace == isReadOnlyWorkspace)&&(identical(other.isClientWorkspace, isClientWorkspace) || other.isClientWorkspace == isClientWorkspace)&&(identical(other.workspaceRole, workspaceRole) || other.workspaceRole == workspaceRole)&&(identical(other.onboardingRequired, onboardingRequired) || other.onboardingRequired == onboardingRequired)&&(identical(other.isOnboardingAdmin, isOnboardingAdmin) || other.isOnboardingAdmin == isOnboardingAdmin)&&(identical(other.restrictedRedirectPath, restrictedRedirectPath) || other.restrictedRedirectPath == restrictedRedirectPath)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserModel&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.image, image) || other.image == image)&&(identical(other.emailVerified, emailVerified) || other.emailVerified == emailVerified)&&(identical(other.mustChangePassword, mustChangePassword) || other.mustChangePassword == mustChangePassword)&&(identical(other.isAdmin, isAdmin) || other.isAdmin == isAdmin)&&(identical(other.isFirmAdmin, isFirmAdmin) || other.isFirmAdmin == isFirmAdmin)&&(identical(other.isReadOnlyWorkspace, isReadOnlyWorkspace) || other.isReadOnlyWorkspace == isReadOnlyWorkspace)&&(identical(other.isClientWorkspace, isClientWorkspace) || other.isClientWorkspace == isClientWorkspace)&&(identical(other.workspaceRole, workspaceRole) || other.workspaceRole == workspaceRole)&&(identical(other.onboardingRequired, onboardingRequired) || other.onboardingRequired == onboardingRequired)&&(identical(other.isOnboardingAdmin, isOnboardingAdmin) || other.isOnboardingAdmin == isOnboardingAdmin)&&(identical(other.twoFactorEnabled, twoFactorEnabled) || other.twoFactorEnabled == twoFactorEnabled)&&(identical(other.restrictedRedirectPath, restrictedRedirectPath) || other.restrictedRedirectPath == restrictedRedirectPath)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,name,email,image,emailVerified,mustChangePassword,isAdmin,isFirmAdmin,isReadOnlyWorkspace,isClientWorkspace,workspaceRole,onboardingRequired,isOnboardingAdmin,restrictedRedirectPath,createdAt,updatedAt);
+int get hashCode => Object.hash(runtimeType,id,name,email,image,emailVerified,mustChangePassword,isAdmin,isFirmAdmin,isReadOnlyWorkspace,isClientWorkspace,workspaceRole,onboardingRequired,isOnboardingAdmin,twoFactorEnabled,restrictedRedirectPath,createdAt,updatedAt);
 
 @override
 String toString() {
-  return 'UserModel(id: $id, name: $name, email: $email, image: $image, emailVerified: $emailVerified, mustChangePassword: $mustChangePassword, isAdmin: $isAdmin, isFirmAdmin: $isFirmAdmin, isReadOnlyWorkspace: $isReadOnlyWorkspace, isClientWorkspace: $isClientWorkspace, workspaceRole: $workspaceRole, onboardingRequired: $onboardingRequired, isOnboardingAdmin: $isOnboardingAdmin, restrictedRedirectPath: $restrictedRedirectPath, createdAt: $createdAt, updatedAt: $updatedAt)';
+  return 'UserModel(id: $id, name: $name, email: $email, image: $image, emailVerified: $emailVerified, mustChangePassword: $mustChangePassword, isAdmin: $isAdmin, isFirmAdmin: $isFirmAdmin, isReadOnlyWorkspace: $isReadOnlyWorkspace, isClientWorkspace: $isClientWorkspace, workspaceRole: $workspaceRole, onboardingRequired: $onboardingRequired, isOnboardingAdmin: $isOnboardingAdmin, twoFactorEnabled: $twoFactorEnabled, restrictedRedirectPath: $restrictedRedirectPath, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -58,7 +60,7 @@ abstract mixin class $UserModelCopyWith<$Res>  {
   factory $UserModelCopyWith(UserModel value, $Res Function(UserModel) _then) = _$UserModelCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, String email, String? image, bool emailVerified, bool mustChangePassword, bool isAdmin, bool isFirmAdmin, bool isReadOnlyWorkspace, bool isClientWorkspace, String? workspaceRole, bool onboardingRequired, bool isOnboardingAdmin, String? restrictedRedirectPath, DateTime? createdAt, DateTime? updatedAt
+ String id, String name, String email, String? image, bool emailVerified, bool mustChangePassword, bool isAdmin, bool isFirmAdmin, bool isReadOnlyWorkspace, bool isClientWorkspace, String? workspaceRole, bool onboardingRequired, bool isOnboardingAdmin, bool? twoFactorEnabled, String? restrictedRedirectPath, DateTime? createdAt, DateTime? updatedAt
 });
 
 
@@ -75,7 +77,7 @@ class _$UserModelCopyWithImpl<$Res>
 
 /// Create a copy of UserModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? email = null,Object? image = freezed,Object? emailVerified = null,Object? mustChangePassword = null,Object? isAdmin = null,Object? isFirmAdmin = null,Object? isReadOnlyWorkspace = null,Object? isClientWorkspace = null,Object? workspaceRole = freezed,Object? onboardingRequired = null,Object? isOnboardingAdmin = null,Object? restrictedRedirectPath = freezed,Object? createdAt = freezed,Object? updatedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? email = null,Object? image = freezed,Object? emailVerified = null,Object? mustChangePassword = null,Object? isAdmin = null,Object? isFirmAdmin = null,Object? isReadOnlyWorkspace = null,Object? isClientWorkspace = null,Object? workspaceRole = freezed,Object? onboardingRequired = null,Object? isOnboardingAdmin = null,Object? twoFactorEnabled = freezed,Object? restrictedRedirectPath = freezed,Object? createdAt = freezed,Object? updatedAt = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -90,7 +92,8 @@ as bool,isClientWorkspace: null == isClientWorkspace ? _self.isClientWorkspace :
 as bool,workspaceRole: freezed == workspaceRole ? _self.workspaceRole : workspaceRole // ignore: cast_nullable_to_non_nullable
 as String?,onboardingRequired: null == onboardingRequired ? _self.onboardingRequired : onboardingRequired // ignore: cast_nullable_to_non_nullable
 as bool,isOnboardingAdmin: null == isOnboardingAdmin ? _self.isOnboardingAdmin : isOnboardingAdmin // ignore: cast_nullable_to_non_nullable
-as bool,restrictedRedirectPath: freezed == restrictedRedirectPath ? _self.restrictedRedirectPath : restrictedRedirectPath // ignore: cast_nullable_to_non_nullable
+as bool,twoFactorEnabled: freezed == twoFactorEnabled ? _self.twoFactorEnabled : twoFactorEnabled // ignore: cast_nullable_to_non_nullable
+as bool?,restrictedRedirectPath: freezed == restrictedRedirectPath ? _self.restrictedRedirectPath : restrictedRedirectPath // ignore: cast_nullable_to_non_nullable
 as String?,createdAt: freezed == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,
@@ -178,10 +181,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  bool? twoFactorEnabled,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _UserModel() when $default != null:
-return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.twoFactorEnabled,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
   return orElse();
 
 }
@@ -199,10 +202,10 @@ return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  bool? twoFactorEnabled,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _UserModel():
-return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.twoFactorEnabled,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -219,10 +222,10 @@ return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String email,  String? image,  bool emailVerified,  bool mustChangePassword,  bool isAdmin,  bool isFirmAdmin,  bool isReadOnlyWorkspace,  bool isClientWorkspace,  String? workspaceRole,  bool onboardingRequired,  bool isOnboardingAdmin,  bool? twoFactorEnabled,  String? restrictedRedirectPath,  DateTime? createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _UserModel() when $default != null:
-return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,_that.mustChangePassword,_that.isAdmin,_that.isFirmAdmin,_that.isReadOnlyWorkspace,_that.isClientWorkspace,_that.workspaceRole,_that.onboardingRequired,_that.isOnboardingAdmin,_that.twoFactorEnabled,_that.restrictedRedirectPath,_that.createdAt,_that.updatedAt);case _:
   return null;
 
 }
@@ -234,7 +237,7 @@ return $default(_that.id,_that.name,_that.email,_that.image,_that.emailVerified,
 @JsonSerializable()
 
 class _UserModel implements UserModel {
-  const _UserModel({required this.id, required this.name, required this.email, this.image, this.emailVerified = false, this.mustChangePassword = false, this.isAdmin = false, this.isFirmAdmin = false, this.isReadOnlyWorkspace = false, this.isClientWorkspace = false, this.workspaceRole, this.onboardingRequired = false, this.isOnboardingAdmin = false, this.restrictedRedirectPath, this.createdAt, this.updatedAt});
+  const _UserModel({required this.id, required this.name, required this.email, this.image, this.emailVerified = false, this.mustChangePassword = false, this.isAdmin = false, this.isFirmAdmin = false, this.isReadOnlyWorkspace = false, this.isClientWorkspace = false, this.workspaceRole, this.onboardingRequired = false, this.isOnboardingAdmin = false, this.twoFactorEnabled, this.restrictedRedirectPath, this.createdAt, this.updatedAt});
   factory _UserModel.fromJson(Map<String, dynamic> json) => _$UserModelFromJson(json);
 
 @override final  String id;
@@ -259,6 +262,9 @@ class _UserModel implements UserModel {
 /// ACC-9: the account is a dedicated onboarding reviewer, who may only
 /// review applications (on the web). From `get-session` only.
 @override@JsonKey() final  bool isOnboardingAdmin;
+/// RON-381: whether email two-factor is on, as `get-session` says it;
+/// null when the answer doesn't.
+@override final  bool? twoFactorEnabled;
 /// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
 @override final  String? restrictedRedirectPath;
 @override final  DateTime? createdAt;
@@ -277,16 +283,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserModel&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.image, image) || other.image == image)&&(identical(other.emailVerified, emailVerified) || other.emailVerified == emailVerified)&&(identical(other.mustChangePassword, mustChangePassword) || other.mustChangePassword == mustChangePassword)&&(identical(other.isAdmin, isAdmin) || other.isAdmin == isAdmin)&&(identical(other.isFirmAdmin, isFirmAdmin) || other.isFirmAdmin == isFirmAdmin)&&(identical(other.isReadOnlyWorkspace, isReadOnlyWorkspace) || other.isReadOnlyWorkspace == isReadOnlyWorkspace)&&(identical(other.isClientWorkspace, isClientWorkspace) || other.isClientWorkspace == isClientWorkspace)&&(identical(other.workspaceRole, workspaceRole) || other.workspaceRole == workspaceRole)&&(identical(other.onboardingRequired, onboardingRequired) || other.onboardingRequired == onboardingRequired)&&(identical(other.isOnboardingAdmin, isOnboardingAdmin) || other.isOnboardingAdmin == isOnboardingAdmin)&&(identical(other.restrictedRedirectPath, restrictedRedirectPath) || other.restrictedRedirectPath == restrictedRedirectPath)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserModel&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.image, image) || other.image == image)&&(identical(other.emailVerified, emailVerified) || other.emailVerified == emailVerified)&&(identical(other.mustChangePassword, mustChangePassword) || other.mustChangePassword == mustChangePassword)&&(identical(other.isAdmin, isAdmin) || other.isAdmin == isAdmin)&&(identical(other.isFirmAdmin, isFirmAdmin) || other.isFirmAdmin == isFirmAdmin)&&(identical(other.isReadOnlyWorkspace, isReadOnlyWorkspace) || other.isReadOnlyWorkspace == isReadOnlyWorkspace)&&(identical(other.isClientWorkspace, isClientWorkspace) || other.isClientWorkspace == isClientWorkspace)&&(identical(other.workspaceRole, workspaceRole) || other.workspaceRole == workspaceRole)&&(identical(other.onboardingRequired, onboardingRequired) || other.onboardingRequired == onboardingRequired)&&(identical(other.isOnboardingAdmin, isOnboardingAdmin) || other.isOnboardingAdmin == isOnboardingAdmin)&&(identical(other.twoFactorEnabled, twoFactorEnabled) || other.twoFactorEnabled == twoFactorEnabled)&&(identical(other.restrictedRedirectPath, restrictedRedirectPath) || other.restrictedRedirectPath == restrictedRedirectPath)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,name,email,image,emailVerified,mustChangePassword,isAdmin,isFirmAdmin,isReadOnlyWorkspace,isClientWorkspace,workspaceRole,onboardingRequired,isOnboardingAdmin,restrictedRedirectPath,createdAt,updatedAt);
+int get hashCode => Object.hash(runtimeType,id,name,email,image,emailVerified,mustChangePassword,isAdmin,isFirmAdmin,isReadOnlyWorkspace,isClientWorkspace,workspaceRole,onboardingRequired,isOnboardingAdmin,twoFactorEnabled,restrictedRedirectPath,createdAt,updatedAt);
 
 @override
 String toString() {
-  return 'UserModel(id: $id, name: $name, email: $email, image: $image, emailVerified: $emailVerified, mustChangePassword: $mustChangePassword, isAdmin: $isAdmin, isFirmAdmin: $isFirmAdmin, isReadOnlyWorkspace: $isReadOnlyWorkspace, isClientWorkspace: $isClientWorkspace, workspaceRole: $workspaceRole, onboardingRequired: $onboardingRequired, isOnboardingAdmin: $isOnboardingAdmin, restrictedRedirectPath: $restrictedRedirectPath, createdAt: $createdAt, updatedAt: $updatedAt)';
+  return 'UserModel(id: $id, name: $name, email: $email, image: $image, emailVerified: $emailVerified, mustChangePassword: $mustChangePassword, isAdmin: $isAdmin, isFirmAdmin: $isFirmAdmin, isReadOnlyWorkspace: $isReadOnlyWorkspace, isClientWorkspace: $isClientWorkspace, workspaceRole: $workspaceRole, onboardingRequired: $onboardingRequired, isOnboardingAdmin: $isOnboardingAdmin, twoFactorEnabled: $twoFactorEnabled, restrictedRedirectPath: $restrictedRedirectPath, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -297,7 +303,7 @@ abstract mixin class _$UserModelCopyWith<$Res> implements $UserModelCopyWith<$Re
   factory _$UserModelCopyWith(_UserModel value, $Res Function(_UserModel) _then) = __$UserModelCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, String email, String? image, bool emailVerified, bool mustChangePassword, bool isAdmin, bool isFirmAdmin, bool isReadOnlyWorkspace, bool isClientWorkspace, String? workspaceRole, bool onboardingRequired, bool isOnboardingAdmin, String? restrictedRedirectPath, DateTime? createdAt, DateTime? updatedAt
+ String id, String name, String email, String? image, bool emailVerified, bool mustChangePassword, bool isAdmin, bool isFirmAdmin, bool isReadOnlyWorkspace, bool isClientWorkspace, String? workspaceRole, bool onboardingRequired, bool isOnboardingAdmin, bool? twoFactorEnabled, String? restrictedRedirectPath, DateTime? createdAt, DateTime? updatedAt
 });
 
 
@@ -314,7 +320,7 @@ class __$UserModelCopyWithImpl<$Res>
 
 /// Create a copy of UserModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? email = null,Object? image = freezed,Object? emailVerified = null,Object? mustChangePassword = null,Object? isAdmin = null,Object? isFirmAdmin = null,Object? isReadOnlyWorkspace = null,Object? isClientWorkspace = null,Object? workspaceRole = freezed,Object? onboardingRequired = null,Object? isOnboardingAdmin = null,Object? restrictedRedirectPath = freezed,Object? createdAt = freezed,Object? updatedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? email = null,Object? image = freezed,Object? emailVerified = null,Object? mustChangePassword = null,Object? isAdmin = null,Object? isFirmAdmin = null,Object? isReadOnlyWorkspace = null,Object? isClientWorkspace = null,Object? workspaceRole = freezed,Object? onboardingRequired = null,Object? isOnboardingAdmin = null,Object? twoFactorEnabled = freezed,Object? restrictedRedirectPath = freezed,Object? createdAt = freezed,Object? updatedAt = freezed,}) {
   return _then(_UserModel(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -329,7 +335,8 @@ as bool,isClientWorkspace: null == isClientWorkspace ? _self.isClientWorkspace :
 as bool,workspaceRole: freezed == workspaceRole ? _self.workspaceRole : workspaceRole // ignore: cast_nullable_to_non_nullable
 as String?,onboardingRequired: null == onboardingRequired ? _self.onboardingRequired : onboardingRequired // ignore: cast_nullable_to_non_nullable
 as bool,isOnboardingAdmin: null == isOnboardingAdmin ? _self.isOnboardingAdmin : isOnboardingAdmin // ignore: cast_nullable_to_non_nullable
-as bool,restrictedRedirectPath: freezed == restrictedRedirectPath ? _self.restrictedRedirectPath : restrictedRedirectPath // ignore: cast_nullable_to_non_nullable
+as bool,twoFactorEnabled: freezed == twoFactorEnabled ? _self.twoFactorEnabled : twoFactorEnabled // ignore: cast_nullable_to_non_nullable
+as bool?,restrictedRedirectPath: freezed == restrictedRedirectPath ? _self.restrictedRedirectPath : restrictedRedirectPath // ignore: cast_nullable_to_non_nullable
 as String?,createdAt: freezed == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,

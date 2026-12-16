@@ -33,6 +33,10 @@ abstract class UserModel with _$UserModel {
     /// review applications (on the web). From `get-session` only.
     @Default(false) bool isOnboardingAdmin,
 
+    /// RON-381: whether email two-factor is on, as `get-session` says it;
+    /// null when the answer doesn't.
+    bool? twoFactorEnabled,
+
     /// ACC-9: `/onboarding` for an applicant, in the sign-in answer.
     String? restrictedRedirectPath,
     DateTime? createdAt,

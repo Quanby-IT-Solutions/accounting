@@ -843,7 +843,7 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'downtime-report' => const DowntimeReportScreen(),
   // Own profile, avatar and signature (ACC-6). Gated by the
   // screen: without the grant it opens read-only.
-  'account' => const AccountScreen(),
+  'account' => const AccountScreen(appearance: ThemeRow()),
   // The dashboard's own screen (DSH-1).
   'dashboard' => const DashboardScreen(),
   // The invoice register (INV-1).
