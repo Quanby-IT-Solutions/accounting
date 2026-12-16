@@ -20,6 +20,14 @@ import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
+import {
+	archiveFailureAction,
+	archiveFailureCode,
+	archiveJobAction,
+	documentReadFailure,
+	type ArchiveStep,
+	type DocumentReadFailure,
+} from "./archive-failure"
 import { archiveRetentionMetadata, selectArchiveHistory } from "./archive-retention"
 import {
 	buildArchivedInvoiceEisSource,
@@ -83,67 +91,6 @@ function savedDocumentTimestamp(value: Date | string): string {
 	return archiveRetentionMetadata(value).capturedAt
 }
 
-type DocumentReadFailure =
-	| "STORAGE_NOT_FOUND"
-	| "STORAGE_ACCESS_DENIED"
-	| "STORAGE_TIMEOUT"
-	| "STORAGE_UNAVAILABLE"
-	| "CONTENT_INTEGRITY_FAILED"
-
-/** Provider messages, URLs and paths must never become API responses or logs. */
-function documentReadFailure(error: unknown): DocumentReadFailure {
-	const seen = new Set<object>()
-	let current = error
-	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
-		if (seen.has(current)) break
-		seen.add(current)
-		const failure = current as {
-			name?: unknown
-			code?: unknown
-			status?: unknown
-			statusCode?: unknown
-			$metadata?: { httpStatusCode?: unknown }
-			cause?: unknown
-		}
-		const identifiers = [failure.name, failure.code]
-		const status = failure.$metadata?.httpStatusCode ?? failure.statusCode ?? failure.status
-		if (
-			identifiers.some(
-				value => typeof value === "string" && ["NoSuchKey", "NotFound", "ENOENT"].includes(value)
-			) ||
-			status === 404
-		)
-			return "STORAGE_NOT_FOUND"
-		if (
-			identifiers.some(
-				value =>
-					typeof value === "string" &&
-					[
-						"AccessDenied",
-						"EACCES",
-						"EPERM",
-						"InvalidAccessKeyId",
-						"SignatureDoesNotMatch",
-						"ExpiredToken",
-					].includes(value)
-			) ||
-			status === 401 ||
-			status === 403
-		)
-			return "STORAGE_ACCESS_DENIED"
-		if (
-			identifiers.some(
-				value =>
-					typeof value === "string" && ["AbortError", "TimeoutError", "ETIMEDOUT"].includes(value)
-			) ||
-			status === 504
-		)
-			return "STORAGE_TIMEOUT"
-		current = failure.cause
-	}
-	return "STORAGE_UNAVAILABLE"
-}
-
 function verifiedDocumentBytes(value: unknown, size: unknown, hash: unknown): value is Buffer {
 	return (
 		Buffer.isBuffer(value) &&
@@ -157,59 +104,7 @@ function verifiedDocumentBytes(value: unknown, size: unknown, hash: unknown): va
 		createHash("sha256").update(value).digest("hex") === hash
 	)
 }
-const DATABASE_ERROR_CODES = new Set([
-	"42P01",
-	"42703",
-	"42501",
-	"28P01",
-	"28000",
-	"3D000",
-	"53300",
-	"57P01",
-	"57P02",
-	"57P03",
-	"08000",
-	"08001",
-	"08003",
-	"08004",
-	"08006",
-	"08007",
-	"08P01",
-	"ECONNREFUSED",
-	"ECONNRESET",
-	"ENOTFOUND",
-	"ETIMEDOUT",
-	"EAI_AGAIN",
-	"DEPTH_ZERO_SELF_SIGNED_CERT",
-	"SELF_SIGNED_CERT_IN_CHAIN",
-	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-	"CERT_HAS_EXPIRED",
-	"ERR_TLS_CERT_ALTNAME_INVALID",
-])
 
-function archiveFailureCode(error: unknown): string {
-	// Drizzle wraps driver errors in cause. Never log messages, SQL, stack traces,
-	// or arbitrary provider-supplied codes, which may contain connection details.
-	let current = error
-	const seen = new Set<object>()
-	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
-		if (seen.has(current)) break
-		seen.add(current)
-		const { code, cause } = current as { code?: unknown; cause?: unknown }
-		if (typeof code === "string" && DATABASE_ERROR_CODES.has(code)) return code
-		current = cause
-	}
-	return "UNKNOWN"
-}
-
-function archiveFailureAction(code: string): string {
-	if (code === "42P01" || code === "42703") return "check the document archive schema migration"
-	if (code === "42501") return "check document archive database privileges"
-	if (code === "28P01" || code === "28000") return "check database authentication"
-	if (code.includes("CERT") || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE")
-		return "check the configured database TLS certificate"
-	return "check database connectivity and availability"
-}
 export const DOCUMENT_ARCHIVE_DATABASE = Symbol("DOCUMENT_ARCHIVE_DATABASE")
 
 @Injectable()
@@ -233,7 +128,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)
 	}
 	onModuleInit() {
-		if (!backgroundJobsEnabled()) return
+		// RON-422: every server on this database that is "on" takes these jobs.
+		if (!backgroundJobsEnabled()) {
+			this.logger.log(
+				"Saved PDF background jobs are off on this server; draft and payment copies wait for the server that runs them"
+			)
+			return
+		}
+		this.logger.log("Saved PDF background jobs are on for this server")
 		this.timer = setInterval(() => {
 			void this.drain()
 		}, 15_000)
@@ -557,9 +459,10 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			retention: archiveRetentionMetadata(row.createdAt),
 		})) as DocumentMetadata[]
 	}
+	/** A person asked for it, so it does not wait for the next automatic try. It only prepares the PDF. */
 	async processDocument(companyId: string, id: string) {
 		if (!UUID.test(id)) throw new NotFoundException("Document not found")
-		return this.worker.process(companyId, id)
+		return this.worker.process(companyId, id, true)
 	}
 	async getContent(
 		companyId: string,
@@ -868,15 +771,26 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			`Archived PDF storage read failed [${code}] document=${reference}; check original storage copies and deployment configuration`
 		)
 	}
+	private warnJobFailure(job: ArchiveJob, step: ArchiveStep, reason: string) {
+		const reference = createHash("sha256").update(job.id).digest("hex").slice(0, 12)
+		const action =
+			reason === "LEASE_LOST"
+				? "another server took over this document"
+				: `${archiveJobAction({ step, reason })}; it is tried again automatically`
+		this.logger.warn(
+			`Saved PDF failed step=${step} reason=${reason} document=${reference} attempt=${job.attempts}; ${action}`
+		)
+	}
 	private repository(): ArchiveRepository {
 		return {
-			claim: async (companyId, id) => {
+			claim: async (companyId, id, immediate) => {
 				const token = randomUUID()
 				const scope = companyId && id ? sql`AND company_id=${companyId} AND id=${id}::uuid` : sql``
+				const due = immediate ? sql`` : sql`AND next_attempt_at<=now()`
 				const row = rows(
 					await this.db.execute(sql`
 					WITH candidate AS (SELECT id FROM transaction_documents
-					 WHERE status<>'ready' AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ${scope}
+					 WHERE status<>'ready' ${due} AND (lease_until IS NULL OR lease_until<now()) ${scope}
 					 ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1)
 					UPDATE transaction_documents d SET status='processing',lease_token=${token}::uuid,lease_until=now()+interval '120 seconds',attempts=attempts+1
 					FROM candidate c WHERE d.id=c.id RETURNING d.*
@@ -901,23 +815,34 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 						} as ArchiveJob)
 					: null
 			},
-			checkpoint: async (job, bytes, hash) =>
-				rows(
-					await this.db.execute(sql`
+			checkpoint: async (job, bytes, hash) => {
+				const saved =
+					rows(
+						await this.db.execute(sql`
 				UPDATE transaction_documents SET pdf_bytes=${bytes},pdf_sha256=${hash},byte_size=${bytes.length}
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' AND pdf_sha256 IS NULL RETURNING id
 			`)
-				).length === 1,
-			complete: async job =>
-				rows(
-					await this.db.execute(sql`
+					).length === 1
+				if (!saved) this.warnJobFailure(job, "save", "LEASE_LOST")
+				return saved
+			},
+			complete: async job => {
+				const completed =
+					rows(
+						await this.db.execute(sql`
 				UPDATE transaction_documents SET status='ready',ready_at=now(),lease_token=NULL,lease_until=NULL,last_error_code=NULL
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' RETURNING id
 			`)
-				).length === 1,
+					).length === 1
+				if (!completed) this.warnJobFailure(job, "complete", "LEASE_LOST")
+				return completed
+			},
 			fail: async job => {
+				const { step, reason } = job.failure ?? { step: "render", reason: "PDF_RENDER_FAILED" }
+				// Logged first: the database may be what failed.
+				this.warnJobFailure(job, step, reason)
 				await this.db.execute(sql`
-				UPDATE transaction_documents SET status='pending',lease_token=NULL,lease_until=NULL,last_error_code='DOCUMENT_RENDER_OR_STORAGE_UNAVAILABLE',
+				UPDATE transaction_documents SET status='pending',lease_token=NULL,lease_until=NULL,last_error_code=${reason},
 				next_attempt_at=now()+(least(3600,30*power(2,least(attempts-1,7)))::integer*interval '1 second')
 				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND status='processing'
 			`)
