@@ -333,12 +333,13 @@ void main() {
       await _pumpList(tester, server, const InvoiceRegisterScreen());
       await tester.tap(find.byTooltip('Filters'));
       await tester.pumpAndSettle();
-      await _choose(tester, 'Posted');
+      // RON-418: Posted is a quick chip now; Voided is only in the sheet.
+      await _choose(tester, 'Voided');
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
-      expect(find.text('Status: Posted'), findsOneWidget);
-      expect(server.pages.last.queryParameters['status'], 'posted');
-      await tester.tap(find.byTooltip('Remove Status: Posted'));
+      expect(find.text('Status: Voided'), findsOneWidget);
+      expect(server.pages.last.queryParameters['status'], 'voided');
+      await tester.tap(find.byTooltip('Remove Status: Voided'));
       await tester.pumpAndSettle();
       expect(server.pages.last.queryParameters.containsKey('status'), isFalse);
     });

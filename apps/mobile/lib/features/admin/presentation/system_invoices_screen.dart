@@ -7,6 +7,7 @@ import 'package:mobile/features/admin/data/platform_admin.dart';
 import 'package:mobile/features/admin/data/system_admin.dart';
 import 'package:mobile/features/admin/presentation/system_admin_widgets.dart';
 import 'package:mobile/features/admin/presentation/system_directory.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/shared/widgets/display/summary_header.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
@@ -23,6 +24,25 @@ const systemInvoiceStatuses = [
   'voided',
   'cancelled',
 ];
+
+/// RON-418: the number of [invoice], or "No number yet" for the server's
+/// "Draft" label.
+String systemInvoiceNumber(Json invoice) => invoice['status'] == 'draft'
+    ? noNumberYet
+    : usableInvoiceNumber(invoice['number']) ?? systemText(invoice, 'number');
+
+/// Names one invoice: its number, or its record while it has none.
+String _reference(Json invoice) {
+  final id = invoice['id'];
+  final number = systemInvoiceNumber(invoice);
+  return id is int ? invoiceReference(id: id, number: number) : number;
+}
+
+String _listNumber(Json invoice) {
+  final id = invoice['id'];
+  final number = systemInvoiceNumber(invoice);
+  return id is int ? invoiceNumberLine(id: id, number: number) : number;
+}
 
 /// RON-368: the invoices of every company, view only. Nothing here issues,
 /// credits, sends or downloads an invoice.
@@ -42,7 +62,7 @@ class SystemInvoicesScreen extends StatelessWidget {
     emptyMessage: 'No invoices here yet.',
     recordTitle: 'Invoice',
     row: (item) => (
-      title: systemText(item, 'number'),
+      title: _listNumber(item),
       subtitle: systemText(item, 'companyName'),
       thirdLine: null,
       status: '${item['status']}',
@@ -50,7 +70,7 @@ class SystemInvoicesScreen extends StatelessWidget {
     ),
     details: (_, item) => [
       SystemRecordHeading(
-        'Invoice ${systemText(item, 'number')}',
+        'Invoice ${_reference(item)}',
         description: systemText(item, 'companyName'),
       ),
       SummaryHeader(

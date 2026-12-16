@@ -588,16 +588,17 @@ void main() {
       ...extra,
     });
 
-    test('Submitted asks for posted and keeps unpaid rows', () {
+    // RON-418: "Posted" is the web's one filter for every issued invoice.
+    test('Posted asks for every status and keeps the issued rows', () {
       const filters = RegisterFilters(view: RegisterView.submitted);
-      expect(filters.toQuery(limit: 25, offset: 0)['status'], 'posted');
+      expect(filters.toQuery(limit: 25, offset: 0)['status'], isNull);
       expect(filters.cacheKey, contains('view=submitted'));
       expect(filters.isDefault, isFalse);
       final rows = filters.narrow([
         row({}),
         row({'id': 2, 'paymentStatus': 'partially_paid'}),
       ]);
-      expect(rows.map((r) => r.id), [1]);
+      expect(rows.map((r) => r.id), [1, 2]);
     });
 
     test('Incomplete drafts asks for drafts and keeps those the review '

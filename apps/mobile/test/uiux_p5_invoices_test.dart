@@ -341,11 +341,15 @@ void main() {
         greaterThan(tester.getBottomLeft(total).dy),
       );
       expect(
-        tester.getTopLeft(find.widgetWithText(StatusPill, 'Partially paid')).dy,
+        // RON-418: every issued invoice reads Posted.
+        tester.getTopLeft(find.widgetWithText(StatusPill, 'Posted').first).dy,
         greaterThan(tester.getBottomLeft(number).dy),
       );
       // Status, source and balance are words, never colour alone.
-      expect(find.widgetWithText(StatusPill, 'Partially paid'), findsOneWidget);
+      expect(
+        find.widgetWithText(StatusPill, 'Posted'),
+        findsWidgets,
+      ); // RON-418
       expect(find.widgetWithText(StatusPill, 'Electronic'), findsNWidgets(2));
       expect(find.widgetWithText(StatusPill, 'Paper (manual)'), findsOneWidget);
       expect(find.text('Balance ₱720.00'), findsOneWidget);
@@ -506,7 +510,13 @@ void main() {
       expect(tester.getSize(apply).height, greaterThanOrEqualTo(56));
       await tester.tap(apply);
       await tester.pumpAndSettle();
-      expect(find.text('Status: Posted'), findsOneWidget);
+      // RON-418: Posted has its own quick chip, so it is not repeated.
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Posted'))
+            .selected,
+        isTrue,
+      );
       handle.dispose();
     });
 
@@ -544,7 +554,7 @@ void main() {
       final header = find.byType(SummaryHeader);
       expect(header, findsOneWidget);
       Finder inHeader(Finder f) => find.descendant(of: header, matching: f);
-      expect(inHeader(find.text('Invoice: Partially paid')), findsOneWidget);
+      expect(inHeader(find.text('Invoice: Posted')), findsOneWidget); // RON-418
       expect(inHeader(find.text('Sales Invoice')), findsOneWidget);
       expect(inHeader(find.text('Electronic')), findsOneWidget);
       expect(inHeader(find.text('Total due')), findsOneWidget);

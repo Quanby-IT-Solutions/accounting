@@ -169,7 +169,8 @@ class ReportRow {
 
   final int id;
 
-  /// As the server wrote it: leading zeros are kept.
+  /// As the server wrote it: leading zeros are kept. Empty for a draft,
+  /// which gets its number when it is posted (RON-418).
   final String invoiceNo;
   final BusinessDate issueDate;
   final String? branchName;

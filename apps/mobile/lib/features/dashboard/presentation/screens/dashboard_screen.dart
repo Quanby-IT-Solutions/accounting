@@ -12,6 +12,7 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -874,12 +875,13 @@ class _PreviewRow extends StatelessWidget {
         : noBuyerName;
     final hasRefunds = !_zero.hasMatch(row.tenderRefunds);
     final branch = showBranch ? row.branchName : null;
+    final number = usableInvoiceNumber(row.invoiceNo) ?? noNumberYet;
     final label = [
-      'Invoice ${row.invoiceNo}',
+      'Invoice ${invoiceReference(id: row.id, number: number)}',
       row.issueDate.label,
       customer,
       ?branch,
-      row.status.label,
+      invoiceStatusLabel(row.status.wire),
       'Net ${formatMoney(row.netAmount)}',
       'Outstanding ${formatMoney(row.outstanding)}',
       'Original ${formatMoney(row.originalAmount)}',
@@ -892,12 +894,12 @@ class _PreviewRow extends StatelessWidget {
     return EntityRowTile(
       identifier: true,
       icon: Icons.description_outlined,
-      title: row.invoiceNo,
+      title: invoiceNumberLine(id: row.id, number: number),
       subtitle: customer,
       thirdLine: [row.issueDate.label, ?branch].join(' · '),
       amount: row.netAmount,
       amountPrefix: 'Net ',
-      status: row.status.label,
+      status: invoiceStatusLabel(row.status.wire),
       semanticsLabel: label,
       // RON-319: the web's Email status, Original and Posted credit columns.
       footer: [

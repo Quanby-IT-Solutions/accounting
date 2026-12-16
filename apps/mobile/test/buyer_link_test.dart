@@ -325,7 +325,13 @@ void main() {
       testWidgets('AC3: $name has no buyer link action', (tester) async {
         server.details[json['id']! as int] = json;
         await pump(tester, id: json['id']! as int);
-        expect(find.textContaining('Invoice 000077000'), findsWidgets);
+        // RON-418: a draft is named by its record, never by a number.
+        expect(
+          find.textContaining(
+            json['status'] == 'draft' ? 'Invoice draft 2' : 'Invoice 000077000',
+          ),
+          findsWidgets,
+        );
         expect(find.text('Create buyer link'), findsNothing);
       });
     }
@@ -385,7 +391,7 @@ void main() {
         tester.element(find.text('Create buyer link')),
       ).go('/invoices/2');
       await tester.pumpAndSettle();
-      expect(find.text('Invoice 0000770002'), findsOneWidget);
+      expect(find.text('Invoice draft 2'), findsOneWidget); // RON-418
     });
 
     testWidgets('320 px wide at 200% text: the invoice and the link sheet do '

@@ -4,6 +4,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -33,10 +34,11 @@ enum InvoiceSource {
 
 /// INV-16: the web register's two review filters (`statusFilters`): the
 /// server is asked for the status, and the rows are narrowed as the web
-/// narrows them. "Submitted" is a posted invoice with nothing paid;
-/// "Incomplete drafts" is a draft the review finds incomplete.
+/// narrows them. "Posted" is every issued invoice, whatever is paid
+/// (RON-418), so the server is asked for every status; "Incomplete drafts"
+/// is a draft the review finds incomplete.
 enum RegisterView {
-  submitted('submitted', 'Submitted', 'posted'),
+  submitted('submitted', 'Posted', null),
   incompleteDrafts('incomplete_drafts', 'Incomplete drafts', 'draft');
 
   const RegisterView(this.wire, this.label, this.serverStatus);
@@ -45,8 +47,8 @@ enum RegisterView {
   final String wire;
   final String label;
 
-  /// The `status` the server is asked for.
-  final String serverStatus;
+  /// The `status` the server is asked for, or `null` for every status.
+  final String? serverStatus;
 
   static RegisterView? fromWire(Object? value) {
     for (final view in values) {
@@ -57,7 +59,7 @@ enum RegisterView {
 
   /// Whether [row] is in this view.
   bool matches(RegisterRow row) => switch (this) {
-    submitted => row.status == 'posted' && row.paymentStatus == 'unpaid',
+    submitted => row.statusLabel == 'Posted',
     incompleteDrafts => row.incompleteFields.isNotEmpty,
   };
 }
@@ -216,12 +218,10 @@ class RegisterRow {
       source == InvoiceSource.electronic &&
       const {'posted', 'paid', 'partially_paid', 'refunded'}.contains(status);
 
-  String get statusLabel {
-    for (final known in ReportStatus.values) {
-      if (known.wire == status) return known.label;
-    }
-    return status;
-  }
+  String get statusLabel => invoiceStatusLabel(status);
+
+  /// RON-418: the number, or "draft 123" while there is none.
+  String get reference => invoiceReference(id: id, number: number);
 }
 
 /// RON-405: the buyer an invoice names, or `null`. The server labels an
@@ -271,11 +271,11 @@ RegisterRow parseRegisterRow(Object? json) {
       : null;
   return RegisterRow(
     id: id,
-    number:
-        text('invoiceNo') ??
-        text('primaryDocumentNo') ??
-        text('receiptNo') ??
-        '—',
+    number: shownInvoiceNumber(
+      json,
+      historical: source == InvoiceSource.historical,
+      paper: source == InvoiceSource.manual,
+    ),
     date: date is String ? BusinessDate.tryParse(date) : null,
     buyer: recordedBuyerName(json),
     branchId: json['branchId'] is int ? json['branchId'] as int : null,

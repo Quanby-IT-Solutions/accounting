@@ -403,8 +403,8 @@ void main() {
     expect(find.byType(AppAvatar), findsNWidgets(2));
     expect(find.text('ACME Trading'), findsOneWidget);
     expect(find.text('Invoice 000001'), findsOneWidget);
-    expect(find.widgetWithText(StatusPill, 'Posted'), findsOneWidget);
-    expect(find.widgetWithText(StatusPill, 'Paid'), findsOneWidget);
+    // RON-418: a paid invoice reads Posted, as on the web.
+    expect(find.widgetWithText(StatusPill, 'Posted'), findsNWidgets(2));
     expect(find.text('Request credit memo'), findsOneWidget);
     expect(find.byType(FilledButton), findsNothing);
     // The buyer leads the row; the number and date sit under it.

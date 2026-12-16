@@ -105,14 +105,14 @@ void main() {
     );
 
     test(
-      'a draft without a number shows its receipt number, never a guess',
+      'a draft without a number says so, never a guess', // RON-418
       () {
         final row = parseRegisterRow({
           ..._invoice(8, source: 'draft', status: 'draft'),
           'invoiceNo': null,
           'primaryDocumentNo': 'DRAFT-8',
         });
-        expect(row.number, 'DRAFT-8');
+        expect(row.number, 'No number yet');
       },
     );
 

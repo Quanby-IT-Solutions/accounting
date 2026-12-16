@@ -564,8 +564,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       final last = server.registerRequests.last.queryParameters;
       expect(last['search'], 'ACME');
-      expect(last['status'], 'posted');
-      expect(find.text('Status: Posted'), findsOneWidget);
+      // RON-418: Posted covers every issued status and has its quick chip.
+      expect(last['status'], isNull);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Posted'))
+            .selected,
+        isTrue,
+      );
       expect(offset(tester), 0);
     });
 

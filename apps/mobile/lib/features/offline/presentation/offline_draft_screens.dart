@@ -731,13 +731,13 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             0,
           ),
           child: Text(
-            // RON-358: offline never prints an official number; the server
-            // gives it when the draft syncs.
+            // RON-358, RON-418: offline never prints an official number; the
+            // server gives it when the draft is posted.
             'Drafts captured offline wait here. They are drafts only: '
             'nothing is issued on this phone, and a provisional slip carries '
             'no official number. Syncing sends each one once, in capture '
-            'order; the server gives the invoice number then, and each '
-            'becomes a server draft to review and post online.',
+            'order, and each becomes a server draft to review and post '
+            'online. Posting gives the invoice number.',
             style: AppTypography.helper(theme),
           ),
         ),
@@ -846,14 +846,13 @@ class OfflineDraftTile extends ConsumerWidget {
     final state = offlineStatusLabel(draft.status);
     final synced = draft.status == 'synced' && draft.serverRecordId != null;
     final mapping = synced
-        ? ' #${draft.serverRecordId}, reference ${draft.serverSerial ?? '—'}'
+        ? ' #${draft.serverRecordId}. $offlineSavedAsDraftText'
         : '';
     final error = draft.lastError;
     final summary =
-        '$draftNotIssued. ${draft.offReference}. $state$mapping. '
+        '$draftNotIssued. ${draft.offReference}. $state$mapping'
+        '${synced ? '' : '.'} '
         '${customer == null ? '' : '$customer. '}'
-        '${draft.officialNumber == null ? '' : '${draft.offReference} to ${draft.officialNumber}. '}'
-        '${draft.numberChangedLine == null ? '' : '${draft.numberChangedLine}. '}'
         'Captured '
         '$captured (device time). $lines ${lines == 1 ? 'line' : 'lines'}.'
         '${branch == null ? '' : ' $branch.'}'
@@ -904,21 +903,10 @@ class OfflineDraftTile extends ConsumerWidget {
         if (synced) ...[
           const SizedBox(height: AppSpacing.s4),
           Text(
-            'Server draft #${draft.serverRecordId} · reference '
-            '${draft.serverSerial ?? '—'}',
+            'Server draft #${draft.serverRecordId} · '
+            '$offlineSavedAsDraftText',
             style: AppTypography.helper(theme),
           ),
-          if (draft.officialNumber case final number?) ...[
-            const SizedBox(height: AppSpacing.s4),
-            Text(
-              '${draft.offReference} \u2192 $number',
-              style: AppTypography.helper(theme),
-            ),
-          ],
-          if (draft.numberChangedLine case final changed?) ...[
-            const SizedBox(height: AppSpacing.s4),
-            Text(changed, style: theme.textTheme.bodyMedium),
-          ],
         ],
         if (error != null) ...[
           const SizedBox(height: AppSpacing.s8),

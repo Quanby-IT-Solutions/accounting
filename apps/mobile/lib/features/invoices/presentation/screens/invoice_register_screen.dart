@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -673,13 +674,14 @@ class _NewInvoiceButton extends StatelessWidget {
   }
 }
 
-/// The register's quick filters (RON-377): the payment states the server's
-/// answer can tell apart. No counts: the server sends none.
+/// The register's quick filters (RON-377): the web's own (RON-418: every
+/// issued invoice is Posted, so payment is not a filter). No counts: the
+/// server sends none.
 enum _Quick {
   all('All'),
-  unpaid('Unpaid'),
-  partlyPaid('Partially paid'),
-  paid('Paid');
+  posted('Posted'),
+  draft('Draft'),
+  incompleteDrafts('Incomplete drafts');
 
   const _Quick(this.label);
   final String label;
@@ -688,20 +690,19 @@ enum _Quick {
   static _Quick? of(RegisterFilters filters) =>
       switch ((filters.view, filters.status)) {
         (null, null) => all,
-        (RegisterView.submitted, _) => unpaid,
-        (null, ReportStatus.partiallyPaid) => partlyPaid,
-        (null, ReportStatus.paid) => paid,
+        (RegisterView.submitted, _) => posted,
+        (RegisterView.incompleteDrafts, _) => incompleteDrafts,
+        (null, ReportStatus.draft) => draft,
         _ => null,
       };
 
-  /// Unpaid is the web's own filter for a posted invoice with nothing paid.
   RegisterFilters apply(RegisterFilters filters) => filters.copyWith(
-    view: () => this == unpaid ? RegisterView.submitted : null,
-    status: () => switch (this) {
-      partlyPaid => ReportStatus.partiallyPaid,
-      paid => ReportStatus.paid,
+    view: () => switch (this) {
+      posted => RegisterView.submitted,
+      incompleteDrafts => RegisterView.incompleteDrafts,
       _ => null,
     },
+    status: () => this == draft ? ReportStatus.draft : null,
   );
 }
 
@@ -712,14 +713,12 @@ List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
     selected: filters.view ?? filters.status,
     options: [
       (null, 'All statuses'),
-      for (final status in ReportStatus.values) ...[
-        (status, status.label),
-        // INV-16: the web's review filters, beside the status they narrow.
-        if (status == ReportStatus.draft)
-          (RegisterView.incompleteDrafts, RegisterView.incompleteDrafts.label),
-        if (status == ReportStatus.posted)
-          (RegisterView.submitted, RegisterView.submitted.label),
-      ],
+      // The web's status filter, in its order (INV-16, RON-418).
+      (RegisterView.submitted, RegisterView.submitted.label),
+      (ReportStatus.draft, ReportStatus.draft.label),
+      (RegisterView.incompleteDrafts, RegisterView.incompleteDrafts.label),
+      (ReportStatus.voided, ReportStatus.voided.label),
+      (ReportStatus.refunded, ReportStatus.refunded.label),
     ],
   ),
   FilterSheetSection<Object?>(
@@ -944,7 +943,7 @@ class _RowTile extends ConsumerWidget {
     final date = row.date?.label ?? 'No date';
     final buyer = row.buyer ?? noBuyerName;
     final summary = [
-      'Invoice ${row.number}',
+      'Invoice ${row.reference}',
       date,
       buyer,
       ?branch,
@@ -987,7 +986,7 @@ class _RowTile extends ConsumerWidget {
     // The number has a line of its own and is never cut short or broken
     // in the middle (UX-002): it is scaled down when the row is narrow.
     final number = IdentifierText(
-      row.number,
+      invoiceNumberLine(id: row.id, number: row.number),
       style: helper.copyWith(
         color: colors.onSurface,
         fontWeight: FontWeight.w600,
@@ -1144,7 +1143,7 @@ class _RowTile extends ConsumerWidget {
         ? null
         : PopupMenuButton<RowAction>(
             useRootNavigator: true,
-            tooltip: 'Actions for invoice ${row.number}',
+            tooltip: 'Actions for invoice ${row.reference}',
             icon: Icon(Icons.more_horiz, color: colors.onSurfaceVariant),
             // 48 x 48 whatever the theme's icon button size is (REL-2).
             style: const ButtonStyle(

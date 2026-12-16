@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:mobile/features/delivery/presentation/invoice_qr_action.dart';
 import 'package:mobile/core/format/trim_number.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
@@ -261,7 +262,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final status = ReportStatusLabel.of(invoice.status);
+    final status = invoiceStatusLabel(invoice.status);
     final settled = _settled(invoice);
     final balance = formatMoney(invoice.balance);
     return Column(
@@ -270,7 +271,7 @@ class _Header extends StatelessWidget {
       children: [
         ShellHeading(
           location: '/invoices/${invoice.id}',
-          title: 'Invoice ${invoice.number}',
+          title: 'Invoice ${invoice.reference}',
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.s4,
@@ -281,7 +282,7 @@ class _Header extends StatelessWidget {
             child: Semantics(
               header: true,
               child: Text(
-                'Invoice ${invoice.number}',
+                'Invoice ${invoice.reference}',
                 style: AppTypography.subScreenTitle(theme),
               ),
             ),
@@ -467,6 +468,7 @@ class _Facts extends StatelessWidget {
       const AppGroupLabel('Details'),
       GroupedListCard(
         children: [
+          _Fact('Invoice No.', invoice.number),
           _Fact('Date', invoice.date?.label ?? 'No date'),
           if (invoice.dueDate != null)
             _Fact('Due date', invoice.dueDate!.label),
@@ -612,20 +614,6 @@ class _LineRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Status labels shared with the register (`ReportStatus`).
-abstract final class ReportStatusLabel {
-  static String of(String status) => switch (status) {
-    'draft' => 'Draft',
-    'posted' => 'Posted',
-    'paid' => 'Paid',
-    'partially_paid' => 'Partially paid',
-    'voided' => 'Voided',
-    'refunded' => 'Refunded',
-    'cancelled' => 'Cancelled',
-    _ => status,
-  };
 }
 
 class _Versions extends ConsumerWidget {

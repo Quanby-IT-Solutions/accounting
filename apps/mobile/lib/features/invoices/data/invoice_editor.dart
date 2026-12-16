@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/services/api/api_client.dart';
@@ -420,12 +421,11 @@ PostedInvoice parsePostedInvoice(Object? json) {
     return value is String ? value : '';
   }
 
-  final number = [
-    text('invoiceNo'),
-    text('primaryDocumentNo'),
-    text('receiptNo'),
-  ].firstWhere((n) => n.isNotEmpty, orElse: () => '');
-  if (number.isEmpty) throw const MalformedInvoiceEditorAnswer();
+  final number =
+      usableInvoiceNumber(json['invoiceNo']) ??
+      usableInvoiceNumber(json['primaryDocumentNo']) ??
+      usableInvoiceNumber(json['receiptNo']);
+  if (number == null) throw const MalformedInvoiceEditorAnswer();
   return PostedInvoice(
     id: json['id'] as int,
     number: number,

@@ -433,24 +433,11 @@ Map<String, Object?> offlinePayload({
   ...extras,
 };
 
-/// RON-359: what a synced draft row says about its official number.
-extension OfflineDraftNumber on OfflineDraft {
-  /// The server's number, as sent (leading zeros kept), only once synced.
-  String? get officialNumber {
-    final serial = serverSerial;
-    return status == 'synced' && serial != null && serial.isNotEmpty
-        ? serial
-        : null;
-  }
-
-  /// The fixed-words line when a later sync returned a different number.
-  String? get numberChangedLine {
-    final previous = previousServerSerial;
-    final now = officialNumber;
-    if (now == null || previous == null || previous == now) return null;
-    return 'Number changed from $previous to $now';
-  }
-}
+/// RON-418: what a synced row says (the web's words). The stored server
+/// serial is never shown: a draft has no number, and one saved by an older
+/// version may since have gone to another invoice.
+const offlineSavedAsDraftText =
+    'Saved as a draft. Posting gives its invoice number.';
 
 /// The device capture instant of [draft], in UTC with its milliseconds.
 extension OfflineDraftCapture on OfflineDraft {
