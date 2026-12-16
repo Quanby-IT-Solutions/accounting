@@ -1,3 +1,4 @@
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/services/api/offline_interceptors.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
@@ -127,7 +128,15 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     );
     final customers = ref.watch(customersProvider);
     return switch (customers) {
-      AsyncData(:final value) => _list(value, availability, theme),
+      // RON-405: the old walk-in record stays saved, but nobody manages it.
+      AsyncData(:final value) => _list(
+        [
+          for (final customer in value)
+            if (!isWalkIn(customer)) customer,
+        ],
+        availability,
+        theme,
+      ),
       AsyncError(:final error) => StateView(
         viewStateForError(error),
         onRetry: () => ref.invalidate(customersProvider),

@@ -4,15 +4,6 @@ import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 
-/// INV-7: shown while the charge choice can't be used.
-const chargeNeedsCustomerText =
-    'A charge sale needs a picked customer (not the walk-in customer).';
-
-/// Shown when charge was chosen but the buyer can't carry it.
-const chargeFallsBackText =
-    'Pick a customer to charge this sale. Until then it is sent as a cash '
-    'sale.';
-
 /// Shown under a charge sale's fields.
 const chargeReceivableText =
     'Posted as a receivable: nothing is paid now, so the balance equals the '
@@ -40,7 +31,6 @@ class InvoiceSaleSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canCharge = controller.canCharge;
     final chosen = controller.saleType;
     final shows = controller.showsChargeFields;
     final customer = controller.buyer.customer;
@@ -65,26 +55,15 @@ class InvoiceSaleSection extends StatelessWidget {
           ),
           segments: [
             const ButtonSegment(value: SaleType.cash, label: Text('Cash sale')),
-            ButtonSegment(
+            const ButtonSegment(
               value: SaleType.charge,
-              label: const Text('Charge sale'),
-              enabled: canCharge || chosen == SaleType.charge,
+              label: Text('Charge sale'),
             ),
           ],
           selected: {chosen},
           showSelectedIcon: false,
           onSelectionChanged: (picked) => controller.setSaleType(picked.single),
         ),
-        if (!canCharge) ...[
-          const SizedBox(height: AppSpacing.s8),
-          Text(
-            chosen == SaleType.charge
-                ? chargeFallsBackText
-                : chargeNeedsCustomerText,
-            key: const ValueKey('invoice-charge-hint'),
-            style: helper,
-          ),
-        ],
         EditorReasons(controller.chargeFieldErrors('salesType')),
         if (shows) ...[
           if (arStatus.isNotEmpty) ...[

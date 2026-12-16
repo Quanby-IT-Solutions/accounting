@@ -523,12 +523,13 @@ EditableDraft parseEditableDraft(Object? json) {
 
 /// The buyer the editor shows for [draft]: the saved customer record when
 /// [customers] has it (so a protected walk-in stays protected), otherwise a
-/// record carrying only its ID and the saved name. No customer means the
-/// walk-in sale the server saved without one.
+/// record carrying only its ID and the saved name. No customer is a sale with
+/// no buyer (RON-405).
 BuyerPick buyerOf(EditableDraft draft, List<Customer> customers) {
   final id = draft.customerId;
   if (id == null) {
-    return BuyerPick(name: draft.buyerName ?? walkInBuyerName);
+    final name = draft.buyerName ?? '';
+    return isAutomaticWalkIn(name) ? BuyerPick.empty : BuyerPick(name: name);
   }
   for (final customer in customers) {
     if (customer.id == '$id') {
@@ -541,9 +542,6 @@ BuyerPick buyerOf(EditableDraft draft, List<Customer> customers) {
     customer: Customer({'id': '$id', 'name': name, 'status': 'Active'}),
   );
 }
-
-/// The name shown for a draft saved without a customer record.
-const walkInBuyerName = 'Walk-in Customer';
 
 /// The update request: the same body as the preview and create
 /// (`CreateSalesInvoiceSchema` fields), plus the record [id] it keeps.

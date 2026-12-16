@@ -455,12 +455,8 @@ void main() {
     Future<void> settle() =>
         Future<void>.delayed(const Duration(milliseconds: 60));
 
-    test('asks nothing without a buyer name and a line', () async {
-      draft.addItem(_catalogItem('1', 'Rice'));
-      await settle();
-      expect(sent, isEmpty);
-      expect(draft.phase, PreviewPhase.idle);
-      draft.removeLine(0);
+    // RON-405: the buyer is optional, so only a line is needed.
+    test('asks nothing without a line', () async {
       draft.setBuyer(const BuyerPick(name: 'Juan'));
       await settle();
       expect(sent, isEmpty);

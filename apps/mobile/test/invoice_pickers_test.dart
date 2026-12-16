@@ -189,35 +189,30 @@ void main() {
       'allowedItemTypes': ['Product', 'Service'],
     });
 
-    test('customers: walk-in first, then active only (AC1)', () {
+    // RON-405: the walk-in record is not offered.
+    test('customers: active only, never the walk-in (AC1)', () {
       expect(pickableCustomers(customers).map((c) => c.name), [
-        'Walk-in Customer',
         'Acme Corp',
         'Beta Trading',
       ]);
     });
 
-    test('a search keeps the walk-in and matches name, number or TIN', () {
+    test('a search matches name, number or TIN', () {
       final pickable = pickableCustomers(customers);
       expect(searchCustomers(pickable, 'acme').map((c) => c.name), [
-        'Walk-in Customer',
         'Acme Corp',
       ]);
       expect(searchCustomers(pickable, 'cust-0005').map((c) => c.name), [
-        'Walk-in Customer',
         'Beta Trading',
       ]);
       expect(searchCustomers(pickable, '999-888').map((c) => c.name), [
-        'Walk-in Customer',
         'Beta Trading',
       ]);
       // Archived and for-review records stay out even when they match.
-      expect(searchCustomers(pickable, 'old').map((c) => c.name), [
-        'Walk-in Customer',
-      ]);
+      expect(searchCustomers(pickable, 'old'), isEmpty);
     });
 
-    test('only a protected walk-in record is pinned', () {
+    test('only a protected record is the walk-in', () {
       final typedOnly = parseCustomers({
         'records': [_customer('9', 'C-9', 'Typed walk-in', type: 'Walk-in')],
       });
@@ -346,7 +341,7 @@ void main() {
         tester.widget<TextField>(find.widgetWithText(TextField, 'Buyer name'));
 
     testWidgets('AC1: active customers from GET /workspace-data/customers, '
-        'walk-in always offered and locked', (tester) async {
+        'without the walk-in (RON-405)', (tester) async {
       await pump(tester);
       expect(server.requests, isEmpty);
       expect(selection(tester), noCustomerSelected);
@@ -356,31 +351,27 @@ void main() {
         server.paths.where((p) => p.endsWith('/workspace-data/customers')),
         hasLength(1),
       );
-      expect(find.text('Walk-in Customer'), findsOneWidget);
+      expect(find.text('Walk-in Customer'), findsNothing);
       expect(find.text('Acme Corp'), findsOneWidget);
       expect(find.text('Beta Trading'), findsOneWidget);
       expect(find.text('Old Buyer'), findsNothing);
       expect(find.text('Pending Buyer'), findsNothing);
-      expect(find.textContaining('Protected'), findsOneWidget);
-      // A search that matches nobody still offers the walk-in.
+      // A search that matches nobody offers nobody.
       await tester.enterText(
         find.widgetWithText(TextField, 'Search customers'),
         'zzz',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Walk-in Customer'), findsOneWidget);
+      expect(find.text('No active customers match.'), findsOneWidget);
       expect(find.text('Acme Corp'), findsNothing);
       // Clear brings everyone back.
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
       expect(find.text('Acme Corp'), findsOneWidget);
-      await tester.tap(find.text('Walk-in Customer'));
+      await tester.tap(find.text('Acme Corp'));
       await tester.pumpAndSettle();
-      expect(selection(tester), 'WALK-IN · Walk-in');
-      expect(buyerField(tester).readOnly, isTrue);
-      expect(find.textContaining('walk-in customer is protected'), findsOne);
+      expect(selection(tester), 'CUST-0001 · Company');
       expect(server.writes, isEmpty);
-      // Clearing it frees the field.
       await tester.tap(find.text('Clear buyer'));
       await tester.pumpAndSettle();
       expect(selection(tester), noCustomerSelected);
@@ -444,7 +435,11 @@ void main() {
       await tester.tap(find.byTooltip('Remove Rice 5kg'));
       await tester.pumpAndSettle();
       expect(find.text('No items yet.'), findsOneWidget);
-      expect(server.writes, isEmpty);
+      // RON-405: a line alone is priced; nothing is saved.
+      expect(
+        server.writes.where((r) => !r.uri.path.contains('preview')),
+        isEmpty,
+      );
     });
 
     testWidgets('AC4: a company switch closes an open picker and drops its '

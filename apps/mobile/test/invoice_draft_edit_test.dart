@@ -191,12 +191,12 @@ void main() {
       final unknown = buyerOf(draft, const []);
       expect(unknown.customerId, '7');
       expect(unknown.name, 'Customer #7');
-      final walkIn = buyerOf(
+      final none = buyerOf(
         parseEditableDraft(_draftJson(extra: {'customerId': null})),
         const [],
       );
-      expect(walkIn.customerId, isNull);
-      expect(walkIn.name, walkInBuyerName);
+      expect(none.customerId, isNull);
+      expect(none.name, isEmpty); // RON-405
     });
 
     test('the update body is the editor body plus the record ID', () {

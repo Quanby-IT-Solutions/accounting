@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
@@ -941,7 +942,7 @@ class _RowTile extends ConsumerWidget {
         ? const <(RowAction, ActionAvailability)>[]
         : registerRowActions(row, access, revalidation: revalidation);
     final date = row.date?.label ?? 'No date';
-    final buyer = row.buyer ?? 'No buyer name';
+    final buyer = row.buyer ?? noBuyerName;
     final summary = [
       'Invoice ${row.number}',
       date,

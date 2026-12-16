@@ -311,7 +311,12 @@ void main() {
               vatAmount: '1.00',
             ),
           ],
-          extra: {'customerId': null, 'transactionDate': null},
+          // RON-405: only a charge sale needs a customer.
+          extra: {
+            'customerId': null,
+            'salesType': 'credit',
+            'transactionDate': null,
+          },
         );
         expect(incompleteDraftFields(missing), [
           'Customer',
@@ -380,7 +385,8 @@ void main() {
       expect(canPostDraft(detail, _access()), isTrue);
       expect(canPostDraft(detail, _access(post: false)), isFalse);
       final incomplete = parseInvoiceDetail(
-        _draftJson(extra: {'customerId': null}),
+        // RON-405
+        _draftJson(extra: {'customerId': null, 'salesType': 'credit'}),
       );
       expect(incomplete.incompleteFields, ['Customer']);
       expect(canPostDraft(incomplete, _access()), isFalse);
@@ -454,7 +460,7 @@ void main() {
       );
       await settle();
       expect(draft.phase, PreviewPhase.ready);
-      expect(draft.effectiveSaleType, SaleType.charge);
+      expect(draft.saleType, SaleType.charge); // RON-405
       expect(draft.documentType, InvoiceDocumentType.serviceInvoice);
       expect(draft.withholdingTax, '2.00');
       expect(draft.canSaveDraft, isFalse);
@@ -600,7 +606,8 @@ void main() {
       expect(filters.toQuery(limit: 25, offset: 0)['status'], 'draft');
       final complete = row({..._draftJson(), 'source': 'draft'});
       final incomplete = row({
-        ..._draftJson(extra: {'customerId': null}),
+        // RON-405
+        ..._draftJson(extra: {'customerId': null, 'salesType': 'credit'}),
         'id': 2,
         'source': 'draft',
       });

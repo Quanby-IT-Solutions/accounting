@@ -4,6 +4,7 @@ import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -223,6 +224,14 @@ class RegisterRow {
   }
 }
 
+/// RON-405: the buyer an invoice names, or `null`. The server labels an
+/// invoice with no customer "Walk-in Customer"; the web shows no buyer name.
+String? recordedBuyerName(Map json) {
+  final name = json['buyerName'];
+  if (name is! String || name.trim().isEmpty) return null;
+  return json['customerId'] == null && isAutomaticWalkIn(name) ? null : name;
+}
+
 /// The server answered something that is not a register page. Shown as
 /// failed, never guessed.
 class MalformedRegister implements Exception {
@@ -268,7 +277,7 @@ RegisterRow parseRegisterRow(Object? json) {
         text('receiptNo') ??
         '—',
     date: date is String ? BusinessDate.tryParse(date) : null,
-    buyer: text('buyerName'),
+    buyer: recordedBuyerName(json),
     branchId: json['branchId'] is int ? json['branchId'] as int : null,
     status: status,
     source: source,

@@ -8,28 +8,36 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 /// (`GET /workspace-data/customers`, `GET /workspace-data/products-services`),
 /// which the server already scopes to the current company.
 
-/// The company's protected walk-in record (SET-7): offered first in every
-/// search, and never edited from the invoice.
+/// The protected walk-in record older companies were given (SET-7). RON-405:
+/// issued invoices may still name it, so it stays saved, but it is never
+/// offered or listed; a cash sale leaves the buyer blank instead.
 bool isWalkIn(Customer customer) => customer.protected && customer.walkIn;
 
-/// The customers the picker offers: the protected walk-in first, then the
-/// active customers in the server's order. Archived, draft and for-review
-/// customers never appear.
+/// RON-405: the name that record has (the web's `isAutomaticWalkIn`).
+bool isAutomaticWalkIn(String name) =>
+    name.trim().toLowerCase() == 'walk-in customer';
+
+/// RON-405: how an invoice with no buyer reads, the web's words.
+const noBuyerName = 'No buyer name';
+
+/// The customers the picker offers: the active ones in the server's order,
+/// without the walk-in record. Archived, draft and for-review customers never
+/// appear.
 List<Customer> pickableCustomers(List<Customer> all) => [
-  ...all.where(isWalkIn),
   for (final customer in all)
-    if (!isWalkIn(customer) && customer.active) customer,
+    if (customer.active &&
+        !isWalkIn(customer) &&
+        !isAutomaticWalkIn(customer.name))
+      customer,
 ];
 
 /// [pickable] narrowed by [query] (name, customer number or TIN, any case).
-/// The walk-in stays offered whatever the query (AC1).
 List<Customer> searchCustomers(List<Customer> pickable, String query) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return pickable;
   return [
     for (final customer in pickable)
-      if (isWalkIn(customer) ||
-          customer.name.toLowerCase().contains(q) ||
+      if (customer.name.toLowerCase().contains(q) ||
           customer.customerNo.toLowerCase().contains(q) ||
           customer.text('tin').toLowerCase().contains(q))
         customer,
@@ -107,8 +115,8 @@ class BuyerPick {
   /// The ID a draft would send, or `null`: never a hidden earlier pick.
   String? get customerId => customer?.id;
 
-  /// The walk-in is protected: its name can't be edited on the invoice;
-  /// clear it to type another buyer.
+  /// An old draft's walk-in record is protected: its name can't be edited on
+  /// the invoice; clear it to type another buyer.
   bool get locked => customer != null && isWalkIn(customer!);
 
   /// The line under the buyer name.

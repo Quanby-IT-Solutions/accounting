@@ -483,7 +483,8 @@ void main() {
         ),
       ),
     );
-    expect(find.byKey(const ValueKey('buyer-typed-tin')), findsNothing);
+    // RON-405: TIN and address are offered before a name, as on the web.
+    expect(find.byKey(const ValueKey('buyer-typed-tin')), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Buyer name'), 'New');
     await tester.pump(const Duration(milliseconds: 20));
     await tester.enterText(

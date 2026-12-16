@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:mobile/features/delivery/presentation/invoice_qr_action.dart';
 import 'package:mobile/core/format/trim_number.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/balance_adjustment.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:dio/dio.dart';
@@ -393,7 +394,7 @@ class _Buyer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final buyer = name ?? 'Not recorded';
+    final buyer = name ?? noBuyerName;
     final walkIn =
         name == null || buyer.trim().toLowerCase().startsWith('walk-in');
     return Column(

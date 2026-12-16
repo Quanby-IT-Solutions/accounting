@@ -360,16 +360,16 @@ void main() {
       expect(find.text(noCustomerSelected), findsOneWidget);
     });
 
-    testWidgets('sale type is one full-width segmented control, 48 dp, with '
-        'the reason under it', (tester) async {
+    testWidgets('sale type is one full-width segmented control, 48 dp', (
+      tester,
+    ) async {
       await pump(tester, const InvoiceDraftScreen(template: _template));
       final control = find.byKey(const ValueKey('invoice-sale-type'));
       expect(tester.getSize(control).width, 390 - 2 * 16 - 2 * 16);
       expect(tester.getSize(control).height, greaterThanOrEqualTo(48));
       expect(find.text('Cash sale'), findsOneWidget);
       expect(find.text('Charge sale'), findsOneWidget);
-      final hint = find.byKey(const ValueKey('invoice-charge-hint'));
-      expect(top(tester, hint), greaterThan(top(tester, control)));
+      // RON-405: the reason a charge sale needs a customer is with the buyer.
     });
 
     testWidgets('lines are flat rows in one group; the ways to add a line '
@@ -658,13 +658,8 @@ void main() {
       expect(top(tester, search), lessThan(top(tester, row)));
       expect(tester.getSize(row).height, greaterThanOrEqualTo(64));
       expect(tester.widget<EntityRowTile>(row).initials, 'NC');
-      // The protected walk-in keeps its lock.
-      expect(
-        tester
-            .widget<EntityRowTile>(find.byKey(const ValueKey('customer-1')))
-            .icon,
-        Icons.lock_outline,
-      );
+      // RON-405: the walk-in record is not offered.
+      expect(find.byKey(const ValueKey('customer-1')), findsNothing);
       // The list scrolls under the search, which stays where it is.
       final before = top(tester, search);
       await tester.drag(row, const Offset(0, -80));

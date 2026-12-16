@@ -604,7 +604,12 @@ void main() {
 
   testWidgets('New offline draft: the not-issued banner, the customer, '
       'lines as one group, Save pinned at 56 dp', (tester) async {
-    await _pump(tester, const OfflineDraftScreen());
+    // RON-405: taller, for the help under the customer.
+    await _pump(
+      tester,
+      const OfflineDraftScreen(),
+      size: const Size(390, 1100),
+    );
     expect(
       find.widgetWithText(OfflineNote, 'Offline draft – not issued'),
       findsOneWidget,

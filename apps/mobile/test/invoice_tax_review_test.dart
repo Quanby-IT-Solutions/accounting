@@ -556,14 +556,17 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('line-0-vat-inclusive')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('line-0-tax')));
-      await tester.pumpAndSettle();
+      // RON-405: the preview is being asked, so it never settles.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Sales Subject to Percentage Tax (SSPT)'), findsWidgets);
       expect(find.text('Exempt sales'), findsWidgets);
       expect(find.text('Out of Scope'), findsWidgets);
       expect(find.text('VATable (12% VAT)'), findsNothing);
       expect(find.text('Zero-Rated Sale (0% VAT)'), findsNothing);
       await tester.tap(find.text('Exempt sales').last);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(draft.lines.single.taxConfigId, '2');
     });
 
@@ -588,6 +591,8 @@ void main() {
       );
       expect(draft.withholdingTax, '10');
       expect(find.text(withholdingHelpText), findsOneWidget);
+      // RON-405: priced without a buyer; let the debounced ask run.
+      await tester.pump(const Duration(milliseconds: 5));
     });
 
     testWidgets('a treatment the seller may not use is flagged', (
@@ -600,6 +605,8 @@ void main() {
         find.textContaining('isn\u2019t allowed for this seller'),
         findsOneWidget,
       );
+      // RON-405: priced without a buyer; let the debounced ask run.
+      await tester.pump(const Duration(milliseconds: 5));
     });
 
     testWidgets('the server\u2019s figures and line treatment are shown '

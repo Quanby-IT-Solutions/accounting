@@ -257,24 +257,19 @@ class InvoiceDraftController extends ChangeNotifier {
   /// so the ticks were cleared and must be given again.
   bool get reverificationRequired => _reverify;
 
-  /// INV-7: the sale type chosen. See [effectiveSaleType] for the one sent.
+  /// INV-7: the sale type chosen, and the one sent.
   SaleType get saleType => _saleType;
 
   /// The due date as `YYYY-MM-DD`, or empty.
   String get dueDate => _dueDate;
   String get terms => _terms;
 
-  /// A charge sale needs a picked customer record that can carry a
-  /// receivable: not a typed name, and not the protected walk-in (AC1).
-  bool get canCharge => _buyer.customer != null && !_buyer.locked;
-
-  /// The sale type sent: a charge only while [canCharge]; otherwise cash.
-  SaleType get effectiveSaleType => _saleType == SaleType.charge && canCharge
-      ? SaleType.charge
-      : SaleType.cash;
+  /// RON-405: why the invoice can't be saved for this buyer, or `null`: a
+  /// charge sale needs a customer, a cash sale may have no buyer.
+  String? get buyerRefusalText => buyerRefusal(_buyer, _saleType);
 
   /// Whether the due date and terms fields are shown (AC1).
-  bool get showsChargeFields => effectiveSaleType == SaleType.charge;
+  bool get showsChargeFields => _saleType == SaleType.charge;
 
   /// INV-17: the invoice type picked.
   InvoiceDocumentType get documentType => _documentType;
@@ -499,14 +494,13 @@ class InvoiceDraftController extends ChangeNotifier {
     return true;
   }
 
-  /// Whether the server is asked: a buyer name, at least one line and a
-  /// concrete branch.
+  /// Whether the server is asked: at least one line and a concrete branch.
+  /// The totals don't depend on the buyer (RON-405).
   bool get canPreview =>
       // INV-20: a kept recorded draft is previewed only for its group
       // discount, which can still change (as on the web).
       (!_recorded || _groupPayload.isNotEmpty) &&
       !groupWaitingForItems &&
-      _buyer.name.trim().isNotEmpty &&
       _lines.isNotEmpty &&
       _workspace?.branchId != null;
 
@@ -514,6 +508,8 @@ class InvoiceDraftController extends ChangeNotifier {
   bool get hasInput =>
       _buyer.name.isNotEmpty ||
       _buyer.customer != null ||
+      _buyer.tin.isNotEmpty ||
+      _buyer.address.isNotEmpty ||
       _lines.isNotEmpty ||
       _notes.trim().isNotEmpty ||
       _withholding.trim().isNotEmpty ||
@@ -1203,7 +1199,7 @@ class InvoiceDraftController extends ChangeNotifier {
       lines: _lines,
       notes: notesWithGroupRemarks(_notes, groupRemarks),
       now: _clock(),
-      saleType: effectiveSaleType,
+      saleType: _saleType,
       dueDate: _dueDate,
       terms: _terms,
       withholdingTax: _withholding,
@@ -1330,6 +1326,7 @@ class InvoiceDraftController extends ChangeNotifier {
       _records != null &&
       !locked &&
       canPreview &&
+      buyerRefusalText == null &&
       _phase == PreviewPhase.ready &&
       _preview != null &&
       withholdingAllocation.error == null &&
@@ -1651,7 +1648,10 @@ class InvoiceDraftController extends ChangeNotifier {
       groupSaveBlock == null &&
       (_recorded
           ? _lines.isNotEmpty && _workspace?.branchId != null
-          : canPreview && _phase == PreviewPhase.ready && _preview != null);
+          : canPreview &&
+                buyerRefusalText == null &&
+                _phase == PreviewPhase.ready &&
+                _preview != null);
 
   /// Save keeps the record ID (AC2); only offered when something changed.
   /// RON-312: an incomplete draft can be saved as it stands, as on the web
@@ -1661,8 +1661,8 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// RON-316: with no connection the server can't price the edits, so the
   /// save is kept on the phone and sent later, as the web queues it. Only
-  /// for edits that need none of the server's figures: a picked customer and
-  /// no CWT.
+  /// for edits that need none of the server's figures: a picked customer, or
+  /// none on a cash sale, and no CWT.
   bool get canSaveOffline =>
       _recordId != null &&
       _update != null &&
@@ -1673,7 +1673,8 @@ class InvoiceDraftController extends ChangeNotifier {
       groupSaveBlock == null &&
       _phase == PreviewPhase.failed &&
       _unreachable(_failure) &&
-      _buyer.customer != null &&
+      (_buyer.customer != null || _buyer.name.trim().isEmpty) &&
+      buyerRefusalText == null &&
       _lines.isNotEmpty &&
       _workspace?.branchId != null &&
       _withholding.trim().isEmpty &&

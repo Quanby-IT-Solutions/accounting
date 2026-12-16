@@ -10,6 +10,7 @@ import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/credits/presentation/widgets/all_credit_memos.dart';
@@ -488,7 +489,7 @@ class _SourceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final buyer = row.buyer ?? 'No buyer name';
+    final buyer = row.buyer ?? noBuyerName;
     final date = row.date?.label ?? 'No date';
     final total = formatMoney(row.total);
     final path = '/credit-memos/invoices/${row.id}';

@@ -203,11 +203,10 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
         : 'unconfirmed',
     source: source,
     // The register's buyer name: the saved customer's name for a picked
-    // customer, the walk-in label, or the historical source name.
+    // customer, the historical source name, or none (RON-405).
     buyer: source == InvoiceSource.historical
         ? text('sourceCustomerName')
-        : text('buyerName') ??
-              (json['customerId'] == null ? 'Walk-in Customer' : null),
+        : recordedBuyerName(json),
     lines: lines,
     gross: money('grossAmount'),
     discount: money('discountAmount'),

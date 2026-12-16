@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
@@ -236,29 +237,17 @@ void main() {
       expect(draft.phase, PreviewPhase.ready);
     }
 
-    test('AC1: charge needs a picked customer; a typed name or the walk-in '
-        'stays a cash sale', () async {
-      draft.setBuyer(const BuyerPick(name: 'Juan'));
-      expect(draft.canCharge, isFalse);
+    // RON-405: a charge sale stays a charge sale; without a customer it is
+    // refused, never sent as cash.
+    test('AC1: charge needs a customer, picked or typed', () async {
       draft.setSaleType(SaleType.charge);
-      expect(draft.effectiveSaleType, SaleType.cash);
-      expect(draft.showsChargeFields, isFalse);
-      draft.setBuyer(
-        BuyerPick.empty.pick(
-          _customer(
-            id: '1',
-            name: 'Walk-in Customer',
-            customerNo: 'WALK-IN',
-            walkIn: true,
-          ),
-        ),
-      );
-      expect(draft.buyer.locked, isTrue);
-      expect(draft.canCharge, isFalse);
-      expect(draft.effectiveSaleType, SaleType.cash);
+      expect(draft.buyerRefusalText, chargeNeedsCustomerText);
+      expect(draft.showsChargeFields, isTrue);
+      draft.setBuyer(const BuyerPick(name: 'Juan'));
+      expect(draft.buyerRefusalText, isNull);
       draft.setBuyer(BuyerPick.empty.pick(_customer()));
-      expect(draft.canCharge, isTrue);
-      expect(draft.effectiveSaleType, SaleType.charge);
+      expect(draft.buyerRefusalText, isNull);
+      expect(draft.saleType, SaleType.charge);
       expect(draft.showsChargeFields, isTrue);
     });
 
@@ -397,10 +386,11 @@ void main() {
       ),
     );
 
-    testWidgets('AC1: without a picked customer charge is off with the '
-        'reason; with one the due date and terms show', (tester) async {
+    // RON-405: the reason is shown with the buyer, not here.
+    testWidgets('AC1: the due date and terms show for a charge sale', (
+      tester,
+    ) async {
       await pump(tester);
-      expect(find.text(chargeNeedsCustomerText), findsOneWidget);
       expect(find.byKey(const ValueKey('invoice-terms')), findsNothing);
       draft.setBuyer(BuyerPick.empty.pick(_customer(arStatus: 'Watchlist')));
       await tester.pump();

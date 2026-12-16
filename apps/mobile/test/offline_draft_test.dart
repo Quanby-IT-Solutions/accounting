@@ -365,7 +365,11 @@ void main() {
         formatOfflineReference(row.createdAt, row.operationUuid),
       );
       expect(row.payloadHash, OperationRecordStore.hashOf(row.payloadJson));
-      expect(jsonDecode(row.payloadJson), containsPair('customerId', 7));
+      // RON-405: nobody is picked for the user.
+      expect(
+        (jsonDecode(row.payloadJson) as Map).containsKey('customerId'),
+        isFalse,
+      );
       expect(find.text('Saved offline'), findsOneWidget);
       expect(find.textContaining(row.offReference), findsOneWidget);
       expect(server.requests, isEmpty);
@@ -465,8 +469,9 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    testWidgets('an invalid line or no saved customers is refused with the '
-        'reason', (tester) async {
+    // RON-405: no saved customers no longer stops a cash sale.
+    testWidgets('an invalid line is refused with the reason; no buyer is '
+        'needed', (tester) async {
       await pump(tester);
       await tester.ensureVisible(saveButton());
       await tester.tap(saveButton());
@@ -474,16 +479,15 @@ void main() {
       expect(find.text(OfflineDraftProblem.lines.message), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await pump(tester, customers: const []);
-      expect(
-        find.text(OfflineDraftProblem.noCustomers.message),
-        findsOneWidget,
-      );
       await fillLine(tester);
       await tester.ensureVisible(saveButton());
       await tester.tap(saveButton());
       await tester.pumpAndSettle();
-      expect(find.text(OfflineDraftProblem.noCustomers.message), findsWidgets);
-      expect(await db.select(db.offlineDrafts).get(), isEmpty);
+      final saved = (await db.select(db.offlineDrafts).get()).single;
+      final payload = jsonDecode(saved.payloadJson) as Map;
+      expect(payload.containsKey('customerId'), isFalse);
+      expect(payload.containsKey('offlineBuyer'), isFalse);
+      expect(payload['salesType'], 'cash');
     });
 
     testWidgets('a2y: 320 px at 200 % text has no overflow, fields are '
@@ -521,51 +525,48 @@ void main() {
     });
   });
 
-  test(
-    'opening the Offline Queue online with a live lease saves the '
-    'customers the editor offers (walk-in first) until the lease ends',
-    () async {
-      final root = await Directory.systemTemp.createTemp('off2-queue-');
-      addTearDown(() => root.delete(recursive: true));
-      FlutterSecureStorage.setMockInitialValues({});
-      final cache = WorkspaceCacheStore(
-        root: () async => root,
-        keys: SecureStorageService(),
-        currentGeneration: () => 0,
-        requireCipher: false,
-        // The test's clock, not the wall clock: the lease ends at `_lease`
-        // (2026-12-12), so with the real date the saved list read as expired.
-        clock: () => _now,
-      );
-      addTearDown(cache.close);
-      final context = CacheContext.of(_workspace());
-      await _prepare(
-        await cache.databaseFor(context.env, context.userId),
-        context,
-      );
-      final server = _CustomersServer();
-      final c = ProviderContainer(
-        overrides: [
-          dioProvider.overrideWithValue(
-            Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
-              ..httpClientAdapter = server,
-          ),
-          accessProvider.overrideWith((ref) async => _access()),
-          currentWorkspaceProvider.overrideWithValue(_workspace()),
-          authStateProvider.overrideWith(_Auth.new),
-          offlineClockProvider.overrideWithValue(() => _now),
-          workspaceCacheStoreProvider.overrideWithValue(cache),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(accessProvider.future);
-      await c.read(offlineCustomersRefreshProvider.future);
-      expect(server.paths, contains('/api/v1/workspace-data/customers'));
-      final saved = await c.read(offlineCustomersProvider.future);
-      expect(saved.map((x) => x.name), ['Walk-in Customer', 'ACME Trading']);
-      expect(saved.first.walkIn, isTrue);
-    },
-  );
+  test('opening the Offline Queue online with a live lease saves the '
+      'customers the editor offers until the lease ends', () async {
+    final root = await Directory.systemTemp.createTemp('off2-queue-');
+    addTearDown(() => root.delete(recursive: true));
+    FlutterSecureStorage.setMockInitialValues({});
+    final cache = WorkspaceCacheStore(
+      root: () async => root,
+      keys: SecureStorageService(),
+      currentGeneration: () => 0,
+      requireCipher: false,
+      // The test's clock, not the wall clock: the lease ends at `_lease`
+      // (2026-12-12), so with the real date the saved list read as expired.
+      clock: () => _now,
+    );
+    addTearDown(cache.close);
+    final context = CacheContext.of(_workspace());
+    await _prepare(
+      await cache.databaseFor(context.env, context.userId),
+      context,
+    );
+    final server = _CustomersServer();
+    final c = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(
+          Dio(BaseOptions(baseUrl: 'http://10.0.2.2:3000/api'))
+            ..httpClientAdapter = server,
+        ),
+        accessProvider.overrideWith((ref) async => _access()),
+        currentWorkspaceProvider.overrideWithValue(_workspace()),
+        authStateProvider.overrideWith(_Auth.new),
+        offlineClockProvider.overrideWithValue(() => _now),
+        workspaceCacheStoreProvider.overrideWithValue(cache),
+      ],
+    );
+    addTearDown(c.dispose);
+    await c.read(accessProvider.future);
+    await c.read(offlineCustomersRefreshProvider.future);
+    expect(server.paths, contains('/api/v1/workspace-data/customers'));
+    final saved = await c.read(offlineCustomersProvider.future);
+    // RON-405: without the walk-in record.
+    expect(saved.map((x) => x.name), ['ACME Trading']);
+  });
 }
 
 /// Fails the test's expectations if the capture ever calls the server.

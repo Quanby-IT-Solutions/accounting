@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_save.dart';
 import 'package:mobile/features/offline/presentation/queued_writes_section.dart';
@@ -28,7 +30,6 @@ import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_benefit_section.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_charge_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_sections.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_group_discount_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
@@ -102,8 +103,7 @@ int waitingDraftCount(List<OfflineDraft> drafts) => drafts
     )
     .length;
 
-/// While online with a live lease, saves the customers (walk-in first, then
-/// active) and catalog items the offline editor offers, until the lease ends.
+/// While online with a live lease, saves the active customers and catalog items the offline editor offers, until the lease ends.
 /// In "All branches" it first takes that lease and the branch list from the
 /// server. Best effort: no answer leaves what is saved as it was.
 @riverpod
@@ -817,6 +817,8 @@ class OfflineDraftTile extends ConsumerWidget {
     final typed = payload is Map ? payload[offlineBuyerKey] : null;
     final customer = typed is Map
         ? '${typed['name']}'
+        : customerId == null
+        ? noBuyerName
         : ref
               .watch(offlineCustomersProvider)
               .value
@@ -1157,6 +1159,12 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
 /// The dropdown value of a buyer typed here rather than picked.
 const _newBuyer = -1;
 
+/// RON-405: the dropdown value of a sale with no buyer.
+const _noBuyer = 0;
+
+/// The words of that choice.
+const noBuyerText = 'No buyer details';
+
 /// The words of the dropdown's typed buyer.
 const newBuyerText = 'New buyer (type the name)';
 
@@ -1459,13 +1467,16 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
   }
 
   /// Gives the controller the buyer the dropdown shows: the picked customer
-  /// (the first one until another is picked). A typed buyer is set by its
-  /// own fields.
+  /// (none until one is picked, RON-405). A typed buyer is set by its own
+  /// fields.
   void _syncBuyer() {
     if (_customerId == _newBuyer) return;
+    final id = _customerId;
+    if (id == null) {
+      if (_draft.buyer.customer != null) _draft.setBuyer(BuyerPick.empty);
+      return;
+    }
     final customers = ref.read(offlineCustomersProvider).value ?? const [];
-    if (customers.isEmpty && _customerId == null) return;
-    final id = _customerId ?? customers.first.id;
     final customer = customers.where((c) => c.id == id).firstOrNull;
     final current = _draft.buyer.customer;
     if (current?.id == '$id' && current?.name == (customer?.name ?? '')) return;
@@ -1478,9 +1489,10 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     );
   }
 
-  void _chooseCustomer(int? id) {
+  void _chooseCustomer(int? picked) {
+    final id = picked == _noBuyer ? null : picked;
     setState(() => _customerId = id);
-    if (id == _newBuyer) {
+    if (id == _newBuyer || id == null) {
       _draft.setBuyer(BuyerPick.empty);
     } else {
       _syncBuyer();
@@ -1564,7 +1576,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     ]) {
       extras.remove(key);
     }
-    final saleType = _draft.effectiveSaleType;
+    final saleType = _draft.saleType;
     return offlinePayload(
       companyId: companyId,
       branchId: branchId,
@@ -1705,7 +1717,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     super.dispose();
   }
 
-  Future<void> _save(List<OfflineCustomer> customers) async {
+  Future<void> _save() async {
     if (_saving) return;
     final workspace = ref.read(currentWorkspaceProvider);
     final access = ref.read(accessProvider).value;
@@ -1738,17 +1750,16 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _refuse(OfflineDraftProblem.branch);
       return;
     }
-    final typed = _customerId == _newBuyer;
-    if (!typed && customers.isEmpty) {
-      _refuse(OfflineDraftProblem.noCustomers);
-      return;
-    }
-    if (typed && _draft.buyer.name.trim().isEmpty) {
-      _refuse(OfflineDraftProblem.buyerName);
-      return;
-    }
-    final customer = typed ? null : _customerId ?? customers.first.id;
     _syncBuyer();
+    // RON-405: the same buyer rule as the online form.
+    if (_draft.buyerRefusalText case final refusal?) {
+      _refuse(OfflineDraftProblem.buyerName, refusal);
+      return;
+    }
+    // A new buyer left blank is a sale with no buyer.
+    final typed =
+        _customerId == _newBuyer && _draft.buyer.name.trim().isNotEmpty;
+    final customer = _customerId == _newBuyer ? null : _customerId;
     _syncLines();
     final lines = [for (final l in _lines) l.line];
     if (lines.any((l) => !l.valid)) {
@@ -1977,7 +1988,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         ),
       );
     }
-    final selected = _customerId ?? customers.firstOrNull?.id;
+    final selected = _customerId;
     final typedBuyer = selected == _newBuyer;
     final buyer = _draft.buyer;
     final problem = _problem;
@@ -2013,7 +2024,8 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         : offlineSlipOf(
             {
               ...entry,
-              if (typedBuyer) offlineBuyerKey: {'name': buyer.name},
+              if (typedBuyer && buyer.name.trim().isNotEmpty)
+                offlineBuyerKey: {'name': buyer.name},
             },
             offReference: 'Not saved yet',
             capturedAt: DateTime.now(),
@@ -2347,48 +2359,46 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
         const SizedBox(height: AppSpacing.s16),
       ],
       const OfflineSectionTitle('Customer'),
-      if (customers.isEmpty && !typedBuyer) ...[
-        OfflineNote(OfflineDraftProblem.noCustomers.message),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(48, AppSizes.controlSmall),
-            ),
-            onPressed: () => _chooseCustomer(_newBuyer),
-            icon: const Icon(Icons.person_add_alt_1_outlined),
-            label: const Text(newBuyerText),
-          ),
+      DropdownButtonFormField<int>(
+        key: ValueKey('offline-customer-${customers.length}'),
+        isExpanded: true,
+        initialValue: selected ?? _noBuyer,
+        decoration: InputDecoration(
+          labelText: _saleType == SaleType.cash
+              ? 'Customer (optional)'
+              : 'Customer',
+          helperText: _saleType == SaleType.cash
+              ? buyerOptionalHelpText
+              : buyerRequiredHelpText,
+          helperMaxLines: 6,
         ),
-      ] else
-        DropdownButtonFormField<int>(
-          key: ValueKey('offline-customer-${customers.length}'),
-          isExpanded: true,
-          initialValue: selected,
-          decoration: const InputDecoration(labelText: 'Customer'),
-          items: [
-            for (final c in customers)
+        items: [
+          const DropdownMenuItem(value: _noBuyer, child: Text(noBuyerText)),
+          for (final c in customers)
+            // A copy saved before RON-405 may still hold the walk-in record.
+            if (!c.walkIn || c.id == selected)
               DropdownMenuItem(
                 value: c.id,
-                child: Text(c.walkIn ? '${c.name} (walk-in)' : c.name),
+                child: Text(c.name, overflow: TextOverflow.ellipsis),
               ),
-            if (selected != null &&
-                selected != _newBuyer &&
-                !customers.any((c) => c.id == selected))
-              DropdownMenuItem(
-                value: selected,
-                child: Text('Saved customer #$selected'),
-              ),
-            const DropdownMenuItem(
-              value: _newBuyer,
-              child: Text(newBuyerText, overflow: TextOverflow.ellipsis),
+          if (selected != null &&
+              selected != _newBuyer &&
+              !customers.any((c) => c.id == selected))
+            DropdownMenuItem(
+              value: selected,
+              child: Text('Saved customer #$selected'),
             ),
-          ],
-          onChanged: _chooseCustomer,
-        ),
+          const DropdownMenuItem(
+            value: _newBuyer,
+            child: Text(newBuyerText, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+        onChanged: _chooseCustomer,
+      ),
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          EditorReasons([?_draft.buyerRefusalText]),
           if (typedBuyer) ...[
             const SizedBox(height: AppSpacing.s12),
             SyncedTextField(
@@ -2528,10 +2538,6 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
                 ],
               ),
             ),
-            if (_saleType == SaleType.charge && !_draft.canCharge) ...[
-              const SizedBox(height: AppSpacing.s8),
-              Text(chargeFallsBackText, style: AppTypography.helper(theme)),
-            ],
             const SizedBox(height: AppSpacing.s12),
             FactRow(
               'Invoice date preview (Philippines)',
@@ -2676,7 +2682,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             style: FilledButton.styleFrom(
               minimumSize: const Size(48, AppSizes.control),
             ),
-            onPressed: _saving ? null : () => _save(customers),
+            onPressed: _saving ? null : _save,
             icon: _saving
                 ? const SizedBox.square(
                     dimension: 18,

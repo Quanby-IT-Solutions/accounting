@@ -12,6 +12,7 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -870,7 +871,7 @@ class _PreviewRow extends StatelessWidget {
     final theme = Theme.of(context);
     final customer = row.customerName?.trim().isNotEmpty == true
         ? row.customerName!
-        : 'No customer';
+        : noBuyerName;
     final hasRefunds = !_zero.hasMatch(row.tenderRefunds);
     final branch = showBranch ? row.branchName : null;
     final label = [

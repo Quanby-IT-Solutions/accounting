@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/invoices/data/invoice_buyer.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/ocr_review.dart';
@@ -109,7 +110,8 @@ class InvoiceHeaderSection extends StatelessWidget {
 
 /// The buyer (UIUX-P5): a row that says who was picked (avatar, the
 /// record, TIN and address) with Change, or "Pick customer" while nobody
-/// is; under it the typed name (INV-4 rules for the name and walk-in).
+/// is; under it the typed name, TIN and address, which a cash sale may leave
+/// blank (RON-405).
 class InvoiceBuyerSection extends StatelessWidget {
   const InvoiceBuyerSection({
     super.key,
@@ -250,12 +252,22 @@ class InvoiceBuyerSection extends StatelessWidget {
                   helperText: buyer.locked
                       ? 'The walk-in customer is protected. Clear it to type '
                             'another buyer.'
-                      : (controller.buyerFromOcr ? fromOcrText : null),
+                      : controller.buyerFromOcr
+                      ? fromOcrText
+                      : customer != null
+                      ? null
+                      : controller.saleType == SaleType.cash
+                      ? buyerOptionalHelpText
+                      : buyerRequiredHelpText,
+                  helperMaxLines: 6,
                 ),
               ),
-              EditorReasons(controller.buyerErrors),
+              EditorReasons([
+                ?controller.buyerRefusalText,
+                ...controller.buyerErrors,
+              ]),
               // RON-308: a typed buyer is saved as a customer with these.
-              if (customer == null && buyer.name.trim().isNotEmpty) ...[
+              if (customer == null) ...[
                 const SizedBox(height: AppSpacing.s12),
                 SyncedTextField(
                   key: const ValueKey('buyer-typed-tin'),
@@ -275,11 +287,14 @@ class InvoiceBuyerSection extends StatelessWidget {
                     labelText: 'Business address (optional)',
                   ),
                 ),
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  'A new name is saved as a customer when the invoice is sent.',
-                  style: helper,
-                ),
+                if (buyer.name.trim().isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  Text(
+                    'A new name is saved as a customer when the invoice is '
+                    'sent.',
+                    style: helper,
+                  ),
+                ],
               ],
               // RON-311: the web's buyer email and send-on-issue.
               const SizedBox(height: AppSpacing.s12),
@@ -309,7 +324,10 @@ class InvoiceBuyerSection extends StatelessWidget {
                   'Email the buyer when this invoice is first issued online',
                 ),
               ),
-              if (customer != null || buyer.name.isNotEmpty)
+              if (customer != null ||
+                  buyer.name.isNotEmpty ||
+                  buyer.tin.isNotEmpty ||
+                  buyer.address.isNotEmpty)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton(

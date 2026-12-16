@@ -188,7 +188,7 @@ void main() {
       expect(find.text('Recorded tender refunds ₱25.00'), findsOneWidget);
       expect(find.text('Net ₱75.00'), findsNothing);
       expect(find.text('Not in sales totals'), findsOneWidget);
-      expect(find.textContaining('No customer'), findsOneWidget);
+      expect(find.text('No buyer name'), findsOneWidget); // RON-405
       expect(
         find.semantics.byLabel(
           RegExp(r'^Invoice 000001, .*Recorded tender refunds ₱25\.00'),

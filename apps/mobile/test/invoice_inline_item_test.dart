@@ -119,7 +119,10 @@ class _Server implements HttpClientAdapter {
   }
 
   List<RequestOptions> get writes =>
-      requests.where((r) => r.method != 'GET').toList();
+      // RON-405: a line alone is priced now; a preview saves nothing.
+      requests
+          .where((r) => r.method != 'GET' && !r.uri.path.contains('preview'))
+          .toList();
 
   @override
   void close({bool force = false}) {}

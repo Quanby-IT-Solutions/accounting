@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/invoices/data/invoice_editor.dart';
+import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_scan_sheet.dart';
@@ -24,7 +25,8 @@ enum InvoiceStep {
 bool stepNeedsAttention(InvoiceDraftController draft, InvoiceStep step) =>
     switch (step) {
       InvoiceStep.buyer =>
-        draft.buyerErrors.isNotEmpty ||
+        draft.buyerRefusalText != null ||
+            draft.buyerErrors.isNotEmpty ||
             chargePreviewFields.any(
               (field) => draft.chargeFieldErrors(field).isNotEmpty,
             ),
@@ -289,7 +291,7 @@ class InvoiceBuyerSummary extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final name = controller.buyer.name.trim();
-    final charge = controller.effectiveSaleType == SaleType.charge;
+    final charge = controller.saleType == SaleType.charge;
     final sale = [
       charge ? 'Charge sale' : 'Cash sale',
       if (charge && controller.terms.trim().isNotEmpty) controller.terms.trim(),
@@ -302,7 +304,7 @@ class InvoiceBuyerSummary extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            name.isEmpty ? 'No buyer yet' : name,
+            name.isEmpty ? noBuyerName : name,
             style: AppTypography.rowTitle(theme),
           ),
           Text(sale, style: AppTypography.helper(theme)),

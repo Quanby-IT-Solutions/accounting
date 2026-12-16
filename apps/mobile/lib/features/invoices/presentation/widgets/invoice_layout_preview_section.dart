@@ -85,7 +85,7 @@ class _InvoiceLayoutPreviewSectionState
       buyer: draft.buyer,
       lines: draft.lines,
       documentType: draft.documentType,
-      saleType: draft.effectiveSaleType,
+      saleType: draft.saleType,
       dueDate: draft.dueDate,
       terms: draft.terms,
       beneficiaryIdType: draft.benefit.type,

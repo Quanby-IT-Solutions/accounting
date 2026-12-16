@@ -120,7 +120,11 @@ void main() {
   late _Server server;
   setUp(() => server = _Server());
 
-  Future<void> pump(WidgetTester tester, {AccessFacts? facts}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    AccessFacts? facts,
+    Widget home = const CustomersScreen(),
+  }) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -153,7 +157,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: Scaffold(body: CustomersScreen())),
+        child: MaterialApp(home: Scaffold(body: home)),
       ),
     );
     await tester.pumpAndSettle();
@@ -208,8 +212,9 @@ void main() {
     (tester) async {
       await pump(tester);
       expect(server.requests.first.headers['Cache-Control'], 'no-store');
-      expect(find.text('Walk-in Customer'), findsOneWidget);
-      expect(find.text('Protected'), findsOneWidget);
+      // RON-405: the old walk-in record is not listed.
+      expect(find.text('Walk-in Customer'), findsNothing);
+      expect(find.text('Protected'), findsNothing);
       expect(find.text('North Buyer'), findsOneWidget);
       expect(find.text('Old Buyer'), findsNothing);
       await tester.tap(find.text('Show archived and inactive'));
@@ -289,9 +294,13 @@ void main() {
   testWidgets('the walk-in record: identity locked, no archive', (
     tester,
   ) async {
-    await pump(tester);
-    await tester.tap(find.text('Walk-in Customer'));
-    await tester.pumpAndSettle();
+    // RON-405: not in the list any more, so its form is opened directly.
+    await pump(
+      tester,
+      home: CustomerFormScreen(
+        customer: Customer(server.records.first.cast<String, Object?>()),
+      ),
+    );
     expect(find.textContaining('Protected walk-in record'), findsOneWidget);
     expect(
       tester.widget<TextFormField>(field('Customer number')).enabled,

@@ -216,10 +216,11 @@ class _Server implements HttpClientAdapter {
         'records': [
           {
             'id': '7',
-            'name': 'Walk-in Customer',
-            'type': 'Walk-in',
+            // RON-405: the walk-in record is no longer saved on the phone.
+            'name': 'ACME Trading',
+            'type': 'Company',
             'status': 'Active',
-            'isProtected': 'Yes',
+            'isProtected': 'No',
           },
         ],
       });
@@ -421,7 +422,7 @@ void main() {
       );
       expect(
         (await c.read(offlineCustomersProvider.future)).single.name,
-        'Walk-in Customer',
+        'ACME Trading',
       );
       expect(c.read(offlineCapturePreparedProvider), isTrue);
       expect(c.read(offlineCaptureReadyProvider), isFalse);

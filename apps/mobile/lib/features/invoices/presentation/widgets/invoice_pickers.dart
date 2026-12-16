@@ -190,8 +190,7 @@ bool _canPick(WidgetRef ref) =>
     ref.watch(accessProvider).value?.can(Capability.invoiceDraftWrite) ?? false;
 
 /// The customer picker: active customers of the current company from
-/// `GET /workspace-data/customers`, with the protected walk-in always first
-/// (INV-4 AC1).
+/// `GET /workspace-data/customers`, without the old walk-in record (RON-405).
 class CustomerPickerSheet extends ConsumerStatefulWidget {
   const CustomerPickerSheet({super.key});
 
@@ -239,24 +238,15 @@ class _CustomerPickerSheetState extends ConsumerState<CustomerPickerSheet> {
       return const _NoMatch('No active customers match.');
     }
     return _pickerList(shown, (customer) {
-      final walkIn = isWalkIn(customer);
       final tin = customer.text('tin');
       return EntityRowTile(
         key: ValueKey('customer-${customer.id}'),
         onTap: () => Navigator.of(context).pop(customer),
-        // The protected walk-in keeps its lock; everyone else their initials.
-        icon: walkIn ? Icons.lock_outline : null,
-        initials: walkIn ? null : AppAvatar.initialsOf(customer.name),
+        initials: AppAvatar.initialsOf(customer.name),
         title: customer.name,
-        subtitle: walkIn
-            ? customer.customerNo
-            : '${customer.customerNo} · ${customer.type}'
-                  '${tin.isEmpty ? '' : ' · TIN $tin'}',
-        // Under the row, where it wraps instead of being cut off.
-        footer: [
-          if (walkIn)
-            const Text('Walk-in · Cash Only · Protected, can\u2019t be edited'),
-        ],
+        subtitle:
+            '${customer.customerNo} · ${customer.type}'
+            '${tin.isEmpty ? '' : ' · TIN $tin'}',
         status: customer.arStatus == 'Blocked' ? 'Blocked' : null,
       );
     });

@@ -1,4 +1,4 @@
-// R2 pass 9: the protected walk-in (R2-F4), the inline item's tax treatment
+// R2 pass 9: the walk-in record (R2-F4, RON-405), the inline item's tax treatment
 // and line-level pricing reasons (R2-F5), and Non-VAT tax settings (L3).
 import 'dart:convert';
 
@@ -187,15 +187,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('R2-F4: the picker shows the walk-in as protected, Cash Only', (
+  // RON-405: replaces "the picker shows the walk-in as protected".
+  testWidgets('R2-F4: the picker does not offer the walk-in record', (
     tester,
   ) async {
     await pump(tester, const CustomerPickerSheet());
-    expect(find.text('Walk-in Customer'), findsOneWidget);
-    expect(
-      find.textContaining('Walk-in · Cash Only · Protected'),
-      findsOneWidget,
-    );
+    expect(find.text('Walk-in Customer'), findsNothing);
+    expect(find.text('No active customers match.'), findsOneWidget);
   });
 
   group('R2-F5: the inline item', () {
@@ -262,10 +260,7 @@ void main() {
         {'line': 1, 'field': 'taxConfigId', 'message': reason},
       ];
       await pump(tester, const InvoiceDraftScreen());
-      await tester.tap(find.text('Pick customer'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('customer-5')));
-      await tester.pumpAndSettle();
+      // RON-405: the line is priced with no buyer.
       await tester.tap(find.text('New catalog item'));
       await tester.pumpAndSettle();
       await saveInlineItem(tester);
