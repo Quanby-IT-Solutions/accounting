@@ -17,7 +17,7 @@ const accountantRole = 'accountant';
 
 enum StaffRole {
   admin('Admin'),
-  accountant('Accountant'),
+  accountant('Accountant (Cashier)'),
 
   /// A legacy account that is neither an Admin nor an Accountant.
   other('Other');

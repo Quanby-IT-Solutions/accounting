@@ -6,6 +6,8 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
+import { APP_ROLE_LABELS, SUPERADMIN_LABEL } from "@repo/contracts"
+
 import { Button, buttonVariants } from "@/core/components/ui/button"
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
@@ -35,6 +37,13 @@ const invoiceStatuses: InvoiceStatus[] = [
 	"cancelled",
 ]
 const listOptions = { placeholderData: keepPreviousData, retry: false, staleTime: 10_000 } as const
+
+const ACCESS_LABELS: Record<Outputs["users"]["items"][number]["access"], string> = {
+	system_administrator: SUPERADMIN_LABEL,
+	administrator: APP_ROLE_LABELS.super_administrator,
+	staff: APP_ROLE_LABELS.accountant,
+	applicant: "Applicant",
+}
 
 /** Set by the links in a company's details. */
 function useCompanyFilter() {
@@ -344,7 +353,7 @@ export function UserDirectory() {
 				{ header: "Name", cell: item => item.name },
 				{ header: "Email", cell: item => item.email, wideOnly: true },
 				{ header: "Company", cell: item => item.companyName ?? "—" },
-				{ header: "Access", short: true, cell: item => formatLabel(item.access), wideOnly: true },
+				{ header: "Role", short: true, cell: item => ACCESS_LABELS[item.access], wideOnly: true },
 				{ header: "Status", cell: item => <StatusPill status={item.status} /> },
 				{
 					header: "Last sign-in",
@@ -359,7 +368,7 @@ export function UserDirectory() {
 				<Facts
 					items={[
 						["Status", <StatusPill key="status" status={item.status} />],
-						["Access", formatLabel(item.access)],
+						["Role", ACCESS_LABELS[item.access]],
 						["Company", item.companyName],
 						["Branch", item.branchName],
 						["Email verified", item.emailVerified ? "Yes" : "No"],

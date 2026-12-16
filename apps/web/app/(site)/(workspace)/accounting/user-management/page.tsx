@@ -14,6 +14,7 @@ import { toast } from "sonner"
 
 import {
 	ACCOUNTANT_APP_ROUTE_PATHS,
+	accountRoleLabel,
 	APP_ROUTE_PATHS,
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
@@ -537,7 +538,7 @@ export default function UserManagementPage() {
 						<div className="relative">
 							<HugeiconsIcon
 								icon={Search01Icon}
-								className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+								className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
 							/>
 							<Input
 								id="user-search"
@@ -560,14 +561,14 @@ export default function UserManagementPage() {
 										: roleFilter === "admin"
 											? "Admin"
 											: roleFilter === "accountant"
-												? "Accountant"
+												? "Accountant (Cashier)"
 												: "Legacy read-only"}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value="all">All roles</SelectItem>
 								<SelectItem value="admin">Admin</SelectItem>
-								<SelectItem value="accountant">Accountant</SelectItem>
+								<SelectItem value="accountant">Accountant (Cashier)</SelectItem>
 								<SelectItem value="legacy">Legacy read-only</SelectItem>
 							</SelectContent>
 						</Select>
@@ -602,7 +603,7 @@ export default function UserManagementPage() {
 				</p>
 				<section
 					aria-label="Team directory"
-					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+					className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border"
 				>
 					<Table
 						sizing="natural"
@@ -620,22 +621,22 @@ export default function UserManagementPage() {
 						</colgroup>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									User
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Role
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Workspace access
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Last Login
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -701,7 +702,7 @@ export default function UserManagementPage() {
 														? "Platform Admin"
 														: !user.isAdmin && user.role !== "accountant"
 															? "Legacy read-only"
-															: getAppRoleLabel(user.role)}
+															: accountRoleLabel(user)}
 												</Badge>
 												<div className="text-muted-foreground text-xs">
 													{user.position || getAppRoleDefaultPosition(user.role)}
@@ -723,7 +724,7 @@ export default function UserManagementPage() {
 															? "text-muted-foreground"
 															: user.lockedAt
 																? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-																: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+																: "bg-emerald-500/8 border-emerald-600/20 text-emerald-700 dark:text-emerald-300"
 													}
 												>
 													<span
@@ -1376,7 +1377,7 @@ function UserDialog({
 													onCheckedChange={checked => toggleRoute(route.path, checked === true)}
 												/>
 												<span>
-													<span className="block leading-none font-medium">{route.label}</span>
+													<span className="block font-medium leading-none">{route.label}</span>
 													{route.path === DASHBOARD_ROUTE ? (
 														<span className="text-muted-foreground text-[10px]">
 															Always included

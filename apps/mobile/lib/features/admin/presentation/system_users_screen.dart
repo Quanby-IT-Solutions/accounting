@@ -33,7 +33,7 @@ class SystemUsersScreen extends StatelessWidget {
       SystemFacts(
         status: ('Status', '${item['status']}'),
         [
-          ('Access', systemLabel(item['access'])),
+          ('Role', systemRoleLabel(item['access'])),
           ('Company', systemText(item, 'companyName')),
           ('Branch', systemText(item, 'branchName')),
           ('Email verified', item['emailVerified'] == true ? 'Yes' : 'No'),

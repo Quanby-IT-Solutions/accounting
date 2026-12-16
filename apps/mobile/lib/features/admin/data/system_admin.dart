@@ -174,6 +174,14 @@ String systemLabel(Object? value) {
       : words[0].toUpperCase() + words.substring(1);
 }
 
+/// The role an account holds, in the web's words.
+String systemRoleLabel(Object? access) => switch (access) {
+  'system_administrator' => 'Superadmin',
+  'administrator' => 'Admin',
+  'staff' => 'Accountant (Cashier)',
+  _ => systemLabel(access),
+};
+
 /// Application saves are logged with an internal record key; say what they
 /// are instead, as the web does.
 String systemActivity(Json event) => '${event['activity'] ?? ''}'.replaceFirst(

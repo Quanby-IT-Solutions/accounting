@@ -14,7 +14,7 @@ import 'package:mobile/services/api/api_client.dart';
 /// The web's `ROLE_LABELS`, in its order.
 const clientRoleLabels = {
   'administrator': 'Client administrator',
-  'accountant': 'Accountant',
+  'accountant': 'Accountant (Cashier)',
   'viewer': 'Viewer',
 };
 

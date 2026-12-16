@@ -849,7 +849,7 @@ void main() {
       for (final text in [
         'Staff Sam Santos-Villanueva',
         's1.with.a.rather.long.address@example-company.com',
-        'Accountant',
+        'Accountant (Cashier)',
       ]) {
         expect(
           find.descendant(of: header, matching: find.text(text)),

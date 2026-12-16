@@ -17,11 +17,14 @@ export type AppSessionUser = {
 	role?: unknown
 	name?: unknown
 	email?: unknown
+	isAdmin?: unknown
 }
 
+/** The server opens a company's admin pages by its verified `isAdmin` flag, so the menu does too. */
 export function extractAppRole(user: unknown): AppRole | null {
 	if (!user || typeof user !== "object") return null
-	const role = (user as AppSessionUser).role
+	const { role, isAdmin } = user as AppSessionUser
+	if (isAdmin === true) return "super_administrator"
 	return toAppRole(role)
 }
 

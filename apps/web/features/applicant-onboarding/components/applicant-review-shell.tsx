@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from "react"
 import { usePathname } from "next/navigation"
 
-import { BRANCH_REQUESTS_ROUTE } from "@repo/contracts"
+import { BRANCH_REQUESTS_ROUTE, SUPERADMIN_LABEL } from "@repo/contracts"
 
 import { Badge } from "@/core/components/ui/badge"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
@@ -55,7 +55,9 @@ export function ApplicantReviewShell({
 							<SidebarTrigger className={styles.sidebarTrigger} />
 							<span className="truncate text-xs font-semibold">{title}</span>
 						</div>
-						<Badge variant="secondary">Admin</Badge>
+						<Badge variant="secondary">
+							{showPlatformTools ? "Platform Admin" : SUPERADMIN_LABEL}
+						</Badge>
 					</div>
 				</header>
 				<div id="workspace-content" tabIndex={-1} className={styles.content}>

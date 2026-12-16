@@ -18,11 +18,16 @@ import 'package:mobile/shared/widgets/lists/status_pill.dart';
 /// "Setup status" and "Quick actions" (RON-369), as on the web dashboard:
 /// the same steps, words and actions. Under each other, or side by side on
 /// a wide window.
-class DashboardTools extends StatelessWidget {
+///
+/// Only an administrator can finish the setup, so only they see its status.
+class DashboardTools extends ConsumerWidget {
   const DashboardTools({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(accessProvider).value?.facts.administrator == false) {
+      return const _QuickActions();
+    }
     if (AppWidthClass.of(context) != AppWidthClass.expanded) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -109,14 +114,24 @@ class _SetupStatus extends ConsumerWidget {
   }
 }
 
+enum _Audience { everyone, administrator, staff }
+
 /// One of the web's quick actions, on the app's own screen for it.
 class _QuickAction {
-  const _QuickAction(this.destinationId, this.title, this.text);
+  const _QuickAction(
+    this.destinationId,
+    this.title,
+    this.text, [
+    this.audience = _Audience.everyone,
+  ]);
 
   /// The destination that opens, and whose rule says who sees the action.
   final String destinationId;
   final String title;
   final String text;
+
+  /// Whose work it fits. The destination's own rule still applies.
+  final _Audience audience;
 
   Destination get destination =>
       shellDestinations.firstWhere((d) => d.id == destinationId);
@@ -129,14 +144,28 @@ const _actions = [
     'Correct or return an issued invoice.',
   ),
   _QuickAction(
+    'customers',
+    'Customers',
+    'Add or update a customer’s details.',
+    _Audience.staff,
+  ),
+  _QuickAction(
+    'products-services',
+    'Products and services',
+    'Add or update what you sell.',
+    _Audience.staff,
+  ),
+  _QuickAction(
     'invoice-setup',
     'Invoice template',
     'Review how your invoice looks.',
+    _Audience.administrator,
   ),
   _QuickAction(
     'branch-numbering',
     'Branches and numbering',
     'Check your branches and number ranges.',
+    _Audience.administrator,
   ),
   _QuickAction(
     'downtime-records',
@@ -166,6 +195,9 @@ class _QuickActions extends ConsumerWidget {
         readiness: issueReadinessOf(ref.watch(setupReadinessProvider)),
       ),
     );
+    final audience = access.facts.administrator
+        ? _Audience.administrator
+        : _Audience.staff;
     final rows = [
       if (create != ActionAvailability.hidden)
         _ActionRow(
@@ -175,7 +207,9 @@ class _QuickActions extends ConsumerWidget {
           reason: disabledReason(create),
           onTap: () => context.push(newInvoiceRoute),
         ),
-      for (final action in _actions)
+      for (final action in _actions.where(
+        (a) => a.audience == _Audience.everyone || a.audience == audience,
+      ))
         if (action.destination case final destination
             when destination.visible(access))
           _ActionRow(

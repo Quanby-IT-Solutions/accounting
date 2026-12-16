@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Logger, NotFoundException } from "@nest
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 
-import { canViewSystemData } from "@repo/auth/onboarding-admin"
+import { canViewSystemData, getOnboardingAdminAccess } from "@repo/auth/onboarding-admin"
 import { APPLICANT_ONBOARDING_PATH } from "@repo/contracts/applicant-onboarding"
 import { maskAuditValues } from "@repo/db/audit-log"
 import { createDBClient } from "@repo/db/client"
@@ -406,7 +406,7 @@ export class SystemAdminService {
 				email: row.email,
 				companyName: row.companyName,
 				branchName: row.branchName,
-				access: canViewSystemData(row.id)
+				access: getOnboardingAdminAccess(row.id).isOnboardingAdmin
 					? "system_administrator"
 					: row.restrictedRedirectPath === APPLICANT_ONBOARDING_PATH && !row.companyId
 						? "applicant"

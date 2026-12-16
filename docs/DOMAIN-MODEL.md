@@ -154,7 +154,21 @@ Public registration creates a credential account with no company, membership or 
 
 The application is stored in `gam_page_collections` with module key `applicant-onboarding-v1` and the applicant's user ID as its collection key. It moves from draft to submitted, then to corrections requested or approved. Applicants can edit and submit a revised application after corrections are requested. The API checks the application version before accepting changes. Document bytes stay in private storage. The authenticated applicant can download their own files, and onboarding reviewers can download files from submitted applications.
 
-An **Admin** signs in to `/accounting/onboarding-applications` to review submitted applications, request corrections, or approve workspace access. To provision this role, create an internal staff identity through User Management and add its immutable user ID to the backend's `ONBOARDING_ADMIN_USER_IDS` list. When set, this list determines who can review. Each listed account is confined to review and its own sign-in and password flows. An empty list disables review access. When the setting is absent, existing platform administrators retain review access.
+The app shows three roles (`accountRoleLabel` in `packages/contracts/src/app-roles.ts`, display only):
+
+| Role shown | Who | Where the authority comes from |
+|---|---|---|
+| **Superadmin** | Quanby staff who review applications | `ONBOARDING_ADMIN_USER_IDS`, never the stored role |
+| **Admin** | A company's business owner or administrator | `users.isAdmin`, limited to their own company (stored role `super_administrator`) |
+| **Accountant (Cashier)** | Company staff | Their page grants (stored role `accountant`) |
+
+What each role sees (a page still needs its own grant, and the server checks every action):
+
+- **Superadmin**: the administration area only (overview, applications, branch requests, companies, invoices, customers, users, audit trail). No company workspace.
+- **Admin**: every company page, including Company Profile and User Management. The dashboard adds setup status and the template, branch and numbering shortcuts. The menu follows `isAdmin`, not the stored role.
+- **Accountant (Cashier)**: only the pages they were given. The dashboard shows daily work (create invoice, credit memo, customers, products and services, paper invoices) without setup status.
+
+A **Superadmin** signs in to `/accounting/onboarding-applications` to review submitted applications, request corrections, or approve workspace access. To provision this role, create an internal staff identity through User Management and add its immutable user ID to the backend's `ONBOARDING_ADMIN_USER_IDS` list. When set, this list determines who can review. Each listed account is confined to review and its own sign-in and password flows. An empty list disables review access. When the setting is absent, existing platform administrators retain review access.
 
 To designate an existing Google applicant as a review-only staff identity, verify that it has a linked Google account and no password credential. Add its immutable ID to `ONBOARDING_ADMIN_USER_IDS` and set `ONBOARDING_GOOGLE_REVIEWER_IDENTITY` to the ID and verified email in `user-id:email` format. The designation requires a matching verified email and an account without a company assignment. The user signs in with Google, and the application retains its status and data. Removing the designation restores the applicant flow while the application is pending. A reviewer cannot decide their own application.
 

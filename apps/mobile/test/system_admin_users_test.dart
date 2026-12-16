@@ -41,7 +41,7 @@ void main() {
     expect(find.text('person1@example.test'), findsOneWidget);
     for (final fact in [
       'Status, Active',
-      'Access, System administrator',
+      'Role, Superadmin',
       'Company, Alpha Sample Trading',
       'Branch, —',
       'Email verified, Yes',
