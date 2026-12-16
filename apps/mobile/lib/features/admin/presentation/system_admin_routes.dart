@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/features/admin/presentation/system_companies_screen.dart';
 import 'package:mobile/features/admin/presentation/system_customers_screen.dart';
 import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
+import 'package:mobile/features/admin/presentation/system_users_screen.dart';
 
 /// The dedicated reviewer's first screen, which holds every other one of
 /// theirs (`AppRoutes.onboardingReview`).
@@ -33,6 +34,12 @@ final systemPages = <SystemPage>[
     title: 'Customers',
     icon: Icons.people_outline,
     screen: (company) => SystemCustomersScreen(companyId: company),
+  ),
+  (
+    segment: 'users',
+    title: 'Users',
+    icon: Icons.group_outlined,
+    screen: (company) => SystemUsersScreen(companyId: company),
   ),
 ];
 

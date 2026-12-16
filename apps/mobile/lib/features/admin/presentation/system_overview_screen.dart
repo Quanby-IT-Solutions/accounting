@@ -188,6 +188,7 @@ class _OverviewState extends ConsumerState<_Overview> {
             label: 'Users',
             icon: Icons.group_outlined,
             value: data['users'] as int?,
+            path: systemPagePath('users'),
           ),
         ],
       ),
