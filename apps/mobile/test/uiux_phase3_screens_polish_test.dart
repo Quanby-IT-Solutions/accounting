@@ -303,10 +303,10 @@ void cpTests() {
       // TIN and branch code share a row.
       expect(
         tester.getTopLeft(cpField('TIN')).dy,
-        tester.getTopLeft(cpField('Branch code')).dy,
+        tester.getTopLeft(cpField('Branch Code')).dy, // RON-399
       );
       for (final title in [
-        'Company logo', // UIUX-P5: the logo is the header card, first.
+        'Company Logo', // UIUX-P5: the logo is the header card, first.
         'Registration and tax', // UIUX-P5: permits are their own section.
         'Software and provider',
       ]) {
@@ -327,9 +327,20 @@ void cpTests() {
           const CompanyProfileScreen(),
           size: const Size(390, 6000),
         );
-        await tester.enterText(cpField('E-invoice permit number'), 'EP-1');
-        await setDate(tester, cpField('Permit date issued'), '2026-05-01');
-        await setDate(tester, cpField('Permit valid until'), '2026-01-01');
+        await tester.enterText(
+          cpField('Permit to Issue E-Invoice / E-Receipt No. (optional)'),
+          'EP-1',
+        ); // RON-399
+        await setDate(
+          tester,
+          cpField('E-invoice permit date issued (optional)'),
+          '2026-05-01',
+        ); // RON-399
+        await setDate(
+          tester,
+          cpField('E-invoice permit valid until (optional)'),
+          '2026-01-01',
+        ); // RON-399
         await tester.pump();
         expect(
           tester

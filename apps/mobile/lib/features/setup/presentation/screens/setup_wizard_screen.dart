@@ -387,6 +387,13 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen> {
   );
 }
 
+/// The steps' names on the web's cards (RON-399).
+String _stepName(OnboardingStep step) => switch (step) {
+  OnboardingStep.company => 'Company',
+  OnboardingStep.tax => 'Tax',
+  OnboardingStep.template => 'Template',
+};
+
 String _stepStatusLabel(StepStatus? status) => switch (status) {
   StepStatus.saved => 'Saved',
   StepStatus.skipped => 'Skipped — needs setup',
@@ -425,7 +432,7 @@ class _StepHeader extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '$count: ${current.label}. '
+                '$count: ${_stepName(current)}. '
                 '${_stepStatusLabel(readiness?.steps[current])}',
                 style: AppTypography.helper(theme),
               ),
@@ -439,7 +446,7 @@ class _StepHeader extends StatelessWidget {
                   PopupMenuItem(
                     value: step,
                     child: Text(
-                      '${step.label}: '
+                      '${_stepName(step)}: '
                       '${_stepStatusLabel(readiness?.steps[step])}',
                     ),
                   ),
@@ -482,7 +489,7 @@ class _StepHeader extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${step.label}: ${_stepStatusLabel(status)}',
+      label: '${_stepName(step)}: ${_stepStatusLabel(status)}',
       excludeSemantics: true,
       onTap: onSelected == null ? null : () => onSelected!(step),
       child: Material(
@@ -511,7 +518,7 @@ class _StepHeader extends StatelessWidget {
                     const SizedBox(width: AppSpacing.s4),
                     Expanded(
                       child: Text(
-                        step.label,
+                        _stepName(step),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(

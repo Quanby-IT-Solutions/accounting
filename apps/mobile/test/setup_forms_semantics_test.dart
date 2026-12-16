@@ -210,9 +210,9 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pump(tester);
     for (final label in [
-      'Name of taxpayer (legal name)',
+      'Name of Taxpayer', // RON-399
       'TIN',
-      'Branch code',
+      'Branch Code', // RON-399
     ]) {
       final node = tester.getSemantics(
         find.descendant(of: field(label), matching: find.byType(EditableText)),
@@ -232,7 +232,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pump(tester);
     await edit(tester, 'TIN', '123-456-701');
-    await edit(tester, 'Branch code', '123');
+    await edit(tester, 'Branch Code', '123'); // RON-399
     server.saveAnswer = (
       400,
       {

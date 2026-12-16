@@ -266,7 +266,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Setup steps'));
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Invoice Template:').last);
+      await tester.tap(find.textContaining('Template:').last);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await scrollToEnd(tester);

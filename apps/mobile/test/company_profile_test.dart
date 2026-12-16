@@ -268,7 +268,7 @@ void main() {
       server.loadGate!.complete();
       await tester.pumpAndSettle();
       expect(
-        textOf(tester, 'Name of taxpayer (legal name)'),
+        textOf(tester, 'Name of Taxpayer'), // RON-399
         'Example Trading Corp.',
       );
       expect(textOf(tester, 'TIN'), '123-456-789-00000');
@@ -289,7 +289,11 @@ void main() {
     'a save sends the full record with the edits, keyed; then reads Saved',
     (tester) async {
       await pump(tester);
-      await edit(tester, 'Trade name', 'Example Trading Plus');
+      await edit(
+        tester,
+        'Trade / Registered Business Name',
+        'Example Trading Plus',
+      ); // RON-399
       expect(find.text('Unsaved changes'), findsOneWidget);
       await tapSave(tester);
       final save = server.saves.single;
@@ -308,7 +312,7 @@ void main() {
     'AC2: the server\'s field errors show on the fields, and the entries stay',
     (tester) async {
       await pump(tester);
-      await edit(tester, 'Branch code', '1234');
+      await edit(tester, 'Branch Code', '1234'); // RON-399
       server.saveAnswer = (
         400,
         {
@@ -323,7 +327,7 @@ void main() {
       await tapSave(tester);
       final branch = tester.widget<TextField>(
         find.descendant(
-          of: field('Branch code'),
+          of: field('Branch Code'), // RON-399
           matching: find.byType(TextField),
         ),
       );
@@ -331,11 +335,15 @@ void main() {
         branch.decoration?.errorText,
         'Branch Code must contain exactly five digits.',
       );
-      expect(textOf(tester, 'Branch code'), '1234');
+      expect(textOf(tester, 'Branch Code'), '1234'); // RON-399
       expect(find.text('Unsaved changes'), findsOneWidget);
 
-      await edit(tester, 'Branch code', '00000');
-      await edit(tester, 'Business registration date', '2999-01-01');
+      await edit(tester, 'Branch Code', '00000'); // RON-399
+      await edit(
+        tester,
+        'Business Registration Date (COR)',
+        '2999-01-01',
+      ); // RON-399
       server.saveAnswer = (
         400,
         {
@@ -350,7 +358,10 @@ void main() {
         find.text('Business Registration Date cannot be in the future.'),
         findsOneWidget,
       );
-      expect(textOf(tester, 'Business registration date'), '2999-01-01');
+      expect(
+        textOf(tester, 'Business Registration Date (COR)'),
+        '2999-01-01',
+      ); // RON-399
     },
   );
 
@@ -359,7 +370,7 @@ void main() {
   ) async {
     await pump(tester);
     await edit(tester, 'TIN', '123-456-789-00001');
-    await edit(tester, 'Branch code', '1234');
+    await edit(tester, 'Branch Code', '1234'); // RON-399
     server.saveAnswer = (
       400,
       {
@@ -374,7 +385,7 @@ void main() {
       find.text('Branch Code must contain exactly five digits.'),
       findsOneWidget,
     );
-    await edit(tester, 'Branch code', '00000');
+    await edit(tester, 'Branch Code', '00000'); // RON-399
     expect(find.text('Unsaved changes'), findsOneWidget);
     expect(saveButton(tester).onPressed, isNotNull);
     await tapSave(tester);
@@ -386,7 +397,11 @@ void main() {
     'AC3: an answer for an earlier workspace is discarded; a server denial keeps entries',
     (tester) async {
       await pump(tester);
-      await edit(tester, 'Trade name', 'Stale edit');
+      await edit(
+        tester,
+        'Trade / Registered Business Name',
+        'Stale edit',
+      ); // RON-399
       server.saveAnswer = DioException(
         requestOptions: RequestOptions(
           path: '/setup/save-step',
@@ -398,12 +413,18 @@ void main() {
       await tapSave(tester);
       expect(find.text('Saved'), findsNothing);
       expect(find.textContaining('Not saved'), findsNothing);
-      expect(textOf(tester, 'Trade name'), 'Stale edit');
+      expect(
+        textOf(tester, 'Trade / Registered Business Name'),
+        'Stale edit',
+      ); // RON-399
 
       server.saveAnswer = (403, {'message': 'Your workspace changed'});
       await tapSave(tester);
       expect(find.textContaining('did not accept this change'), findsOneWidget);
-      expect(textOf(tester, 'Trade name'), 'Stale edit');
+      expect(
+        textOf(tester, 'Trade / Registered Business Name'),
+        'Stale edit',
+      ); // RON-399
     },
   );
 
@@ -411,7 +432,11 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await edit(tester, 'Trade name', 'Will fail');
+    await edit(
+      tester,
+      'Trade / Registered Business Name',
+      'Will fail',
+    ); // RON-399
     server.saveAnswer = (503, {'message': 'down'});
     await tapSave(tester);
     expect(
@@ -420,15 +445,26 @@ void main() {
     );
     expect(find.text('Saved'), findsNothing);
     expect(find.text('Unsaved changes'), findsOneWidget);
-    expect(textOf(tester, 'Trade name'), 'Will fail');
+    expect(
+      textOf(tester, 'Trade / Registered Business Name'),
+      'Will fail',
+    ); // RON-399
   });
 
   testWidgets('AC5: a read-only workspace renders read-only, with no save', (
     tester,
   ) async {
     await pump(tester, facts: _facts(readOnly: true));
-    expect(textOf(tester, 'Trade name'), 'Example Trading');
-    expect(tester.widget<TextFormField>(field('Trade name')).enabled, isFalse);
+    expect(
+      textOf(tester, 'Trade / Registered Business Name'),
+      'Example Trading',
+    ); // RON-399
+    expect(
+      tester
+          .widget<TextFormField>(field('Trade / Registered Business Name'))
+          .enabled,
+      isFalse,
+    ); // RON-399
     expect(find.text('Save company profile'), findsNothing);
     expect(find.text(readOnlyReason), findsOneWidget);
     expect(server.saves, isEmpty);
@@ -453,7 +489,11 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     await pump(tester);
-    await edit(tester, 'Trade name', 'Changed');
+    await edit(
+      tester,
+      'Trade / Registered Business Name',
+      'Changed',
+    ); // RON-399
     var reachedSave = false;
     for (var i = 0; i < 60 && !reachedSave; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
