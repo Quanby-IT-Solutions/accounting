@@ -10,9 +10,9 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { orpc } from "@/services/orpc/client"
 import { useBranchWorkspaces } from "@/features/branch-workspaces/components/branch-workspaces-provider"
 import {
+	dashboardReport,
 	formatInvoiceReportMoney,
 	InvoiceReportPanel,
-	monthToDateReport,
 } from "@/features/sales-invoice-official-receipt/components/invoice-report-panel"
 
 import styles from "./invoice-dashboard.module.css"
@@ -219,7 +219,7 @@ function DashboardOverview({
 	isAdmin: boolean
 }) {
 	const options = orpc.invoiceReports.overview.queryOptions({
-		input: monthToDateReport(workspaceBranchId),
+		input: dashboardReport(workspaceBranchId),
 	})
 	const report = useQuery({
 		...options,
@@ -275,7 +275,7 @@ function DashboardOverview({
 
 	return (
 		<>
-			<section aria-label="This month at a glance" className={styles.summary}>
+			<section aria-label="The last 12 months at a glance" className={styles.summary}>
 				<SummaryCard
 					tone="red"
 					icon="alert"
@@ -286,8 +286,8 @@ function DashboardOverview({
 						{!data
 							? waiting
 							: drafts
-								? `${drafts === 1 ? "Draft" : "Drafts"} this month still to issue`
-								: "You’re all caught up this month."}
+								? `${drafts === 1 ? "Draft" : "Drafts"} still to issue`
+								: "You’re all caught up."}
 					</span>
 				</SummaryCard>
 				<SummaryCard
@@ -306,16 +306,18 @@ function DashboardOverview({
 							</span>
 						</>
 					) : (
-						<span className={styles.plainNote}>{data ? "This month" : waiting}</span>
+						<span className={styles.plainNote}>{data ? "Last 12 months" : waiting}</span>
 					)}
 				</SummaryCard>
 				<SummaryCard
 					tone="purple"
 					icon="sales"
-					label="Sales this month"
+					label="Sales"
 					value={money(data?.totals.netInvoiced)}
 				>
-					<span className={styles.plainNote}>{data ? "After posted credits" : waiting}</span>
+					<span className={styles.plainNote}>
+						{data ? "Last 12 months, after credits" : waiting}
+					</span>
 				</SummaryCard>
 				<SummaryCard
 					tone="green"
@@ -323,9 +325,7 @@ function DashboardOverview({
 					label="To collect"
 					value={money(data?.totals.outstanding)}
 				>
-					<span className={styles.plainNote}>
-						{data ? "Unpaid on this month’s invoices" : waiting}
-					</span>
+					<span className={styles.plainNote}>{data ? "Unpaid, last 12 months" : waiting}</span>
 				</SummaryCard>
 			</section>
 
@@ -379,7 +379,13 @@ function DashboardOverview({
 							})}
 						</ul>
 					) : (
-						<p className={styles.empty}>{data ? "No unpaid invoices this month." : waiting}</p>
+						<p className={styles.empty}>
+							{!data
+								? waiting
+								: data.analytics?.openBalanceCount
+									? "Your unpaid invoices are older. View all to see them."
+									: "No unpaid invoices in the last 12 months."}
+						</p>
 					)}
 				</section>
 
@@ -438,7 +444,9 @@ function DashboardOverview({
 							})}
 						</ul>
 					) : (
-						<p className={styles.empty}>{data ? "No invoices this month yet." : waiting}</p>
+						<p className={styles.empty}>
+							{data ? "No invoices in the last 12 months yet." : waiting}
+						</p>
 					)}
 				</section>
 			</div>
@@ -643,6 +651,7 @@ export function InvoiceDashboard({ companyId, userId }: { companyId: string; use
 						workspaceBranchId={workspace.branchId}
 						branches={branches}
 						branchesReady={branchesReady}
+						initialPeriod="twelve-months"
 						initialLoadingFallback={<InvoiceLogoLoader />}
 					/>
 				</>

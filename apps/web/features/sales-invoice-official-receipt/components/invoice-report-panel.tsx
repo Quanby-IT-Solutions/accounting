@@ -69,6 +69,11 @@ function civilDay(stamp: number) {
 	return new Date(stamp).toISOString().slice(0, 10)
 }
 
+/** 365 days ending today, inside the report's 366-day limit. */
+function twelveMonthStart(today: string) {
+	return civilDay(dayStamp(today) - 364 * calendarDayMs)
+}
+
 function reportPresets(today: string) {
 	const monthStart = `${today.slice(0, 8)}01`
 	const lastMonthEnd = civilDay(dayStamp(monthStart) - calendarDayMs)
@@ -76,6 +81,7 @@ function reportPresets(today: string) {
 		{ label: "Month to date", from: monthStart, to: today },
 		{ label: "Last month", from: `${lastMonthEnd.slice(0, 8)}01`, to: lastMonthEnd },
 		{ label: "Last 90 days", from: civilDay(dayStamp(today) - 89 * calendarDayMs), to: today },
+		{ label: "Last 12 months", from: twelveMonthStart(today), to: today },
 	]
 }
 
@@ -249,10 +255,11 @@ export function formatInvoiceReportMoney(value: string) {
 		)
 		.join("")
 }
-function initialFilters(): FilterForm {
+type ReportPeriod = "month" | "twelve-months"
+function initialFilters(period: ReportPeriod = "month"): FilterForm {
 	const to = philippineDay(new Date().toISOString())
 	return {
-		from: `${to.slice(0, 8)}01`,
+		from: period === "month" ? `${to.slice(0, 8)}01` : twelveMonthStart(to),
 		to,
 		branch: "",
 		status: "",
@@ -275,9 +282,9 @@ function filterInput(form: FilterForm): ReportInput {
 	}
 }
 /** The report the dashboard opens with, so its summary cards share this panel's request. */
-export function monthToDateReport(workspaceBranchId: number | null): ReportInput {
+export function dashboardReport(workspaceBranchId: number | null): ReportInput {
 	return filterInput({
-		...initialFilters(),
+		...initialFilters("twelve-months"),
 		branch: workspaceBranchId ? String(workspaceBranchId) : "",
 	})
 }
@@ -340,6 +347,7 @@ export function InvoiceReportPanel({
 	branches,
 	branchesReady = true,
 	workspaceBranchId = null,
+	initialPeriod = "month",
 	initialLoadingFallback,
 }: {
 	companyId: string
@@ -347,11 +355,12 @@ export function InvoiceReportPanel({
 	branches: readonly BranchOption[]
 	branchesReady?: boolean
 	workspaceBranchId?: number | null
+	initialPeriod?: ReportPeriod
 	initialLoadingFallback?: ReactNode
 }) {
 	const queryClient = useQueryClient()
 	const defaultFilters = () => ({
-		...initialFilters(),
+		...initialFilters(initialPeriod),
 		branch: workspaceBranchId ? String(workspaceBranchId) : "",
 	})
 	const [form, setForm] = useState<FilterForm>(defaultFilters)
