@@ -9,6 +9,20 @@ export class InvoicePdfTimeoutError extends Error {
 	}
 }
 
+/** What stopped a render, when this code knows it. The error itself is passed on unchanged. */
+export type InvoicePdfFailureCode =
+	"PDF_BROWSER_UNAVAILABLE" | "PDF_LOGO_UNREADABLE" | "PDF_LOGO_BLOCKED"
+const failureCodes = new WeakMap<object, InvoicePdfFailureCode>()
+
+export function markInvoicePdfFailure<T>(error: T, code: InvoicePdfFailureCode): T {
+	if (error && typeof error === "object") failureCodes.set(error, code)
+	return error
+}
+
+export function invoicePdfFailureCode(error: unknown) {
+	return error && typeof error === "object" ? failureCodes.get(error) : undefined
+}
+
 const boundedSignals = new WeakSet<AbortSignal>()
 
 /** One deadline includes all preparation, storage reads, and browser rendering. */

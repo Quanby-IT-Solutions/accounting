@@ -52,13 +52,14 @@ export class HarnessBackend {
 	origin = ""
 	private server?: ChildProcess
 	private readonly cwd = fs.mkdtempSync(path.join(os.tmpdir(), "wsp3-backend-"))
-	private readonly storage = fs.realpathSync(
-		fs.mkdtempSync(path.join(os.tmpdir(), "wsp3-storage-"))
-	)
+	readonly storage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wsp3-storage-")))
 	private readonly secret = randomBytes(32).toString("base64")
 
 	/** Starts (or restarts) the backend; `platformAdmins` is PLATFORM_ADMIN_USER_IDS. */
-	async start(platformAdmins: string[] = [PLATFORM_DEMO_USER_ID]) {
+	async start(
+		platformAdmins: string[] = [PLATFORM_DEMO_USER_ID],
+		extraEnv: Record<string, string> = {}
+	) {
 		await this.stop()
 		const port = await freePort()
 		this.base = `http://127.0.0.1:${port}`
@@ -86,6 +87,7 @@ export class HarnessBackend {
 				FILE_STORAGE_MODE: "local",
 				LOCAL_STORAGE_PATH: this.storage,
 				PLATFORM_ADMIN_USER_IDS: platformAdmins.join(","),
+				...extraEnv,
 			},
 		})
 		this.server = server
