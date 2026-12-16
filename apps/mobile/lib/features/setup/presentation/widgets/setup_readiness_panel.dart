@@ -9,6 +9,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
+import 'package:mobile/features/page_tour/data/welcome_progress.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/setup_wizard_screen.dart';
@@ -99,10 +100,11 @@ class _SetupReadinessPanelState extends ConsumerState<SetupReadinessPanel> {
     );
   }
 
-  Future<void> _finish() => _write(
-    'finish',
-    (key) => ref.read(setupRepositoryProvider).finishOnboarding(key: key),
-  );
+  Future<void> _finish() => _write('finish', (key) async {
+    await ref.read(setupRepositoryProvider).finishOnboarding(key: key);
+    // RON-370: as from the wizard.
+    if (mounted) queueWelcome(ref);
+  });
 
   @override
   Widget build(BuildContext context) {

@@ -11,6 +11,7 @@ import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/shared/widgets/display/connection_indicator.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
+import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// The tab roots, where the header shows the workspace pill and the page
 /// shows one large [AppScreenTitle] (spec 2.2, C3).
@@ -103,7 +104,9 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
               onPressed: () => GoRouter.of(context).routerDelegate.popRoute(),
             )
           : leading,
-      title: tabRoot ? const WorkspacePill() : _BarTitle(title),
+      title: tabRoot
+          ? const TourTarget(TourTarget.branch, child: WorkspacePill())
+          : _BarTitle(title),
       // Online or offline, then light or dark.
       actions: tabRoot
           ? const [

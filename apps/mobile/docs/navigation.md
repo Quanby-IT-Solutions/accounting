@@ -40,6 +40,8 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 
 **Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
 
+**Take a tour** (RON-370, [page-tour.md](page-tour.md)): the first row under About, shown to every signed-in user. It opens the page tour again and needs no grant.
+
 **Open-source licences** (BRAND-3): a row above Sign out, shown to every signed-in user. It needs no grant and makes no request. It opens Flutter's licence page (`showLicensePage`) over the shell; it is not a destination and has no route.
 
 ## Workspace shell
