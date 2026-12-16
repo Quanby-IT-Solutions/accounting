@@ -208,6 +208,11 @@ class ApiConstants {
   static String get offlineReconciliation =>
       '$versionedUrl/einvoice/offline-reconciliation';
 
+  /// Issued invoices checked against their saved archives
+  /// (`einvoiceFunctional.localArchiveChecks`, RON-365). Read-only.
+  static String get localArchiveChecks =>
+      '$versionedUrl/einvoice/local-archive-checks';
+
   /// The administrator-only offline and numbering audit trail
   /// (`offlineAuditTrail.list`, RON-360). Read-only: no write route exists.
   static String get offlineAuditTrail => '$versionedUrl/offline-audit-trail';

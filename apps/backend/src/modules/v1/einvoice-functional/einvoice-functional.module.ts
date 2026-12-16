@@ -6,6 +6,8 @@ import { BranchWorkspacesController } from "./branch-workspaces.controller"
 import { BranchWorkspacesService } from "./branch-workspaces.service"
 import { EinvoiceFunctionalController } from "./einvoice-functional.controller"
 import { EinvoiceFunctionalService } from "./einvoice-functional.service"
+import { LocalArchiveChecksController } from "./local-archive-checks.controller"
+import { LocalArchiveChecksService } from "./local-archive-checks.service"
 import { OfflineIssuedInvoiceService } from "./offline-issued-invoice.service"
 import { OfflineNumberReservationController } from "./offline-number-reservation.controller"
 import { OfflineNumberReservationService } from "./offline-number-reservation.service"
@@ -20,6 +22,7 @@ import { PaperElectronicCopyService } from "./paper-electronic-copy.service"
 		PaperElectronicCopyController,
 		BranchWorkspacesController,
 		OfflineNumberReservationController,
+		LocalArchiveChecksController,
 	],
 	providers: [
 		EinvoiceFunctionalService,
@@ -28,6 +31,7 @@ import { PaperElectronicCopyService } from "./paper-electronic-copy.service"
 		OfflineIssuedInvoiceService,
 		PaperElectronicCopyService,
 		BranchWorkspacesService,
+		LocalArchiveChecksService,
 	],
 })
 export class EinvoiceFunctionalModule {}

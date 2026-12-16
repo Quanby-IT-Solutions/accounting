@@ -64,6 +64,7 @@ abstract final class Capability {
   static const downtimeManualView = 'downtime.manual.view';
   static const downtimeNumbersView = 'downtime.numbers.view';
   static const downtimeReconciliationView = 'downtime.reconciliation.view';
+  static const downtimeArchiveView = 'downtime.archive.view';
   static const downtimeReportView = 'downtime.report.view';
   static const downtimePaperRecord = 'downtime.paper.record';
 
@@ -111,6 +112,7 @@ abstract final class Capability {
     downtimeManualView,
     downtimeNumbersView,
     downtimeReconciliationView,
+    downtimeArchiveView,
     downtimeReportView,
     downtimePaperRecord,
     collectionPaymentRecord,
@@ -261,6 +263,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.downtimeReconciliationView:
         f.grant(GrantRoutes.salesInvoice) ||
         f.grant(GrantRoutes.offlineReconciliation),
+    // RON-365: the server's rule for GET /einvoice/local-archive-checks:
+    // either invoice grant; the reconciliation grant alone is refused.
+    Capability.downtimeArchiveView:
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.salesInvoiceOfficialReceipt),
     // OFF-7: the server's rule for the downtime report and its export
     // (`REPORT_PAGES`): the report, invoice or manual-invoices grant.
     Capability.downtimeReportView:
