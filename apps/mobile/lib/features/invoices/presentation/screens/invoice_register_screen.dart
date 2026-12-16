@@ -22,6 +22,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/identifier_text.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -828,6 +829,8 @@ class _RowTile extends ConsumerWidget {
       if (!badgeButtons) ...row.deliveryBadges,
     ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
+    // RON-382: the invoice open beside the list, on a wide window.
+    final selected = isOpenBeside(context, '/invoices/${row.id}');
 
     // Large text: everything stacks and the avatar goes.
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
@@ -1076,7 +1079,9 @@ class _RowTile extends ConsumerWidget {
       child: Card(
         margin: EdgeInsets.zero,
         elevation: 0,
-        color: AppSurfaces.cardFill(colors),
+        color: selected
+            ? colors.surfaceContainerHigh
+            : AppSurfaces.cardFill(colors),
         shape: RoundedRectangleBorder(borderRadius: radius),
         clipBehavior: Clip.antiAlias,
         child: Stack(
@@ -1097,6 +1102,7 @@ class _RowTile extends ConsumerWidget {
                 Semantics(
                   container: true,
                   button: true,
+                  selected: selected ? true : null,
                   label: summary,
                   value: more,
                   excludeSemantics: true,

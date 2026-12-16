@@ -68,6 +68,8 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_detail_scr
 import 'package:mobile/features/invoices/presentation/screens/invoice_draft_edit_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_editor_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/features/workspace/presentation/screens/workspace_screen.dart';
@@ -501,24 +503,27 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) => const CentredPage(child: LoginScreen()),
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (context, state) => const RegisterScreen(),
+        builder: (context, state) => const CentredPage(child: RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.twoFactor,
-        builder: (context, state) => const TwoFactorScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: TwoFactorScreen()),
       ),
       GoRoute(
         path: AppRoutes.changePassword,
-        builder: (context, state) => const ChangePasswordScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: ChangePasswordScreen()),
       ),
       // ACC-9: the applicant's onboarding application, outside the shell.
       GoRoute(
         path: AppRoutes.applicantOnboarding,
-        builder: (context, state) => const ApplicantOnboardingScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: ApplicantOnboardingScreen()),
       ),
       GoRoute(
         path: AppRoutes.onboardingReview,
@@ -538,8 +543,10 @@ GoRouter appRouter(Ref ref) {
       platformRoute(),
       GoRoute(
         path: AppRoutes.forgotPassword,
-        builder: (context, state) => ForgotPasswordScreen(
-          initialEmail: state.extra is String ? state.extra as String : null,
+        builder: (context, state) => CentredPage(
+          child: ForgotPasswordScreen(
+            initialEmail: state.extra is String ? state.extra as String : null,
+          ),
         ),
       ),
       GoRoute(
@@ -548,10 +555,12 @@ GoRouter appRouter(Ref ref) {
           final email = state.uri.queryParameters['email'] ?? '';
           final token = state.uri.queryParameters['token'] ?? '';
           // A second link starts a new form, never reuses the first one's.
-          return ResetPasswordScreen(
-            key: ValueKey((email, token)),
-            email: email,
-            token: token,
+          return CentredPage(
+            child: ResetPasswordScreen(
+              key: ValueKey((email, token)),
+              email: email,
+              token: token,
+            ),
           );
         },
       ),
@@ -567,9 +576,11 @@ GoRouter appRouter(Ref ref) {
       // DLV-4: the public buyer view, outside the staff shell.
       GoRoute(
         path: '$buyerInvoiceLinkPrefix:token',
-        builder: (context, state) => PublicBuyerInvoiceScreen(
-          key: ValueKey(state.pathParameters['token']),
-          token: state.pathParameters['token'] ?? '',
+        builder: (context, state) => CentredPage(
+          child: PublicBuyerInvoiceScreen(
+            key: ValueKey(state.pathParameters['token']),
+            token: state.pathParameters['token'] ?? '',
+          ),
         ),
       ),
       // PUB-1, PUB-2: the web's public pages, outside the staff shell.
@@ -582,18 +593,20 @@ GoRouter appRouter(Ref ref) {
         // ("Multiple widgets used the same GlobalKey"). WSP-1.
         pageBuilder: (context, state) => NoTransitionPage(
           key: state.pageKey,
-          child: const WorkspaceScreen(),
+          child: const CentredPage(child: WorkspaceScreen()),
         ),
       ),
       // Search (RON-332), full-screen. The results follow the page grants.
       GoRoute(
         path: searchRoute,
-        builder: (context, state) => const GlobalSearchScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: GlobalSearchScreen()),
       ),
       // Delete my account, full-screen (ACC-5). The screen gates itself.
       GoRoute(
         path: deleteAccountRoute,
-        builder: (context, state) => const DeleteAccountScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: DeleteAccountScreen()),
       ),
       // Saved PDF versions and a draft's preview, full-screen (INV-2).
       GoRoute(
@@ -633,13 +646,14 @@ GoRouter appRouter(Ref ref) {
       // RON-333: the first-run setup wizard, outside the tabs.
       GoRoute(
         path: setupWizardRoute,
-        builder: (context, state) => const SetupWizardScreen(),
+        builder: (context, state) =>
+            const CentredPage(child: SetupWizardScreen()),
       ),
       ShellRoute(
         observers: [shellForms],
         pageBuilder: (context, state, child) => NoTransitionPage(
           key: state.pageKey,
-          child: AppShell(formOpen: shellForms, child: child),
+          child: AppShell(formOpen: shellForms, sideRail: true, child: child),
         ),
         routes: [
           GoRoute(
@@ -775,7 +789,15 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: destination.path,
                 pageBuilder: (context, state) =>
-                    _tabPage(state, destinationScreen(destination)),
+                    // RON-382: an open invoice shows beside the register.
+                    destination.path == '/invoices'
+                    ? ListPanePage(
+                        key: state.pageKey,
+                        emptyTitle: 'No invoice open',
+                        emptyMessage: 'Choose an invoice to see it here.',
+                        child: destinationScreen(destination),
+                      )
+                    : _tabPage(state, destinationScreen(destination)),
                 routes: [
                   // Invoice screens opened from the register or the
                   // dashboard (U1b): children of /invoices, so going to one
@@ -869,7 +891,8 @@ GoRoute platformRoute() {
   );
   return GoRoute(
     path: AppRoutes.platform,
-    builder: (context, state) => const PlatformToolsScreen(),
+    builder: (context, state) =>
+        const CentredPage(child: PlatformToolsScreen()),
     routes: [
       page(
         'client-workspaces',
@@ -900,9 +923,11 @@ GoRoute platformRoute() {
 }
 
 /// A dedicated reviewer's screens have no shell, so they bring their own bar.
-Widget _reviewerPage(String title, Widget body) => Scaffold(
-  appBar: AppBar(title: Text(title)),
-  body: SafeArea(child: body),
+Widget _reviewerPage(String title, Widget body) => CentredPage(
+  child: Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: SafeArea(child: body),
+  ),
 );
 
 /// An application and one of its documents, under [basePath] (RON-321).
@@ -979,14 +1004,19 @@ final invoiceChildRoutes = <RouteBase>[
   // facts and PDF versions (INV-1 AC4, INV-2).
   GoRoute(
     path: ':id',
-    builder: (context, state) {
+    pageBuilder: (context, state) {
       final id = int.tryParse(state.pathParameters['id'] ?? '');
-      return id == null || id <= 0
-          ? const StateView(ViewState.failed)
-          : InvoiceDetailScreen(
-              id: id,
-              buyerHint: state.extra is String ? state.extra as String : null,
-            );
+      return DetailPanePage(
+        key: state.pageKey,
+        location: state.matchedLocation,
+        child: id == null || id <= 0
+            ? const StateView(ViewState.failed)
+            : InvoiceDetailScreen(
+                key: ValueKey(id),
+                id: id,
+                buyerHint: state.extra is String ? state.extra as String : null,
+              ),
+      );
     },
     routes: [
       // Collect a payment on a charge invoice (COL-1).

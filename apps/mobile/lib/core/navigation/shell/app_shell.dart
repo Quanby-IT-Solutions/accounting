@@ -19,12 +19,15 @@ import 'package:mobile/features/public_info/presentation/public_info_pages.dart'
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
+import 'package:mobile/core/navigation/shell/app_navigation_rail.dart';
 import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
@@ -41,9 +44,19 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// check runs the page stays, marked refreshing; if it cannot finish, an
 /// offline (or failed) notice with Retry says the app is read-only.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, required this.child, this.formOpen});
+  const AppShell({
+    super.key,
+    required this.child,
+    this.formOpen,
+    this.sideRail = false,
+  });
 
   final Widget child;
+
+  /// Whether the tabs move to a side rail from [AppWidthClass.medium] up
+  /// (RON-382). The app's router turns it on; without it the shell keeps the
+  /// bottom bar at every width.
+  final bool sideRail;
 
   /// True while a form is pushed on the shell's navigator. The form brings
   /// its own app bar and ←, so the shell's ← steps aside (U1).
@@ -236,11 +249,30 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Forms and editors hide the pill (spec 2.1, U2): more room, and no
     // accidental tab tap out of a half-filled form.
     final showNav = current != null && !formOpen && !hidesShellNav(location);
+    // RON-382: on a wide window the tabs stand at the side, and a list and
+    // its open record share the page under the list's own header.
+    final width = AppWidthClass.of(context);
+    final showRail =
+        showNav && widget.sideRail && width != AppWidthClass.compact;
+    final paneRoot =
+        formOpen || width != AppWidthClass.expanded || current == null
+        ? null
+        : listPaneRoot(location);
+    final heading = paneRoot ?? location;
+    final pageWidth = paneRoot == null
+        ? AppLayout.contentWidth
+        : double.infinity;
+    final navIndex = selected < 0 ? items.length - 1 : selected;
+    void openTab(int index) {
+      ref.invalidate(accessProvider);
+      _leaveTo(items[index].path);
+    }
+
     final phase = ref.watch(resumeRevalidationProvider).phase;
     // With a form open the notice is the first thing under the status bar;
     // otherwise the bar above (or the form's own) takes that inset.
     final noticeOnTop = formOpen && phase == RevalidationPhase.unconfirmed;
-    return Scaffold(
+    final scaffold = Scaffold(
       // The body runs under the pill, so only the pill is painted over the
       // page. Scroll views clear it with AppLayout.scrollPadding.
       extendBody: true,
@@ -249,16 +281,16 @@ class _AppShellState extends ConsumerState<AppShell> {
           ? null
           : _ShellHeader(
               titles: _titles,
-              location: location,
+              location: heading,
               toolbarHeight: AppCompactHeader.toolbarHeightFor(context),
-              tabRoot: tabRoot || location == '/',
+              tabRoot: tabRoot || paneRoot != null || location == '/',
               refreshing:
                   (access.isLoading && current != null) ||
                   phase == RevalidationPhase.checking,
             ),
       body: SafeArea(
         top: !formOpen,
-        bottom: !showNav,
+        bottom: !showNav || showRail,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -273,7 +305,10 @@ class _AppShellState extends ConsumerState<AppShell> {
             // keeps its place and its state when the title comes and goes.
             _CollapsingTitle(
               collapsed: _scrolled,
-              child: TabRootTitleSlot(location),
+              child: ContentWidth.bar(
+                maxWidth: pageWidth,
+                child: TabRootTitleSlot(heading),
+              ),
             ),
             Expanded(
               // Its own semantics container: the nested navigator's route
@@ -295,8 +330,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                       child: ShellTitleScope(
                         titles: _titles,
                         child: NotificationListener<ScrollNotification>(
-                          onNotification: (n) => _onScroll(n, location),
-                          child: body,
+                          // Two panes scroll apart; the title stays.
+                          onNotification: (n) =>
+                              paneRoot == null && _onScroll(n, location),
+                          child: ContentWidth(maxWidth: pageWidth, child: body),
                         ),
                       ),
                     ),
@@ -307,16 +344,33 @@ class _AppShellState extends ConsumerState<AppShell> {
           ],
         ),
       ),
-      bottomNavigationBar: !showNav
+      bottomNavigationBar: !showNav || showRail
           ? null
           : FloatingPillBottomNav(
               items: items,
-              selectedIndex: selected < 0 ? items.length - 1 : selected,
-              onSelected: (index) {
-                ref.invalidate(accessProvider);
-                _leaveTo(items[index].path);
-              },
+              selectedIndex: navIndex,
+              onSelected: openTab,
             ),
+    );
+    // The same widgets with and without the rail, so the page keeps its
+    // State when the window changes size.
+    return Row(
+      children: [
+        if (showRail)
+          AppNavigationRail(
+            items: items,
+            selectedIndex: navIndex,
+            onSelected: openTab,
+          ),
+        Expanded(
+          key: const ValueKey('shell-page'),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeLeft: showRail,
+            child: scaffold,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -630,7 +684,9 @@ class _ShellTraversal extends Action<Intent> {
             (node) =>
                 node is! FocusScopeNode &&
                 node.context != null &&
-                (ModalRoute.isCurrentOf(node.context!) ?? true),
+                ((ModalRoute.isCurrentOf(node.context!) ?? true) ||
+                    // RON-382: a list beside its open record is in view.
+                    isBesideCurrentRoute(node.context!)),
           ),
           root,
         )

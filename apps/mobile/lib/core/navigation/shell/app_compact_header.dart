@@ -389,7 +389,9 @@ class ShellTitleScope extends InheritedWidget {
     required super.child,
   });
 
-  final ShellTitles titles;
+  /// Null where a screen draws its own heading: a record beside its list
+  /// (RON-382).
+  final ShellTitles? titles;
 
   static ShellTitles? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellTitleScope>()?.titles;
