@@ -81,7 +81,7 @@ export const payrollWorkspaceSchema = z.object({
 	runs: z.array(
 		runInput.extend({
 			id: z.uuid(),
-			reference: reference,
+			reference,
 			status: z.enum(["Draft", "Approved", "Posted"]),
 			createdBy: z.string(),
 			approvedBy: z.string().optional(),
