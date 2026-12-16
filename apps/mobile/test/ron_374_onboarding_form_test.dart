@@ -26,6 +26,8 @@ import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/content_width.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
+import 'support/applicant_harness.dart' show agreeToPrivacyPolicy;
+
 const _complete = <String, Object?>{
   'legalName': 'Example Trading',
   'tin': '123-456-789',
@@ -687,8 +689,9 @@ void main() {
     expect(repository.writes, hasLength(writes));
     const reminder = 'Confirm the privacy notice before submitting.';
     expect(find.text(reminder).hitTestable(), findsOneWidget);
-    expect(find.text('Read the privacy policy'), findsOneWidget);
-    await _tap(tester, find.byType(CheckboxListTile));
+    // RON-397: the policy opens in the app, not through an outside link.
+    expect(find.text('Read the privacy policy'), findsNothing);
+    await agreeToPrivacyPolicy(tester);
     expect(find.text(reminder), findsNothing);
   });
 }

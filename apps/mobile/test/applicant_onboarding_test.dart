@@ -21,6 +21,8 @@ import 'package:mobile/services/api/workspace_interceptor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 
+import 'support/applicant_harness.dart' show agreeToPrivacyPolicy;
+
 const _base = '/api/v1/onboarding/application';
 
 /// A 1x1 PNG.
@@ -632,9 +634,7 @@ void main() {
         find.text('Confirm the privacy notice before submitting.'),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.byType(CheckboxListTile).last);
-      await tester.tap(find.byType(CheckboxListTile).last);
-      await tester.pumpAndSettle();
+      await agreeToPrivacyPolicy(tester); // RON-397
       await tap(tester, 'Submit application');
       final submit = server.writes.last;
       expect((submit.method, submit.uri.path), ('POST', '$_base/submit'));
@@ -673,9 +673,7 @@ void main() {
         await pump(tester);
         await tap(tester, 'Next: documents');
         await tap(tester, 'Next: review and submit');
-        await tester.ensureVisible(find.byType(CheckboxListTile).last);
-        await tester.tap(find.byType(CheckboxListTile).last);
-        await tester.pumpAndSettle();
+        await agreeToPrivacyPolicy(tester); // RON-397
       }
 
       testWidgets('a submission that went through is settled by the re-read, '

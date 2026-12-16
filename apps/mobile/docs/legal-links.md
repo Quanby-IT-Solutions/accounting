@@ -1,6 +1,7 @@
 # Privacy policy and terms links
 
-Every privacy policy and terms link in the app opens the same two addresses:
+Every privacy policy and terms link in the app, except the onboarding
+consent (RON-397), opens the same two addresses:
 STR-3's `LegalPage.privacyPolicy` and `LegalPage.terms`
 (`lib/core/legal/legal_links.dart`), set by the `PRIVACY_POLICY_URL` and
 `TERMS_URL` build settings (defaults in `lib/core/constants/legal_constants.dart`).
@@ -9,7 +10,7 @@ STR-3's `LegalPage.privacyPolicy` and `LegalPage.terms`
 | --- | --- |
 | Sign in, registration, About | STR-3's links |
 | Public pages and Ask Assistant (PUB-1, PUB-2) | The web's copy links to `/privacy-policy` and `/terms-of-use`; the app opens STR-3's addresses for them |
-| Applicant consent (ACC-9) | "Read the privacy policy" opens STR-3's privacy address |
+| Applicant consent (ACC-9, RON-397) | No link: the invoices.ph policy is shown inside the app, from the web's own text |
 
 ACC-10 first built its own footer and More rows, addressed from the first
 `APP_LINK_HOSTS` host. They were dropped when `mobile-app` was merged

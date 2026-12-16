@@ -16,6 +16,7 @@ import 'package:mobile/features/applicant_onboarding/data/applicant_application.
 import 'package:mobile/features/applicant_onboarding/data/applicant_document_picker.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_onboarding_repository.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/screens/applicant_onboarding_screen.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_privacy_consent.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
@@ -238,4 +239,30 @@ Future<void> toApplicantDocuments(WidgetTester tester) =>
 Future<void> toApplicantReview(WidgetTester tester) async {
   await toApplicantDocuments(tester);
   await tapApplicant(tester, applicantPrimary('Next: review and submit'));
+}
+
+Future<void> scrollPolicyToEnd(WidgetTester tester) async {
+  final position = tester
+      .state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(ApplicantPolicyReader),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      )
+      .position;
+  position.jumpTo(position.maxScrollExtent);
+  await tester.pumpAndSettle();
+}
+
+/// RON-397: the consent box opens the privacy policy; its end turns on the
+/// button that checks the box.
+Future<void> agreeToPrivacyPolicy(WidgetTester tester) async {
+  await tester.ensureVisible(find.byType(CheckboxListTile).last);
+  await tester.tap(find.byType(CheckboxListTile).last);
+  await tester.pumpAndSettle();
+  await scrollPolicyToEnd(tester);
+  await tester.tap(applicantPrimary(applicantPolicyAgree));
+  await tester.pumpAndSettle();
 }

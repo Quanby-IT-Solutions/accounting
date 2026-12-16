@@ -65,8 +65,13 @@ copied from the web and the contract (`applicant_application.dart`):
   full. Remove has no confirmation, as on the web.
 - **Review and submit:** the saved details and documents, and the consent
   box: "I've read the privacy policy and consent to the use of my information
-  for onboarding." The privacy policy link is wired by ACC-10. Without the box
-  ticked nothing is sent.
+  for onboarding." Without the box ticked nothing is sent. As on the web
+  (RON-397), the box can be checked only after the privacy policy was scrolled
+  to its end: until then a tap on it opens the policy inside the app
+  (`ApplicantPolicyReader`), whose "I've read and agree" turns on at the end
+  and checks the box; closing it another way does not. A policy that fits on
+  the screen counts as read. The text and dates are the web's, generated with
+  the public pages ([`public-info.md`](public-info.md)).
 
 ### Layout (RON-374)
 

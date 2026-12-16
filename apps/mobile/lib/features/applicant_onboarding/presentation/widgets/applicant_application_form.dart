@@ -1,5 +1,3 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile/core/legal/legal_links.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +9,7 @@ import 'package:mobile/features/applicant_onboarding/data/applicant_document_pic
 import 'package:mobile/features/applicant_onboarding/data/applicant_onboarding_repository.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_application_parts.dart';
 import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_corrections.dart';
+import 'package:mobile/features/applicant_onboarding/presentation/widgets/applicant_privacy_consent.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/features/invoices/data/ocr_capture.dart';
 import 'package:mobile/services/api/idempotency_interceptor.dart';
@@ -119,6 +118,9 @@ class _ApplicantApplicationFormState
   bool _busy = false;
   bool _conflict = false;
   bool _consent = false;
+
+  /// The privacy policy was scrolled to its end (RON-397).
+  bool _policyRead = false;
   String? _notice;
   String? _error;
   Map<String, String> _fieldErrors = const {};
@@ -1013,11 +1015,13 @@ class _ApplicantApplicationFormState
       onEditDocuments: _locked ? null : () => _edit(1),
       twoColumns: AppWidthClass.of(context) == AppWidthClass.expanded,
     ),
-    _ConsentTile(
+    ApplicantPrivacyConsent(
       key: _consentKey,
-      value: _consent,
+      agreed: _consent,
+      read: _policyRead,
       error: _consentError,
-      onChanged: _locked
+      onRead: () => setState(() => _policyRead = true),
+      onAgreedChange: _locked
           ? null
           : (value) => setState(() {
               _consent = value;
@@ -1068,53 +1072,6 @@ class _CheckRow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The web's consent checkbox, required before submitting. Its "privacy
-/// policy" opens the web's page (ACC-10) through a separate 48 dp link under
-/// the box, so tapping the words never also ticks it. Without an app link
-/// host the words stay plain and no link is offered.
-class _ConsentTile extends ConsumerWidget {
-  const _ConsentTile({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.error,
-  });
-
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  final String? error;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final change = onChanged;
-    final problem = error;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: value,
-          onChanged: change == null
-              ? null
-              : (checked) => change(checked == true),
-          title: const Text(
-            '$applicantConsentBefore$applicantConsentLink'
-            '$applicantConsentAfter',
-          ),
-        ),
-        if (problem != null) AuthError(problem),
-        TextButton.icon(
-          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-          onPressed: () => openLegalPage(context, ref, LegalPage.privacyPolicy),
-          icon: const Icon(LucideIcons.externalLink, size: 18),
-          label: const Text('Read the privacy policy'),
-        ),
-      ],
     );
   }
 }
