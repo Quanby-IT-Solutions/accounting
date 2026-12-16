@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/admin/presentation/system_companies_screen.dart';
+import 'package:mobile/features/admin/presentation/system_customers_screen.dart';
 import 'package:mobile/features/admin/presentation/system_overview_screen.dart';
 
 /// The dedicated reviewer's first screen, which holds every other one of
@@ -26,6 +27,12 @@ final systemPages = <SystemPage>[
     title: 'Companies',
     icon: Icons.business_outlined,
     screen: (_) => const SystemCompaniesScreen(),
+  ),
+  (
+    segment: 'customers',
+    title: 'Customers',
+    icon: Icons.people_outline,
+    screen: (company) => SystemCustomersScreen(companyId: company),
   ),
 ];
 
