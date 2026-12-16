@@ -19,7 +19,7 @@ One card at a time, beside the part it explains, which stays lit. Steps name onl
 
 - It opens by itself once, as on the web: for an account less than 30 days old that lands on the dashboard or the invoice register. For someone who runs setup it waits until the server says onboarding is finished. It never opens by itself under a test binding (`pageTourAutoStartProvider`).
 - Skip, Finish and system Back all count as seen. Being signed out during the tour does not.
-- **More > About > Take a tour** opens it again at any time.
+- **More > Take a tour** (under Sign out) opens it again at any time.
 
 A part is marked with `TourTarget(id, child:)`. The tabs are marked in both the bottom bar and the side rail, so the tour follows the layout when the window changes. A new step needs a target that is on screen on every page of the shell.
 

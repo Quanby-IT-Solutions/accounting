@@ -229,14 +229,20 @@ class _Identity extends StatelessWidget {
                     tooltip: 'Change photo',
                     onPressed: onEditPhoto,
                     iconSize: 16,
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size.square(32),
-                      minimumSize: const Size.square(32),
-                      padding: EdgeInsets.zero,
+                    style: ButtonStyle(
+                      fixedSize: const WidgetStatePropertyAll(Size.square(32)),
+                      minimumSize: const WidgetStatePropertyAll(
+                        Size.square(32),
+                      ),
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                       tapTargetSize: MaterialTapTargetSize.padded,
-                      backgroundColor: AppSurfaces.cardFill(colors),
-                      foregroundColor: colors.onSurface,
-                      side: AppSurfaces.hairline(colors),
+                      backgroundColor: WidgetStatePropertyAll(
+                        AppSurfaces.cardFill(colors),
+                      ),
+                      foregroundColor: WidgetStatePropertyAll(colors.onSurface),
+                      side: WidgetStatePropertyAll(
+                        AppSurfaces.hairline(colors),
+                      ),
                     ),
                     icon: const Icon(Icons.edit_outlined),
                   ),

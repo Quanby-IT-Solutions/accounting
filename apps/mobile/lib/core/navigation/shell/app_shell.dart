@@ -1018,12 +1018,6 @@ class MoreScreen extends ConsumerWidget {
       _MoreGroup(
         label: 'About',
         rows: [
-          // RON-370: the web's "Take a tour".
-          EntityRowTile(
-            icon: LucideIcons.compass,
-            title: 'Take a tour',
-            onTap: () => showPageTour(context, ref),
-          ),
           // PUB-1, PUB-2: the web's public pages and Ask Assistant.
           EntityRowTile(
             icon: LucideIcons.lifeBuoy,
@@ -1056,6 +1050,16 @@ class MoreScreen extends ConsumerWidget {
             onTap: () => signOutWithDraftCheck(context, ref),
           ),
         ],
+      ),
+      const SizedBox(height: AppSpacing.s8),
+      // RON-370: the web's "Take a tour". A quiet button under the rows, so
+      // the licences and Sign out stay in view on a small phone (BRAND-3).
+      Center(
+        child: TextButton.icon(
+          onPressed: () => showPageTour(context, ref),
+          icon: const Icon(LucideIcons.compass, size: 18),
+          label: const Text('Take a tour'),
+        ),
       ),
     ];
     final twoColumns =
