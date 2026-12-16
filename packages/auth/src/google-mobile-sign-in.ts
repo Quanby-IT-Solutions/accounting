@@ -21,8 +21,9 @@ import { verifyGoogleIdToken } from "better-auth/social-providers"
  *   listed mobile clients (`azp` or `aud`). A token issued to any other client,
  *   the web client included, is refused;
  * - treats an ID-token sign-in exactly like the web callback: the same
- *   applicant sign-up rule (verified email only, restricted applicant, no
- *   account linking by email), the same two-factor refusal, and the same
+ *   applicant sign-up rule (verified email only, restricted applicant), the same
+ *   guarded linking to an existing account with that verified email
+ *   (`google-account-linking.ts`), the same two-factor refusal, and the same
  *   `successful_login` event and "Signed in with Google" session audit.
  *
  * Unset (default, the CLI, every test): nothing is installed and Better Auth
