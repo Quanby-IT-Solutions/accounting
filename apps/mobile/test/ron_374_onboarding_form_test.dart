@@ -495,7 +495,8 @@ void main() {
     expect(_stateOf(tester, second), ApplicantDocumentState.missing);
     expect(find.widgetWithText(StatusPill, 'Missing'), findsOneWidget);
     // Nothing calls an optional document missing.
-    expect(find.widgetWithText(StatusPill, 'Not added'), findsNWidgets(7));
+    // RON-394: two optional documents, as on the web.
+    expect(find.widgetWithText(StatusPill, 'Not added'), findsNWidgets(2));
 
     // Refused by the server.
     repository.nextError = _refused(429);
@@ -549,7 +550,8 @@ void main() {
       ..nextError = _lost();
     await _choosePdf(tester, 2);
     expect(
-      _stateOf(tester, ApplicantDocumentKind.systemDetails),
+      // RON-394: the third row of the web's four documents.
+      _stateOf(tester, ApplicantDocumentKind.businessRegistration),
       ApplicantDocumentState.unconfirmed,
     );
   });

@@ -53,8 +53,12 @@ copied from the web and the contract (`applicant_application.dart`):
   refuses the submission).
 - A save sends every key the server sent with the form's values, trimmed, so
   older keys (`branchCount`, `system`, ...) are kept.
-- **Documents:** nine categories in the server's order; BIR Form 2303 and the
-  representative's ID are required to continue. Add a file by camera, photos
+- **Documents:** the web's four (`documentChecklist`, RON-394): BIR Form 2303
+  and the representative's ID, required to continue, then the SEC, DTI or CDA
+  registration and the mayor's or business permit, optional. The contract has
+  nine kinds; one the form no longer asks for shows only when the application
+  already has a file of it, so it can be seen and removed. Review and the
+  reviewer's screens list every file. Add a file by camera, photos
   or the file picker (PDF, JPG or PNG; no permission needed for files). A
   file must be non-empty, at most 5 MB, and a PDF, JPEG or PNG by name (files)
   and by content. At most 3 per category and 20 in all; Add is disabled when

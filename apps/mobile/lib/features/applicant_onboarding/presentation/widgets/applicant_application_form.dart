@@ -898,7 +898,7 @@ class _ApplicantApplicationFormState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, kind)
-                in ApplicantDocumentKind.values
+                in _current.shownDocumentKinds
                     .where((kind) => kind.required == required)
                     .indexed) ...[
               if (index > 0) const Divider(indent: AppSpacing.s16),

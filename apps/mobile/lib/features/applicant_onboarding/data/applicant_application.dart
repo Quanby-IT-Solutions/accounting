@@ -41,8 +41,9 @@ enum ApplicantStatus {
   }
 }
 
-/// The document categories, in the server's order, with the web's titles
-/// (`documentChecklist`).
+/// The document categories the server knows (`ApplicantDocumentKindSchema`),
+/// in its order. The form asks only for the [requested] ones; an older
+/// application may hold a file of any other.
 enum ApplicantDocumentKind {
   birRegistration(
     'bir-registration',
@@ -81,6 +82,12 @@ enum ApplicantDocumentKind {
   bool get required =>
       this == ApplicantDocumentKind.birRegistration ||
       this == ApplicantDocumentKind.representativeId;
+
+  /// The web's form asks for this one (`documentChecklist`, RON-394).
+  bool get requested =>
+      required ||
+      this == ApplicantDocumentKind.businessRegistration ||
+      this == ApplicantDocumentKind.businessPermit;
 
   static ApplicantDocumentKind? parse(Object? value) {
     for (final kind in values) {
@@ -149,6 +156,14 @@ class ApplicantApplication {
 
   List<ApplicantDocument> documentsOf(ApplicantDocumentKind kind) =>
       documents.where((document) => document.kind == kind).toList();
+
+  /// The kinds the Documents step shows, as the web's
+  /// `requestedDocumentKinds`: those asked for, and any other that already
+  /// has a file, so the applicant can see and remove it.
+  List<ApplicantDocumentKind> get shownDocumentKinds => [
+    for (final kind in ApplicantDocumentKind.values)
+      if (kind.requested || documentsOf(kind).isNotEmpty) kind,
+  ];
 
   /// Every required category has at least one document.
   bool get hasRequiredDocuments => ApplicantDocumentKind.values
