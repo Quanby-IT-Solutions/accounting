@@ -12,6 +12,7 @@ import {
 import { createHash, randomUUID } from "node:crypto"
 import { sql } from "drizzle-orm"
 
+import { HEAD_OFFICE_SERIES_CODE } from "@repo/contracts/bir-functional"
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
@@ -24,6 +25,7 @@ import {
 	buildArchivedInvoiceEisSource,
 	buildDocumentSnapshot,
 	captureArchiveSourceIdentity,
+	snapshotInvoiceNo,
 	type SnapshotSource,
 } from "./archive-snapshot"
 import type {
@@ -35,7 +37,7 @@ import type {
 	InvoicePostingCostLine,
 } from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
-import { printedInvoiceQrUrl, requirePrintedInvoiceQrUrl } from "./invoice-printed-qr"
+import { printedInvoiceQrUrlOrWarn, requirePrintedInvoiceQrUrl } from "./invoice-printed-qr"
 import {
 	buildInvoiceQrRendition,
 	INVOICE_QR_ISSUED_STATUSES,
@@ -43,6 +45,12 @@ import {
 	INVOICE_QR_RENDITION_VERSION,
 	InvoiceQrSourceReviewError,
 } from "./invoice-qr-rendition"
+import {
+	invoiceSeriesCode,
+	loadBranchSeries,
+	selectIssuingSeries,
+	storedSeriesFacts,
+} from "./issuing-series"
 
 export type InvoiceQrRefreshResult = {
 	id: string
@@ -325,24 +333,21 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			 (SELECT coalesce(jsonb_agg(DISTINCT tax.tax_type), '[]'::jsonb) FROM sales_invoice_line line JOIN tax_configurations tax ON tax.id=line.tax_config_id AND tax.company_id=i.company_id WHERE line.sales_invoice_id=i.id) AS "taxTypes",
 			 (SELECT to_jsonb(rt) FROM receipt_templates rt WHERE rt.company_id=i.company_id AND rt.template_type=${kind === "invoice" ? "vat_invoice" : "payment_receipt"} LIMIT 1) AS template,
 			 (SELECT to_jsonb(p) FROM system_provider_profile p WHERE p.id='quanby' LIMIT 1) AS provider,
-			 (SELECT CASE
-				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=1 THEN (jsonb_agg(to_jsonb(ds)) FILTER(WHERE ds.document_type=i.document_type))->0
-				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=0 AND count(*)=1 THEN jsonb_agg(to_jsonb(ds))->0 ELSE NULL END
-				 FROM document_series ds WHERE ds.company_id=i.company_id AND ds.document_type IN (i.document_type,'invoice') AND ds.is_primary=true
-				 AND (CASE WHEN i.invoice_no ~ '^[0-9]+$' THEN i.invoice_no::numeric ELSE NULL END) BETWEEN ds.start_no AND ds.end_no) AS series,
+			 (SELECT jsonb_agg(to_jsonb(ds)) FROM document_series ds WHERE ds.company_id=i.company_id AND ds.is_primary=true) AS "companySeries",
 			 (SELECT to_jsonb(pay) FROM sales_payments pay WHERE pay.id=${paymentId} AND pay.sales_invoice_id=i.id) AS payment
 			FROM sales_invoice i JOIN companies c ON c.id=i.company_id
 			LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id LEFT JOIN pos_terminals t ON t.id=i.terminal_id AND t.branch_id=b.id
 			LEFT JOIN customers u ON u.id=i.customer_id AND u.company_id=i.company_id WHERE i.id=${invoiceId}
 		`)
-		)[0] as SnapshotSource | undefined
+		)[0] as (SnapshotSource & { companySeries?: Record<string, any>[] | null }) | undefined
 		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
 		if (kind === "invoice" && source.invoice.record_origin === "historical") return null
 		const sourceIdentity = captureArchiveSourceIdentity(source, kind)
 		if (sourceIdentity.invoiceId !== invoiceId || sourceIdentity.paymentId !== paymentId)
 			throw new Error("DOCUMENT_SOURCE_IDENTITY_MISMATCH")
+		const series = await this.issuingSeries(tx, source)
 		const snapshot = buildDocumentSnapshot(
-			{ ...source, ...(postingCostLines ? { postingCostLines } : {}) },
+			{ ...source, series, ...(postingCostLines ? { postingCostLines } : {}) },
 			kind
 		)
 		snapshot.sourceIdentity = sourceIdentity
@@ -355,7 +360,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			snapshot.receipt.isDraft !== true &&
 			!source.invoice.manual_serial?.trim()
 		) {
-			const qrUrl = printedInvoiceQrUrl(source.invoice.company_id, invoiceId)
+			const qrUrl = printedInvoiceQrUrlOrWarn(source.invoice.company_id, invoiceId)
 			if (qrUrl) snapshot.receipt.invoiceQrUrl = qrUrl
 		}
 		const id = randomUUID(),
@@ -375,6 +380,32 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0]
 		if (!existing) throw new Error("DOCUMENT_CAPTURE_FAILED")
 		return String(existing.id)
+	}
+
+	/** RON-421: a branch prints its own range and permit, never the head office's. */
+	private async issuingSeries(
+		tx: Transaction,
+		source: SnapshotSource & { companySeries?: Record<string, any>[] | null }
+	) {
+		const { invoice, branch } = source
+		const number = snapshotInvoiceNo(invoice)
+		if (!number && invoice.status !== "draft") return null
+		const code = invoiceSeriesCode({ savedCode: invoice.series_branch_code, branch, number })
+		const candidates =
+			code === HEAD_OFFICE_SERIES_CODE
+				? (source.companySeries ?? [])
+				: await loadBranchSeries(tx, {
+						companyId: invoice.company_id,
+						code,
+						branch,
+						documentType: invoice.document_type,
+					})
+		return (
+			selectIssuingSeries(candidates, storedSeriesFacts, {
+				documentType: invoice.document_type,
+				number,
+			}) ?? null
+		)
 	}
 
 	/** Caller authorizes company/branch write scope; no financial operation is performed here. */

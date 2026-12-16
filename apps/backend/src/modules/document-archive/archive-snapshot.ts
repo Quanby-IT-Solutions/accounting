@@ -28,6 +28,7 @@ import type {
 	DocumentSnapshot,
 	InvoicePostingCostLine,
 } from "./archive-types"
+import { approvedSeriesRange, printedSeriesPrefix } from "./issuing-series"
 
 type Row = Record<string, any>
 export interface SnapshotSource {
@@ -39,6 +40,7 @@ export interface SnapshotSource {
 	customer?: Row | null
 	template?: Row | null
 	provider?: Row | null
+	/** The one series that numbered this invoice, or will number this draft. */
 	series?: Row | null
 	discounts?: Row[]
 	/** Legacy joined directory metadata; saved snapshots do not classify from it. */
@@ -275,6 +277,20 @@ export function invoiceSellerLocation(invoice: Row, company: Row, branch: Row) {
 	}
 }
 
+/** The number printed on the invoice. A draft without a number prints none; posting gives it one. */
+export function snapshotInvoiceNo(i: Row) {
+	if (i.status !== "draft")
+		return text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
+	return draftHoldsNoNumber({
+		status: "draft",
+		recordOrigin: text(i.record_origin),
+		manualSerial: text(i.manual_serial),
+		transactionNo: text(i.transaction_no),
+	})
+		? ""
+		: recordedInvoiceNo(text(i.invoice_no), text(i.receipt_no))
+}
+
 /** All input records were read under the caller's business transaction. */
 export function buildDocumentSnapshot(
 	source: SnapshotSource,
@@ -385,18 +401,7 @@ export function buildDocumentSnapshot(
 		vatAmount: i.output_vat_amount,
 		zeroRatedSales: i.zero_rated_amount,
 	})
-	// A draft without a number prints none; posting gives it one.
-	const invoiceNo =
-		i.status === "draft"
-			? draftHoldsNoNumber({
-					status: "draft",
-					recordOrigin: text(i.record_origin),
-					manualSerial: text(i.manual_serial),
-					transactionNo: text(i.transaction_no),
-				})
-				? ""
-				: recordedInvoiceNo(text(i.invoice_no), text(i.receipt_no))
-			: text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
+	const invoiceNo = snapshotInvoiceNo(i)
 	const template = sanitizeReceiptTemplate({
 		...DEFAULT_RECEIPT_TEMPLATE,
 		templateType: isPayment
@@ -501,12 +506,29 @@ export function buildDocumentSnapshot(
 		posSupplierAccreditationValidUntil: text(provider.pos_supplier_accreditation_valid_until),
 		atpNo: text(series.atp_no),
 		atpIssuedAt: text(series.atp_issued_at),
+		atpValidUntil: text(series.atp_valid_until),
 		looseLeafPermitNo: text(series.loose_leaf_permit_no),
 		looseLeafPermitIssuedAt: text(series.loose_leaf_permit_issued_at),
+		looseLeafPermitValidUntil: text(series.loose_leaf_permit_valid_until),
+		// RON-421: the preview's e-invoice permit. A payment receipt does not print it.
+		...(isPayment
+			? {}
+			: {
+					eInvoicePermitNo: text(c.e_invoice_permit_no),
+					eInvoicePermitIssuedAt: text(c.e_invoice_permit_issued_at),
+					eInvoicePermitValidUntil: text(c.e_invoice_permit_valid_until),
+				}),
 		dateIssued: text(series.date_issued),
 		approvedInclusiveSeries:
 			series.start_no !== null && series.start_no !== undefined
-				? `${String(series.start_no).padStart(Math.max(6, invoiceNo.length), "0")} to ${String(series.end_no).padStart(Math.max(6, invoiceNo.length), "0")}`
+				? approvedSeriesRange(
+						{ startNo: Number(series.start_no), endNo: Number(series.end_no) },
+						{
+							number: invoiceNo,
+							digits: c.invoice_number_digits,
+							prefix: printedSeriesPrefix(series),
+						}
+					)
 				: "",
 		customerName: text(customer.name),
 		customerTin: text(customer.tin),

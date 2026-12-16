@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common"
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto"
 
 import { classifyAuthSecret } from "@repo/auth/secret-schema"
@@ -10,6 +11,9 @@ const SIGNATURE_LENGTH = 22
 const TOKEN_PATTERN = /^p1_([1-9]\d{0,9})_([A-Za-z0-9_-]{22})$/
 const STAFF_SCAN_PATH = /\/accounting\/sales-invoice\/scan\/\d+$/
 const PRINTED_QR_YEARS = 100
+const WARNING_INTERVAL_MS = 60_000
+const logger = new Logger("PrintedInvoiceQr")
+const warnedAt = new Map<string, number>()
 
 /** The dedicated key signs when configured; codes signed before it was added stay valid. */
 function printedQrKeys() {
@@ -70,6 +74,29 @@ export function printedInvoiceQrUrl(
 ) {
 	const staffUrl = invoiceDocumentQrUrl(invoiceId, frontendUrl)
 	return staffUrl && publicUrl(staffUrl, companyId, invoiceId)
+}
+
+/** RON-421: an issued invoice printed without its code says why. The address itself is never logged. */
+export function printedInvoiceQrUrlOrWarn(
+	companyId: string,
+	invoiceId: number,
+	frontendUrl = process.env.FRONTEND_URL
+) {
+	const url = printedInvoiceQrUrl(companyId, invoiceId, frontendUrl)
+	if (url) return url
+	const reason = frontendUrl?.trim() ? "FRONTEND_URL_INVALID" : "FRONTEND_URL_MISSING"
+	const now = Date.now()
+	if (now - (warnedAt.get(reason) ?? -Infinity) >= WARNING_INTERVAL_MS) {
+		warnedAt.set(reason, now)
+		logger.warn(
+			`Invoice QR left off an issued invoice [${reason}]; set FRONTEND_URL to the web address of the app, then save an updated copy with QR`
+		)
+	}
+	return null
+}
+
+export function resetPrintedQrWarnings() {
+	warnedAt.clear()
 }
 
 export function requirePrintedInvoiceQrUrl(

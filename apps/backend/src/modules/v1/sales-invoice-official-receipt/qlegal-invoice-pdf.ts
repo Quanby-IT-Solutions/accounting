@@ -24,7 +24,7 @@ import {
 	MAX_UPLOAD_BYTES,
 } from "@/modules/upload/upload-policy"
 
-import { printedInvoiceQrUrl } from "../../document-archive/invoice-printed-qr"
+import { printedInvoiceQrUrlOrWarn } from "../../document-archive/invoice-printed-qr"
 import { runInvoicePdfJob } from "./invoice-pdf-job"
 
 type Invoice = V1Outputs["salesInvoices"]["get"]
@@ -77,7 +77,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		isDraft: invoice.status === "draft",
 		isElectronicInvoice,
 		...(isElectronicInvoice && invoice.status !== "draft"
-			? { invoiceQrUrl: printedInvoiceQrUrl(invoice.companyId, invoice.id) ?? undefined }
+			? { invoiceQrUrl: printedInvoiceQrUrlOrWarn(invoice.companyId, invoice.id) ?? undefined }
 			: {}),
 		...(isElectronicInvoice ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
 		documentStatus: invoice.status,
