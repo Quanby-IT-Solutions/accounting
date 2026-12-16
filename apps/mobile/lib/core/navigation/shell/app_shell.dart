@@ -1159,6 +1159,7 @@ String? routeTitle(String location) {
       record.startsWith('paper-') ? 'Paper record' : 'Manual invoice',
     ['more', 'downtime-records', _, 'copy'] => 'Source record copy',
     ['more', 'reconciliation', 'notices', _] => 'Adjustment notice',
+    ['more', 'accounting-audit', _] => 'Audit entry',
     _ => null,
   };
 }

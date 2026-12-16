@@ -60,6 +60,7 @@ const _adminRoutes = {
   '/accounting/manual-invoices',
   '/accounting/offline-official-numbers',
   '/accounting/offline-reconciliation',
+  '/accounting/audit-trail', // RON-364 (approved append)
   '/accounting/reports/invoices-issued-during-downtime',
   '/accounting/branch-setup',
   '/accounting/sales-invoice-official-receipt',
@@ -278,6 +279,7 @@ void main() {
           'Products and Services',
           'User Management',
           'Taxpayer Data Export', // SET-17 (approved append)
+          'Accounting Audit Trail', // RON-364 (approved append)
           'Client Workspaces', // RON-320 (approved append)
           'Onboarding Applications', // RON-321 (approved append)
           'Operations Report', // RON-322 (approved append)

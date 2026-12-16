@@ -249,4 +249,16 @@ class ApiConstants {
   /// `?mode=records` for the records only, none for the archive with PDFs.
   /// An export, not a change: sent without an `Idempotency-Key`.
   static String get taxpayerExport => '$versionedUrl/taxpayer-export';
+
+  /// The general accounting audit trail, paged (`accountingAudit.page`,
+  /// RON-364).
+  static String get accountingAuditEntries =>
+      '$versionedUrl/accounting-audit-entries';
+
+  /// Its CSV, and the record of a print or PDF. Exports, not changes: sent
+  /// without an `Idempotency-Key`.
+  static String get accountingAuditExport =>
+      '$versionedUrl/accounting-audit/export';
+  static String get accountingAuditRecordOutput =>
+      '$versionedUrl/accounting-audit/record-output';
 }

@@ -331,6 +331,9 @@ void main() {
           .map((e) => e.key.replaceAll(r'\', '/'))
           .toList();
       expect(builds, [
+        // RON-364 (approved append): the printed audit trail list, as on the
+        // web. Not an invoice.
+        'lib/features/accounting_audit/presentation/accounting_audit_output.dart',
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
         // RON-339: provisional slip, marked "Not an official invoice".
         'lib/features/offline/presentation/offline_draft_slip.dart',

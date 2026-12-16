@@ -246,6 +246,16 @@ const shellDestinations = <Destination>[
     visible: _taxpayerExport,
     ticket: 'SET-17',
   ),
+  // RON-364: the web's Audit Trail. The offline one is under Offline.
+  Destination(
+    id: 'accounting-audit',
+    label: 'Accounting Audit Trail',
+    icon: LucideIcons.bookOpenCheck,
+    path: '/more/accounting-audit',
+    group: DestinationGroup.setup,
+    visible: _accountingAudit,
+    ticket: 'RON-364',
+  ),
   // RON-320: firm and platform administrators only, as on the web.
   Destination(
     id: 'client-workspaces',
@@ -342,7 +352,8 @@ const shellDestinations = <Destination>[
   ),
   Destination(
     id: 'audit-trail',
-    label: 'Audit trail',
+    // RON-364: named apart from the Accounting Audit Trail.
+    label: 'Offline Audit Trail',
     icon: LucideIcons.scrollText,
     path: '/more/audit-trail',
     group: DestinationGroup.offline,
@@ -449,6 +460,7 @@ bool _reconciliation(Access a) =>
 bool _auditTrail(Access a) => a.can(Capability.auditTrailView);
 bool _downtimeReport(Access a) => a.can(Capability.downtimeReportView);
 bool _account(Access a) => a.can(Capability.accountProfileManage);
+bool _accountingAudit(Access a) => a.can(Capability.accountingAuditView);
 bool _taxpayerExport(Access a) => a.can(Capability.setupTaxpayerExport);
 bool _clientWorkspaces(Access a) =>
     a.facts.isPlatformAdmin || a.facts.isFirmAdmin;

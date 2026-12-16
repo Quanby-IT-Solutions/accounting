@@ -28,6 +28,9 @@ abstract final class GrantRoutes {
   static const offlineReconciliation = '/accounting/offline-reconciliation';
   static const downtimeReport =
       '/accounting/reports/invoices-issued-during-downtime';
+
+  /// The web's Audit Trail page (RON-364).
+  static const auditTrail = '/accounting/audit-trail';
 }
 
 /// Every capability key in the DOMAIN-MODEL table.
@@ -76,6 +79,11 @@ abstract final class Capability {
   /// (`GET /offline-audit-trail`).
   static const auditTrailView = 'audit.trail.view';
 
+  /// RON-364: the general accounting audit trail
+  /// (`GET /accounting-audit-entries`), and its CSV, print and PDF outputs.
+  static const accountingAuditView = 'accounting.audit.view';
+  static const accountingAuditExport = 'accounting.audit.export';
+
   static const all = {
     dashboardReportView,
     accountProfileManage,
@@ -108,6 +116,8 @@ abstract final class Capability {
     collectionPaymentRecord,
     setupTaxpayerExport,
     auditTrailView,
+    accountingAuditView,
+    accountingAuditExport,
   };
 }
 
@@ -285,6 +295,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.administrator && f.grant(GrantRoutes.offlineReconciliation),
     Capability.setupTaxpayerExport:
         f.write(GrantRoutes.salesInvoice) && f.administrator,
+    // RON-364, the server's rule (`@RequireAnyPage("/accounting/audit-trail")`,
+    // the web's own grant). The outputs are POSTs, so they need write
+    // authority too.
+    Capability.accountingAuditView: f.grant(GrantRoutes.auditTrail),
+    Capability.accountingAuditExport: f.write(GrantRoutes.auditTrail),
   };
   return {
     for (final row in rows.entries)

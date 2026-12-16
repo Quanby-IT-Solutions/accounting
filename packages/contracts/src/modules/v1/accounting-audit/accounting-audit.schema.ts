@@ -45,6 +45,34 @@ export const ListAccountingAuditEventsSchema = z.object({
 	limit: z.number().int().min(1).max(500).default(100),
 })
 
+/** RON-364: the most recent events one paged read covers, the same as one CSV export. */
+export const ACCOUNTING_AUDIT_PAGE_WINDOW = 2_000
+export const ACCOUNTING_AUDIT_PAGE_MAX_LIMIT = 500
+
+/** RON-364: a page of the workspace's events. The branch comes from the verified workspace. */
+export const PageAccountingAuditEventsSchema = z
+	.object({
+		limit: z.coerce.number().int().min(1).max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT).default(50),
+		offset: z.coerce.number().int().min(0).max(ACCOUNTING_AUDIT_PAGE_WINDOW).default(0),
+	})
+	.strict()
+
+export const AccountingAuditPageSchema = z.object({
+	rows: z
+		.array(
+			AccountingAuditEventSchema.extend({
+				/** The sales invoice the event's record belongs to, when there is one. */
+				sourceInvoiceId: z.number().int().positive().nullable(),
+			})
+		)
+		.max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT),
+	total: z.number().int().nonnegative(),
+	/** True when the window is full, so older events exist that are not counted. */
+	truncated: z.boolean(),
+	limit: z.number().int().positive().max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT),
+	offset: z.number().int().nonnegative(),
+})
+
 export const GetAccountingAuditEventSchema = z.object({
 	id: z.number().int().positive(),
 })
