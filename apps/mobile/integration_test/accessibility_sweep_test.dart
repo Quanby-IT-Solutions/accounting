@@ -590,6 +590,7 @@ void main() {
         '/more/invoice-setup',
         '/more/tax-settings',
         '/more/branch-numbering',
+        '/more/branch-numbering/request', // RON-366
         '/more/terminals',
         '/more/customers',
         '/more/products-services',

@@ -22,6 +22,7 @@ import 'package:mobile/features/search/data/global_search.dart';
 import 'package:mobile/features/search/presentation/global_search_screen.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/screens/branch_numbering_screen.dart';
+import 'package:mobile/features/setup/presentation/screens/branch_request_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/company_profile_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/customers_screen.dart';
 import 'package:mobile/features/setup/presentation/screens/invoice_setup_screen.dart';
@@ -694,6 +695,19 @@ GoRouter appRouter(Ref ref) {
                             editedFrom: state.extra is String
                                 ? state.uri.queryParameters['from']
                                 : null,
+                          ),
+                        ),
+                      // The branch request form (RON-366), with the web's
+                      // `id` and `branch`.
+                      if (destination.path == '/more/branch-numbering')
+                        GoRoute(
+                          path: 'request',
+                          builder: (context, state) => BranchRequestScreen(
+                            key: ValueKey(state.uri.query),
+                            requestId: state.uri.queryParameters['id'],
+                            branchId: int.tryParse(
+                              state.uri.queryParameters['branch'] ?? '',
+                            ),
                           ),
                         ),
                       // A client's staff access (RON-320).
