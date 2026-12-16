@@ -106,7 +106,10 @@ class InvoiceDetailScreen extends ConsumerWidget {
           if (canCollect(invoice) &&
               actionAvailability(access, Capability.collectionPaymentRecord) !=
                   ActionAvailability.hidden)
-            CollectPaymentButton(invoiceId: invoice.id),
+            CollectPaymentButton(
+              invoiceId: invoice.id,
+              balance: invoice.balance,
+            ),
         ];
         // UX-009: stacked actions never touch.
         final spaced = [
@@ -138,25 +141,36 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 _Header(invoice: invoice),
                 gap,
                 // The actions the record offers, each with its own rules.
-                QuickActionStrip(
-                  children: [
-                    // DLV-1, DLV-2: share with the buyer.
-                    if (sends) BuyerLinkButton(invoiceId: invoice.id),
-                    if (sends) BuyerEmailAction(invoiceId: invoice.id),
-                    if (invoice.isDraft)
-                      QuickAction(
-                        icon: Icons.preview_outlined,
-                        label: 'Preview draft PDF',
-                        onPressed: () =>
-                            context.push('/invoices/${invoice.id}/draft-pdf'),
-                      )
-                    else
-                      _ViewPdfAction(invoiceId: invoice.id),
-                    // COL-2: an issued charge invoice's payments and
-                    // receipts.
-                    if (receipts)
-                      PaymentsAndReceiptsButton(invoiceId: invoice.id),
-                  ],
+                Material(
+                  color: AppSurfaces.cardFill(Theme.of(context).colorScheme),
+                  shape: AppSurfaces.cardShape(Theme.of(context).colorScheme),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s4,
+                      vertical: AppSpacing.s8,
+                    ),
+                    child: QuickActionStrip(
+                      children: [
+                        if (invoice.isDraft)
+                          QuickAction(
+                            icon: Icons.preview_outlined,
+                            label: 'Preview draft PDF',
+                            onPressed: () => context.push(
+                              '/invoices/${invoice.id}/draft-pdf',
+                            ),
+                          )
+                        else
+                          _ViewPdfAction(invoiceId: invoice.id),
+                        // DLV-1, DLV-2: share with the buyer.
+                        if (sends) BuyerEmailAction(invoiceId: invoice.id),
+                        if (sends) BuyerLinkButton(invoiceId: invoice.id),
+                        // COL-2: an issued charge invoice's payments and
+                        // receipts.
+                        if (receipts)
+                          PaymentsAndReceiptsButton(invoiceId: invoice.id),
+                      ],
+                    ),
+                  ),
                 ),
                 if (sends) BuyerLinkNotes(invoiceId: invoice.id),
                 if (sends) BuyerEmailNotes(invoiceId: invoice.id),
@@ -275,9 +289,9 @@ class _Header extends StatelessWidget {
         SummaryHeader(
           label: 'Total due',
           amount: invoice.totalDue,
-          // The wash takes the status's hue; the pill itself is first of
-          // the tags, so it keeps its own words for a screen reader.
-          statusTone: statusToneFor(status),
+          // RON-377: the forest card. The status is the first pill, with its
+          // own words for a screen reader.
+          hero: true,
           tags: [
             Semantics(
               label: 'Invoice status, $status',
@@ -290,11 +304,17 @@ class _Header extends StatelessWidget {
             if (invoice.documentLabel != 'Invoice')
               StatusPill(invoice.documentLabel, tone: StatusTone.tag),
             StatusPill(invoice.source.label, tone: StatusTone.tag),
+            // INV-7: a charge sale says so; its terms are in the details.
+            if (invoice.isCharge)
+              const StatusPill('Charge sale', tone: StatusTone.tag),
           ],
           caption: settled == null
               ? 'Balance $balance'
               : 'Balance $balance of ${formatMoney(invoice.totalDue)}',
           progress: settled,
+          progressNote: settled == null
+              ? null
+              : 'Paid ${formatMoney(invoice.paidShown)}',
         ),
       ],
     );
@@ -449,8 +469,7 @@ class _Facts extends StatelessWidget {
           _Fact('Date', invoice.date?.label ?? 'No date'),
           if (invoice.dueDate != null)
             _Fact('Due date', invoice.dueDate!.label),
-          // INV-7: a charge sale says so, with its terms.
-          if (invoice.isCharge) const _Fact('Sale', 'Charge sale'),
+          // INV-7: a charge sale's terms; the header says it is one.
           if (invoice.isCharge && invoice.terms.isNotEmpty)
             _Fact('Terms', invoice.terms),
           _Fact('Payment', _paymentLabel(invoice.paymentStatus)),
@@ -539,8 +558,12 @@ class _LineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final name = line.description.isEmpty ? 'Item' : line.description;
-    final each =
-        '${formatTrimmed(line.quantity)} × ${formatMoney(line.unitPrice)}';
+    final each = [
+      formatTrimmed(line.quantity),
+      if (line.unit.isNotEmpty) line.unit,
+      '×',
+      formatMoney(line.unitPrice),
+    ].join(' ');
     final amount = formatMoney(line.netAmount);
     return Semantics(
       container: true,

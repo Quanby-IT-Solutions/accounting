@@ -27,16 +27,23 @@ function cents(value: unknown): bigint | null {
 	return typeof value === "number" && result > BigInt(Number.MAX_SAFE_INTEGER) ? null : result
 }
 
-export function diagnoseInvoiceEvidence(row: Row, companyId: string) {
-	if (!positiveId(row.invoiceId))
-		throw new ConflictException("A reconciliation source ID needs review.")
-	const issues = new Set<string>()
+export type LocalArchiveIssue =
+	| "LOCAL_ARCHIVE_MISSING"
+	| "LOCAL_ARCHIVE_INVALID"
+	| "LOCAL_ARCHIVE_NUMBER_MISMATCH"
+	| "LOCAL_ARCHIVE_AMOUNT_MISMATCH"
+	| "LOCAL_ARCHIVE_INCOMPLETE"
+
+/**
+ * The checks of a live invoice against its own saved archive. They read no
+ * EIS fact, so `GET /einvoice/local-archive-checks` (RON-365) shares them.
+ */
+export function localArchiveIssues(row: Row, companyId: string): LocalArchiveIssue[] {
+	const issues: LocalArchiveIssue[] = []
 	const archive = object(row.archive),
 		receipt = object(archive?.receipt)
-	const live = typeof row.invoiceStatus === "string"
 	const invoiceNo = typeof row.invoiceNo === "string" ? row.invoiceNo : null
-	if (!live) issues.add("LOCAL_INVOICE_MISSING")
-	else if (!archive && row.archiveExpected !== false) issues.add("LOCAL_ARCHIVE_MISSING")
+	if (!archive && row.archiveExpected !== false) issues.push("LOCAL_ARCHIVE_MISSING")
 	else if (archive) {
 		const identity = object(archive.sourceIdentity)
 		const amount = cents(receipt?.netAmount),
@@ -52,15 +59,27 @@ export function diagnoseInvoiceEvidence(row: Row, companyId: string) {
 					identity.invoiceId !== row.invoiceId ||
 					(row.branchId !== undefined && identity.branchId !== row.branchId)))
 		)
-			issues.add("LOCAL_ARCHIVE_INVALID")
+			issues.push("LOCAL_ARCHIVE_INVALID")
 		else {
 			if (archive.documentNumber !== invoiceNo || receipt.documentNo !== archive.documentNumber)
-				issues.add("LOCAL_ARCHIVE_NUMBER_MISMATCH")
+				issues.push("LOCAL_ARCHIVE_NUMBER_MISMATCH")
 			if (amount !== cents(row.netAmount) || vat !== cents(row.outputVat))
-				issues.add("LOCAL_ARCHIVE_AMOUNT_MISMATCH")
+				issues.push("LOCAL_ARCHIVE_AMOUNT_MISMATCH")
 		}
-		if (archive.status !== "ready") issues.add("LOCAL_ARCHIVE_INCOMPLETE")
+		if (archive.status !== "ready") issues.push("LOCAL_ARCHIVE_INCOMPLETE")
 	}
+	return issues
+}
+
+export function diagnoseInvoiceEvidence(row: Row, companyId: string) {
+	if (!positiveId(row.invoiceId))
+		throw new ConflictException("A reconciliation source ID needs review.")
+	const issues = new Set<string>()
+	const archive = object(row.archive)
+	const live = typeof row.invoiceStatus === "string"
+	const invoiceNo = typeof row.invoiceNo === "string" ? row.invoiceNo : null
+	if (!live) issues.add("LOCAL_INVOICE_MISSING")
+	else for (const issue of localArchiveIssues(row, companyId)) issues.add(issue)
 	const submissions = records(row.submissions)
 	const count = Number(row.submissionCount ?? 0)
 	if (!Number.isSafeInteger(count) || count < 0 || submissions.length !== Math.min(count, 2))
@@ -158,6 +177,25 @@ export function diagnoseInvoiceEvidence(row: Row, companyId: string) {
 	}
 }
 
+/** An issued electronic invoice `i`, which should have a saved archive. */
+export const archiveExpectedSql = () =>
+	sql`(i.record_origin='system_issued' AND coalesce(to_jsonb(i)->>'manual_serial','')=''
+		AND (i.status IN ('posted','paid','partially_paid') OR i.posted_at IS NOT NULL
+			OR i.canonical_journal_entry_id IS NOT NULL OR EXISTS (SELECT 1 FROM transaction_documents original
+				WHERE original.company_id=i.company_id AND original.invoice_id=i.id AND original.kind='invoice'
+				AND original.event IN ('invoice_posted','current_record_preserved'))))`
+
+/** The issuance archive of page row `p`, with only the facts the checks compare. */
+export const localArchiveSql = (companyId: string) =>
+	sql`SELECT jsonb_build_object('documentId',d.id,'documentNumber',d.document_number,'status',d.status,
+				'sourceIdentity',d.snapshot->'sourceIdentity','receipt',jsonb_build_object(
+				'companyId',d.snapshot->'receipt'->'companyId','documentNo',d.snapshot->'receipt'->'documentNo',
+				'isDraft',d.snapshot->'receipt'->'isDraft','netAmount',d.snapshot->'receipt'->'netAmount',
+				'outputVat',d.snapshot->'receipt'->'outputVat')) AS archive
+			FROM transaction_documents d WHERE d.company_id=${companyId} AND d.invoice_id=p.id
+				AND d.kind='invoice' AND d.event IN ('invoice_posted','current_record_preserved')
+			ORDER BY (d.event='invoice_posted') DESC,d.created_at,d.id LIMIT 1`
+
 /** Read-only, bounded source checks. Gated capture is never inferred to be a missing transmission. */
 export async function loadInvoiceReconciliation(
 	db: EisExecutor,
@@ -169,11 +207,7 @@ export async function loadInvoiceReconciliation(
 		throw new BadRequestException("Use a valid reconciliation page of at most 50 invoices.")
 	const { limit, afterInvoiceId = 0 } = parsed.data
 	const branch = scope.branchId === null ? sql`` : sql`AND i.branch_id = ${scope.branchId}`
-	const archiveExpected = sql`(i.record_origin='system_issued' AND coalesce(to_jsonb(i)->>'manual_serial','')=''
-		AND (i.status IN ('posted','paid','partially_paid') OR i.posted_at IS NOT NULL
-			OR i.canonical_journal_entry_id IS NOT NULL OR EXISTS (SELECT 1 FROM transaction_documents original
-				WHERE original.company_id=i.company_id AND original.invoice_id=i.id AND original.kind='invoice'
-				AND original.event IN ('invoice_posted','current_record_preserved'))))`
+	const archiveExpected = archiveExpectedSql()
 	const result = await db.execute(sql`
 		WITH candidate AS (
 			SELECT i.id FROM sales_invoice i WHERE i.company_id=${scope.companyId} ${branch}
@@ -192,14 +226,7 @@ export async function loadInvoiceReconciliation(
 			COALESCE(s.count,0)::int AS "submissionCount", COALESCE(s.submissions,'[]'::jsonb) AS submissions
 		FROM page p LEFT JOIN sales_invoice i ON i.id=p.id AND i.company_id=${scope.companyId}
 		LEFT JOIN LATERAL (
-			SELECT jsonb_build_object('documentId',d.id,'documentNumber',d.document_number,'status',d.status,
-				'sourceIdentity',d.snapshot->'sourceIdentity','receipt',jsonb_build_object(
-				'companyId',d.snapshot->'receipt'->'companyId','documentNo',d.snapshot->'receipt'->'documentNo',
-				'isDraft',d.snapshot->'receipt'->'isDraft','netAmount',d.snapshot->'receipt'->'netAmount',
-				'outputVat',d.snapshot->'receipt'->'outputVat')) AS archive
-			FROM transaction_documents d WHERE d.company_id=${scope.companyId} AND d.invoice_id=p.id
-				AND d.kind='invoice' AND d.event IN ('invoice_posted','current_record_preserved')
-			ORDER BY (d.event='invoice_posted') DESC,d.created_at,d.id LIMIT 1
+			${localArchiveSql(scope.companyId)}
 		) a ON true
 		LEFT JOIN LATERAL (
 			SELECT max(v.count) AS count,jsonb_agg(jsonb_build_object(

@@ -4,9 +4,11 @@ import { z } from "zod"
 import {
 	AccountingAuditEventSchema,
 	AccountingAuditExportSchema,
+	AccountingAuditPageSchema,
 	ExportAccountingAuditEventsSchema,
 	GetAccountingAuditEventSchema,
 	ListAccountingAuditEventsSchema,
+	PageAccountingAuditEventsSchema,
 	RecordAccountingAuditOutputSchema,
 } from "./accounting-audit.schema.js"
 
@@ -15,6 +17,16 @@ export const accountingAuditContract = {
 		.route({ method: "GET", path: "/accounting-audit", tags: ["Accounting Audit"] })
 		.input(ListAccountingAuditEventsSchema.optional())
 		.output(z.array(AccountingAuditEventSchema)),
+	/** RON-364: not under `/accounting-audit/`, where `{id}` would also match it. */
+	page: oc
+		.route({
+			method: "GET",
+			path: "/accounting-audit-entries",
+			summary: "List a page of the workspace's accounting audit events",
+			tags: ["Accounting Audit"],
+		})
+		.input(PageAccountingAuditEventsSchema)
+		.output(AccountingAuditPageSchema),
 	get: oc
 		.route({ method: "GET", path: "/accounting-audit/{id}", tags: ["Accounting Audit"] })
 		.input(GetAccountingAuditEventSchema)

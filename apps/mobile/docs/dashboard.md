@@ -22,7 +22,7 @@ Everything comes from `invoiceReports.overview`, `GET /api/v1/invoice-reports`, 
 | Branch                       | In a branch workspace, fixed to that branch: the request carries no `branchId`, and the server scopes it by the workspace headers. In "All branches" (administrators), the totals cover the company and the screen says "All branches (reporting)". One branch from `/branch-workspaces` can be picked to narrow them (`branchId`). |
 | Invoice status, email status | One value or all. "SMTP accepted" is what the server can confirm, not inbox delivery.                                                                                                                                                                                                                                               |
 | Search                       | Invoice number or customer, at most 100 characters. Sent when submitted.                                                                                                                                                                                                                                                            |
-| Quick periods (DSH-4)        | "Month to date", "Last month" and "Last 90 days" (today included) under the period, as on the web. Each is built from today in Manila and applied at once; the chip whose dates equal the period is marked selected. They go through the same period check.                                                                         |
+| Quick periods (DSH-4, RON-376) | "Month to date", "Today", "This week" (Monday to today), "Last month", "Last 90 days" (today included) and "Custom", in one row that scrolls sideways on a phone. "Custom" opens the date picker and is marked when no other chip matches. Each period is built from today in Manila and applied at once; the chip whose dates equal the period is marked selected. They go through the same period check.                                                                         |
 | ESP own billing (DSH-4)      | Offered in Filters only when the server's answer says `ownBillingAvailable: true` (or the filter is already on). Sends `ownBillingOnly=true`. When the server refuses it (403), the screen shows only "ESP own billing availability could not be verified…" and "Clear ESP own-billing filter", never numbers; clearing returns to the standard report. |
 
 ## Access
@@ -59,9 +59,9 @@ Android's share plugin copies the file into its own `cache/share_plus` folder fo
 **Access.** The button follows `dashboard.report.view` through `actionAvailability` (disabled while access is rechecked after a resume, WSP-4). The server checks `/accounting/sales-invoice` on the CSV route, the same as the overview. A refusal is 403 and is audited by the class-level `@AuditPageDenial` on `InvoiceReportsController`, which covers both routes.
 ## Payment summary (DSH-4)
 
-Below the totals, "Payment summary — for invoices dated in this period", as on the web's report panel. It reads the `analytics` object of the same `invoiceReports.overview` answer; there is no second request and nothing is cached.
+Below the metric cards, "Payment summary — for invoices dated in this period", as on the web's report panel. It reads the `analytics` object of the same `invoiceReports.overview` answer; there is no second request and nothing is cached.
 
-- **Payments applied** is the server's `appliedPayments` (decimal string, `formatMoney`). The note "Payments applied include recorded withholding." is the web's.
+- **Payments applied** (`appliedPayments`) is the "Collected" metric card since RON-376, so it is not repeated here. The note "Payments applied include recorded withholding." is the web's.
 - **Share of net invoiced** ("75.97% of net invoiced applied") is the only figure the phone works out: `appliedShare` divides the two decimal strings in exact cents (`BigInt`) and truncates to hundredths, formatted like the web (`50`, `12.5`, `75.97`). With a net of `0.00` it says "No net invoiced amount in this selection." It is never a `double`.
 - **No balance due** and **With an open balance** are the server's `fullySettledCount` and `openBalanceCount`.
 - **No `analytics` in the answer** (an older server): the section is not shown. The web works out a net-outstanding fallback there; the phone does not compute money the server didn't send (standing decision, P05).
@@ -79,10 +79,46 @@ Below the totals, "Payment summary — for invoices dated in this period", as on
 
 ## Layout (UIUX-P4)
 
-- Net invoiced is the loudest thing on the screen. Export CSV is a quiet
-  action on the hero card (a wash of the card's own colour); what it does is
+- Net invoiced is the loudest thing on the screen. Export CSV is a small pill
+  at the foot of the hero card, in the page's own colours; what it does is
   unchanged.
 - The daily chart sits in the hero, under the figure (DSH-3, below).
+
+## Hero and metric cards (RON-376, mockup 03)
+
+- **Hero** (`dashboard_hero.dart`): net invoiced with the days it covers, the
+  daily bars, the collected line, the share of original invoiced, the branch
+  (or "All branches (reporting)"), when the server made the report, and Export
+  CSV. It is the brand's forest gradient; everything on it reads
+  `BrandColors.onHero`, and the bars use `BrandColors.heroBar`.
+- **Metric cards** (`dashboard_metrics.dart`): Outstanding, Collected, Posted
+  credits and Drafts, each with a short caption. Every figure is the server's
+  and appears once on the screen. Without `analytics` there is no Collected
+  card.
+- **Windows** (RON-382 width classes): two by two on a phone (one column above
+  150 % text), one row of four on a medium window, and beside the hero on an
+  expanded one.
+- Tests: `test/ron_376_dashboard_test.dart`.
+
+## Setup status and quick actions (RON-369)
+
+Below the metric cards, as on the web dashboard (`dashboard_tools.dart`). They
+show in every report state except a refusal.
+
+- **Setup status** reads `GET /setup/state` through `setupReadinessProvider`:
+  Company profile, Tax settings and Invoice template, each "Ready" or "Needs
+  setup" (a skipped step needs setup, as on the web). While it loads it says
+  "Checking". A failed read, or an answer for another company, says "Not
+  loaded" with Retry, never an earlier answer. Pulling the dashboard down reads
+  it again.
+- **Quick actions** are the web's: Create invoice, Credit memo, Invoice
+  template (opens Invoice Setup), Branches and numbering, and Paper invoices
+  (opens Downtime Records). Each shows only when the user may open its screen,
+  by the same rule as the tab or More entry. The server still decides.
+- **Create invoice** is off, with the reason, in "All branches" (P04), in a
+  read-only workspace, while access is rechecked, and until setup is confirmed.
+- `DashboardScreen` takes the section as `tools`; the router passes it.
+- Tests: `test/ron_369_dashboard_tools_test.dart`.
 
 ## Daily chart (DSH-3)
 

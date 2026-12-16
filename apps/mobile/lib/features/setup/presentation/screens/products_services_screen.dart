@@ -29,6 +29,11 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_list_widgets.dart';
 import 'package:mobile/features/setup/presentation/widgets/statutory_review_section.dart';
+import 'package:mobile/shared/widgets/display/app_avatar.dart';
+import 'package:mobile/shared/widgets/layout/form_pane.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
+import 'package:mobile/shared/widgets/lists/counted_segments.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 final _amount = RegExp(r'^\d{1,14}(\.\d{1,2})?$');
 
@@ -76,6 +81,8 @@ class ProductsServicesScreen extends ConsumerStatefulWidget {
 class _ProductsServicesScreenState
     extends ConsumerState<ProductsServicesScreen> {
   final _search = TextEditingController();
+
+  /// An item type, or [_all].
   String _tab = 'Product';
   bool _showArchived = false;
 
@@ -94,15 +101,17 @@ class _ProductsServicesScreenState
   Future<void> _open(Catalog catalog, CatalogItem? item) async {
     // An earlier "saved" snackbar must not cover the form's pinned footer.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    final saved = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => ItemFormScreen(
-          item: item,
-          newTypes: catalog.newTypes,
-          initialType: item == null && catalog.newTypes.contains(_tab)
-              ? _tab
-              : null,
-        ),
+    final type = item == null && catalog.newTypes.contains(_tab) ? _tab : null;
+    // RON-379: beside the list on a wide window, full screen otherwise.
+    final saved = await openFormPane<String>(
+      context,
+      ref,
+      location: _location(item),
+      builder: (_) => ItemFormScreen(
+        key: ValueKey(item?.id),
+        item: item,
+        newTypes: catalog.newTypes,
+        initialType: type,
       ),
     );
     if (saved != null && mounted) {
@@ -170,6 +179,18 @@ class _ProductsServicesScreenState
     return false;
   }
 
+  static const _all = 'All';
+
+  /// The groups of the All view, in its order.
+  static const _groups = [
+    ('Service', 'Services'),
+    ('Product', 'Products'),
+    ('Fee', 'Fees'),
+  ];
+
+  static String _location(CatalogItem? item) =>
+      '/more/products-services/${item?.id ?? 'new'}';
+
   static const _nouns = {
     'Product': 'product',
     'Service': 'service',
@@ -185,15 +206,19 @@ class _ProductsServicesScreenState
     ThemeData theme,
   ) {
     final query = _search.text.trim().toLowerCase();
-    final inTab = catalog.items
+    final listed = catalog.items
         .where(
           (i) =>
-              i.type == _tab &&
-              (_status == null
-                  ? _showArchived || i.active
-                  : i.status == _status),
+              _status == null ? _showArchived || i.active : i.status == _status,
         )
         .toList();
+    int countOf(String type) => listed.where((i) => i.type == type).length;
+    final inTab = _tab == _all
+        ? [
+            for (final (type, _) in _groups)
+              ...listed.where((i) => i.type == type),
+          ]
+        : listed.where((i) => i.type == _tab).toList();
     final matching = inTab.where((i) {
       if (query.isEmpty) return true;
       return i.name.toLowerCase().contains(query) ||
@@ -201,6 +226,20 @@ class _ProductsServicesScreenState
     }).toList();
     _chunks.update(matching, resetKey: (_tab, query, _showArchived, _status));
     final shown = _chunks.visible;
+    // The rows, in one hairline group, or one labelled group per type.
+    final rows = <Widget>[
+      for (final (type, label) in _tab == _all ? _groups : [(_tab, '')])
+        if (shown.where((i) => i.type == type).toList() case final group
+            when group.isNotEmpty) ...[
+          if (label.isNotEmpty) AppGroupLabel(label),
+          for (final (index, item) in group.indexed)
+            SetupGroupRow(
+              index: index,
+              count: group.length,
+              child: _tile(catalog, item),
+            ),
+        ],
+    ];
     final noun = _nouns[_tab] ?? 'item';
     final offered =
         availability != ActionAvailability.hidden &&
@@ -255,33 +294,25 @@ class _ProductsServicesScreenState
           children: [
             ListFilterBar(
               top: [
-                SegmentedButton<String>(
-                  style: const ButtonStyle(
-                    minimumSize: WidgetStatePropertyAll(Size(48, 48)),
-                  ),
-                  expandedInsets: EdgeInsets.zero,
+                CountedSegments<String>(
                   segments: [
-                    const ButtonSegment(
-                      value: 'Product',
-                      label: Text('Products'),
-                    ),
-                    const ButtonSegment(
-                      value: 'Service',
-                      label: Text('Services'),
-                    ),
+                    (_all, 'All', listed.length),
+                    ('Service', 'Services', countOf('Service')),
+                    ('Product', 'Products', countOf('Product')),
                     if (catalog.items.any((i) => i.type == 'Fee'))
-                      const ButtonSegment(value: 'Fee', label: Text('Fees')),
+                      ('Fee', 'Fees', countOf('Fee')),
                   ],
-                  selected: {_tab},
-                  onSelectionChanged: (s) {
-                    setState(() => _tab = s.first);
-                    if (_scroll.hasClients) _scroll.jumpTo(0);
+                  selected: _tab,
+                  onChanged: (tab) {
+                    setState(() => _tab = tab);
+                    _toTop();
                   },
                 ),
               ],
               search: ListSearchField(
                 controller: _search,
                 labelText: 'Search items',
+                hintText: 'Name or code',
                 onChanged: (_) => _onSearchChanged(),
               ),
               below: [
@@ -332,17 +363,11 @@ class _ProductsServicesScreenState
                           AppSpacing.s16,
                         ),
                       ),
-                      itemCount: header.length + shown.length + 1,
+                      itemCount: header.length + rows.length + 1,
                       itemBuilder: (context, index) {
                         if (index < header.length) return header[index];
                         index -= header.length;
-                        if (index < shown.length) {
-                          return SetupGroupRow(
-                            index: index,
-                            count: shown.length,
-                            child: _tile(catalog, shown[index]),
-                          );
-                        }
+                        if (index < rows.length) return rows[index];
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -384,9 +409,12 @@ class _ProductsServicesScreenState
     );
   }
 
-  /// A flat row: an icon for the kind of item, its name, its identifiers
-  /// and price, and its state as a pill when it is not active.
+  /// A flat row: an icon for the kind of item, its name, code and unit, its
+  /// price at the right, its tax code when the server names one, and its
+  /// state as a pill when it is not active.
   Widget _tile(Catalog catalog, CatalogItem item) => EntityRowTile(
+    selected: isOpenBeside(context, _location(item)),
+    showChevron: true,
     icon: switch (item.type) {
       'Service' => Icons.handyman_outlined,
       'Fee' => Icons.receipt_long_outlined,
@@ -396,9 +424,24 @@ class _ProductsServicesScreenState
     subtitle: [
       if (item.sku.isNotEmpty) item.sku,
       if (item.unit.isNotEmpty) item.unit,
-      'Price ${item.unitPrice}',
     ].join(' · '),
+    figure: 'Price ${item.unitPrice}',
     status: item.active ? null : item.status,
+    footer: [
+      if (item.taxLabel.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(
+            left: MediaQuery.textScalerOf(context).scale(1) > 1.5
+                ? 0
+                : AppSizes.avatar + AppSpacing.s12,
+            top: AppSpacing.s4,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: StatusPill(item.taxLabel, tone: StatusTone.tag),
+          ),
+        ),
+    ],
     onTap: () => _open(catalog, item),
   );
 }
@@ -694,7 +737,9 @@ class _ItemFormScreenState extends ConsumerState<ItemFormScreen> {
         leading: UnsavedChangesGuard(
           dirty: _guardDirty,
           formName: 'item',
-          child: const BackButton(),
+          child: isFormBesideList(context)
+              ? const CloseButton()
+              : const BackButton(),
         ),
         title: saved == null ? 'Add item' : 'Item',
       ),

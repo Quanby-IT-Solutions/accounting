@@ -236,8 +236,27 @@ class WorkspaceController extends _$WorkspaceController {
 
   String? get _userId => ref.read(currentUserProvider)?.id;
 
+  /// RON-368: the sign-in answer does not say that an account is a dedicated
+  /// onboarding reviewer; only the session check does. The server refuses
+  /// their companies (403), so a refusal reads the session again. When it
+  /// names a reviewer, the changed user rebuilds this controller to
+  /// [NoWorkspace] and the router opens their screens. Anyone else sees the
+  /// refusal as before.
+  Future<ClientWorkspaceDirectory> _loadCompanies() async {
+    try {
+      return await _repository.loadCompanies();
+    } on WorkspaceUnavailable {
+      try {
+        await ref.read(authStateProvider.notifier).refreshSession();
+      } catch (_) {
+        // No answer: the refusal stands.
+      }
+      rethrow;
+    }
+  }
+
   Future<WorkspaceStep> _resolve(String userId) async {
-    final directory = await _repository.loadCompanies();
+    final directory = await _loadCompanies();
     _companies = directory;
     final companies = selectableCompanies(directory);
     if (companies.isNotEmpty) {

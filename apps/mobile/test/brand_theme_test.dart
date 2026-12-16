@@ -719,14 +719,16 @@ void main() {
       expect(svg, contains('#eafbf1'));
     });
 
-    test('Android: launch icon on white, and on near-black at night', () {
+    // Owner, 2026-12-16: the Android splash is black in light and dark, so
+    // it runs into the black loading screen.
+    test('Android: launch icon on black, light and night', () {
       for (final dir in ['drawable', 'drawable-v21']) {
         final xml = _read('$res/$dir/launch_background.xml');
-        expect(xml, contains('android:color="#FFFFFF"'), reason: dir);
+        expect(xml, contains('android:color="#000000"'), reason: dir);
         expect(xml, contains('@drawable/launch_icon'), reason: dir);
       }
       final night = _read('$res/drawable-night/launch_background.xml');
-      expect(night, contains('android:color="#0F1115"'));
+      expect(night, contains('android:color="#000000"'));
       expect(night, contains('@drawable/launch_icon'));
       for (final style in ['values', 'values-night']) {
         expect(
@@ -861,8 +863,8 @@ void main() {
 
     test('v31 themes set the splash background and icon, light and night', () {
       for (final (dir, parent, colour) in [
-        ('values-v31', 'Theme.Light.NoTitleBar', '#FFFFFF'),
-        ('values-night-v31', 'Theme.Black.NoTitleBar', '#0A1F19'),
+        ('values-v31', 'Theme.Light.NoTitleBar', '#000000'),
+        ('values-night-v31', 'Theme.Black.NoTitleBar', '#000000'),
       ]) {
         final xml = _read('$res/$dir/styles.xml');
         expect(
@@ -949,8 +951,8 @@ void main() {
     ) async {
       for (final (path, colour) in [
         ('$res/mipmap-xxxhdpi/ic_launcher_monochrome.png', 0xFFFFFF),
-        // Forest on white; mint on near-black, with no forest disc.
-        ('$res/drawable-xxhdpi/splash_icon.png', 0x0B3C2F),
+        // Mint on black in both, with no forest disc.
+        ('$res/drawable-xxhdpi/splash_icon.png', 0xEAFBF1),
         ('$res/drawable-night-xxhdpi/splash_icon.png', 0xEAFBF1),
       ]) {
         final image = (await tester.runAsync(() => _pixels(path)))!;
@@ -1215,7 +1217,7 @@ void main() {
       expect(login, contains('BrandLogo(header: true)'));
       expect(
         _read('lib/core/widgets/startup_screen.dart'),
-        contains('BrandLogo(layout: BrandLogoLayout.icon)'),
+        contains('layout: BrandLogoLayout.horizontal'),
       );
     });
   });

@@ -36,6 +36,7 @@ class ClientWorkspace {
     required this.isArchived,
     required this.canEnter,
     this.invoiceCount,
+    this.tin,
   });
 
   factory ClientWorkspace.fromJson(Object? json) {
@@ -45,7 +46,10 @@ class ClientWorkspace {
     if (count != null && !(count is int && count >= 0)) {
       throw const WorkspaceUnverified();
     }
+    final tin = map['tin'];
     return ClientWorkspace(
+      // For display only, so a missing one never refuses the directory.
+      tin: tin is String && tin.trim().isNotEmpty ? tin.trim() : null,
       invoiceCount: count as int?,
       id: _as<String>(map['id']),
       name: _as<String>(map['name']),
@@ -65,6 +69,9 @@ class ClientWorkspace {
 
   /// Invoices the server counts for this seller and this user (WSP-1).
   final int? invoiceCount;
+
+  /// The seller's TIN as the server sends it; `null` while it has none.
+  final String? tin;
 
   String get displayName =>
       (tradeName != null && tradeName!.trim().isNotEmpty) ? tradeName! : name;

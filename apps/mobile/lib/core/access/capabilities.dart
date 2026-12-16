@@ -28,6 +28,9 @@ abstract final class GrantRoutes {
   static const offlineReconciliation = '/accounting/offline-reconciliation';
   static const downtimeReport =
       '/accounting/reports/invoices-issued-during-downtime';
+
+  /// The web's Audit Trail page (RON-364).
+  static const auditTrail = '/accounting/audit-trail';
 }
 
 /// Every capability key in the DOMAIN-MODEL table.
@@ -61,6 +64,7 @@ abstract final class Capability {
   static const downtimeManualView = 'downtime.manual.view';
   static const downtimeNumbersView = 'downtime.numbers.view';
   static const downtimeReconciliationView = 'downtime.reconciliation.view';
+  static const downtimeArchiveView = 'downtime.archive.view';
   static const downtimeReportView = 'downtime.report.view';
   static const downtimePaperRecord = 'downtime.paper.record';
 
@@ -75,6 +79,11 @@ abstract final class Capability {
   /// RON-360: the administrator-only offline and numbering audit trail
   /// (`GET /offline-audit-trail`).
   static const auditTrailView = 'audit.trail.view';
+
+  /// RON-364: the general accounting audit trail
+  /// (`GET /accounting-audit-entries`), and its CSV, print and PDF outputs.
+  static const accountingAuditView = 'accounting.audit.view';
+  static const accountingAuditExport = 'accounting.audit.export';
 
   static const all = {
     dashboardReportView,
@@ -103,11 +112,14 @@ abstract final class Capability {
     downtimeManualView,
     downtimeNumbersView,
     downtimeReconciliationView,
+    downtimeArchiveView,
     downtimeReportView,
     downtimePaperRecord,
     collectionPaymentRecord,
     setupTaxpayerExport,
     auditTrailView,
+    accountingAuditView,
+    accountingAuditExport,
   };
 }
 
@@ -251,6 +263,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
     Capability.downtimeReconciliationView:
         f.grant(GrantRoutes.salesInvoice) ||
         f.grant(GrantRoutes.offlineReconciliation),
+    // RON-365: the server's rule for GET /einvoice/local-archive-checks:
+    // either invoice grant; the reconciliation grant alone is refused.
+    Capability.downtimeArchiveView:
+        f.grant(GrantRoutes.salesInvoice) ||
+        f.grant(GrantRoutes.salesInvoiceOfficialReceipt),
     // OFF-7: the server's rule for the downtime report and its export
     // (`REPORT_PAGES`): the report, invoice or manual-invoices grant.
     Capability.downtimeReportView:
@@ -285,6 +302,11 @@ Set<String> computeCapabilities(AccessFacts facts) {
         f.administrator && f.grant(GrantRoutes.offlineReconciliation),
     Capability.setupTaxpayerExport:
         f.write(GrantRoutes.salesInvoice) && f.administrator,
+    // RON-364, the server's rule (`@RequireAnyPage("/accounting/audit-trail")`,
+    // the web's own grant). The outputs are POSTs, so they need write
+    // authority too.
+    Capability.accountingAuditView: f.grant(GrantRoutes.auditTrail),
+    Capability.accountingAuditExport: f.write(GrantRoutes.auditTrail),
   };
   return {
     for (final row in rows.entries)

@@ -26,6 +26,7 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | 7   | Products and Services | `/accounting/products-services` |
 | 8   | User Management       | `/accounting/user-management`   |
 | 9   | Taxpayer Data Export  | `/accounting/taxpayer-export` (SET-17; shown with `setup.taxpayer.export`, [taxpayer-export.md](taxpayer-export.md)) |
+| 10  | Accounting Audit Trail | `/accounting/audit-trail` (RON-364; shown with `accounting.audit.view`) |
 
 **Offline and downtime** (under More, or as contextual links from an invoice):
 
@@ -34,11 +35,14 @@ The mobile arrangement from guide §1. It changes where things are, not who may 
 | Offline Queue    | the device's draft queue (no web page; `offline-protocol.md`) |
 | Downtime Records | `/accounting/manual-invoices`                                 |
 | Reconciliation   | `/accounting/offline-reconciliation`                          |
+| Offline Audit Trail | the offline and numbering events only (RON-360, no web page); the general trail is Accounting Audit Trail under Setup |
 | Downtime Report  | `/accounting/reports/invoices-issued-during-downtime`         |
 
 **Support and notices** (SUP-1, SUP-2, [support.md](support.md)): Support (`/accounting/support-tickets`) and Service Notices (`/accounting/service-notices`), in any company workspace, as on the web.
 
 **Account**: profile, password and security, [delete my account](account-deletion.md) (ACC-5), sign out with pending-work handling (PRD D3).
+
+**Take a tour** (RON-370, [page-tour.md](page-tour.md)): a text button under Sign out, shown to every signed-in user. It opens the page tour again and needs no grant.
 
 **Open-source licences** (BRAND-3): a row above Sign out, shown to every signed-in user. It needs no grant and makes no request. It opens Flutter's licence page (`showLicensePage`) over the shell; it is not a destination and has no route.
 

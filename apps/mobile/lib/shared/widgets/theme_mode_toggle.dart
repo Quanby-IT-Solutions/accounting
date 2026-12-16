@@ -304,11 +304,12 @@ class ThemeModeListTile extends ConsumerWidget {
         Icons.chevron_right,
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
       ),
-      onTap: () => _showThemeModeSheet(context, ref, themeMode),
+      onTap: () => showThemeModeSheet(context, ref, themeMode),
     );
   }
 
-  void _showThemeModeSheet(
+  /// The sheet with the three modes, also opened from the Account screen.
+  static void showThemeModeSheet(
     BuildContext context,
     WidgetRef ref,
     ThemeMode currentMode,
@@ -369,7 +370,7 @@ class ThemeModeListTile extends ConsumerWidget {
     );
   }
 
-  Widget _buildOption(
+  static Widget _buildOption(
     BuildContext context,
     WidgetRef ref,
     ThemeMode mode,

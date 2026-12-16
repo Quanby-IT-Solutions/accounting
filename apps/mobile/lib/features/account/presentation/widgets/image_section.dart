@@ -79,6 +79,10 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
   String? _notice;
   bool _busy = false;
 
+  /// RON-381: "Update" was tapped, so the ways to replace the saved
+  /// signature are shown.
+  bool _updating = false;
+
   /// The save's key and the value it saves, kept until the server answers.
   (String?, String)? _intent;
 
@@ -176,6 +180,7 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
         _picked = null;
         _uploaded = null;
         _intent = null;
+        _updating = false;
         _notice = remove ? '${_slot.title} removed.' : '${_slot.title} saved.';
       });
     } on Object catch (error) {
@@ -220,6 +225,14 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
     final theme = Theme.of(context);
     final enabled = widget.canEdit && !_busy;
     final noun = _slot.noun;
+    final signature = _slot == AccountImageSlot.signature;
+    // A saved signature keeps the ways to replace it behind "Update".
+    final offerUpdate =
+        signature &&
+        widget.canEdit &&
+        _saved != null &&
+        _picked == null &&
+        !_updating;
     return Column(
       key: ValueKey(_slot),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,7 +245,14 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
           ),
         ),
         const SizedBox(height: AppSpacing.s8),
-        _preview(theme),
+        if (signature && (_picked != null || _saved != null))
+          _SignatureFrame(
+            showUpdate: offerUpdate,
+            onUpdate: enabled ? () => setState(() => _updating = true) : null,
+            child: _preview(theme),
+          )
+        else
+          _preview(theme),
         // UIUX-P5: an icon and words on the danger wash, never red text.
         if (_error case final error?)
           Padding(
@@ -257,33 +277,37 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
             spacing: AppSpacing.s8,
             runSpacing: AppSpacing.s8,
             children: [
-              if (_slot == AccountImageSlot.signature)
+              if (!offerUpdate) ...[
+                if (signature)
+                  OutlinedButton.icon(
+                    onPressed: enabled ? _draw : null,
+                    icon: const Icon(Icons.draw_outlined),
+                    label: const Text('Draw signature'),
+                  ),
                 OutlinedButton.icon(
-                  onPressed: enabled ? _draw : null,
-                  icon: const Icon(Icons.draw_outlined),
-                  label: const Text('Draw signature'),
+                  onPressed: enabled
+                      ? () => _pick((p) => p.takePhoto(_slot.maxSide))
+                      : null,
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: Text(_slot.takeLabel),
                 ),
-              OutlinedButton.icon(
-                onPressed: enabled
-                    ? () => _pick((p) => p.takePhoto(_slot.maxSide))
-                    : null,
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: Text(_slot.takeLabel),
-              ),
-              OutlinedButton.icon(
-                onPressed: enabled
-                    ? () => _pick((p) => p.choosePhoto(_slot.maxSide))
-                    : null,
-                icon: const Icon(Icons.photo_library_outlined),
-                label: Text('Choose $noun'),
-              ),
-              // Needs no permission: the way in when camera or photo access
-              // is refused.
-              OutlinedButton.icon(
-                onPressed: enabled ? () => _pick((p) => p.chooseFile()) : null,
-                icon: const Icon(Icons.upload_file_outlined),
-                label: Text('Choose $noun file'),
-              ),
+                OutlinedButton.icon(
+                  onPressed: enabled
+                      ? () => _pick((p) => p.choosePhoto(_slot.maxSide))
+                      : null,
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: Text('Choose $noun'),
+                ),
+                // Needs no permission: the way in when camera or photo access
+                // is refused.
+                OutlinedButton.icon(
+                  onPressed: enabled
+                      ? () => _pick((p) => p.chooseFile())
+                      : null,
+                  icon: const Icon(Icons.upload_file_outlined),
+                  label: Text('Choose $noun file'),
+                ),
+              ],
               if (_picked != null) ...[
                 FilledButton(
                   onPressed: enabled ? () => _run(remove: false) : null,
@@ -359,5 +383,54 @@ class _ImageSectionState extends ConsumerState<ImageSection> {
         child: CircularProgressIndicator(),
       ),
     };
+  }
+}
+
+/// The signature in an outlined box, with "Update" at its side (RON-381), or
+/// under it at large text.
+class _SignatureFrame extends StatelessWidget {
+  const _SignatureFrame({
+    required this.child,
+    required this.showUpdate,
+    required this.onUpdate,
+  });
+
+  final Widget child;
+  final bool showUpdate;
+  final VoidCallback? onUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    final frame = Container(
+      padding: const EdgeInsets.all(AppSpacing.s12),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: AppRadii.mediumRadius,
+      ),
+      child: child,
+    );
+    if (!showUpdate) return frame;
+    final update = FilledButton.tonal(
+      onPressed: onUpdate,
+      child: const Text('Update', semanticsLabel: 'Update signature'),
+    );
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          frame,
+          const SizedBox(height: AppSpacing.s8),
+          update,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: frame),
+        const SizedBox(width: AppSpacing.s12),
+        update,
+      ],
+    );
   }
 }

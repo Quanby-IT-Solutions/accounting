@@ -21,7 +21,6 @@ import { z } from "zod"
 import {
 	BRANCH_DOCUMENT_MAX_BYTES,
 	BranchDocumentKindSchema,
-	BranchRequestInputSchema,
 } from "@repo/contracts/branch-requests"
 
 import { AuditPageDenial } from "@/common/security/audit-page-denial"
@@ -29,29 +28,17 @@ import { withHttpErrors } from "@/common/security/orpc-http-error"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { parseBranchRequest } from "./branch-request-refusal"
 import { BranchRequestUploadGuard } from "./branch-request-upload.guard"
 import { BranchRequestsService, type BranchRequestFiles } from "./branch-requests.service"
 
 const audit = { module: "setup", entityName: "Branch request" }
+// RON-367: an account that may not review is refused by `FreshActorGuard`.
+const reviewAudit = { module: "onboarding", entityName: "Branch request review" }
 
 function sessionUserId(session: UserSession | undefined) {
 	if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 	return session.user.id
-}
-
-function parseRequest(body: unknown) {
-	let request: unknown
-	try {
-		request = JSON.parse(String((body as { request?: unknown } | undefined)?.request))
-	} catch {
-		throw new BadRequestException("The branch details are missing.")
-	}
-	const input = BranchRequestInputSchema.safeParse(request)
-	if (!input.success)
-		throw new BadRequestException(
-			input.error.issues[0]?.message ?? "Check the branch details and try again."
-		)
-	return input.data
 }
 
 @Controller()
@@ -77,6 +64,7 @@ export class BranchRequestsController {
 	}
 
 	@Implement(v1.branchRequests.listReview)
+	@AuditPageDenial(reviewAudit)
 	listReview(@Session() session: UserSession) {
 		return implement(v1.branchRequests.listReview).handler(({ input }) =>
 			withHttpErrors(() => this.service.listReview(sessionUserId(session), input))
@@ -84,6 +72,7 @@ export class BranchRequestsController {
 	}
 
 	@Implement(v1.branchRequests.decide)
+	@AuditPageDenial(reviewAudit)
 	decide(@Session() session: UserSession) {
 		return implement(v1.branchRequests.decide).handler(({ input }) =>
 			withHttpErrors(() => this.service.decide(sessionUserId(session), input))
@@ -121,7 +110,7 @@ export class BranchRequestDocumentsController {
 	) {
 		const files: BranchRequestFiles = {}
 		for (const kind of BranchDocumentKindSchema.options) files[kind] = uploaded?.[kind]?.[0]
-		return this.service.submit(sessionUserId(session), parseRequest(body), files)
+		return this.service.submit(sessionUserId(session), parseBranchRequest(body), files)
 	}
 
 	@Get("branch-requests/:id/documents/:documentId")
@@ -138,6 +127,7 @@ export class BranchRequestDocumentsController {
 	}
 
 	@Get("onboarding/branch-requests/:id/documents/:documentId")
+	@AuditPageDenial(reviewAudit)
 	@Header("Cache-Control", "private, no-store")
 	@Header("X-Content-Type-Options", "nosniff")
 	reviewDocument(

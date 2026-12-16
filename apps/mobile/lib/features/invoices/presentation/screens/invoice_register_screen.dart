@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/offline/presentation/offline_status.dart';
+import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/setup_readiness_panel.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -22,6 +24,8 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/identifier_text.dart';
+import 'package:mobile/shared/widgets/layout/capped_header.dart';
+import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart';
 import 'package:mobile/shared/widgets/lists/list_filter_bar.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -316,6 +320,25 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     );
   }
 
+  /// Whether "New invoice" can be used now, by the rule its button has
+  /// everywhere ([DestinationActions]): the key, the resume check, setup
+  /// readiness and a live offline lease.
+  ActionAvailability _createAvailability(Access access) {
+    final action = _invoices.actions.first;
+    return withOfflineCapture(
+      ref,
+      action.route,
+      actionAvailability(
+        access,
+        action.capability,
+        revalidation: ref.watch(resumeRevalidationProvider),
+        readiness: access.can(action.capability)
+            ? issueReadinessOf(ref.watch(setupReadinessProvider))
+            : IssueReadiness.notApplicable,
+      ),
+    );
+  }
+
   /// When the first page does not fill the screen and more may exist, the
   /// next page loads once by itself (scrolling cannot trigger it).
   void _fillViewport(RegisterState state, RegisterFilters filters) {
@@ -344,6 +367,14 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       return const StateView(ViewState.denied);
     }
     final filters = ref.watch(invoiceRegisterFiltersProvider);
+    // RON-380: a search set elsewhere while this list is open shows in the
+    // box. One typed here is already there.
+    ref.listen(invoiceRegisterFiltersProvider.select((f) => f.search), (
+      _,
+      search,
+    ) {
+      if (search != _search.text.trim()) _search.text = search;
+    });
     _applyPendingTop();
     final register = ref.watch(invoiceRegisterProvider);
     final cached = ref.watch(cachedRegisterPageProvider).value;
@@ -364,10 +395,11 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
         onDetails: (value) => setState(() => _details = value),
       ),
     ];
+    // RON-377: a ready "New invoice" is the round + over the list. One that
+    // can't be used stays in the page, where it can say why.
+    final create = _createAvailability(access) == ActionAvailability.enabled;
     final header = <Widget>[
-      DestinationActions(
-        shellDestinations.firstWhere((d) => d.id == 'invoices'),
-      ),
+      if (!create) DestinationActions(_invoices),
       // What setup is missing before issuing (WSP-3), for everyone who sees
       // the register: read-only users get the read-only view (G08).
       const SetupReadinessPanel(),
@@ -381,24 +413,36 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final errorState = error == null ? null : viewStateForError(error);
     List<RegisterRow>? rows;
     Widget? notice;
-    Widget pinned(Widget body) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final padding = _padding(context, create: create);
+    Widget pinned(Widget body) => Stack(
+      fit: StackFit.expand,
       children: [
-        _Filters(
-          filters: filters,
-          search: _search,
-          onOpenFilters: _openFilters,
-          filterFocus: _filterFocus,
-          onSearchChanged: _onSearchChanged,
-          onSubmitSearch: _submitSearch,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Filters(
+              filters: filters,
+              search: _search,
+              onOpenFilters: _openFilters,
+              filterFocus: _filterFocus,
+              onSearchChanged: _onSearchChanged,
+              onSubmitSearch: _submitSearch,
+            ),
+            Expanded(child: body),
+          ],
         ),
-        Expanded(child: body),
+        if (create)
+          PositionedDirectional(
+            end: AppSpacing.s16,
+            bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.s16,
+            child: const HiddenWithKeyboard(child: _NewInvoiceButton()),
+          ),
       ],
     );
     Widget plain(Widget state) => pinned(
       ListView(
         controller: _scroll,
-        padding: _padding(context),
+        padding: padding,
         children: [...header, ...filterRows(null), state],
       ),
     );
@@ -439,7 +483,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
           onRefresh: () => ref.refresh(invoiceRegisterProvider.future),
           child: ListView(
             controller: _scroll,
-            padding: _padding(context),
+            padding: padding,
             children: [
               ...header,
               ...filterRows(null),
@@ -488,6 +532,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     return pinned(
       ScrollToTopButton.overlay(
         controller: _scroll,
+        above: create ? _NewInvoiceButton.size + AppSpacing.s12 : 0,
         list: NotificationListener<ScrollNotification>(
           onNotification: live ? _onScroll : null,
           child: RefreshIndicator(
@@ -499,7 +544,7 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
             child: ListView.builder(
               controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: _padding(context),
+              padding: padding,
               itemCount:
                   top.length + (notice == null ? 0 : 1) + shown.length + 1,
               itemBuilder: (context, index) {
@@ -591,8 +636,73 @@ class _Notice extends StatelessWidget {
   }
 }
 
-EdgeInsets _padding(BuildContext context) =>
-    EdgeInsets.fromLTRB(16, 8, 16, AppLayout.clearance(context));
+final _invoices = shellDestinations.firstWhere((d) => d.id == 'invoices');
+
+/// [create]: room for the + under the last row.
+EdgeInsets _padding(BuildContext context, {required bool create}) =>
+    EdgeInsets.fromLTRB(
+      16,
+      8,
+      16,
+      AppLayout.clearance(context) + (create ? _NewInvoiceButton.size : 0),
+    );
+
+/// The round "+" that starts an invoice (RON-377), within thumb reach over
+/// the list. Shown only while a new invoice can be started.
+class _NewInvoiceButton extends StatelessWidget {
+  const _NewInvoiceButton();
+
+  static const double size = 56;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final action = _invoices.actions.first;
+    return FloatingActionButton(
+      heroTag: null,
+      tooltip: action.label,
+      elevation: 2,
+      highlightElevation: 2,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
+      shape: const CircleBorder(),
+      onPressed: () => context.push(action.route!),
+      child: Icon(action.icon),
+    );
+  }
+}
+
+/// The register's quick filters (RON-377): the payment states the server's
+/// answer can tell apart. No counts: the server sends none.
+enum _Quick {
+  all('All'),
+  unpaid('Unpaid'),
+  partlyPaid('Partially paid'),
+  paid('Paid');
+
+  const _Quick(this.label);
+  final String label;
+
+  /// The one [filters] shows, or null for a status only the sheet offers.
+  static _Quick? of(RegisterFilters filters) =>
+      switch ((filters.view, filters.status)) {
+        (null, null) => all,
+        (RegisterView.submitted, _) => unpaid,
+        (null, ReportStatus.partiallyPaid) => partlyPaid,
+        (null, ReportStatus.paid) => paid,
+        _ => null,
+      };
+
+  /// Unpaid is the web's own filter for a posted invoice with nothing paid.
+  RegisterFilters apply(RegisterFilters filters) => filters.copyWith(
+    view: () => this == unpaid ? RegisterView.submitted : null,
+    status: () => switch (this) {
+      partlyPaid => ReportStatus.partiallyPaid,
+      paid => ReportStatus.paid,
+      _ => null,
+    },
+  );
+}
 
 List<FilterSheetSection<Object?>> _sections(RegisterFilters filters) => [
   FilterSheetSection<Object?>(
@@ -687,11 +797,39 @@ class _FilterRows extends StatelessWidget {
         ? '${filters.from!.label} – ${filters.to!.label}'
         : 'Any date';
     final theme = Theme.of(context);
+    final quick = _Quick.of(filters);
+    final clear = !filters.isDefault || search.text.isNotEmpty
+        ? TextButton(
+            style: ListFilterBar.clearFiltersStyle(theme),
+            onPressed: onClear,
+            child: const Text('Clear filters'),
+          )
+        : null;
+    // "Dec 1 – 15, 2026 · Showing all 38 invoices".
+    final summary = [
+      if (dated) filters.from!.rangeLabelTo(filters.to!),
+      ?countText,
+    ].join(' · ');
+    final count = summary.isEmpty
+        ? null
+        : Semantics(
+            liveRegion: true,
+            container: true,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s4),
+              child: Text(summary, style: AppTypography.helper(theme)),
+            ),
+          );
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.s8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          QuickFilterRow<_Quick>(
+            options: [for (final q in _Quick.values) (q, q.label)],
+            selected: quick,
+            onSelected: (value) => onChanged(value.apply(filters)),
+          ),
           // UIUX-P5: the date and the set filters share one line while
           // they fit, and wrap (never scroll away) when they don't.
           Wrap(
@@ -701,15 +839,18 @@ class _FilterRows extends StatelessWidget {
               ListFilterChip(
                 label: 'Dates',
                 value: dated ? period : null,
+                // RON-377: the line under the chips says the period.
+                showValue: false,
                 semanticsLabel: 'Invoice dates, $period. Change',
                 onTap: onPickPeriod,
               ),
-              if (filters.view case final view?)
+              // A quick chip already says the status it stands for.
+              if (filters.view case final view? when quick == null)
                 ActiveFilterChip(
                   label: 'Status: ${view.label}',
                   onRemove: () => onChanged(filters.copyWith(view: () => null)),
                 ),
-              if (filters.status case final status?)
+              if (filters.status case final status? when quick == null)
                 ActiveFilterChip(
                   label: 'Status: ${status.label}',
                   onRemove: () =>
@@ -721,12 +862,6 @@ class _FilterRows extends StatelessWidget {
                   onRemove: () =>
                       onChanged(filters.copyWith(source: () => null)),
                 ),
-              if (!filters.isDefault || search.text.isNotEmpty)
-                TextButton(
-                  style: ListFilterBar.clearFiltersStyle(theme),
-                  onPressed: onClear,
-                  child: const Text('Clear filters'),
-                ),
               FilterChip(
                 label: const Text('Additional details'),
                 selected: details,
@@ -735,20 +870,21 @@ class _FilterRows extends StatelessWidget {
               ),
             ],
           ),
-          if (countText != null)
-            Semantics(
-              liveRegion: true,
-              container: true,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s4,
-                  AppSpacing.s4,
-                  AppSpacing.s4,
-                  0,
-                ),
-                child: Text(countText!, style: AppTypography.helper(theme)),
+          // The period and the count, with the way out of the filters at the
+          // end of the line; under it at large text.
+          if (count != null || clear != null)
+            if (MediaQuery.textScalerOf(context).scale(1) > 1.3)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [?count, ?clear],
+              )
+            else
+              Row(
+                children: [
+                  Expanded(child: count ?? const SizedBox.shrink()),
+                  ?clear,
+                ],
               ),
-            ),
         ],
       ),
     );
@@ -828,6 +964,8 @@ class _RowTile extends ConsumerWidget {
       if (!badgeButtons) ...row.deliveryBadges,
     ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
+    // RON-382: the invoice open beside the list, on a wide window.
+    final selected = isOpenBeside(context, '/invoices/${row.id}');
 
     // Large text: everything stacks and the avatar goes.
     final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
@@ -1076,7 +1214,9 @@ class _RowTile extends ConsumerWidget {
       child: Card(
         margin: EdgeInsets.zero,
         elevation: 0,
-        color: AppSurfaces.cardFill(colors),
+        color: selected
+            ? colors.surfaceContainerHigh
+            : AppSurfaces.cardFill(colors),
         shape: RoundedRectangleBorder(borderRadius: radius),
         clipBehavior: Clip.antiAlias,
         child: Stack(
@@ -1097,6 +1237,7 @@ class _RowTile extends ConsumerWidget {
                 Semantics(
                   container: true,
                   button: true,
+                  selected: selected ? true : null,
                   label: summary,
                   value: more,
                   excludeSemantics: true,
@@ -1142,6 +1283,19 @@ class _RowTile extends ConsumerWidget {
                   ),
               ],
             ),
+            // RON-377: the open invoice has a bar at its start, not a tint
+            // alone.
+            if (selected)
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                child: ColoredBox(
+                  key: const ValueKey('open-row-mark'),
+                  color: colors.primary,
+                  child: const SizedBox(width: AppSpacing.s4),
+                ),
+              ),
             if (menu != null)
               // Centred on the row's right edge; at large text it keeps
               // the corner beside the name.

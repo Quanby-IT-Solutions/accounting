@@ -14,6 +14,7 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_document
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart'
     show PdfPages;
 import 'package:mobile/features/offline/data/offline_reconciliation.dart';
+import 'package:mobile/features/offline/presentation/local_archive_checks_section.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -57,7 +58,7 @@ Future<OfflineReconciliation?> offlineReconciliationRead(Ref ref) async {
   return ref.watch(offlineReconciliationRepositoryProvider).reconciliation();
 }
 
-/// Opening the screen with neither key (AC4): the server is still asked, so
+/// Opening the screen with none of its keys (AC4): the server is still asked, so
 /// it decides and audits; the app shows only denied.
 @Riverpod(retry: _noRetry)
 Future<void> reconciliationDeniedProbe(Ref ref) async {
@@ -82,8 +83,8 @@ String _when(DateTime? instant) =>
     instant == null ? '—' : '${formatManilaInstant(instant)} (Manila)';
 
 /// Offline numbers and reconciliation (OFF-6, M26): historical reserved
-/// blocks, offline references mapped to server serials, and adjustment
-/// notices. It has no reserve, finalize or renumber action.
+/// blocks, offline references mapped to server serials, adjustment notices,
+/// and the local invoice checks (RON-365). It has no reserve, finalize or renumber action.
 class OfflineReconciliationScreen extends ConsumerWidget {
   const OfflineReconciliationScreen({super.key});
 
@@ -96,7 +97,8 @@ class OfflineReconciliationScreen extends ConsumerWidget {
     }
     final numbers = access.can(Capability.downtimeNumbersView);
     final mappings = access.can(Capability.downtimeReconciliationView);
-    if (!numbers && !mappings) {
+    final archives = access.can(Capability.downtimeArchiveView);
+    if (!numbers && !mappings && !archives) {
       ref.watch(reconciliationDeniedProbeProvider);
       return const StateView(
         ViewState.denied,
@@ -113,6 +115,7 @@ class OfflineReconciliationScreen extends ConsumerWidget {
       onRefresh: () async {
         ref.invalidate(offlineNumberBlocksProvider);
         ref.invalidate(offlineReconciliationReadProvider);
+        ref.invalidate(localArchiveChecksProvider);
       },
       child: ListView(
         padding: AppLayout.scrollPadding(
@@ -124,6 +127,10 @@ class OfflineReconciliationScreen extends ConsumerWidget {
           OfflineNote(scope, icon: Icons.account_tree_outlined),
           if (mappings) ..._mappingSections(context, ref),
           if (numbers) ..._blockSection(context, ref),
+          if (archives) ...const [
+            SizedBox(height: AppSpacing.s24),
+            LocalArchiveChecksSection(),
+          ],
           const SizedBox(height: AppSpacing.s24),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),

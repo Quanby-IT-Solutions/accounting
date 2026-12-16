@@ -17,6 +17,7 @@ import 'package:mobile/features/dashboard/presentation/providers/dashboard_provi
 import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/offline/presentation/local_archive_checks_section.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
@@ -68,6 +69,7 @@ void refreshLiveData(WidgetRef ref, {bool identity = false}) {
     () => ref.invalidate(manualInvoiceHistoryProvider),
     () => ref.invalidate(offlineNumberBlocksProvider),
     () => ref.invalidate(offlineReconciliationReadProvider),
+    () => ref.invalidate(localArchiveChecksProvider),
     // Setup.
     () => ref.invalidate(setupReadinessProvider),
     () => ref.invalidate(companyProfileProvider),

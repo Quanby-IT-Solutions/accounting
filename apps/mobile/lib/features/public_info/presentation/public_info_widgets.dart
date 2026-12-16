@@ -13,6 +13,7 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/public_info/data/public_info_content.dart';
 import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
+import 'package:mobile/shared/widgets/layout/content_width.dart';
 
 /// A public page: the bar with back (or close when nothing is under it),
 /// then the page's content in one scroll view.
@@ -33,22 +34,26 @@ class PublicInfoScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = context.canPop();
-    return Scaffold(
-      appBar: AppCompactHeader.sub(
-        title: title,
-        leading: canPop ? null : CloseButton(onPressed: () => context.go('/')),
-      ),
-      floatingActionButton: showAssistant ? assistantLauncher(context) : null,
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.s16,
-            AppSpacing.s8,
-            AppSpacing.s16,
-            AppSpacing.s32 + (showAssistant ? assistantLauncherClearance : 0),
+    return CentredPage(
+      child: Scaffold(
+        appBar: AppCompactHeader.sub(
+          title: title,
+          leading: canPop
+              ? null
+              : CloseButton(onPressed: () => context.go('/')),
+        ),
+        floatingActionButton: showAssistant ? assistantLauncher(context) : null,
+        body: SafeArea(
+          top: false,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s8,
+              AppSpacing.s16,
+              AppSpacing.s32 + (showAssistant ? assistantLauncherClearance : 0),
+            ),
+            children: children,
           ),
-          children: children,
         ),
       ),
     );

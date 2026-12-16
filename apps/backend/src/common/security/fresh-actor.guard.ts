@@ -224,6 +224,20 @@ export class FreshActorGuard implements CanActivate {
 			return true
 		}
 		if (isOnboardingReview && !administration.canReviewOnboarding) {
+			// RON-367: opt-in, like the refusals below. No page opens a review, so
+			// the row lists none; it is filed under the account's own company.
+			const reviewAudit = this.reflector.getAllAndOverride<PageDenialAudit>(AUDIT_PAGE_DENIAL, [
+				context.getHandler(),
+				context.getClass(),
+			])
+			if (reviewAudit)
+				await recordPageDenial(
+					homeActor,
+					{ routes: [] },
+					request,
+					reviewAudit,
+					"administrator_required"
+				)
 			throw new ForbiddenException("Onboarding administrator access is required.")
 		}
 		const isOwnProfileRead =

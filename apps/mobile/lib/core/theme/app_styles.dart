@@ -142,9 +142,45 @@ class AppMotion {
       reduced(context) ? Duration.zero : duration;
 }
 
+/// How wide the window is (RON-382). Only the width counts, never the
+/// device: a tablet in split screen can be compact, a phone on its side
+/// medium. Inside a pane of a list and its record it is the pane's width.
+enum AppWidthClass {
+  /// Under 600: a phone. One screen at a time over the bottom bar.
+  compact,
+
+  /// 600 to 839: the side rail, one centred screen at a time.
+  medium,
+
+  /// 840 and up: the side rail, and a list beside its open record.
+  expanded;
+
+  static const double mediumFrom = 600;
+  static const double expandedFrom = 840;
+
+  static AppWidthClass forWidth(double width) => width >= expandedFrom
+      ? expanded
+      : width >= mediumFrom
+      ? medium
+      : compact;
+
+  static AppWidthClass of(BuildContext context) =>
+      forWidth(MediaQuery.sizeOf(context).width);
+}
+
 /// Layout constants of the shell (spec 2.1).
 class AppLayout {
   AppLayout._();
+
+  /// The widest a form or a reading page gets (RON-382).
+  static const double contentWidth = 720.0;
+
+  /// The list beside its open record, and the side rail (RON-382).
+  static const double listPaneWidth = 360.0;
+  static const double navRailWidth = 96.0;
+
+  /// A form with its summary beside it in an expanded window (RON-378).
+  static const double formWithPanelWidth = contentWidth + listPaneWidth;
 
   /// The floating navigation pill's height, and at large text (> 1.3x).
   static const double navHeight = 68.0;

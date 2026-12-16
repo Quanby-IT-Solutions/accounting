@@ -69,16 +69,18 @@ class AppLoadingSkeleton extends StatelessWidget {
     );
     final children = switch (layout) {
       SkeletonLayout.dashboard => [
-        block(232, radius: AppRadii.hero),
+        block(340, radius: AppRadii.hero),
         const SizedBox(height: 12),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: block(48, width: 148, radius: AppRadii.pill),
-        ),
-        const SizedBox(height: 24),
-        block(14, width: 96, radius: 6),
-        const SizedBox(height: 12),
-        block(206, radius: AppRadii.card),
+        for (var i = 0; i < 2; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: block(96, radius: AppRadii.card)),
+              const SizedBox(width: 8),
+              Expanded(child: block(96, radius: AppRadii.card)),
+            ],
+          ),
+        ],
       ],
       SkeletonLayout.list => [for (var i = 0; i < rows; i++) row()],
       SkeletonLayout.form => [

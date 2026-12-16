@@ -147,12 +147,13 @@ android() { # <density> <legacy px> <foreground px> <launch icon width px> <spla
   mkdir -p "$RES/mipmap-$1" "$RES/drawable-$1" "$RES/drawable-night-$1"
   render assets/brand/launcher/tile-rounded.svg "$RES/mipmap-$1/ic_launcher.png" "$2"
   render assets/brand/launcher/foreground.svg "$RES/mipmap-$1/ic_launcher_foreground.png" "$3"
-  resize "$4" "$LOGOS/invoices-ph-icon-full.png" "$RES/drawable-$1/launch_icon.png"
+  # Mint in light and dark: both splashes are black, like the loading screen.
+  resize "$4" "$LOGOS/invoices-ph-icon-reversed.png" "$RES/drawable-$1/launch_icon.png"
   resize "$4" "$LOGOS/invoices-ph-icon-reversed.png" "$RES/drawable-night-$1/launch_icon.png"
   # BRAND-2: themed-icon layer (the launcher tints it), and the Android 12+
-  # splash icon: forest on white, mint on near-black.
+  # splash icon: mint on black, light and dark.
   silhouette assets/brand/launcher/foreground.svg "$RES/mipmap-$1/ic_launcher_monochrome.png" "$3" "#FFFFFF"
-  silhouette assets/brand/launcher/splash.svg "$RES/drawable-$1/splash_icon.png" "$5" "#0B3C2F"
+  silhouette assets/brand/launcher/splash.svg "$RES/drawable-$1/splash_icon.png" "$5" "#EAFBF1"
   silhouette assets/brand/launcher/splash.svg "$RES/drawable-night-$1/splash_icon.png" "$5" "#EAFBF1"
 }
 android mdpi 48 108 72 288
