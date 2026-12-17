@@ -22,6 +22,10 @@ and the checksum of each embedded PDF after decoding. Preserve the JSON file
 as downloaded, including its whitespace and numeric formatting. Use a
 decimal-aware reader for transferred financial data.
 
+A database without a later update has no table for EIS dispatch events, paper
+invoice records or offline adjustment notices. Those sections are then empty,
+and the manifest's `exclusions` names each one.
+
 Exports stop with a reviewable error when evidence is missing or fails an
 integrity check, or when the declared download limits are exceeded. Use an
 authorized transfer process for records outside the package scope or size

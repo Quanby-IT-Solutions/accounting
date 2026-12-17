@@ -3,6 +3,7 @@ import {
 	ForbiddenException,
 	HttpException,
 	Injectable,
+	Logger,
 	NotFoundException,
 	ServiceUnavailableException,
 } from "@nestjs/common"
@@ -33,6 +34,18 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HASH = /^[0-9a-f]{64}$/
 const ARCHIVE_KINDS = new Set(["invoice", "payment-receipt", "refund-receipt"])
+
+/** A fixed reason only: database messages can hold record values. */
+function failureCode(error: unknown) {
+	let current = error
+	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+		const { code, name, cause } = current as { code?: unknown; name?: unknown; cause?: unknown }
+		if (typeof code === "string" && /^[A-Z0-9_]{3,40}$/.test(code)) return code
+		if (name === "AbortError" || name === "TimeoutError") return name
+		current = cause
+	}
+	return "UNKNOWN"
+}
 
 function incompleteArchive() {
 	return new ConflictException({
@@ -87,6 +100,7 @@ function verifyPdf(source: PdfSource, bytes: unknown): bytes is Buffer {
 @Injectable()
 export class TaxpayerExportService {
 	private readonly db = createDBClient()
+	private readonly logger = new Logger(TaxpayerExportService.name)
 	private exporting = false
 
 	constructor(private readonly storage: S3Service) {}
@@ -214,6 +228,7 @@ export class TaxpayerExportService {
 			return { bytes, digest, capturedAt, mode }
 		} catch (error) {
 			if (error instanceof HttpException) throw error
+			this.logger?.error(`Taxpayer export failed [${failureCode(error)}] mode=${mode}`)
 			throw new ServiceUnavailableException({
 				code: "TAXPAYER_EXPORT_UNAVAILABLE",
 				message:
