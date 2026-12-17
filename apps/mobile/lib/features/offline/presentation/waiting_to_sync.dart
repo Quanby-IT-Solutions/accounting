@@ -9,6 +9,7 @@ import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
+import 'package:mobile/features/offline/presentation/offline_post.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
@@ -72,7 +73,7 @@ class WaitingToSyncGroup extends ConsumerWidget {
                 onPressed: sync.running
                     ? null
                     : () async {
-                        await ref.read(offlineSyncProvider.notifier).run();
+                        await syncWaiting(ref);
                         if (context.mounted) {
                           ref.invalidate(offlineDraftsProvider);
                         }

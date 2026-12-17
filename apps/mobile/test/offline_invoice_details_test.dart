@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
@@ -21,6 +22,8 @@ import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
+import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
+import 'package:mobile/features/offline/presentation/offline_post.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/services/api/connection_monitor.dart';
 import 'package:mobile/services/local_db/local_database.dart';
@@ -28,6 +31,7 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -274,7 +278,7 @@ Future<GoRouter> _pump(
   Size size = _phone,
   double textScale = 1,
   Brightness brightness = Brightness.light,
-  List<QueuedWrite> queued = const [],
+  List<QueuedWrite>? queued = const [],
   List<OfflineDraft>? drafts,
   bool allBranches = false,
   bool ready = true,
@@ -306,7 +310,9 @@ Future<GoRouter> _pump(
       sharedPreferencesProvider.overrideWithValue(prefs),
       workspaceCacheStoreProvider.overrideWithValue(cache ?? _Cache()),
       offlineSyncProvider.overrideWith(_Sync.new),
-      queuedWritesProvider.overrideWith((ref) async => queued),
+      queuedWriteStoreProvider.overrideWithValue(_queue),
+      if (queued != null)
+        queuedWritesProvider.overrideWith((ref) async => queued),
       offlineLeaseProvider.overrideWith((ref) async => const LeaseCheck(null)),
       offlineCustomersProvider.overrideWith((ref) async => const []),
       offlineCustomersRefreshProvider.overrideWith((ref) async {}),
@@ -351,7 +357,11 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Map<String, Object?> _invoice({String status = 'draft'}) => {
+Map<String, Object?> _invoice({
+  String status = 'draft',
+  bool complete = false,
+}) => {
+  'companyId': complete ? 'c1' : null,
   'id': 910,
   'invoiceNo': status == 'draft' ? null : '0000910',
   'receiptNo': 'R-910',
@@ -383,9 +393,13 @@ Map<String, Object?> _invoice({String status = 'draft'}) => {
       'discountAmount': '0.00',
       'grossAmount': '560.00',
       'vatAmount': '60.00',
+      'productServiceId': complete ? 1 : null,
     },
   ],
 };
+
+/// The saves waiting on the phone.
+QueuedWriteStore _queue = QueuedWriteStore(null);
 
 Finder get _kept => find.byKey(const ValueKey('invoice-kept-copy'));
 
@@ -523,8 +537,9 @@ void main() {
       ]) {
         expect(find.text(text), findsWidgets, reason: text);
       }
-      expect(find.textContaining('Coffee'), findsOneWidget);
-      expect(find.text('Provisional slip'), findsOneWidget);
+      // In the lines and on the invoice view above them.
+      expect(find.textContaining('Coffee'), findsNWidgets(2));
+      expect(find.byType(OfflineInvoicePaper), findsOneWidget);
       expect(find.text('View details'), findsNothing);
     });
 
@@ -567,6 +582,166 @@ void main() {
           expect(tester.takeException(), isNull, reason: path);
         }
       });
+    }
+  });
+
+  // Owner, 2026-12-17: an invoice can be posted with no connection.
+  group('posting offline', () {
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      _queue = QueuedWriteStore(SecureStorageService());
+    });
+    tearDown(() => _queue = QueuedWriteStore(null));
+
+    Future<List<QueuedWrite>> waiting(WidgetTester tester) async =>
+        (await tester.runAsync(() => _queue.all(cacheEnvironment, 'u1')))!;
+
+    Future<void> post(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Post invoice'));
+      await tester.tap(find.text('Post invoice'));
+      await _settle(tester);
+      expect(find.text(offlinePostConfirmText), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('offline-post-confirm')));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await _settle(tester);
+    }
+
+    testWidgets('a phone draft: kept once, said, and taken back', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        offlineDraftRoute('uuid-1'),
+        size: _tall,
+        queued: null,
+        drafts: [_draft(1, 'captured')],
+        server: _Server()..offline = true,
+      );
+      await post(tester);
+      final item = (await waiting(tester)).single;
+      expect(item.path, queuedDraftPostPath('uuid-1'));
+      expect(item.isPost, isTrue);
+      expect(find.text(offlinePostedText), findsWidgets);
+      expect(find.text('Post invoice'), findsNothing);
+      expect(find.textContaining('Issued'), findsNothing);
+
+      await tester.tap(find.text('Cancel posting'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await _settle(tester);
+      expect(await waiting(tester), isEmpty);
+      expect(find.text('Post invoice'), findsOneWidget);
+    });
+
+    testWidgets('a saved server draft that is complete', (tester) async {
+      final server = _Server()..invoices.add(_invoice(complete: true));
+      final cache = _Cache();
+      await _pump(tester, '/invoices/910', server: server, cache: cache);
+      server.offline = true;
+      await _pump(
+        tester,
+        '/invoices/910',
+        size: _tall,
+        queued: null,
+        server: server,
+        cache: cache,
+      );
+      expect(_kept, findsOneWidget);
+      await post(tester);
+      expect((await waiting(tester)).single.path, queuedPostPath(910));
+      expect(find.text(offlinePostedText), findsWidgets);
+    });
+
+    testWidgets('never in All branches, nor for a failed draft', (
+      tester,
+    ) async {
+      for (final (status, all) in [('captured', true), ('failed', false)]) {
+        await _pump(
+          tester,
+          offlineDraftRoute('uuid-1'),
+          size: _tall,
+          drafts: [_draft(1, status)],
+          allBranches: all,
+          server: _Server()..offline = true,
+        );
+        expect(find.textContaining('Typed Buyer Co.'), findsWidgets);
+        expect(find.text('Post invoice'), findsNothing, reason: status);
+      }
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('360x640 at 200 % text, ${brightness.name}: the posted '
+          'draft fits', (tester) async {
+        await _pump(
+          tester,
+          offlineDraftRoute('uuid-1'),
+          textScale: 2,
+          brightness: brightness,
+          drafts: [_draft(1, 'captured')],
+          queued: [
+            QueuedWrite(
+              key: 'k',
+              operation: 'invoice.post',
+              label: 'l',
+              title: 't',
+              method: 'POST',
+              path: queuedDraftPostPath('uuid-1'),
+              body: const {},
+              companyId: 'c1',
+              branch: '1',
+              status: QueuedStatus.failed,
+            ),
+          ],
+          server: _Server()..offline = true,
+        );
+        await tester.scrollUntilVisible(
+          find.text('Post invoice'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.scrollUntilVisible(
+          find.byType(OfflineInvoicePaper),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  testWidgets('the invoice view shows the entries on the layout', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      offlineDraftRoute('uuid-1'),
+      size: _tall,
+      drafts: [_draft(1, 'captured')],
+      server: _Server()..offline = true,
+    );
+    final paper = find.byType(OfflineInvoicePaper);
+    for (final text in [
+      'No number yet',
+      'Typed Buyer Co.',
+      '123-456-789-00000',
+      '12 Rizal Street',
+      'Coffee',
+      '150.00',
+      '300.00',
+    ]) {
+      expect(
+        find.descendant(of: paper, matching: find.textContaining(text)),
+        findsWidgets,
+        reason: text,
+      );
+    }
+    for (final sample in ['Customer name', '1,600.00', '06/15/2026']) {
+      expect(find.textContaining(sample), findsNothing, reason: sample);
     }
   });
 }

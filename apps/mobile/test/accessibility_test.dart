@@ -335,10 +335,8 @@ void main() {
         // web. Not an invoice.
         'lib/features/accounting_audit/presentation/accounting_audit_output.dart',
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
-        // RON-339: provisional slip, marked "Not an official invoice".
-        'lib/features/offline/presentation/offline_draft_slip.dart',
-        // RON-358: the official offline invoice PDF is gone; only the
-        // provisional slip is built on the phone.
+        // Owner, 2026-12-17: the provisional slip PDF is gone; an offline
+        // draft is only shown on screen.
       ]);
     });
 

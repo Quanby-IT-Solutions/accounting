@@ -31,7 +31,10 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_post.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_post.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/features/invoices/presentation/widgets/data_downloads_group.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
@@ -256,6 +259,10 @@ class _KeptInvoice extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const gap = SizedBox(height: AppSpacing.s16);
     void retry() => ref.invalidate(invoiceDetailProvider(invoice.id));
+    final access = ref.watch(accessProvider).value;
+    final posts =
+        canPostDraft(invoice, access) &&
+        mayPostOffline(access, ref.watch(currentWorkspaceProvider));
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () async {
@@ -273,7 +280,11 @@ class _KeptInvoice extends ConsumerWidget {
             key: const ValueKey('invoice-kept-copy'),
             'You’re offline. These details were saved '
             '${formatManilaInstant(invoice.savedAt!)}, Philippine time. '
-            '${invoice.isDraft ? 'Editing and posting need' : 'PDFs and other actions need'} '
+            '${!invoice.isDraft
+                ? 'PDFs and other actions need'
+                : posts
+                ? 'Editing needs'
+                : 'Editing and posting need'} '
             'a connection.',
             icon: Icons.cloud_off_outlined,
           ),
@@ -287,6 +298,15 @@ class _KeptInvoice extends ConsumerWidget {
               child: const Text('Retry'),
             ),
           ),
+          // Owner, 2026-12-17: kept on the phone and posted once online.
+          if (posts) ...[
+            OfflinePostAction(
+              path: queuedPostPath(invoice.id),
+              title: 'Post draft ${invoice.id}',
+              wide: true,
+            ),
+            gap,
+          ],
           _Buyer(name: invoice.buyer ?? buyerHint),
           gap,
           _Facts(invoice: invoice),

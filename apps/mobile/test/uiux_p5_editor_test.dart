@@ -427,9 +427,8 @@ void main() {
       );
       expect(bar, findsOneWidget);
       expect(tester.getSize(post).height, 56);
-      // No server figure yet: the button takes the bar, off, with why.
+      // No server figure yet: the button takes the bar, with why.
       expect(tester.getSize(post).width, 390 - 2 * 16);
-      expect(tester.widget<FilledButton>(post).onPressed, isNull);
       expect(
         find.descendant(of: bar, matching: find.text(noLinesText)),
         findsOneWidget,

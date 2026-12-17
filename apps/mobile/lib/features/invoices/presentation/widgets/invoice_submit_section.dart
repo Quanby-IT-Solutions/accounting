@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -18,7 +20,8 @@ import 'package:mobile/shared/widgets/lists/status_pill.dart';
 const saveAsDraftLabel = 'Save as Draft';
 const savingLabel = 'Saving\u2026';
 const saveNeedsPreviewText =
-    'Save as Draft is available once the server has worked out the totals.';
+    'The draft is saved once the server has worked out the totals.';
+const saveRefusedTotalsText = 'Check the reasons shown in the form.';
 const continueOfflineLabel = 'Continue offline';
 const continueOfflineText =
     'You\u2019re offline. Your entries are kept. Continue to save this invoice '
@@ -78,7 +81,29 @@ class InvoiceSubmitSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final phase = controller.submitPhase;
     final sending = phase == SubmitPhase.sending;
-    final enabled = controller.canCreateAndPost;
+    final saving = sending || controller.saveWaiting;
+    // Why a press can't save yet; `null` when it can, or only waits for the
+    // totals.
+    final blocked = controller.canCreateAndPost
+        ? null
+        : controller.saveBlock ??
+              controller.withholdingAllocation.error ??
+              offlineReason ??
+              (controller.phase == PreviewPhase.refused
+                  ? saveRefusedTotalsText
+                  : null);
+    void press() {
+      if (blocked == null) {
+        unawaited(controller.pressSave());
+        return;
+      }
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(behavior: SnackBarBehavior.floating, content: Text(blocked)),
+        );
+    }
+
     final actions = part != SubmitPart.body;
     final messages = part != SubmitPart.footer;
     // Nothing to say: no empty live region (it breaks the semantics pass
@@ -105,8 +130,9 @@ class InvoiceSubmitSection extends StatelessWidget {
               minimumSize: const Size(0, AppSizes.control),
             ),
             key: const ValueKey('invoice-save-as-draft'),
-            onPressed: enabled ? controller.createAndPost : null,
-            child: sending
+            // Never greyed out while it can be pressed (owner, 2026-12-17).
+            onPressed: saving ? null : press,
+            child: saving
                 ? const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -141,9 +167,7 @@ class InvoiceSubmitSection extends StatelessWidget {
           else if (actions &&
               phase == SubmitPhase.editing &&
               !controller.canCreateAndPost)
-            _FooterReason(
-              controller.saveBlock ?? offlineReason ?? saveNeedsPreviewText,
-            ),
+            _FooterReason(blocked ?? saveNeedsPreviewText),
           if (actions && phase != SubmitPhase.unknown)
             if (onCancel case final cancel?)
               HiddenWithKeyboard(

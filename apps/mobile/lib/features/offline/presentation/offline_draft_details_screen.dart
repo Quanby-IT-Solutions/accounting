@@ -11,7 +11,8 @@ import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
-import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
+import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/fact_row.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
@@ -19,7 +20,7 @@ import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// Everything entered for one offline draft, read from this phone with no
 /// network (owner, 2026-12-17). It never shows an invoice number, and its
-/// totals are the provisional slip's estimate.
+/// totals are the phone's estimate. The top shows it as the invoice looks.
 class OfflineDraftDetailsScreen extends ConsumerWidget {
   const OfflineDraftDetailsScreen({super.key, required this.operationUuid});
 
@@ -48,18 +49,7 @@ class OfflineDraftDetailsScreen extends ConsumerWidget {
     final decoded = jsonDecode(draft.payloadJson);
     final payload = decoded is Map ? decoded : const <Object?, Object?>{};
     String text(String key) => '${payload[key] ?? ''}'.trim();
-    final customer = ref
-        .watch(offlineCustomersProvider)
-        .value
-        ?.where((c) => c.id == payload['customerId'])
-        .firstOrNull;
-    final slip = offlineDraftSlip(
-      draft,
-      sellerName: ref.watch(currentWorkspaceProvider)?.companyName ?? '',
-      customerName: customer?.name,
-      taxes: ref.watch(offlineTaxesProvider).value,
-      items: ref.watch(offlineItemsProvider).value ?? const [],
-    );
+    final slip = watchOfflineSlip(ref, draft);
     final typed = payload[offlineBuyerKey];
     String buyer(String key) =>
         typed is Map ? '${typed[key] ?? ''}'.trim() : '';
@@ -99,6 +89,12 @@ class OfflineDraftDetailsScreen extends ConsumerWidget {
       children: [
         GroupedListCard(
           children: [OfflineDraftTile(draft: draft, opensDetails: false)],
+        ),
+        gap,
+        PaperThumbnail(
+          paper: OfflineInvoicePaper(slip: slip),
+          label: 'The draft as an invoice. Opens it larger.',
+          title: viewInvoiceLabel,
         ),
         gap,
         group('Buyer', [

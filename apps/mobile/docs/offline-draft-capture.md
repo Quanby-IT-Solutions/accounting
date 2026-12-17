@@ -3,7 +3,9 @@
 A user with `invoice.draft.write` captures invoice drafts with no network, so
 that sales aren't lost during an outage (M24, F6, RF-5). A captured draft is
 a draft only: it is never issued on the phone and never shows an official
-number. Sync is OFF-3; the draft is reviewed and posted online (F3).
+number. Sync is OFF-3; the draft is posted once online (F3), also when
+the user posted it offline ("Posting offline" in `offline-sync.md`). "View
+invoice" shows the entries on the company's invoice layout, on screen only.
 
 ## Where
 

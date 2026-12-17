@@ -37,18 +37,23 @@ class QueuedWritesSection extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Discard this change?'),
+        title: Text(
+          item.isPost ? 'Cancel this posting?' : 'Discard this change?',
+        ),
         content: Text(
-          '“${item.title}” is removed from this phone. It is not sent again.',
+          item.isPost
+              ? 'The invoice stays a draft, and you can post it again later.'
+              : '“${item.title}” is removed from this phone. It is not sent '
+                    'again.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(item.isPost ? 'Keep' : 'Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
+            child: Text(item.isPost ? 'Cancel posting' : 'Discard'),
           ),
         ],
       ),
@@ -81,7 +86,7 @@ class QueuedWritesSection extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.s4),
                 Text(item.label, style: AppTypography.helper(theme)),
                 const SizedBox(height: AppSpacing.s4),
-                Text(item.status.message, style: theme.textTheme.bodyMedium),
+                Text(item.message, style: theme.textTheme.bodyMedium),
                 Wrap(
                   spacing: AppSpacing.s8,
                   children: [

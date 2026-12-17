@@ -1,12 +1,8 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_styles.dart';
-import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
-import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
+import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
+import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 
 /// RON-341: the live estimate under the offline draft form, and its layout
 /// preview. Both are made on the phone, with no network.
@@ -20,8 +16,8 @@ const noEstimateText = 'No estimate:';
 const showDraftLayoutLabel = 'Show draft layout';
 const hideDraftLayoutLabel = 'Hide draft layout';
 const draftLayoutHelpText =
-    'The provisional slip of what is entered, made on this phone. The printed '
-    'invoice layout needs a connection.';
+    'What is entered, on your invoice layout. It is a draft, not an issued '
+    'invoice, and the amounts are estimates.';
 
 /// Said while the phone holds no tax treatments.
 const offlineNoTaxesText =
@@ -29,7 +25,7 @@ const offlineNoTaxesText =
     'item\u2019s own tax setting is used.';
 
 /// Offered once the entries can be priced, and closed until asked for. While
-/// open it shows the slip of the entries, made again when they change.
+/// open it shows the entries on the company's invoice layout.
 class OfflineDraftLayout extends StatefulWidget {
   const OfflineDraftLayout({super.key, required this.slip});
 
@@ -42,33 +38,6 @@ class OfflineDraftLayout extends StatefulWidget {
 
 class _OfflineDraftLayoutState extends State<OfflineDraftLayout> {
   bool _open = false;
-  String? _asked;
-  Uint8List? _pdf;
-  int _request = 0;
-
-  /// What the slip prints, so an unchanged one is not made again.
-  String _key(OfflineDraftSlip slip) => jsonEncode([
-    slip.sellerName,
-    slip.buyer,
-    for (final l in slip.lines)
-      [l.description, l.quantity, l.unitPrice, l.discount],
-    switch (slip.totals) {
-      final OfflineTotals totals => totals.toJson(),
-      OfflineTotalsRefused(:final message) => message,
-      null => null,
-    },
-  ]);
-
-  Future<void> _render(OfflineDraftSlip slip) async {
-    final request = ++_request;
-    Uint8List? pdf;
-    try {
-      pdf = await offlineDraftSlipPdf(slip);
-    } catch (_) {
-      pdf = null;
-    }
-    if (mounted && request == _request) setState(() => _pdf = pdf);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,16 +45,6 @@ class _OfflineDraftLayoutState extends State<OfflineDraftLayout> {
     final slip = widget.slip;
     // Nothing to show yet: no button to stop at.
     if (slip == null && !_open) return const SizedBox.shrink();
-    if (_open && slip != null) {
-      final key = _key(slip);
-      if (key != _asked) {
-        _asked = key;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _asked == key) unawaited(_render(slip));
-        });
-      }
-    }
-    final pdf = slip == null ? null : _pdf;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -96,12 +55,7 @@ class _OfflineDraftLayoutState extends State<OfflineDraftLayout> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(48, AppSizes.controlSmall),
             ),
-            onPressed: () => setState(() {
-              _open = !_open;
-              _asked = null;
-              _pdf = null;
-              _request++;
-            }),
+            onPressed: () => setState(() => _open = !_open),
             icon: Icon(
               _open ? Icons.visibility_off_outlined : Icons.article_outlined,
             ),
@@ -114,17 +68,11 @@ class _OfflineDraftLayoutState extends State<OfflineDraftLayout> {
           const SizedBox(height: AppSpacing.s8),
           if (slip == null)
             Text(estimateIncompleteText, style: AppTypography.helper(theme))
-          else if (pdf == null)
-            const LinearProgressIndicator(
-              semanticsLabel: 'Making the draft layout',
-            )
           else
-            // An A5 page at the width of the form.
-            LayoutBuilder(
-              builder: (context, box) => SizedBox(
-                height: box.maxWidth * 1.414 + AppSpacing.s48,
-                child: PdfPages(key: ObjectKey(pdf), bytes: pdf),
-              ),
+            PaperThumbnail(
+              paper: OfflineInvoicePaper(slip: slip),
+              label: 'Invoice preview. Opens it larger.',
+              title: 'Invoice preview',
             ),
         ],
       ],

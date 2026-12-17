@@ -47,9 +47,6 @@ class TemplateLivePreview extends ConsumerWidget {
     final logoMissing =
         draft.logoUrl.isNotEmpty &&
         (key == null || ref.watch(companyLogoBytesProvider(key)).hasError);
-    void enlarge() => Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => _LargePreview(paper: paper)),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -74,9 +71,43 @@ class TemplateLivePreview extends ConsumerWidget {
             ),
           const SizedBox(height: AppSpacing.s8),
         ],
+        PaperThumbnail(
+          paper: paper,
+          label: 'Preview of the sample invoice. Opens it larger.',
+        ),
+      ],
+    );
+  }
+}
+
+/// A paper at the width of the page; a tap opens it larger.
+class PaperThumbnail extends StatelessWidget {
+  const PaperThumbnail({
+    super.key,
+    required this.paper,
+    required this.label,
+    this.title = 'Preview',
+  });
+
+  final Widget paper;
+
+  /// What a screen reader says.
+  final String label;
+
+  /// The title of the larger view.
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    void enlarge() => openPaper(context, paper, title: title);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
         Semantics(
           button: true,
-          label: 'Preview of the sample invoice. Opens it larger.',
+          label: label,
           excludeSemantics: true,
           onTap: enlarge,
           child: GestureDetector(
@@ -105,9 +136,20 @@ class TemplateLivePreview extends ConsumerWidget {
   }
 }
 
+/// Opens [paper] at the width it prints.
+void openPaper(BuildContext context, Widget paper, {String title = 'Preview'}) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => _LargePreview(paper: paper, title: title),
+    ),
+  );
+}
+
 /// The same paper at the width it prints, to pan and zoom.
 class _LargePreview extends ConsumerStatefulWidget {
-  const _LargePreview({required this.paper});
+  const _LargePreview({required this.paper, required this.title});
+
+  final String title;
 
   final Widget paper;
 
@@ -140,7 +182,7 @@ class _LargePreviewState extends ConsumerState<_LargePreview> {
     });
     return Scaffold(
       appBar: AppCompactHeader.sub(
-        title: 'Preview',
+        title: widget.title,
         actions: [
           IconButton(
             tooltip: 'Zoom out',

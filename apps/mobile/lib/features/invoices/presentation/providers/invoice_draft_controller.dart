@@ -1415,6 +1415,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void _changed() {
     _pristine = false;
+    _saveWhenReady = false;
     _queued = false;
     _checkReverify();
     // INV-20: no food line, no group discount (the web's effect).
@@ -1495,7 +1496,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _failure = error;
       _phase = PreviewPhase.failed;
     }
+    final save = _saveWhenReady;
+    _saveWhenReady = false;
     notifyListeners();
+    if (save) await createAndPost();
   }
 
   /// The preview and create body for what the editor holds now.
@@ -1674,6 +1678,36 @@ class InvoiceDraftController extends ChangeNotifier {
       _phase == PreviewPhase.ready &&
       _preview != null &&
       withholdingAllocation.error == null;
+
+  bool _saveWhenReady = false;
+
+  /// Save as Draft was pressed and waits for the totals of these entries.
+  bool get saveWaiting => _saveWhenReady;
+
+  /// Save as Draft can be pressed at any time (owner, 2026-12-17): it saves
+  /// at once, or as soon as the server has the totals of these entries. A
+  /// change meanwhile, or totals the server refuses, takes the press back.
+  Future<void> pressSave() async {
+    if (canCreateAndPost) return createAndPost();
+    if (_saveWhenReady ||
+        _recordId != null ||
+        _create == null ||
+        _records == null ||
+        locked ||
+        !canPreview ||
+        _saveBlocked != null ||
+        withholdingAllocation.error != null ||
+        _phase == PreviewPhase.refused) {
+      return;
+    }
+    _saveWhenReady = true;
+    if (_phase == PreviewPhase.loading) {
+      notifyListeners();
+      return;
+    }
+    _timer?.cancel();
+    await _ask();
+  }
 
   /// [saveBlock] for the web's form; an editor without it keeps the buyer
   /// and group rules only.

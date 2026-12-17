@@ -15,19 +15,15 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/app_router.dart';
 import 'package:mobile/core/navigation/shell/app_shell.dart';
-import 'package:mobile/core/navigation/unsaved_changes_guard.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
-import 'package:mobile/features/invoices/presentation/widgets/invoice_editor_parts.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
-import 'package:mobile/features/offline/data/offline_estimate.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
-import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/services/api/connection_monitor.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -35,7 +31,6 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/operation_records.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
-import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _customer = {
