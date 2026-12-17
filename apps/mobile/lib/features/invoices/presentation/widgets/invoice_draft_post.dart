@@ -14,6 +14,7 @@ import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -188,6 +189,7 @@ class _InvoiceDraftPostButtonState
       }
       _operation = null;
       if (!current()) return;
+      ref.invalidate(invoiceNumberingProvider);
       setState(() => _phase = _PostPhase.idle);
       stale();
     } on InvoicePreviewRefused catch (error) {
@@ -231,10 +233,22 @@ class _InvoiceDraftPostButtonState
     if (availability == ActionAvailability.hidden) {
       return const SizedBox.shrink();
     }
+    // A historical record keeps its own number and takes none.
+    final numbersBlocked = widget.invoice.source == InvoiceSource.historical
+        ? null
+        : watchNumberLimit(
+            ref,
+            widget.invoice.documentType,
+            except: queuedPostPath(widget.invoice.id),
+          ).blocked;
     final reason = disabledReason(availability);
     final sending = _phase == _PostPhase.sending;
     final unknown = _phase == _PostPhase.unknown;
-    final enabled = availability == ActionAvailability.enabled && !sending;
+    final enabled =
+        availability == ActionAvailability.enabled &&
+        !sending &&
+        // An unanswered post may already have its number.
+        (unknown || numbersBlocked == null);
     return Column(
       key: const ValueKey('invoice-post-draft'),
       mainAxisSize: MainAxisSize.min,
@@ -259,6 +273,11 @@ class _InvoiceDraftPostButtonState
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.s8),
             child: ActionNote(reason),
+          )
+        else if (numbersBlocked != null && !sending && !unknown)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.s8),
+            child: ActionNote(numbersBlocked),
           ),
         if (unknown)
           const Padding(

@@ -22,6 +22,7 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
+import 'package:mobile/features/offline/data/number_limit.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
@@ -185,6 +186,10 @@ class _OfflineSyncHostState extends ConsumerState<OfflineSyncHost> {
     await _prepare(workspace, access);
     if (!mounted) return;
     await ref.read(queuedWriteSyncProvider.notifier).run();
+    if (!mounted || !mayCaptureOffline(access, workspace)) return;
+    // The numbers left, for creating and posting offline.
+    ref.invalidate(numberingRefreshProvider);
+    await _hold(numberingRefreshProvider.future);
   }
 
   Future<void> _prepare(Workspace workspace, Access access) async {

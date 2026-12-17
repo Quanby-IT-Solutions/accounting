@@ -53,7 +53,11 @@ class InvoiceDraftEditSection extends StatelessWidget {
     this.part = SubmitPart.all,
     this.amountDue,
     this.onCancel,
+    this.numbersBlocked,
   });
+
+  /// Why it can't be posted: no invoice number is left.
+  final String? numbersBlocked;
 
   /// RON-419: leaves the form, asking first while it has changes.
   final VoidCallback? onCancel;
@@ -143,7 +147,10 @@ class InvoiceDraftEditSection extends StatelessWidget {
               FilledButton(
                 style: primaryActionStyle,
                 key: const ValueKey('invoice-save-post'),
-                onPressed: canPost && controller.canSaveAndPost
+                onPressed:
+                    canPost &&
+                        numbersBlocked == null &&
+                        controller.canSaveAndPost
                     ? controller.saveAndPost
                     : null,
                 child: Text(sending ? sendingLabel : saveAndPostLabel),
@@ -178,6 +185,8 @@ class InvoiceDraftEditSection extends StatelessWidget {
             _reason(editQueuedText, helper)
           else if (actions && controller.canSaveOffline)
             _reason(editOfflineText, helper)
+          else if (actions && numbersBlocked != null)
+            _reason(numbersBlocked!, helper)
           else if (actions &&
               !sending &&
               phase != SubmitPhase.unknown &&

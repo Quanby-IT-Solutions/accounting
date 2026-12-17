@@ -16,10 +16,12 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/data/number_limit.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/account/presentation/providers/account_provider.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_editor_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
@@ -90,6 +92,8 @@ class QueuedWrite {
     required this.companyId,
     required this.branch,
     required this.status,
+    this.documentType,
+    this.reason,
   });
 
   factory QueuedWrite.fromJson(Map<String, dynamic> json) => QueuedWrite(
@@ -105,6 +109,8 @@ class QueuedWrite {
     companyId: json['companyId'] as String,
     branch: json['branch'] as String,
     status: QueuedStatus.values.byName(json['status'] as String),
+    documentType: json['documentType'] as String?,
+    reason: json['reason'] as String?,
   );
 
   /// The intent's `Idempotency-Key`.
@@ -125,6 +131,12 @@ class QueuedWrite {
   final String companyId;
   final String branch;
   final QueuedStatus status;
+
+  /// A post's invoice type, which decides the series its number comes from.
+  final String? documentType;
+
+  /// Why the server refused a post, in its own words.
+  final String? reason;
 
   bool belongsTo(CacheContext context) =>
       companyId == context.companyId && branch == context.branch;
@@ -152,29 +164,38 @@ class QueuedWrite {
           QueuedStatus.check =>
             'No answer from the server yet. It is sent again by itself; the '
                 'server posts an invoice only once.',
+          QueuedStatus.failed when reason != null =>
+            'Not posted: $reason It is still a draft. Fix this, then post it '
+                'again.',
           QueuedStatus.failed =>
             'Not posted. It is still a draft: open it to see what to fix, '
                 'then post it again.',
         };
 
-  QueuedWrite withStatus(QueuedStatus status) =>
-      _copy(status: status, path: path);
+  QueuedWrite withStatus(QueuedStatus status, {String? reason}) =>
+      _copy(status: status, path: path, reason: reason);
 
-  QueuedWrite withPath(String path) => _copy(status: status, path: path);
+  QueuedWrite withPath(String path) =>
+      _copy(status: status, path: path, reason: reason);
 
-  QueuedWrite _copy({required QueuedStatus status, required String path}) =>
-      QueuedWrite(
-        key: key,
-        operation: operation,
-        label: label,
-        title: title,
-        method: method,
-        path: path,
-        body: body,
-        companyId: companyId,
-        branch: branch,
-        status: status,
-      );
+  QueuedWrite _copy({
+    required QueuedStatus status,
+    required String path,
+    String? reason,
+  }) => QueuedWrite(
+    key: key,
+    operation: operation,
+    label: label,
+    title: title,
+    method: method,
+    path: path,
+    body: body,
+    companyId: companyId,
+    branch: branch,
+    status: status,
+    documentType: documentType,
+    reason: reason,
+  );
 
   Map<String, Object?> toJson() => {
     'key': key,
@@ -187,7 +208,28 @@ class QueuedWrite {
     'companyId': companyId,
     'branch': branch,
     'status': status.name,
+    if (documentType != null) 'documentType': documentType,
+    if (reason != null) 'reason': reason,
   };
+}
+
+/// The server's reasons for refusing a post, as sentences; `null` for none.
+String? _refusalOf(DioException error) {
+  final reasons = [
+    for (final reason in previewRefusalOf(error)?.errors ?? const [])
+      if (reason.message.trim() case final String text when text.isNotEmpty)
+        RegExp(r'[.!?]$').hasMatch(text) ? text : '$text.',
+  ];
+  if (reasons.isNotEmpty) return reasons.join(' ');
+  final body = error.response?.data;
+  final nested = body is Map ? body['error'] : null;
+  final message = nested is Map ? nested['message'] : null;
+  return error.response?.statusCode == 400 &&
+          message is String &&
+          message.trim().isNotEmpty &&
+          message.length <= 300
+      ? message.trim()
+      : null;
 }
 
 class QueuedWriteStore {
@@ -287,13 +329,14 @@ class QueuedWriteStore {
     String env,
     String userId,
     String key,
-    QueuedStatus status,
-  ) => _change(
+    QueuedStatus status, {
+    String? reason,
+  }) => _change(
     env,
     userId,
     (items) => [
       for (final item in items)
-        item.key == key ? item.withStatus(status) : item,
+        item.key == key ? item.withStatus(status, reason: reason) : item,
     ],
   );
 
@@ -382,6 +425,7 @@ class QueuedWriteSync extends Notifier<bool> {
     // A post that can't go yet holds the later ones, so an earlier post never
     // gets a later number.
     var postsHeld = false;
+    var posted = false;
     try {
       await _namePosted(context, store);
       for (final item in await store.all(env, user)) {
@@ -411,6 +455,7 @@ class QueuedWriteSync extends Notifier<bool> {
         try {
           await _send(item);
           await store.remove(env, user, item.key);
+          posted = posted || item.isPost;
           _reload();
         } on DioException catch (error) {
           final status = error.response?.statusCode;
@@ -435,7 +480,15 @@ class QueuedWriteSync extends Notifier<bool> {
                     status != 429
               ? QueuedStatus.failed
               : QueuedStatus.check;
-          await store.setStatus(env, user, item.key, next);
+          await store.setStatus(
+            env,
+            user,
+            item.key,
+            next,
+            reason: item.isPost && next == QueuedStatus.failed
+                ? _refusalOf(error)
+                : null,
+          );
           // Nothing else will get through either.
           if (waits) return;
           if (item.isPost && next == QueuedStatus.check) postsHeld = true;
@@ -446,6 +499,9 @@ class QueuedWriteSync extends Notifier<bool> {
       }
     } finally {
       state = false;
+      // The posts took numbers: count again from the server's next one.
+      if (posted) ref.invalidate(numberingRefreshProvider);
+      if (posted) unawaited(ref.read(numberingRefreshProvider.future));
     }
   }
 

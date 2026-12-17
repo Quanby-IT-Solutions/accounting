@@ -58,7 +58,11 @@ class InvoiceSubmitSection extends StatelessWidget {
     this.amountDue,
     this.offlineReason,
     this.onContinueOffline,
+    this.numbersBlocked,
   });
+
+  /// Why no new invoice can be created: no invoice number is left.
+  final String? numbersBlocked;
 
   /// With no connection, why nothing can be saved here; `null` online.
   final String? offlineReason;
@@ -84,14 +88,16 @@ class InvoiceSubmitSection extends StatelessWidget {
     final saving = sending || controller.saveWaiting;
     // Why a press can't save yet; `null` when it can, or only waits for the
     // totals.
-    final blocked = controller.canCreateAndPost
-        ? null
-        : controller.saveBlock ??
-              controller.withholdingAllocation.error ??
-              offlineReason ??
-              (controller.phase == PreviewPhase.refused
-                  ? saveRefusedTotalsText
-                  : null);
+    final blocked =
+        numbersBlocked ??
+        (controller.canCreateAndPost
+            ? null
+            : controller.saveBlock ??
+                  controller.withholdingAllocation.error ??
+                  offlineReason ??
+                  (controller.phase == PreviewPhase.refused
+                      ? saveRefusedTotalsText
+                      : null));
     void press() {
       if (blocked == null) {
         unawaited(controller.pressSave());
@@ -166,7 +172,7 @@ class InvoiceSubmitSection extends StatelessWidget {
             const _FooterReason(continueOfflineText)
           else if (actions &&
               phase == SubmitPhase.editing &&
-              !controller.canCreateAndPost)
+              (blocked != null || !controller.canCreateAndPost))
             _FooterReason(blocked ?? saveNeedsPreviewText),
           if (actions && phase != SubmitPhase.unknown)
             if (onCancel case final cancel?)

@@ -207,6 +207,11 @@ class _Server implements HttpClientAdapter {
           );
         }
         body = _savedDraft;
+      } else if (path.endsWith('/resolve-document-series')) {
+        // A range with numbers left: without one, nothing can be saved.
+        body = {
+          'series': {'id': 1, 'startNo': 1, 'nextNo': 1, 'endNo': 1000},
+        };
       } else {
         status = 404;
         body = const <String, Object?>{};

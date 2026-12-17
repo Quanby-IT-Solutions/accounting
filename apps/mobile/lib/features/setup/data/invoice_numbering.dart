@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
+import 'package:mobile/services/api/offline_interceptors.dart';
 
 /// The web's number entry rules (`lib/invoice-numbering.ts`): a number is
 /// typed exactly as it prints, at the length chosen in the template.
@@ -102,11 +103,46 @@ class SerialInputFormatter extends TextInputFormatter {
 /// new-invoice form asks it (RON-414).
 sealed class InvoiceNumbering {
   const InvoiceNumbering();
+
+  /// As kept on the phone; `null` when it is not one.
+  static InvoiceNumbering? fromJson(Object? json) {
+    if (json is! Map) return null;
+    if (json['message'] case final String message) {
+      return InvoiceNumberingMissing(
+        branch: json['branch'] == true,
+        message: message,
+      );
+    }
+    final (series, next, end) = (json['series'], json['next'], json['end']);
+    return series is String && next is int && end is int
+        ? InvoiceNumberingSaved((series: series, next: next, end: end))
+        : const InvoiceNumberingSaved();
+  }
+
+  Map<String, Object?> toJson();
+}
+
+/// A series' next unused and last allowed number. [series] tells a branch's
+/// series from the company's.
+typedef InvoiceNumberRange = ({String series, int next, int end});
+
+extension InvoiceNumberRangeLeft on InvoiceNumberRange {
+  int get left => next > end ? 0 : end - next + 1;
 }
 
 /// A range is saved. The number itself is the server's, at posting (P07).
 class InvoiceNumberingSaved extends InvoiceNumbering {
-  const InvoiceNumberingSaved();
+  const InvoiceNumberingSaved([this.range]);
+
+  /// `null` when the answer had no usable numbers.
+  final InvoiceNumberRange? range;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'series': range?.series,
+    'next': range?.next,
+    'end': range?.end,
+  };
 }
 
 /// No usable range (the server's 404 or 409), with the reason in [message].
@@ -116,6 +152,9 @@ class InvoiceNumberingMissing extends InvoiceNumbering {
 
   final bool branch;
   final String message;
+
+  @override
+  Map<String, Object?> toJson() => {'branch': branch, 'message': message};
 }
 
 /// `GET /workspace-data/resolve-document-series`: a read; it takes no number.
@@ -127,13 +166,25 @@ Future<InvoiceNumbering> loadInvoiceNumbering(
     final response = await dio.get<Object?>(
       '${ApiConstants.versionedUrl}/workspace-data/resolve-document-series',
       queryParameters: {'documentType': documentType},
-      options: Options(headers: {'Cache-Control': 'no-store'}),
+      options: Options(
+        headers: {'Cache-Control': 'no-store'},
+        // The phone keeps the numbers itself, "used up" included.
+        extra: {noKeptAnswerExtra: true},
+      ),
     );
     final body = response.data;
-    if (body is! Map || body['series'] is! Map) {
-      throw const MalformedInvoiceTemplate();
-    }
-    return const InvoiceNumberingSaved();
+    final series = body is Map ? body['series'] : null;
+    if (series is! Map) throw const MalformedInvoiceTemplate();
+    final (id, next, end) = (series['id'], series['nextNo'], series['endNo']);
+    return InvoiceNumberingSaved(
+      id != null && next is int && end is int
+          ? (
+              series: '${series['source'] ?? 'company'}:$id',
+              next: next,
+              end: end,
+            )
+          : null,
+    );
   } on DioException catch (error) {
     final status = error.response?.statusCode;
     if (status != 404 && status != 409) rethrow;
