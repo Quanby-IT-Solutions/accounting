@@ -11,6 +11,7 @@ import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/offline/data/number_limit.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
@@ -53,6 +54,7 @@ class OfflinePostAction extends ConsumerWidget {
     super.key,
     required this.path,
     required this.title,
+    this.documentType,
     this.wide = false,
   });
 
@@ -60,6 +62,9 @@ class OfflinePostAction extends ConsumerWidget {
 
   /// The queue's name for it.
   final String title;
+
+  /// The invoice type, which decides the series its number comes from.
+  final String? documentType;
 
   /// The page's own action rather than one of a row's.
   final bool wide;
@@ -112,6 +117,7 @@ class OfflinePostAction extends ConsumerWidget {
           companyId: cache.companyId,
           branch: cache.branch,
           status: QueuedStatus.waiting,
+          documentType: documentType,
         ),
       );
     } catch (_) {}
@@ -155,6 +161,11 @@ class OfflinePostAction extends ConsumerWidget {
     final size = wide
         ? const Size.fromHeight(AppSizes.control)
         : const Size(48, AppSizes.controlSmall);
+    final numbersBlocked = watchKeptNumberLimit(
+      ref,
+      documentType,
+      except: path,
+    ).blocked;
     final may = mayPostOffline(ref.watch(accessProvider).value, workspace);
     final Widget? button;
     if (queued != null && queued.status != QueuedStatus.failed) {
@@ -179,7 +190,9 @@ class OfflinePostAction extends ConsumerWidget {
           minimumSize: size,
           shape: const StadiumBorder(),
         ),
-        onPressed: () => unawaited(_post(context, ref)),
+        onPressed: numbersBlocked != null
+            ? null
+            : () => unawaited(_post(context, ref)),
         icon: const Icon(Icons.send_outlined),
         label: const Text(offlinePostLabel),
       );
@@ -197,6 +210,15 @@ class OfflinePostAction extends ConsumerWidget {
         if (note != null && button != null)
           const SizedBox(height: AppSpacing.s8),
         ?button,
+        if (button is OutlinedButton && numbersBlocked != null) ...[
+          const SizedBox(height: AppSpacing.s8),
+          OfflineNote(
+            numbersBlocked,
+            key: const ValueKey('number-limit'),
+            icon: Icons.error_outline,
+            tone: OfflineTone.danger,
+          ),
+        ],
       ],
     );
   }

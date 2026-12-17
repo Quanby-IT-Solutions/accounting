@@ -28,6 +28,7 @@ type Section = {
 
 export class TaxpayerExportPackage {
 	private readonly sections = new Map<string, { details: Section; bytes: Buffer }>()
+	private readonly unavailable: string[] = []
 	private byteCount = 0
 
 	constructor(private readonly limit = TAXPAYER_EXPORT_LIMIT) {}
@@ -44,6 +45,12 @@ export class TaxpayerExportPackage {
 			bytes,
 		})
 		this.byteCount += bytes.length
+	}
+
+	/** An empty section this database has no table for, named in the manifest. */
+	addUnavailable(name: string) {
+		this.add(name, 0, "[]")
+		this.unavailable.push(name)
 	}
 
 	finish(companyId: string, capturedAt: string, mode: TaxpayerExportMode = "complete") {
@@ -71,6 +78,10 @@ export class TaxpayerExportPackage {
 							"PDF file contents are excluded from this records-only export; archive metadata and recorded hashes remain included.",
 						]
 					: []),
+				...this.unavailable.map(
+					name =>
+						`Section ${name} is empty because this installation's database has no table for it.`
+				),
 			],
 		}
 		const chunks: Buffer[] = [Buffer.from(`{"manifest":${JSON.stringify(manifest)},"data":{`)]

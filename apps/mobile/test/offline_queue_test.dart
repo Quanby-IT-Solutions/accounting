@@ -543,6 +543,20 @@ void main() {
       expect(await left(), isEmpty);
     });
 
+    test('one past the last allowed number fails with the reason', () async {
+      server.answer = (r) => r.path.endsWith('/post')
+          ? (400, {'message': 'The branch invoice series is exhausted.'})
+          : (404, {});
+      await add([post(_post1, queuedPostPath(11))]);
+      await run();
+      final failed = (await left()).single;
+      expect(failed.status, QueuedStatus.failed);
+      expect(
+        failed.message,
+        startsWith('Not posted: The branch invoice series is exhausted.'),
+      );
+    });
+
     test('one left sending by a closed app is sent again', () async {
       await add([
         post(_post1, queuedPostPath(11), status: QueuedStatus.sending),

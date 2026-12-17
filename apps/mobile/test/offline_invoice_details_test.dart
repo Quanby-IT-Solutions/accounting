@@ -585,6 +585,65 @@ void main() {
     }
   });
 
+  // Owner, 2026-12-17: numbers follow the posting time, so the details say
+  // when an invoice was created and when it was posted.
+  for (final (name, facts, shown, hidden) in [
+    (
+      'made offline',
+      {
+        'transactionNo': 'OFFLINE-a',
+        'offlineCreatedAt': '2026-12-17T01:53:00.000Z',
+        'createdAt': '2026-12-17T02:14:00.000Z',
+        'postedAt': '2026-12-17T02:15:00.000Z',
+      },
+      {
+        'Created offline (device time)': 'Dec 17, 2026, 9:53 AM',
+        'Synced': 'Dec 17, 2026, 10:14 AM',
+        'Posted': 'Dec 17, 2026, 10:15 AM',
+      },
+      ['Created'],
+    ),
+    (
+      'made online, not posted',
+      {
+        'transactionNo': 'TXN-a',
+        'createdAt': '2026-12-17T02:00:00.000Z',
+        'postedAt': null,
+      },
+      {'Created': 'Dec 17, 2026, 10:00 AM'},
+      ['Synced'],
+    ),
+    (
+      'made offline, from a server without the phone time',
+      {'transactionNo': 'OFFLINE-a', 'createdAt': '2026-12-17T02:14:00.000Z'},
+      {'Synced': 'Dec 17, 2026, 10:14 AM'},
+      ['Created', 'Created offline (device time)'],
+    ),
+  ]) {
+    testWidgets('the times of an invoice $name', (tester) async {
+      await _pump(
+        tester,
+        '/invoices/910',
+        size: _tall,
+        server: _Server()..invoices.add({..._invoice(), ...facts}),
+      );
+      for (final MapEntry(:key, :value) in shown.entries) {
+        expect(find.text(key), findsOneWidget);
+        expect(find.text(value), findsOneWidget);
+      }
+      for (final label in hidden) {
+        expect(find.text(label), findsNothing);
+      }
+      await _pump(
+        tester,
+        '/invoices/910',
+        textScale: 2,
+        server: _Server()..invoices.add({..._invoice(), ...facts}),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   // Owner, 2026-12-17: an invoice can be posted with no connection.
   group('posting offline', () {
     setUp(() {

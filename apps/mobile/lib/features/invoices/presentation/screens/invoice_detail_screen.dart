@@ -24,6 +24,7 @@ import 'package:mobile/features/delivery/presentation/buyer_email_section.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
 import 'package:mobile/features/invoices/data/invoice_data_download.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/document_retry_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
@@ -303,6 +304,7 @@ class _KeptInvoice extends ConsumerWidget {
             OfflinePostAction(
               path: queuedPostPath(invoice.id),
               title: 'Post draft ${invoice.id}',
+              documentType: invoice.documentType,
               wide: true,
             ),
             gap,
@@ -554,6 +556,21 @@ class _Facts extends StatelessWidget {
           if (invoice.isCharge && invoice.terms.isNotEmpty)
             _Fact('Terms', invoice.terms),
           _Fact('Payment', _paymentLabel(invoice.paymentStatus)),
+          // Owner, 2026-12-17: numbers follow the posting time, so both
+          // times are shown. A historical record has neither here.
+          if (invoice.source != InvoiceSource.historical) ...[
+            if (invoice.createdAt case final at?)
+              _Fact(
+                invoice.madeOffline
+                    ? 'Created offline (device time)'
+                    : 'Created',
+                formatManilaInstant(at),
+              ),
+            if (invoice.syncedAt case final at?)
+              _Fact('Synced', formatManilaInstant(at)),
+            if (invoice.postedAt case final at?)
+              _Fact('Posted', formatManilaInstant(at)),
+          ],
         ],
       ),
     ],

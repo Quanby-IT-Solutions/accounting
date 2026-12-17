@@ -33,6 +33,8 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_draft_scre
 import 'package:mobile/shared/widgets/layout/capped_header.dart';
 import 'package:mobile/features/invoices/presentation/providers/data_download_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_document_type_section.dart';
+import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
+import 'package:mobile/features/offline/data/number_limit.dart';
 import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_estimate.dart';
@@ -1063,6 +1065,7 @@ class OfflineDraftTile extends ConsumerWidget {
             OfflinePostAction(
               path: queuedDraftPostPath(draft.operationUuid),
               title: 'Post ${draft.offReference}',
+              documentType: offlineDocumentTypeOf(draft),
             ),
           ],
         ],
@@ -1766,6 +1769,21 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _refuse(OfflineDraftProblem.branch);
       return;
     }
+    // Owner, 2026-12-17: nothing new once the last allowed number is used.
+    if (!allBranches) {
+      final kept = ref.read(keptNumberingProvider).value ?? const {};
+      final type = _draft.documentType.wire;
+      final limit = numberLimitOf(
+        type,
+        numbering: kept[type],
+        kept: kept,
+        queued: ref.read(queuedWritesProvider).value ?? const [],
+      );
+      if (limit.blocked case final blocked?) {
+        _refuse(OfflineDraftProblem.notReady, blocked);
+        return;
+      }
+    }
     // RON-405, RON-419: the same rules as the online form.
     if (_draft.saveBlock case final block?) {
       _refuse(OfflineDraftProblem.lines, block);
@@ -2066,6 +2084,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       onPickItem: _pickItem,
       onChangeDocumentType: _pickType,
       onPickDueDate: _pickDueDate,
+      numbering: allBranches
+          ? null
+          : NumberLimitNote(
+              watchKeptNumberLimit(ref, _draft.documentType.wire),
+            ),
       invoiceNumberHelp: offlineNumberHelpText,
       invoiceDateHelp: offlineDateHelpText,
       newBuyerNote: 'A new name is saved as a customer when the draft syncs.',

@@ -121,3 +121,34 @@ them, so the earlier post gets the earlier number.
 - The order holds for one phone. Between phones, the one that reaches the server
   first gets the earlier number. Numbers already given never change.
 - The invoice date is the day the server posts it.
+
+### The number limit (owner, 2026-12-17)
+
+Invoices use the numbers from the next unused one to the last allowed one
+(`number_limit.dart`).
+
+- While online, the phone reads the range of each invoice type
+  (`GET /workspace-data/resolve-document-series`) after each foreground sync,
+  after a post, and when the new invoice form opens. It keeps the answer in the
+  encrypted cache (`offline.numbering`), "used up" included.
+- Numbers left = last allowed - next unused + 1 - posts waiting on this phone
+  in the same series. A refused post takes no number.
+- With none left, "Save as Draft" on a new invoice, "Save on this device" and
+  every "Post invoice" stop with the reason, online and offline. A new range,
+  once read online, opens them again.
+- From 50 left, the form warns.
+- A range this phone has never read stops nothing. "All branches" reads none.
+- The phone cannot see what other phones use while it is offline. The server
+  decides at posting: a post past the last number is refused, stays a draft and
+  shows the server's reason ("Not posted: ...").
+- The phone never shows or keeps a number for an invoice (P07), and an issued
+  number is never changed (P10).
+
+### Created and posted times (owner, 2026-12-17)
+
+Numbers follow the time a post reaches the server, not the time an invoice was
+made: an invoice made offline at 9:53 can have a later number than one posted
+online at 10:00. An issued number is never swapped. The invoice details show
+"Created offline (device time)", "Synced" and "Posted" for an invoice made
+offline, and "Created" and "Posted" for one made online. The phone's time comes
+from the existing `offlineCreatedAt` in `salesInvoices.get`.

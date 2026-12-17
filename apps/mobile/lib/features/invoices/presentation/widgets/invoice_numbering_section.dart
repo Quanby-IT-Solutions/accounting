@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/offline/data/number_limit.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/setup/data/invoice_numbering.dart';
 import 'package:mobile/features/setup/presentation/widgets/invoice_series_setup.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -16,9 +21,58 @@ Duration? _noRetry(int retryCount, Object error) => null;
 /// asks again (P03).
 final invoiceNumberingProvider = FutureProvider.autoDispose
     .family<InvoiceNumbering, String>((ref, documentType) {
-      ref.watch(currentWorkspaceProvider);
-      return loadInvoiceNumbering(ref.read(dioProvider), documentType);
+      final workspace = ref.watch(currentWorkspaceProvider);
+      return loadInvoiceNumbering(ref.read(dioProvider), documentType).then((
+        numbering,
+      ) {
+        if (ref.mounted && workspace != null) {
+          unawaited(keepNumbering(ref, workspace, {documentType: numbering}));
+        }
+        return numbering;
+      });
     }, retry: _noRetry);
+
+/// How many numbers are left for [documentType]: the server's answer, or
+/// what this phone kept while there is none.
+NumberLimit watchNumberLimit(
+  WidgetRef ref,
+  String documentType, {
+  String? except,
+}) {
+  final kept = ref.watch(keptNumberingProvider).value ?? const {};
+  return numberLimitOf(
+    documentType,
+    numbering:
+        ref.watch(invoiceNumberingProvider(documentType)).value ??
+        kept[documentType],
+    kept: kept,
+    queued: ref.watch(queuedWritesProvider).value ?? const [],
+    except: except,
+  );
+}
+
+/// The warning while a few numbers are left, or why none can be used.
+class NumberLimitNote extends StatelessWidget {
+  const NumberLimitNote(this.limit, {super.key});
+
+  final NumberLimit limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = limit.blocked ?? limit.warning;
+    if (text == null) return const SizedBox.shrink();
+    final blocked = limit.blocked != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+      child: OfflineNote(
+        text,
+        key: const ValueKey('number-limit'),
+        icon: blocked ? Icons.error_outline : Icons.warning_amber_outlined,
+        tone: blocked ? OfflineTone.danger : OfflineTone.caution,
+      ),
+    );
+  }
+}
 
 /// RON-414: the top of the web's create form. Nothing while a range is
 /// saved. Without one, an administrator adds it here and goes on; a branch
@@ -98,7 +152,9 @@ class InvoiceNumberingSection extends ConsumerWidget {
             ),
         ]);
       default:
-        return const SizedBox.shrink();
+        // Owner, 2026-12-17: a few numbers left, or all taken by the posts
+        // waiting on this phone.
+        return NumberLimitNote(watchNumberLimit(ref, documentType));
     }
   }
 }

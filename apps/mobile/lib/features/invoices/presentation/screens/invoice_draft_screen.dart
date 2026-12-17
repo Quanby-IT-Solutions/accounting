@@ -26,6 +26,7 @@ import 'package:mobile/features/invoices/presentation/widgets/invoice_form.dart'
 import 'package:mobile/features/invoices/presentation/widgets/invoice_layout_preview_section.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_line_sheets.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_numbering_section.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_pickers.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_submit_section.dart';
 import 'package:mobile/features/setup/data/customers.dart';
@@ -447,6 +448,12 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
         final locked = _draft.locked;
         final editing = _draft.recordId != null;
         final due = _draft.previewStale ? null : _draft.preview?.amountDue;
+        // Owner, 2026-12-17: nothing new once the last number is used.
+        final numbersBlocked = watchNumberLimit(
+          ref,
+          _draft.documentType.wire,
+          except: editing ? queuedPostPath(_draft.recordId!) : null,
+        ).blocked;
         Widget submit(SubmitPart part) => editing
             // INV-8: a saved record gets Save & Post, never a second create.
             ? InvoiceDraftEditSection(
@@ -456,6 +463,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 onOpenRegister: () => context.go('/invoices'),
                 onCancel: _cancel,
                 amountDue: due,
+                numbersBlocked: numbersBlocked,
               )
             : InvoiceSubmitSection(
                 part: part,
@@ -463,6 +471,7 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 onOpenRegister: () => context.go('/invoices'),
                 onCancel: _cancel,
                 amountDue: due,
+                numbersBlocked: numbersBlocked,
                 offlineReason: widget.offlineReason,
                 onContinueOffline: widget.onContinueOffline == null
                     ? null

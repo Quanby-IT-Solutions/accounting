@@ -87,7 +87,26 @@ class InvoiceDetail {
     this.incompleteFields = const [],
     this.postAllowed = false,
     this.savedAt,
+    this.documentType = 'sales_invoice',
+    this.createdAt,
+    this.syncedAt,
+    this.postedAt,
+    this.madeOffline = false,
   });
+
+  /// When it was created: on the phone for one made offline (the device's
+  /// clock), else on the server. `null` when the server doesn't say.
+  final DateTime? createdAt;
+
+  /// When an invoice made offline reached the server.
+  final DateTime? syncedAt;
+
+  /// When the server posted it and gave its number.
+  final DateTime? postedAt;
+  final bool madeOffline;
+
+  /// The saved invoice type, which decides its number series.
+  final String documentType;
 
   /// When these facts were saved on the phone, if they are its kept copy
   /// because the server can't be reached; `null` when just read.
@@ -170,6 +189,18 @@ InvoiceDetail parseInvoiceDetail(Object? json, {DateTime? savedAt}) {
       : status == 'draft'
       ? InvoiceSource.draft
       : InvoiceSource.electronic;
+  DateTime? instant(String key) {
+    final value = json[key];
+    final at = value is String ? DateTime.tryParse(value) : null;
+    // The server writes the epoch for a time it does not have.
+    return at == null || at.millisecondsSinceEpoch <= 0 ? null : at;
+  }
+
+  final capturedAt = instant('offlineCreatedAt');
+  final transactionNo = json['transactionNo'];
+  final madeOffline =
+      capturedAt != null ||
+      (transactionNo is String && transactionNo.startsWith('OFFLINE-'));
   final rawLines = json['lineItems'];
   if (rawLines is! List) throw const MalformedDocument();
   final lines = <InvoiceLine>[
@@ -206,6 +237,7 @@ InvoiceDetail parseInvoiceDetail(Object? json, {DateTime? savedAt}) {
       paper: source == InvoiceSource.manual,
     ),
     documentLabel: text('documentLabel') ?? 'Invoice',
+    documentType: text('documentType') ?? 'sales_invoice',
     date: json['transactionDate'] is String
         ? BusinessDate.tryParse(json['transactionDate'] as String)
         : null,
@@ -242,6 +274,10 @@ InvoiceDetail parseInvoiceDetail(Object? json, {DateTime? savedAt}) {
     incompleteFields: incompleteDraftFields(json),
     postAllowed: draftPostAllowed(json),
     savedAt: savedAt,
+    createdAt: madeOffline ? capturedAt : instant('createdAt'),
+    syncedAt: madeOffline ? instant('createdAt') : null,
+    postedAt: instant('postedAt'),
+    madeOffline: madeOffline,
   );
 }
 
