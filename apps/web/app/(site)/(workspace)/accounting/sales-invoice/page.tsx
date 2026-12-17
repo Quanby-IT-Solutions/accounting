@@ -4586,7 +4586,8 @@ export default function SalesInvoicePage() {
 										qrInvoiceId={
 											Number.isSafeInteger(reviewPanelInvoice.id) &&
 											reviewPanelInvoice.id > 0 &&
-											!reviewPanelInvoice.pendingSync
+											!reviewPanelInvoice.pendingSync &&
+											reviewPanelInvoice.status !== "draft"
 												? reviewPanelInvoice.id
 												: undefined
 										}
@@ -7006,6 +7007,12 @@ export default function SalesInvoicePage() {
 							<InvoicePdfPreview
 								key={`${workspaceUserId}:${session?.user && "companyId" in session.user ? session.user.companyId : ""}:${detailId}`}
 								documentOnly
+								draft={rawInvoices.some(
+									invoice =>
+										invoice.id === detailId &&
+										invoice.status === "draft" &&
+										invoice.recordOrigin !== "historical"
+								)}
 								readOnly={archiveReadOnly}
 								workspaceUserId={workspaceUserId}
 								workspaceCompanyId={

@@ -23,6 +23,7 @@ import {
 	detectUploadType,
 	MAX_UPLOAD_BYTES,
 } from "@/modules/upload/upload-policy"
+import { UNNUMBERED_DRAFT_LABEL } from "@/utils/draft-invoice-number"
 
 import { printedInvoiceQrUrlOrWarn } from "../../document-archive/invoice-printed-qr"
 import { markInvoicePdfFailure, runInvoicePdfJob } from "./invoice-pdf-job"
@@ -59,9 +60,12 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 			? Number(invoiceMoney(invoiceTotal > withholding ? invoiceTotal - withholding : 0n))
 			: Math.max(Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax), 0)
 	const isElectronicInvoice = invoice.recordOrigin !== "historical" && !invoice.manualSerial?.trim()
+	const documentNo = preview.receiptNo || invoice.primaryDocumentNo
 	return {
 		...summary,
-		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
+		// A draft without a number prints none, as its saved copy does.
+		documentNo:
+			invoice.status === "draft" && documentNo === UNNUMBERED_DRAFT_LABEL ? "" : documentNo,
 		offlineReference: invoice.offlineReference ?? null,
 		offlineCreatedAt: invoice.offlineCreatedAt ?? null,
 		offlineProvisionalNumber: invoice.offlineProvisionalNumber ?? null,
