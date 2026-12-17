@@ -1139,14 +1139,10 @@ export function buildReceiptDocumentMarkup(
 		: ""
 	const validUntilLine = (value?: string) =>
 		value ? `<br />VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(value))}` : ""
-	const eInvoicePermitMarkup = receipt.eInvoicePermitNo?.trim()
-		? `<div>PERMIT TO ISSUE E-INVOICE / E-RECEIPT NO.: ${escapeReceiptHtml(receipt.eInvoicePermitNo)}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.eInvoicePermitIssuedAt || ""))}${validUntilLine(receipt.eInvoicePermitValidUntil)}</div>`
-		: ""
 	const receiptComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance">
 			<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />POS SERIAL NO.: ${escapeReceiptHtml(receipt.serialNo || "-")}<br />TERMINAL: ${escapeReceiptHtml(receipt.terminalCode || "-")}</div>
 			<div>BIR FINAL PERMIT TO USE NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
-			${eInvoicePermitMarkup}
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
 		</section>`
 	const groupAllocation = receipt.groupDiscountAllocation?.allocations ?? []
@@ -1174,10 +1170,12 @@ export function buildReceiptDocumentMarkup(
 	const invoiceAtpMarkup = isElectronicInvoice
 		? `<div>APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>`
 		: `<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}${validUntilLine(receipt.atpValidUntil)}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>`
+	// The invoice footer prints three things only: the loose-leaf permit, its date
+	// issued and the approved series (owner, 2026-12-17). The e-invoice permit and
+	// the loose-leaf Valid Until are kept with the record, not printed.
 	const looseLeafComplianceMarkup = `
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
-			${eInvoicePermitMarkup}
-			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}${validUntilLine(receipt.looseLeafPermitValidUntil)}</div>
+			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}</div>
 			${invoiceAtpMarkup}
 		</section>`
 	const showInputTaxLegend =

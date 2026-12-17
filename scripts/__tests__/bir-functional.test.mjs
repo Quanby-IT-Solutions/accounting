@@ -57,7 +57,9 @@ test("a blank seller branch prints as TIN-00000 and is not written back", () => 
 	assert.match(html, /123-456-789-00000/)
 })
 
-test("e-invoice permit and valid until print only when they apply", () => {
+// Owner, 2026-12-17: the footer prints the loose-leaf permit, its date issued
+// and the approved series only.
+test("the e-invoice permit and the loose-leaf valid until are never printed", () => {
 	const plain = receipt.buildReceiptDocumentMarkup(baseReceipt(), receipt.DEFAULT_RECEIPT_TEMPLATE)
 	assert.doesNotMatch(plain, /PERMIT TO ISSUE E-INVOICE/)
 	assert.doesNotMatch(plain, /VALID UNTIL: 12\/31\/2027/)
@@ -72,10 +74,10 @@ test("e-invoice permit and valid until print only when they apply", () => {
 		},
 		receipt.DEFAULT_RECEIPT_TEMPLATE
 	)
-	assert.match(html, /PERMIT TO ISSUE E-INVOICE \/ E-RECEIPT NO\.: EI-100/)
-	assert.match(html, /VALID UNTIL: 12\/31\/2027/)
+	assert.doesNotMatch(html, /PERMIT TO ISSUE E-INVOICE|EI-100/)
+	assert.doesNotMatch(html, /VALID UNTIL: 12\/31\/2027/)
 	assert.match(html, /VALID UNTIL: 06\/30\/2027/)
-	assert.match(html, /VALID UNTIL: 03\/01\/2027/)
+	assert.doesNotMatch(html, /VALID UNTIL: 03\/01\/2027/)
 })
 
 test("group statutory discount uses the beneficiary share, not the whole bill", () => {

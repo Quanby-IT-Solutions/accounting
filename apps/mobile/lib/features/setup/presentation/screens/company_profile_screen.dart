@@ -261,8 +261,8 @@ const companySections = <(String, List<CompanyField>)>[
         'Permit to Issue E-Invoice / E-Receipt No. (optional)',
         placeholder: 'PTU / e-invoicing permit number',
         hint:
-            'Printed in the invoice and receipt footer only when this number '
-            'is saved. Leave it blank if it does not apply.',
+            'Kept on file, not printed on your invoices. Leave it blank if it '
+            'does not apply.',
       ),
       CompanyField(
         'eInvoicePermitIssuedAt',
@@ -273,8 +273,8 @@ const companySections = <(String, List<CompanyField>)>[
         'eInvoicePermitValidUntil',
         'E-invoice permit valid until (optional)',
         hint:
-            'Printed with the date issued. It cannot be earlier than the '
-            'date issued.',
+            'Kept on file, not printed on your invoices. It cannot be earlier '
+            'than the date issued.',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
@@ -1162,9 +1162,9 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         title: 'BIR permit to issue e-invoices',
         description:
             'Your BIR office (RDO or Large Taxpayers office) issues this '
-            'permit to your business, and it is printed on every invoice. If '
-            'you do not have it yet, leave this blank and add it in Company '
-            'Profile later.',
+            'permit to your business. It is kept on file here and is not '
+            'printed on your invoices. If you do not have it yet, leave this '
+            'blank and add it in Company Profile later.',
         children: [
           if (count(_setupPermit) case final n when n > 0) problems(n),
           if (databaseNotice.isNotEmpty) SetupNote(databaseNotice),

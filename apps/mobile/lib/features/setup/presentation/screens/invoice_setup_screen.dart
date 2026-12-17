@@ -1590,8 +1590,8 @@ class _FooterSettingsState extends ConsumerState<_FooterSettings>
           clearable: true,
           helperText: key == 'looseLeafPermitIssuedAt'
               ? 'Use the issue date printed on the loose-leaf permit.'
-              : 'Printed with the date issued. Leave blank when the permit '
-                    'has no validity date.',
+              : 'Kept on file, not printed on the invoice. Leave blank when '
+                    'the permit has no validity date.',
           helperMaxLines: 3,
           errorText: error?.$1 == key ? error!.$2 : null,
           errorMaxLines: 3,

@@ -70,7 +70,7 @@ for (const templateType of types) {
 }
 
 for (const templateType of types.filter(type => type !== "payment_receipt")) {
-	test(`${templateType} omits paper ATP only for an explicit new electronic invoice and retains its series and permits`, () => {
+	test(`${templateType} omits paper ATP only for an explicit new electronic invoice and retains its series and loose-leaf permit`, () => {
 		const source = Object.freeze({
 			...receipt,
 			isElectronicInvoice: true,
@@ -88,7 +88,8 @@ for (const templateType of types.filter(type => type !== "payment_receipt")) {
 			assert.doesNotMatch(html, /AUTHORITY TO PRINT|PAPER-ATP-ONLY|02\/23\/2024|02\/23\/2028/)
 			assert.match(html, /APPROVED SERIES: 5000001 to 5000500/)
 			assert.match(html, /LL-PERMIT-RETAINED/)
-			assert.match(html, /E-PERMIT-RETAINED/)
+			// Owner, 2026-12-17: the e-invoice permit is not printed.
+			assert.doesNotMatch(html, /E-PERMIT-RETAINED/)
 		}
 		assert.equal(JSON.stringify({ source, template }), before)
 	})
