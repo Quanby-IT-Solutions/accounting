@@ -24,6 +24,24 @@ export type PdfSource = {
 
 const PDF_COUNT_LIMIT = 800
 
+/**
+ * Tables later database updates add. A database without one never held such a
+ * record, so its section is empty and the manifest says so. Any other missing
+ * table still stops the export.
+ */
+const LATER_TABLES = new Set<string>([
+	"downtime_paper_invoices",
+	"offline_sync_adjustment_notices",
+	"eis_dispatch_events",
+])
+
+async function hasTable(db: Reader, table: string) {
+	const { rows } = await db.execute<{ present: boolean }>(
+		sql`SELECT to_regclass(${`public.${table}`}) IS NOT NULL AS present`
+	)
+	return rows[0]?.present === true
+}
+
 function sectionDefinitions(companyId: string) {
 	const sameCompany = sql`r.company_id=${companyId}`
 	const invoiceChild = sql`EXISTS (
@@ -123,6 +141,10 @@ export async function captureDataset(
 		rowId = sql`r.id`,
 	] of sectionDefinitions(companyId)) {
 		signal.throwIfAborted()
+		if (LATER_TABLES.has(table) && !(await hasTable(db, table))) {
+			output.addUnavailable(name)
+			continue
+		}
 		const {
 			rows: [section],
 		} = await db.execute<{ count: number; payload: string | null }>(sql`
@@ -170,18 +192,22 @@ export async function captureArchiveSources(db: Reader, companyId: string) {
 				"An issued invoice has no archived PDF reference. Recover the original before exporting.",
 		})
 
+	const repairs = (await hasTable(db, "transaction_document_repairs"))
+		? sql`
+			UNION ALL
+			SELECT d.id::text, d.invoice_id AS "invoiceId", d.kind, r.storage_key AS key,
+				r.pdf_sha256 AS sha256, r.byte_size AS "byteSize", d.status, 'archiveRepair' AS replica
+			FROM transaction_document_repairs r
+			JOIN transaction_documents d ON d.id=r.document_id
+			WHERE d.company_id=${companyId}`
+		: sql``
 	const { rows } = await db.execute<PdfSource>(sql`
 		SELECT * FROM (
 			SELECT d.id::text, d.invoice_id AS "invoiceId", d.kind, d.storage_key AS key,
 				d.pdf_sha256 AS sha256, d.byte_size AS "byteSize", d.status, 'archiveOriginal' AS replica
 			FROM transaction_documents d
 			WHERE d.company_id=${companyId}
-			UNION ALL
-			SELECT d.id::text, d.invoice_id AS "invoiceId", d.kind, r.storage_key AS key,
-				r.pdf_sha256 AS sha256, r.byte_size AS "byteSize", d.status, 'archiveRepair' AS replica
-			FROM transaction_document_repairs r
-			JOIN transaction_documents d ON d.id=r.document_id
-			WHERE d.company_id=${companyId}
+			${repairs}
 			UNION ALL
 			SELECT i.id::text, i.id AS "invoiceId", 'invoice' AS kind, i.pdf_storage_key AS key,
 				i.pdf_sha256 AS sha256, NULL::integer AS "byteSize", 'ready' AS status, 'legacyInvoice' AS replica
