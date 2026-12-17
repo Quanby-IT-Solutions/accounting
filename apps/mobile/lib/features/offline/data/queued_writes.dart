@@ -3,6 +3,11 @@
 /// user; sent only in the company and branch they were made in. These writes
 /// are not replay-safe, so one is sent again on its own only when nothing
 /// reached the server; a lost answer waits for the user to check.
+///
+/// A post made offline waits here too (owner, 2026-12-17). It is the one save
+/// resent after a lost answer, because the server posts a record only once,
+/// and posts go in the order they were made, so the earlier one gets the
+/// earlier invoice number.
 library;
 
 import 'dart:async';
@@ -11,6 +16,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/offline_session.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/account/presentation/providers/account_provider.dart';
@@ -60,6 +66,17 @@ enum QueuedStatus {
   const QueuedStatus(this.message);
   final String message;
 }
+
+const _invoicePath = '/sales-invoice-official-receipt/invoices';
+const _draftMark = 'draft:';
+
+/// The post of a draft the server already has.
+String queuedPostPath(int invoiceId) => '$_invoicePath/$invoiceId/post';
+
+/// The post of a draft still on this phone. Its server ID takes the place of
+/// the operation UUID once the draft has synced.
+String queuedDraftPostPath(String operationUuid) =>
+    '$_invoicePath/$_draftMark$operationUuid/post';
 
 class QueuedWrite {
   const QueuedWrite({
@@ -112,18 +129,52 @@ class QueuedWrite {
   bool belongsTo(CacheContext context) =>
       companyId == context.companyId && branch == context.branch;
 
-  QueuedWrite withStatus(QueuedStatus status) => QueuedWrite(
-    key: key,
-    operation: operation,
-    label: label,
-    title: title,
-    method: method,
-    path: path,
-    body: body,
-    companyId: companyId,
-    branch: branch,
-    status: status,
-  );
+  /// An invoice posted offline.
+  bool get isPost => operation == WriteOperation.invoicePost.id;
+
+  /// The operation UUID of the phone's draft this posts, until it has synced.
+  String? get draftUuid {
+    if (!isPost || !path.startsWith('$_invoicePath/$_draftMark')) return null;
+    return path.substring(
+      '$_invoicePath/$_draftMark'.length,
+      path.length - '/post'.length,
+    );
+  }
+
+  /// What its state means to the user.
+  String get message => !isPost
+      ? status.message
+      : switch (status) {
+          QueuedStatus.waiting =>
+            'Waiting for the connection. Invoices are posted in the order '
+                'you posted them.',
+          QueuedStatus.sending => status.message,
+          QueuedStatus.check =>
+            'No answer from the server yet. It is sent again by itself; the '
+                'server posts an invoice only once.',
+          QueuedStatus.failed =>
+            'Not posted. It is still a draft: open it to see what to fix, '
+                'then post it again.',
+        };
+
+  QueuedWrite withStatus(QueuedStatus status) =>
+      _copy(status: status, path: path);
+
+  QueuedWrite withPath(String path) => _copy(status: status, path: path);
+
+  QueuedWrite _copy({required QueuedStatus status, required String path}) =>
+      QueuedWrite(
+        key: key,
+        operation: operation,
+        label: label,
+        title: title,
+        method: method,
+        path: path,
+        body: body,
+        companyId: companyId,
+        branch: branch,
+        status: status,
+      );
 
   Map<String, Object?> toJson() => {
     'key': key,
@@ -246,6 +297,27 @@ class QueuedWriteStore {
     ],
   );
 
+  Future<void> setPath(String env, String userId, String key, String path) =>
+      _change(
+        env,
+        userId,
+        (items) => [
+          for (final item in items)
+            item.key == key ? item.withPath(path) : item,
+        ],
+      );
+
+  /// Removes the posts at [path] of [context]'s workspace.
+  Future<void> removePosts(CacheContext context, String path) =>
+      _change(context.env, context.userId, (items) {
+        final kept = [
+          for (final item in items)
+            if (!(item.isPost && item.path == path && item.belongsTo(context)))
+              item,
+        ];
+        return kept.length == items.length ? null : kept;
+      });
+
   Future<void> remove(String env, String userId, String key) => _change(
     env,
     userId,
@@ -307,15 +379,32 @@ class QueuedWriteSync extends Notifier<bool> {
     final user = context.userId;
     final store = ref.read(queuedWriteStoreProvider);
     state = true;
+    // A post that can't go yet holds the later ones, so an earlier post never
+    // gets a later number.
+    var postsHeld = false;
     try {
+      await _namePosted(context, store);
       for (final item in await store.all(env, user)) {
         if (!item.belongsTo(context)) continue;
         // Left `sending` by a killed app: the answer was never seen.
-        if (item.status == QueuedStatus.sending) {
+        if (item.status == QueuedStatus.sending && !item.isPost) {
           await store.setStatus(env, user, item.key, QueuedStatus.check);
           continue;
         }
-        if (item.status != QueuedStatus.waiting) continue;
+        if (item.isPost) {
+          if (item.status == QueuedStatus.failed || postsHeld) continue;
+          switch (await _postReady(context, store, item)) {
+            case null:
+              postsHeld = true;
+              continue;
+            case false:
+              await store.setStatus(env, user, item.key, QueuedStatus.failed);
+              continue;
+            case true:
+          }
+        } else if (item.status != QueuedStatus.waiting) {
+          continue;
+        }
         final now = ref.read(currentWorkspaceProvider);
         if (now == null || !item.belongsTo(CacheContext.of(now))) return;
         await store.setStatus(env, user, item.key, QueuedStatus.sending);
@@ -341,19 +430,67 @@ class QueuedWriteSync extends Notifier<bool> {
                     status >= 400 &&
                     status < 500 &&
                     status != 408 &&
+                    // Only "the same post is still being made".
+                    !(item.isPost && status == 409) &&
                     status != 429
               ? QueuedStatus.failed
               : QueuedStatus.check;
           await store.setStatus(env, user, item.key, next);
           // Nothing else will get through either.
           if (waits) return;
+          if (item.isPost && next == QueuedStatus.check) postsHeld = true;
         } catch (_) {
           await store.setStatus(env, user, item.key, QueuedStatus.check);
+          if (item.isPost) postsHeld = true;
         }
       }
     } finally {
       state = false;
     }
+  }
+
+  /// Gives the posts of drafts that have synced their server ID, so they no
+  /// longer need the phone's copy.
+  Future<void> _namePosted(CacheContext context, QueuedWriteStore store) async {
+    for (final item in await store.all(context.env, context.userId)) {
+      final uuid = item.draftUuid;
+      if (uuid == null || !item.belongsTo(context)) continue;
+      final draft = await ref
+          .read(offlineDraftStoreProvider)
+          .find(context, uuid);
+      final id = int.tryParse(draft?.serverRecordId ?? '');
+      if (draft?.status != 'synced' || id == null) continue;
+      await store.setPath(
+        context.env,
+        context.userId,
+        item.key,
+        queuedPostPath(id),
+      );
+    }
+  }
+
+  /// Whether [item] can be posted now; `null` while its draft still waits to
+  /// sync, false when the draft or an edit of it did not reach the server.
+  Future<bool?> _postReady(
+    CacheContext context,
+    QueuedWriteStore store,
+    QueuedWrite item,
+  ) async {
+    if (item.draftUuid case final uuid?) {
+      final draft = await ref
+          .read(offlineDraftStoreProvider)
+          .find(context, uuid);
+      const waiting = {'captured', 'pending', 'syncing', 'unconfirmed'};
+      return waiting.contains(draft?.status) ? null : false;
+    }
+    final record = item.path.substring(0, item.path.length - '/post'.length);
+    final edits = await store.all(context.env, context.userId);
+    return !edits.any(
+      (other) =>
+          other.operation == WriteOperation.invoiceUpdate.id &&
+          other.path == record &&
+          other.belongsTo(context),
+    );
   }
 
   Future<void> _send(QueuedWrite item) async {

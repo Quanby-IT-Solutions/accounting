@@ -797,8 +797,8 @@ class _CompanySeriesFormState extends ConsumerState<_CompanySeriesForm> {
           _date(
             'looseLeafPermitValidUntil',
             'Loose-leaf permit valid until (optional)',
-            'Printed with the date issued. Leave blank when the permit has no '
-                'validity date.',
+            'Kept on file, not printed on the invoice. Leave blank when the '
+                'permit has no validity date.',
           ),
           gap,
           _field(

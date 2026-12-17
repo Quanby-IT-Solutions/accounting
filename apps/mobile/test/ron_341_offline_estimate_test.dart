@@ -426,8 +426,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(pdf.rendered, isNotEmpty);
-    expect(server.requests, isEmpty);
+    // Owner, 2026-12-17: the invoice layout with the entries, no PDF.
+    expect(find.byKey(const ValueKey('offline-invoice-paper')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(pdf.rendered, isEmpty);
+    expect(server.requests.where((r) => r.method != 'GET'), isEmpty);
   });
 
   testWidgets('360x640 at 200 % text: the estimate, split and new item fit', (

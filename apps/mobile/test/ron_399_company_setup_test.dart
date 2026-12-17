@@ -58,9 +58,9 @@ void main() {
       (
         _permit,
         'Your BIR office (RDO or Large Taxpayers office) issues this permit '
-            'to your business, and it is printed on every invoice. If you do '
-            'not have it yet, leave this blank and add it in Company Profile '
-            'later.',
+            'to your business. It is kept on file here and is not printed on '
+            'your invoices. If you do not have it yet, leave this blank and '
+            'add it in Company Profile later.', // Owner, 2026-12-17
       ),
       (
         _optional,

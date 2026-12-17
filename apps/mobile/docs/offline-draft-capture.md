@@ -3,7 +3,9 @@
 A user with `invoice.draft.write` captures invoice drafts with no network, so
 that sales aren't lost during an outage (M24, F6, RF-5). A captured draft is
 a draft only: it is never issued on the phone and never shows an official
-number. Sync is OFF-3; the draft is reviewed and posted online (F3).
+number. Sync is OFF-3; the draft is posted once online (F3), also when
+the user posted it offline ("Posting offline" in `offline-sync.md`). "View
+invoice" shows the entries on the company's invoice layout, on screen only.
 
 ## Where
 
@@ -111,3 +113,18 @@ kept and are listed again once the session answers.
 ## Empty queue (UIUX-P4)
 
 - The empty list has a title, "Nothing waiting to sync", above the message.
+
+## The connection goes while the online form is open (owner, 2026-12-17)
+
+- The app learns that it is offline when a request gets no answer, which can be
+  after "New invoice" opened the online form.
+- An untouched form becomes the offline form by itself. A form with entries
+  replaces Save as Draft with "Continue offline", which opens the offline form
+  with every entry, verification ticks included.
+- Save as Draft with no connection at all sent nothing and can go on offline.
+  Any other lost answer stays "Outcome unknown", so there is never a second
+  invoice.
+- After the sync the invoice is a draft with no number. It gets its number when
+  the user posts it.
+
+Tests: `test/new_invoice_goes_offline_test.dart`.

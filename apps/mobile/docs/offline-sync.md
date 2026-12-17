@@ -103,3 +103,21 @@ user's, company's and branch's row, and never a `synced` or `syncing` one. The
 button is disabled while a sync runs. Nothing is sent to the server: an
 `unconfirmed` draft the server may already hold stays there as a draft, and
 the dialog says so. Tests: `test/offline_draft_remove_test.dart`.
+
+## Posting offline (owner, 2026-12-17)
+
+"Post invoice" with no connection saves the post on the phone (the encrypted
+queued writes). The invoice stays a draft with no number until the server posts
+it. Each sync sends the drafts first, then the posts in the order the user made
+them, so the earlier post gets the earlier number.
+
+- A post waits for its own draft. While it waits, or while its answer is
+  unknown, the later posts wait too.
+- A lost answer is sent again by itself with the same key. The server posts a
+  record only once.
+- A refused post says "Not posted". The invoice is still a draft, and the next
+  post goes on.
+- "Cancel posting", or removing the draft, takes a waiting post back.
+- The order holds for one phone. Between phones, the one that reaches the server
+  first gets the earlier number. Numbers already given never change.
+- The invoice date is the day the server posts it.

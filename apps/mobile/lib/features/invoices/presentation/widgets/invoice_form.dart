@@ -205,7 +205,7 @@ class InvoiceForm extends StatelessWidget {
   final VoidCallback onChangeDocumentType;
   final VoidCallback onPickDueDate;
 
-  /// The invoice preview: the printed layout, or the provisional slip.
+  /// The invoice preview: the printed layout, made on the phone when offline.
   final Widget preview;
 
   /// Number setup, when a new invoice has no series yet (RON-414).

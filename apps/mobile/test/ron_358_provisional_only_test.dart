@@ -1,6 +1,5 @@
 // RON-358: offline prints a provisional slip only. No official number is
 // reserved, issued or printed on the phone; the server gives it at sync.
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -206,7 +205,7 @@ void main() {
   });
 
   testWidgets('the Offline Queue shows no Issue, Reserve or official print '
-      'action, and the provisional slip still prints', (tester) async {
+      'action, and the draft can only be looked at', (tester) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -310,15 +309,13 @@ void main() {
       isEmpty,
     );
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Provisional slip'));
+    // Owner, 2026-12-17: the invoice view replaced the provisional slip.
+    expect(find.text('Provisional slip'), findsNothing);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'View invoice'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('not an official invoice'), findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Print slip'));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pumpAndSettle();
-    expect(pdf.printed, ['provisional-slip-${draft.offReference}']);
-    expect(ascii.decode(pdf.bytes!.sublist(0, 5)), '%PDF-');
+    expect(find.text('No number yet'), findsOneWidget);
+    expect(find.textContaining('Print'), findsNothing);
+    expect(find.textContaining('Share'), findsNothing);
+    expect(pdf.printed, isEmpty);
   });
 }

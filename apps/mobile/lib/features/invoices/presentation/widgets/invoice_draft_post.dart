@@ -15,6 +15,7 @@ import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -177,6 +178,14 @@ class _InvoiceDraftPostButtonState
         OperationState.confirmed,
         serverRecordId: '${posted.id}',
       );
+      // A post left from offline has nothing more to do.
+      try {
+        await ref
+            .read(queuedWriteStoreProvider)
+            .removePosts(context, queuedPostPath(id));
+      } catch (_) {
+        // Sent again, the server answers with the posted invoice.
+      }
       _operation = null;
       if (!current()) return;
       setState(() => _phase = _PostPhase.idle);

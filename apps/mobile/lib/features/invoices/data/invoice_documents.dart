@@ -86,7 +86,12 @@ class InvoiceDetail {
     this.postingStatus,
     this.incompleteFields = const [],
     this.postAllowed = false,
+    this.savedAt,
   });
+
+  /// When these facts were saved on the phone, if they are its kept copy
+  /// because the server can't be reached; `null` when just read.
+  final DateTime? savedAt;
 
   final int id;
   final String number;
@@ -141,7 +146,7 @@ class InvoiceDetail {
   final bool postAllowed;
 }
 
-InvoiceDetail parseInvoiceDetail(Object? json) {
+InvoiceDetail parseInvoiceDetail(Object? json, {DateTime? savedAt}) {
   if (json is! Map) throw const MalformedDocument();
   String money(String key, [Map? from]) {
     final value = (from ?? json)[key];
@@ -236,6 +241,7 @@ InvoiceDetail parseInvoiceDetail(Object? json) {
     postingStatus: text('postingStatus'),
     incompleteFields: incompleteDraftFields(json),
     postAllowed: draftPostAllowed(json),
+    savedAt: savedAt,
   );
 }
 
@@ -409,12 +415,16 @@ class InvoiceDocumentsRepository {
 
   static final _noStore = Options(headers: {'Cache-Control': 'no-store'});
 
-  Future<InvoiceDetail> invoice(int id) async {
+  Future<InvoiceDetail> invoice(int id) async =>
+      parseInvoiceDetail(await invoiceJson(id));
+
+  /// The answer as sent, for the phone's kept copy.
+  Future<Object?> invoiceJson(int id) async {
     final response = await _dio.get<Object?>(
       '${ApiConstants.salesInvoices}/$id',
       options: _noStore,
     );
-    return parseInvoiceDetail(response.data);
+    return response.data;
   }
 
   Future<List<SavedDocument>> documents(int invoiceId) async {

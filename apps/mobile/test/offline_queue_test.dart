@@ -73,6 +73,8 @@ const _facts = AccessFacts(
 
 const _uuidA = '3f2b8c1a-9d4e-4a6b-8c2d-1e5f7a9b0c3d';
 const _uuidB = '7a1c2d3e-4f50-4b61-9c72-83a4b5c6d7e8';
+const _post1 = '11111111-4f50-4b61-9c72-83a4b5c6d7e8';
+const _post2 = '22222222-4f50-4b61-9c72-83a4b5c6d7e8';
 
 QueuedWrite _write(String key, {String branch = '1'}) => QueuedWrite(
   key: key,
@@ -411,6 +413,189 @@ void main() {
 
       final left = await store.all(cacheEnvironment, 'u1');
       expect(left.single.status, QueuedStatus.failed);
+    });
+  });
+
+  // Owner, 2026-12-17: invoices posted offline get their numbers in the order
+  // they were posted.
+  group('posts made offline', () {
+    late LocalDatabase db;
+    late OfflineDraftStore drafts;
+    late _Server server;
+    late ProviderContainer container;
+    late QueuedWriteStore store;
+    final context = CacheContext.of(_workspace);
+
+    setUp(() {
+      db = LocalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      drafts = OfflineDraftStore(database: (_) async => db);
+      server = _Server((_) => (200, {'ok': true}));
+      container = ProviderContainer(
+        overrides: [
+          dioProvider.overrideWithValue(_dio(server)),
+          offlineStorageProvider.overrideWithValue(SecureStorageService()),
+          currentWorkspaceProvider.overrideWithValue(_workspace),
+          offlineDraftStoreProvider.overrideWithValue(drafts),
+        ],
+      );
+      addTearDown(container.dispose);
+      store = container.read(queuedWriteStoreProvider);
+    });
+
+    QueuedWrite post(
+      String key,
+      String path, {
+      QueuedStatus status = QueuedStatus.waiting,
+    }) => QueuedWrite(
+      key: key,
+      operation: WriteOperation.invoicePost.id,
+      label: 'l',
+      title: key,
+      method: 'POST',
+      path: path,
+      body: const {},
+      companyId: 'north',
+      branch: '1',
+      status: status,
+    );
+
+    Future<void> add(List<QueuedWrite> items) async {
+      for (final item in items) {
+        await store.add(cacheEnvironment, 'u1', item);
+      }
+    }
+
+    Future<OfflineDraft> capture(String uuid) => drafts.capture(
+      context,
+      operationUuid: uuid,
+      offReference: 'OFF-$uuid',
+      capturedAt: DateTime.utc(2026, 12, 17, 2),
+      payloadJson: '{}',
+    );
+
+    Future<void> run() =>
+        container.read(queuedWriteSyncProvider.notifier).run();
+    Future<List<QueuedWrite>> left() => store.all(cacheEnvironment, 'u1');
+    List<String> sent() => [
+      for (final r in server.requests)
+        r.path.substring(
+          _url('/sales-invoice-official-receipt/invoices').length,
+        ),
+    ];
+
+    test('go in the order they were posted, not captured', () async {
+      final first = await capture(_uuidA);
+      final second = await capture(_uuidB);
+      await add([
+        post(_post2, queuedDraftPostPath(_uuidB)),
+        post(_post1, queuedDraftPostPath(_uuidA)),
+      ]);
+      await drafts.settle(context, first.id, 'synced', serverRecordId: '11');
+      await drafts.settle(context, second.id, 'synced', serverRecordId: '12');
+
+      await run();
+
+      expect(sent(), ['/12/post', '/11/post']);
+      expect(server.requests.first.headers['Idempotency-Key'], _post2);
+      expect(await left(), isEmpty);
+    });
+
+    test('wait for an earlier one whose draft has not synced', () async {
+      final first = await capture(_uuidA);
+      await add([
+        post(_post1, queuedDraftPostPath(_uuidA)),
+        post(_post2, queuedPostPath(12)),
+        _write('c1'),
+      ]);
+
+      await run();
+      // Only the customer: a later post never takes the earlier number.
+      expect(server.requests.single.path, _url('/workspace-data/customers'));
+      expect((await left()).map((w) => w.status), [
+        QueuedStatus.waiting,
+        QueuedStatus.waiting,
+      ]);
+
+      server.requests.clear();
+      await drafts.settle(context, first.id, 'synced', serverRecordId: '11');
+      await run();
+      expect(sent(), ['/11/post', '/12/post']);
+    });
+
+    test('a lost answer holds the later ones and is sent again with the same '
+        'key', () async {
+      await add([
+        post(_post1, queuedPostPath(11)),
+        post(_post2, queuedPostPath(12)),
+      ]);
+      server
+        ..answer = ((_) => null)
+        ..failure = DioExceptionType.receiveTimeout;
+      await run();
+      expect(sent(), ['/11/post']);
+      expect((await left()).first.status, QueuedStatus.check);
+
+      server.answer = (_) => (200, {'ok': true});
+      await run();
+      expect(sent(), ['/11/post', '/11/post', '/12/post']);
+      expect(server.requests[1].headers['Idempotency-Key'], _post1);
+      expect(await left(), isEmpty);
+    });
+
+    test('one left sending by a closed app is sent again', () async {
+      await add([
+        post(_post1, queuedPostPath(11), status: QueuedStatus.sending),
+      ]);
+      await run();
+      expect(sent(), ['/11/post']);
+      expect(await left(), isEmpty);
+    });
+
+    test(
+      'a refused one says it is still a draft and the next goes on',
+      () async {
+        server.answer = (r) =>
+            r.path.endsWith('/11/post') ? (400, {}) : (200, {'ok': true});
+        await add([
+          post(_post1, queuedPostPath(11)),
+          post(_post2, queuedPostPath(12)),
+        ]);
+        await run();
+        expect(sent(), ['/11/post', '/12/post']);
+        final item = (await left()).single;
+        expect(item.status, QueuedStatus.failed);
+        expect(item.message, contains('still a draft'));
+        await run();
+        expect(sent(), hasLength(2), reason: 'not sent again on its own');
+      },
+    );
+
+    test('one whose draft or edit was refused is never sent', () async {
+      final draft = await capture(_uuidA);
+      await drafts.settle(context, draft.id, 'failed');
+      const record = '/sales-invoice-official-receipt/invoices/12';
+      await add([
+        QueuedWrite(
+          key: 'edit',
+          operation: WriteOperation.invoiceUpdate.id,
+          label: 'l',
+          title: 't',
+          method: 'PATCH',
+          path: record,
+          body: const {},
+          companyId: 'north',
+          branch: '1',
+          status: QueuedStatus.failed,
+        ),
+        post(_post1, queuedDraftPostPath(_uuidA)),
+        post(_post2, queuedPostPath(12)),
+      ]);
+      await run();
+      expect(server.requests, isEmpty);
+      expect((await left()).map((w) => w.status).toSet(), {
+        QueuedStatus.failed,
+      });
     });
   });
 

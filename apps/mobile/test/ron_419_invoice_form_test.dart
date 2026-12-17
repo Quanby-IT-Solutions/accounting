@@ -443,7 +443,11 @@ void main() {
     FilledButton save() =>
         tester.widget<FilledButton>(key('invoice-save-as-draft'));
     expect(find.text(saveAsDraftLabel), findsOneWidget);
-    expect(save().onPressed, isNull);
+    // Owner, 2026-12-17: the button is never greyed out; a press says why.
+    save().onPressed!();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(server.creates, isEmpty);
     await type(tester, 'line-0-description', 'Rice 5kg');
     await type(tester, 'line-0-quantity', '2');
     await type(tester, 'line-0-unit-price', '120');
@@ -469,6 +473,29 @@ void main() {
     expect(find.text(savedDraftHelpText), findsOneWidget);
   });
 
+  // Owner, 2026-12-17.
+  testWidgets('online: a press before the totals are in saves once they are', (
+    tester,
+  ) async {
+    await pump(tester, online);
+    await type(tester, 'line-0-description', 'Rice 5kg');
+    await type(tester, 'line-0-quantity', '2');
+    await pick(tester, 'invoice-tax', 'VATable (12% VAT)');
+    await type(tester, 'line-0-unit-price', '120');
+    tester.widget<FilledButton>(key('invoice-save-as-draft')).onPressed!();
+    await tester.pump();
+    expect(find.text(savingLabel), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(server.creates, hasLength(1));
+    expect(key('invoice-saved-draft'), findsOneWidget);
+  });
+
   testWidgets('online: a beneficiary ID is saved with no benefit applied', (
     tester,
   ) async {
@@ -479,10 +506,14 @@ void main() {
     await pick(tester, 'invoice-tax', 'VATable (12% VAT)');
     await pick(tester, 'benefit-type', 'Senior citizen');
     // The type and the number go together.
-    expect(
-      tester.widget<FilledButton>(key('invoice-save-as-draft')).onPressed,
-      isNull,
-    );
+    tester.widget<FilledButton>(key('invoice-save-as-draft')).onPressed!();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(server.creates, isEmpty);
+    ScaffoldMessenger.of(
+      tester.element(key('invoice-save-as-draft')),
+    ).removeCurrentSnackBar();
+    await tester.pump();
     await type(tester, 'benefit-id', 'SC-1');
     await priced(tester);
     await tester.runAsync(() async {

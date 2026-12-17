@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
+import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
@@ -30,6 +31,10 @@ import 'package:mobile/features/invoices/presentation/providers/invoice_register
 import 'package:mobile/features/invoices/presentation/widgets/invoice_draft_post.dart';
 import 'package:mobile/features/invoices/presentation/widgets/invoice_edit_entry.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_post.dart';
+import 'package:mobile/features/offline/presentation/offline_widgets.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/features/invoices/presentation/widgets/data_downloads_group.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
@@ -88,6 +93,9 @@ class InvoiceDetailScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(invoiceDetailProvider(id)),
             ),
       data: (invoice) {
+        if (invoice.savedAt != null) {
+          return _KeptInvoice(invoice: invoice, buyerHint: buyerHint);
+        }
         final shareable = canShareWithBuyer(invoice);
         final sends =
             shareable &&
@@ -234,6 +242,80 @@ class InvoiceDetailScreen extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The invoice with no connection (owner, 2026-12-17): the facts kept on this
+/// phone and when they were saved. Every action needs the server, so none is
+/// offered.
+class _KeptInvoice extends ConsumerWidget {
+  const _KeptInvoice({required this.invoice, required this.buyerHint});
+
+  final InvoiceDetail invoice;
+  final String? buyerHint;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const gap = SizedBox(height: AppSpacing.s16);
+    void retry() => ref.invalidate(invoiceDetailProvider(invoice.id));
+    final access = ref.watch(accessProvider).value;
+    final posts =
+        canPostDraft(invoice, access) &&
+        mayPostOffline(access, ref.watch(currentWorkspaceProvider));
+    return RefreshIndicator(
+      color: BrandColors.accentInk(Theme.of(context).colorScheme),
+      onRefresh: () async {
+        final _ = await ref.refresh(invoiceDetailProvider(invoice.id).future);
+      },
+      child: ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        ),
+        children: [
+          _Header(invoice: invoice),
+          gap,
+          OfflineNote(
+            key: const ValueKey('invoice-kept-copy'),
+            'You’re offline. These details were saved '
+            '${formatManilaInstant(invoice.savedAt!)}, Philippine time. '
+            '${!invoice.isDraft
+                ? 'PDFs and other actions need'
+                : posts
+                ? 'Editing needs'
+                : 'Editing and posting need'} '
+            'a connection.',
+            icon: Icons.cloud_off_outlined,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, AppSizes.controlSmall),
+              ),
+              onPressed: retry,
+              child: const Text('Retry'),
+            ),
+          ),
+          // Owner, 2026-12-17: kept on the phone and posted once online.
+          if (posts) ...[
+            OfflinePostAction(
+              path: queuedPostPath(invoice.id),
+              title: 'Post draft ${invoice.id}',
+              wide: true,
+            ),
+            gap,
+          ],
+          _Buyer(name: invoice.buyer ?? buyerHint),
+          gap,
+          _Facts(invoice: invoice),
+          gap,
+          _Lines(invoice: invoice),
+          gap,
+          _Totals(invoice: invoice),
+        ],
+      ),
     );
   }
 }

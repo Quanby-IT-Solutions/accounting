@@ -99,6 +99,14 @@ it.each([
 	}
 )
 
+it("prints no number for a draft that has none yet", async () => {
+	const unnumbered = { primaryDocumentNo: "Draft", invoiceNo: null, receiptNo: "Draft" }
+	const { service } = fixture([savedSeries()], { ...unnumbered, status: "draft" })
+	const invoice = await service.get(1)
+	const mapped = qlegalReceiptPreview(invoice, await service.preview(1))
+	expect(mapped).toMatchObject({ isDraft: true, documentNo: "" })
+})
+
 it("keeps original-source presentation when mapping a historical source record", async () => {
 	const { service } = fixture([savedSeries({ atpNo: "SOURCE-ATP" })])
 	const invoice = await service.get(1)

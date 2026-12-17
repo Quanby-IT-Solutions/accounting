@@ -384,12 +384,22 @@ void main() {
       find.byKey(const ValueKey('invoice-save-as-draft')),
     );
 
-    testWidgets('before the preview the button is off with a hint', (
+    testWidgets('before the preview a press says why and sends nothing', (
       tester,
     ) async {
       await pump(tester);
-      expect(button(tester).onPressed, isNull);
       expect(find.text(noLinesText), findsOneWidget);
+      // Owner, 2026-12-17: the button is never greyed out; a press says why.
+      button(tester).onPressed!();
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(noLinesText),
+        ),
+        findsOneWidget,
+      );
+      expect(draft.submitPhase, SubmitPhase.editing);
     });
 
     testWidgets('an unknown outcome shows the record ID and Try again', (

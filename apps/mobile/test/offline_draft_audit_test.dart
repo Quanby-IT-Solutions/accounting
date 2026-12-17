@@ -476,7 +476,7 @@ void main() {
     });
   });
 
-  group('the provisional slip', () {
+  group('the draft read back', () {
     test('estimate: quantity × unit price less discount, in exact cents', () {
       expect(slipLineCents('2', '112.50', ''), BigInt.from(22500));
       expect(slipLineCents('3', '0.10', ''), BigInt.from(30));
@@ -538,29 +538,9 @@ void main() {
       expect(picked.estimate, isNull);
     });
 
-    test('the PDF is built on the phone', () async {
-      final slip = OfflineDraftSlip(
-        offReference: 'OFF-1',
-        sellerName: 'North',
-        capturedAt: DateTime.utc(2026, 12, 11, 2),
-        buyer: 'Walk-in',
-        lines: const [
-          SlipLine(
-            description: 'Coffee',
-            quantity: '1',
-            unitPrice: '1.00',
-            discount: '',
-            estimate: '1.00',
-          ),
-        ],
-        estimate: '1.00',
-      );
-      final bytes = await offlineDraftSlipPdf(slip);
-      expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
-    });
-
-    testWidgets('"Provisional slip" prints through the PDF platform with no '
-        'network, and records printed', (tester) async {
+    // Owner, 2026-12-17: the invoice view replaced the printed slip.
+    testWidgets('"View invoice" shows the draft as an invoice, and prints '
+        'nothing', (tester) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -568,7 +548,7 @@ void main() {
       addTearDown(db.close);
       final store = OfflineDraftStore(database: (_) async => db);
       final events = OfflineDraftEventStore(database: (_) async => db);
-      final draft = (await tester.runAsync(() => _capture(store, _ctx())))!;
+      await tester.runAsync(() => _capture(store, _ctx()));
       // The server refuses sync, so the draft stays and nothing reaches it.
       final server = _Server(drop: true);
       final pdf = _Pdf();
@@ -615,19 +595,22 @@ void main() {
         await tester.pumpAndSettle();
       }
       final requests = server.paths.length;
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Provisional slip'));
+      expect(find.text('Provisional slip'), findsNothing);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'View invoice'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('not an official invoice'), findsOneWidget);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Print slip'));
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      });
-      await tester.pumpAndSettle();
-      expect(pdf.printed, ['provisional-slip-${draft.offReference}']);
-      expect(ascii.decode(pdf.bytes!.sublist(0, 5)), '%PDF-');
-      expect(server.paths.length, requests, reason: 'no network is used');
+      expect(
+        find.byKey(const ValueKey('offline-invoice-paper')),
+        findsOneWidget,
+      );
+      expect(find.text('No number yet'), findsOneWidget);
+      expect(pdf.printed, isEmpty);
+      // The kept template may be asked for; nothing is sent.
+      expect(
+        server.paths.skip(requests).where((p) => !p.contains('template')),
+        isEmpty,
+      );
       final trail = await tester.runAsync(() => events.list(_ctx()));
-      expect(trail!.map((e) => e.event), ['created', 'printed']);
+      expect(trail!.map((e) => e.event), ['created']);
     });
   });
 }

@@ -1316,6 +1316,7 @@ String? routeTitle(String location) {
     ['more', 'onboarding-applications', 'branches', _, 'documents', _] =>
       'Branch document',
     ['more', 'offline-queue', 'new'] => 'New offline draft',
+    ['more', 'offline-queue', 'draft', _] => 'Offline draft',
     ['more', 'offline-queue', 'prepare'] => 'Prepare for offline',
     ['more', 'offline-queue', 'records'] => 'Saved records',
     ['more', 'downtime-report', 'record'] => 'Record paper invoice',

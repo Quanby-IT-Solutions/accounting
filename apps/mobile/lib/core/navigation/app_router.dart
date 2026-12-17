@@ -7,6 +7,7 @@ import 'package:mobile/features/accounting_audit/presentation/accounting_audit_s
 import 'package:mobile/features/offline/presentation/downtime_paper_record_screen.dart';
 import 'package:mobile/features/offline/presentation/downtime_report_screen.dart';
 import 'package:mobile/features/offline/presentation/manual_invoice_history_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_draft_details_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/audit_trail_screen.dart';
@@ -731,6 +732,16 @@ GoRouter appRouter(Ref ref) {
                           path: 'records',
                           builder: (context, state) =>
                               const SavedRecordsScreen(),
+                        ),
+                      // One offline draft's details, from this phone only.
+                      if (destination.path == '/more/offline-queue')
+                        GoRoute(
+                          path: 'draft/:operation',
+                          builder: (context, state) =>
+                              OfflineDraftDetailsScreen(
+                                operationUuid:
+                                    state.pathParameters['operation']!,
+                              ),
                         ),
                       // Offline draft capture (OFF-2), under Offline Queue.
                       if (destination.path == '/more/offline-queue')

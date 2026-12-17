@@ -24,10 +24,15 @@ interface InvoicePdfPreviewProps {
 	workspaceCompanyId?: string
 	fitToContainer?: boolean
 	documentOnly?: boolean
+	/** A saved draft has no issued copy: show it as it is now, not its queued archive copy. */
+	draft?: boolean
 }
 
 /** Persisted records use immutable stored PDFs; unsaved drafts remain live previews. */
 export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
+	// A read-only account may not ask for a render, so it keeps the saved copy.
+	if (props.invoiceId && props.draft && props.documentOnly && props.readOnly === false)
+		return <DraftInvoiceDocument key={props.invoiceId} invoiceId={props.invoiceId} />
 	return props.invoiceId ? (
 		<StoredDocumentViewer
 			invoiceId={props.invoiceId}
@@ -47,6 +52,89 @@ export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
 		/>
 	) : (
 		<CurrentInvoicePdfPreview {...props} />
+	)
+}
+
+const DRAFT_PDF_ERROR = "Unable to open the draft invoice. Please retry."
+
+function DraftInvoiceDocument({ invoiceId }: { invoiceId: number }) {
+	const [url, setUrl] = useState<string | null>(null)
+	const [error, setError] = useState<string | null>(null)
+	const [attempt, setAttempt] = useState(0)
+	useEffect(() => {
+		const controller = new AbortController()
+		let objectUrl: string | undefined
+		setUrl(null)
+		setError(null)
+		void (async () => {
+			try {
+				const response = await fetch("/api/accounting/invoice-pdf", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ id: invoiceId }),
+					signal: controller.signal,
+				})
+				if (!response.ok) {
+					const body = await response.json().catch(() => null)
+					const message = getApiErrorMessage(body, DRAFT_PDF_ERROR)
+					throw new Error(message === "Internal server error" ? DRAFT_PDF_ERROR : message)
+				}
+				if (!response.headers.get("content-type")?.includes("application/pdf"))
+					throw new Error(DRAFT_PDF_ERROR)
+				const blob = await response.blob()
+				if (controller.signal.aborted) return
+				objectUrl = URL.createObjectURL(blob)
+				setUrl(objectUrl)
+			} catch (failure) {
+				if (controller.signal.aborted) return
+				setError(
+					!navigator.onLine
+						? "Connect to the internet to open the draft invoice."
+						: failure instanceof Error && !(failure instanceof TypeError)
+							? failure.message
+							: DRAFT_PDF_ERROR
+				)
+			}
+		})()
+		return () => {
+			controller.abort()
+			if (objectUrl) URL.revokeObjectURL(objectUrl)
+		}
+	}, [invoiceId, attempt])
+
+	if (url)
+		return (
+			<iframe
+				title="Draft invoice PDF"
+				data-draft-invoice-preview=""
+				src={`${url}#toolbar=0&navpanes=0&scrollbar=0&view=Fit&zoom=page-fit`}
+				className="bg-popover h-full min-h-0 w-full flex-1 border-0"
+			/>
+		)
+	return (
+		<div
+			role={error ? "alert" : "status"}
+			className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm"
+		>
+			{error ? (
+				<>
+					<p>{error}</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => setAttempt(value => value + 1)}
+					>
+						Retry
+					</Button>
+				</>
+			) : (
+				<>
+					<span aria-hidden="true" className="invoice-loading-icon" />
+					<p className="sr-only">Loading draft invoice…</p>
+				</>
+			)}
+		</div>
 	)
 }
 

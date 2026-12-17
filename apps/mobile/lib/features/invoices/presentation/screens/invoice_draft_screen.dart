@@ -79,7 +79,16 @@ class InvoiceDraftScreen extends ConsumerStatefulWidget {
     this.template,
     this.draft,
     this.draftBuyer,
+    this.offlineReason,
+    this.onContinueOffline,
   });
+
+  /// With no connection, why a new invoice can't be saved here.
+  final String? offlineReason;
+
+  /// With no connection and a live offline lease: goes on in the offline
+  /// form with these entries. `null` otherwise.
+  final void Function(InvoiceDraftController entries)? onContinueOffline;
 
   /// The seller's template, or `null` while none is shown (no branding).
   final InvoiceTemplate? template;
@@ -203,6 +212,23 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     _lastPhase = phase;
     const told = {SubmitPhase.refused, SubmitPhase.denied, SubmitPhase.unknown};
     if (told.contains(phase) && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// An untouched form with no connection becomes the offline form by
+  /// itself; one with entries waits for the user's tap.
+  @override
+  void didUpdateWidget(InvoiceDraftScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _leaveUntouched();
+  }
+
+  void _leaveUntouched() {
+    if (widget.onContinueOffline == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _draft.dirty || _draft.locked) return;
+      if (_draft.recordId != null || _draft.savedDraftId != null) return;
+      widget.onContinueOffline?.call(_draft);
+    });
   }
 
   @override
@@ -437,6 +463,10 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
                 onOpenRegister: () => context.go('/invoices'),
                 onCancel: _cancel,
                 amountDue: due,
+                offlineReason: widget.offlineReason,
+                onContinueOffline: widget.onContinueOffline == null
+                    ? null
+                    : () => widget.onContinueOffline?.call(_draft),
               );
         final title = brand == null || brand.documentTitle.isEmpty
             ? _draft.documentType.label

@@ -42,6 +42,9 @@ import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
+import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
+import 'package:mobile/features/offline/presentation/offline_post.dart';
+import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -364,7 +367,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
   }
 
   Future<void> _sync() async {
-    await ref.read(offlineSyncProvider.notifier).run();
+    await syncWaiting(ref);
     if (mounted) {
       ref.invalidate(offlineDraftsProvider);
     }
@@ -734,10 +737,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             // RON-358, RON-418: offline never prints an official number; the
             // server gives it when the draft is posted.
             'Drafts captured offline wait here. They are drafts only: '
-            'nothing is issued on this phone, and a provisional slip carries '
-            'no official number. Syncing sends each one once, in capture '
-            'order, and each becomes a server draft to review and post '
-            'online. Posting gives the invoice number.',
+            'nothing is issued on this phone. Syncing sends each one once, '
+            'in capture order, and each becomes a server draft. An invoice '
+            'you post offline is posted once online, and gets its number '
+            'then.',
             style: AppTypography.helper(theme),
           ),
         ),
@@ -807,6 +810,10 @@ String? offlineNextStep(OfflineDraft draft) {
   };
 }
 
+/// The details of one draft on this phone.
+String offlineDraftRoute(String operationUuid) =>
+    '/more/offline-queue/draft/$operationUuid';
+
 /// One offline draft as a flat row (RON-380): its OFF reference, the customer saved
 /// on this phone, the capture time (device time, Philippine) and line
 /// count, its sync state as a pill and the permanent "Draft – not issued"
@@ -815,9 +822,16 @@ String? offlineNextStep(OfflineDraft draft) {
 /// reason and can be edited as a new draft. Never an official number, and
 /// no amount: nothing is priced or summed on this phone.
 class OfflineDraftTile extends ConsumerWidget {
-  const OfflineDraftTile({super.key, required this.draft});
+  const OfflineDraftTile({
+    super.key,
+    required this.draft,
+    this.opensDetails = true,
+  });
 
   final OfflineDraft draft;
+
+  /// Off on the details screen itself.
+  final bool opensDetails;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -840,10 +854,6 @@ class OfflineDraftTile extends ConsumerWidget {
               .firstOrNull
               ?.name;
     final captured = formatManilaInstant(draft.capturedAt);
-    // Kept loaded for the slip's estimate (RON-341).
-    ref
-      ..watch(offlineItemsProvider)
-      ..watch(offlineTaxesProvider);
     // Every row names its branch; All branches looks the name up.
     final workspace = ref.watch(currentWorkspaceProvider);
     final branch = workspace == null
@@ -952,6 +962,7 @@ class OfflineDraftTile extends ConsumerWidget {
         ),
       ],
     );
+    void openDetails() => context.push(offlineDraftRoute(draft.operationUuid));
     // Compact, so two actions share a line where they fit (RON-380).
     final compact = OutlinedButton.styleFrom(
       minimumSize: const Size(48, AppSizes.controlSmall),
@@ -973,17 +984,24 @@ class OfflineDraftTile extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            container: true,
-            label: summary,
-            excludeSemantics: true,
-            child: details,
+          // The whole row opens the details; a screen reader uses the button.
+          InkWell(
+            onTap: opensDetails ? openDetails : null,
+            excludeFromSemantics: true,
+            child: Semantics(
+              container: true,
+              label: summary,
+              excludeSemantics: true,
+              child: details,
+            ),
           ),
           const SizedBox(height: AppSpacing.s12),
           Wrap(
             spacing: AppSpacing.s8,
             runSpacing: AppSpacing.s8,
             children: [
+              if (opensDetails)
+                action('View details', Icons.visibility_outlined, openDetails),
               if (synced)
                 // The server draft's detail (INV-2, owner decision): its
                 // INV-8 entry says whether it can be edited and posted
@@ -1009,13 +1027,18 @@ class OfflineDraftTile extends ConsumerWidget {
                     extra: draft.payloadJson,
                   ),
                 ),
-              // RON-339: a provisional slip, made on the phone with no
-              // network; never an invoice.
-              if (draft.status != 'discarded' && draft.status != 'issued')
+              // Owner, 2026-12-17: the draft on the invoice layout, to look
+              // at only; it replaced the provisional slip. The details page
+              // shows it already.
+              if (opensDetails && draft.status != 'issued')
                 action(
-                  'Provisional slip',
-                  Icons.print_outlined,
-                  () => _slipActions(context, ref, draft),
+                  viewInvoiceLabel,
+                  Icons.article_outlined,
+                  () => openPaper(
+                    context,
+                    OfflineDraftPaper(draft: draft),
+                    title: viewInvoiceLabel,
+                  ),
                 ),
               // OFF-9 (web parity): an unsynced draft can be removed from
               // this phone after a confirmation, never while a sync runs.
@@ -1029,48 +1052,23 @@ class OfflineDraftTile extends ConsumerWidget {
                 ),
             ],
           ),
+          // Not a draft that failed: it must be made again first.
+          if (const {
+            'captured',
+            'pending',
+            'syncing',
+            'unconfirmed',
+          }.contains(draft.status)) ...[
+            const SizedBox(height: AppSpacing.s8),
+            OfflinePostAction(
+              path: queuedDraftPostPath(draft.operationUuid),
+              title: 'Post ${draft.offReference}',
+            ),
+          ],
         ],
       ),
     );
   }
-}
-
-/// Print or share [draft]'s provisional slip (RON-339).
-Future<void> _slipActions(
-  BuildContext context,
-  WidgetRef ref,
-  OfflineDraft draft,
-) async {
-  final share = await showModalBottomSheet<bool>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              'Provisional slip: not an official invoice. It shows the draft '
-              'reference and an estimate only.',
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.print_outlined),
-            title: const Text('Print slip'),
-            onTap: () => Navigator.of(sheet).pop(false),
-          ),
-          ListTile(
-            leading: const Icon(Icons.ios_share),
-            title: const Text('Share slip'),
-            onTap: () => Navigator.of(sheet).pop(true),
-          ),
-        ],
-      ),
-    ),
-  );
-  if (share == null || !context.mounted) return;
-  await printOfflineDraftSlip(context, ref, draft, share: share);
 }
 
 /// OFF-9: whether a draft in [status] may be removed from the phone: the
@@ -1123,6 +1121,14 @@ Future<void> removeOfflineDraft(
     removed = await ref
         .read(offlineDraftStoreProvider)
         .remove(CacheContext.of(workspace), draft.id);
+    if (removed) {
+      await ref
+          .read(queuedWriteStoreProvider)
+          .removePosts(
+            CacheContext.of(workspace),
+            queuedDraftPostPath(draft.operationUuid),
+          );
+    }
   } catch (_) {}
   if (context.mounted) ref.invalidate(offlineDraftsProvider);
   messenger?.showSnackBar(
@@ -1146,8 +1152,12 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
     super.key,
     this.prefill,
     this.editedFrom,
+    this.entries,
     this.doneLabel = 'Done',
   });
+
+  /// The online form's entries, continued here when its connection is gone.
+  final InvoiceDraftController? entries;
 
   /// RON-339: the operation UUID of the draft [prefill] came from; its
   /// `edited` event is recorded with the new capture.
@@ -1221,6 +1231,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _prefillLines(payload);
       _prefillDetails(payload);
     }
+    if (widget.entries case final entries?) {
+      // Entries not saved yet: leaving asks first.
+      _initial = _entered;
+      _draft.takeEntries(entries);
+    }
     // The saved buyer, items and tax treatments arrive after the form opens.
     ref
       ..listenManual(
@@ -1241,7 +1256,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     // The benefit and group discount are set once the lines are in.
     if (payload != null) _prefillBenefits(payload);
     _draft.addListener(_onDraft);
-    _initial = _entered;
+    if (widget.entries == null) _initial = _entered;
   }
 
   void _onDraft() {

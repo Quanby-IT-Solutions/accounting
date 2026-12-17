@@ -49,8 +49,8 @@ const queueableWrites = <WriteOperation, String>{
   WriteOperation.supportTicketAcknowledge: 'Acknowledge ticket',
   WriteOperation.supportTicketResolve: 'Resolve ticket',
   WriteOperation.serviceNoticeAcknowledge: 'Acknowledge notice',
-  // RON-316: a server draft's edit, as the web queues it. Posting stays
-  // online.
+  // RON-316: a server draft's edit, as the web queues it. A failed post
+  // is never kept by itself: only "Post invoice" while offline keeps one.
   WriteOperation.invoiceUpdate: 'Invoice draft',
 };
 

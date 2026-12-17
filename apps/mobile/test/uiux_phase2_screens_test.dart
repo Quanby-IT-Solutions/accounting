@@ -336,7 +336,10 @@ void main() {
       find.ancestor(of: post, matching: find.byType(StickyActionBar)),
       findsOneWidget,
     );
-    expect(tester.widget<FilledButton>(post).onPressed, isNull);
+    // Owner, 2026-12-17: never greyed out; a press says what is missing.
+    tester.widget<FilledButton>(post).onPressed!();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
   });
 
   testWidgets('the pinned action joins the scroll at large text', (

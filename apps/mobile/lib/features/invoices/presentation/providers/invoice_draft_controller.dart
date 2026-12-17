@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -79,6 +80,25 @@ enum SubmitPhase {
 /// Shown when the operation could not be saved on the phone (nothing sent).
 const recordSaveFailedText =
     'This invoice could not be prepared on this phone. Nothing was sent.';
+
+/// The save never left the phone: there was no connection to send it on.
+const noConnectionText =
+    'There is no connection. Nothing was sent, and your entries are kept.';
+
+/// Whether [error] proves that no connection to the server was ever opened,
+/// so nothing can have been saved. Narrower than any other lost answer: a
+/// connection that broke later may have delivered the request.
+bool neverConnected(DioException error) {
+  final cause = error.error;
+  return error.response == null &&
+      error.type == DioExceptionType.connectionError &&
+      cause is SocketException &&
+      const [
+        'Failed host lookup',
+        'Connection failed',
+        'Connection refused',
+      ].any(cause.message.startsWith);
+}
 
 /// RON-308: the typed buyer could not be saved; nothing about the invoice was
 /// sent.
@@ -1273,6 +1293,43 @@ class InvoiceDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes over everything entered in [other]: the online form's entries
+  /// when its connection is gone and the offline form continues them.
+  void takeEntries(InvoiceDraftController other) {
+    _buyer = other._buyer;
+    _lines
+      ..clear()
+      ..addAll(other._lines);
+    _lineKeys
+      ..clear()
+      ..addAll(other._lineKeys);
+    _nextLineKey = other._nextLineKey;
+    _notes = other._notes;
+    _withholding = other._withholding;
+    _allocation
+      ..clear()
+      ..addAll(other._allocation);
+    _invoiceTax = other._invoiceTax;
+    _documentType = other._documentType;
+    _documentTypeChosen = other._documentTypeChosen;
+    _saleType = other._saleType;
+    _dueDate = other._dueDate;
+    _terms = other._terms;
+    _buyerEmail = other._buyerEmail;
+    _sendOnPost = other._sendOnPost;
+    _referenceInvoiceNo = other._referenceInvoiceNo;
+    _ownBilling = other._ownBilling;
+    _benefit = other._benefit;
+    _applyBenefits = other._applyBenefits;
+    _verifiedKey = other._verifiedKey;
+    _verifiedDate = other._verifiedDate;
+    _reverify = other._reverify;
+    _group = other._group;
+    _groupReviewedFor = other._groupReviewedFor;
+    _groupReviewKey = other._groupReviewKey;
+    _changed();
+  }
+
   /// The body a save of these entries sends, for the offline draft form.
   Map<String, Object?> offlineBody(String companyId, int branchId) {
     final body = _body(companyId, branchId);
@@ -1358,6 +1415,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void _changed() {
     _pristine = false;
+    _saveWhenReady = false;
     _queued = false;
     _checkReverify();
     // INV-20: no food line, no group discount (the web's effect).
@@ -1438,7 +1496,10 @@ class InvoiceDraftController extends ChangeNotifier {
       _failure = error;
       _phase = PreviewPhase.failed;
     }
+    final save = _saveWhenReady;
+    _saveWhenReady = false;
     notifyListeners();
+    if (save) await createAndPost();
   }
 
   /// The preview and create body for what the editor holds now.
@@ -1618,6 +1679,36 @@ class InvoiceDraftController extends ChangeNotifier {
       _preview != null &&
       withholdingAllocation.error == null;
 
+  bool _saveWhenReady = false;
+
+  /// Save as Draft was pressed and waits for the totals of these entries.
+  bool get saveWaiting => _saveWhenReady;
+
+  /// Save as Draft can be pressed at any time (owner, 2026-12-17): it saves
+  /// at once, or as soon as the server has the totals of these entries. A
+  /// change meanwhile, or totals the server refuses, takes the press back.
+  Future<void> pressSave() async {
+    if (canCreateAndPost) return createAndPost();
+    if (_saveWhenReady ||
+        _recordId != null ||
+        _create == null ||
+        _records == null ||
+        locked ||
+        !canPreview ||
+        _saveBlocked != null ||
+        withholdingAllocation.error != null ||
+        _phase == PreviewPhase.refused) {
+      return;
+    }
+    _saveWhenReady = true;
+    if (_phase == PreviewPhase.loading) {
+      notifyListeners();
+      return;
+    }
+    _timer?.cancel();
+    await _ask();
+  }
+
   /// [saveBlock] for the web's form; an editor without it keeps the buyer
   /// and group rules only.
   String? get _saveBlocked =>
@@ -1666,7 +1757,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _operation = operation;
     _operationContext = context;
     _lastWrite = WriteOperation.invoiceCreate;
-    await _dispatch(workspace, context, operation, body);
+    await _dispatch(workspace, context, operation, body, first: true);
   }
 
   /// After an unknown outcome: sends the same operation again, with the same
@@ -1718,8 +1809,9 @@ class InvoiceDraftController extends ChangeNotifier {
     Workspace workspace,
     CacheContext context,
     OperationRecord operation,
-    Map<String, Object?> body,
-  ) async {
+    Map<String, Object?> body, {
+    bool first = false,
+  }) async {
     final records = _records!();
     final uuid = operation.operationUuid;
     bool current() => !_disposed && sameWorkspace(workspace, _workspace);
@@ -1801,6 +1893,8 @@ class InvoiceDraftController extends ChangeNotifier {
               ? message.trim()
               : 'The server refused this invoice (HTTP $status).',
         ]);
+      } else if (first && neverConnected(error)) {
+        await refused(SubmitPhase.refused, const [noConnectionText]);
       } else {
         // Lost in transport, a 409 "already syncing", a timeout or a 5xx:
         // the invoice may exist (P08).

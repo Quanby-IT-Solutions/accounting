@@ -1,5 +1,5 @@
 /// RON-341: the estimate of one offline draft, from its payload and what was
-/// saved on the phone, for the draft form and the provisional slip.
+/// saved on the phone, for the draft form and the invoice view.
 library;
 
 import 'package:mobile/features/offline/data/offline_draft.dart';

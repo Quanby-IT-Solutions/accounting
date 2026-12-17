@@ -419,7 +419,10 @@ void main() {
       find.ancestor(of: save, matching: find.byType(StickyActionBar)),
       findsOneWidget,
     );
-    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    // Owner, 2026-12-17: the button is never greyed out; a press says why.
+    tester.widget<FilledButton>(save).onPressed!();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(server.writes, isEmpty);
     expect(server.previews, isEmpty);
   });
@@ -466,7 +469,11 @@ void main() {
     ];
     await fill(tester);
     expect(find.text('Line 1: Quantity is wrong.'), findsWidgets);
-    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    // Owner, 2026-12-17: the button is never greyed out; a press says why.
+    tester.widget<FilledButton>(save).onPressed!();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(server.writes, isEmpty);
   });
 
   testWidgets('Save as Draft sends once; the next invoice starts empty', (

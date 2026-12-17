@@ -93,7 +93,7 @@ const REGISTRATION_FIELDS: Field[] = [
 	{
 		key: "looseLeafPermitValidUntil",
 		label: "Loose-leaf permit valid until (optional)",
-		help: "Printed with the date issued. Leave blank when the permit has no validity date.",
+		help: "Kept on file, not printed on the invoice. Leave blank when the permit has no validity date.",
 		type: "date",
 	},
 	{

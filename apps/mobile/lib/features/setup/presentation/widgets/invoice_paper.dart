@@ -10,6 +10,46 @@ import 'package:mobile/features/setup/presentation/providers/company_logo_provid
 /// The saved series as the invoice footer prints it.
 typedef PaperSeries = ({String permitNo, String permitIssuedAt, String range});
 
+/// One line of a [PaperSale], as printed.
+typedef PaperLine = ({
+  String description,
+  String unit,
+  String quantity,
+  String unitPrice,
+  String amount,
+});
+
+/// A real sale on the paper instead of the web's sample: every value is
+/// already worked out and formatted; the paper calculates nothing.
+class PaperSale {
+  const PaperSale({
+    required this.number,
+    required this.date,
+    required this.charge,
+    required this.buyerName,
+    required this.buyerTin,
+    required this.buyerAddress,
+    required this.lines,
+    required this.summary,
+    required this.totals,
+  });
+
+  /// What stands where the invoice number prints.
+  final String number;
+
+  /// `YYYY-MM-DD`.
+  final String date;
+  final bool charge;
+  final String buyerName;
+  final String buyerTin;
+  final String buyerAddress;
+  final List<PaperLine> lines;
+
+  /// The sales summary and the totals as label and value.
+  final List<(String, String)> summary;
+  final List<(String, String)> totals;
+}
+
 /// RON-402: the sample invoice as it prints, drawn on the phone from the
 /// entries on screen. It follows the web's `buildReceiptDocumentMarkup` and
 /// `RECEIPT_DOCUMENT_CSS` (sizes are its CSS pixels) for the web's sample
@@ -23,7 +63,11 @@ class InvoicePaper extends StatelessWidget {
     required this.footer,
     this.showVatBreakdown = true,
     this.series,
+    this.sale,
   });
+
+  /// The sale to print, or `null` for the web's sample.
+  final PaperSale? sale;
 
   final TemplateDraft draft;
   final InvoiceFormat format;
@@ -50,6 +94,7 @@ class InvoicePaper extends StatelessWidget {
 
   /// The sales summary on the left: what the web's sample sale splits into.
   List<(String, String)> get _summary {
+    if (sale case final sale?) return sale.summary;
     if (_nonVat) {
       final (percentage, exempt) = _exempt
           ? ('0.00', '1,600.00')
@@ -80,6 +125,7 @@ class InvoicePaper extends StatelessWidget {
   }
 
   List<(String, String)> get _totals {
+    if (sale case final sale?) return sale.totals;
     final simple =
         !_taxable &&
         !(_vat && _zeroRated) &&
@@ -175,7 +221,7 @@ class InvoicePaper extends StatelessWidget {
         ],
         const SizedBox(height: 48),
         _text(
-          'Invoice No. ${'1'.padLeft(draft.numberDigits, '0')}',
+          sale?.number ?? 'Invoice No. ${'1'.padLeft(draft.numberDigits, '0')}',
           15,
           align: TextAlign.end,
         ),
@@ -191,8 +237,8 @@ class InvoicePaper extends StatelessWidget {
           padding: const EdgeInsets.only(left: 20),
           child: Column(
             children: [
-              _check('CASH SALES', false),
-              _check('CHARGE SALES', true),
+              _check('CASH SALES', sale?.charge == false),
+              _check('CHARGE SALES', sale?.charge ?? true),
             ],
           ),
         ),
@@ -206,7 +252,10 @@ class InvoicePaper extends StatelessWidget {
             TableRow(
               children: [
                 _cell('Date:', height: 29),
-                _cell('06/15/2026', height: 29),
+                _cell(
+                  sale == null ? '06/15/2026' : _printedDate(sale!.date),
+                  height: 29,
+                ),
               ],
             ),
           ],
@@ -228,9 +277,12 @@ class InvoicePaper extends StatelessWidget {
           ),
           child: _text('SOLD TO:', 11, weight: FontWeight.w700),
         ),
-        _buyer('Registered Name', 'Customer name'),
-        _buyer('TIN', '-'),
-        _buyer('Business Address', 'Customer address'),
+        _buyer('Registered Name', sale?.buyerName ?? 'Customer name'),
+        _buyer('TIN', _orDash(sale?.buyerTin)),
+        _buyer(
+          'Business Address',
+          sale == null ? 'Customer address' : _orDash(sale!.buyerAddress),
+        ),
       ],
     ),
   );
@@ -340,7 +392,21 @@ class InvoicePaper extends StatelessWidget {
                   _saleRow,
                   _soldTo,
                   const SizedBox(height: 8),
-                  _lines(sampleItemName(format, draft.documentTitle)),
+                  _lines(
+                    sale?.lines ??
+                        [
+                          (
+                            description: sampleItemName(
+                              format,
+                              draft.documentTitle,
+                            ),
+                            unit: '',
+                            quantity: '1',
+                            unitPrice: '1,600.00',
+                            amount: '1,600.00',
+                          ),
+                        ],
+                  ),
                   const SizedBox(height: 14),
                   _lower,
                 ],
@@ -460,7 +526,10 @@ Widget _buyer(String label, String value) => Padding(
   ),
 );
 
-Widget _lines(String item) {
+String _orDash(String? value) =>
+    (value ?? '').trim().isEmpty ? '-' : value!.trim();
+
+Widget _lines(List<PaperLine> items) {
   TableRow row(List<String> cells) => TableRow(
     children: [
       for (final (index, value) in cells.indexed)
@@ -498,8 +567,15 @@ Widget _lines(String item) {
             _cell(heading, align: TextAlign.center),
         ],
       ),
-      row([item, '', '1', '1,600.00', '1,600.00']),
-      for (var i = 0; i < 3; i++) row(['', '', '', '', '']),
+      for (final item in items)
+        row([
+          item.description,
+          item.unit,
+          item.quantity,
+          item.unitPrice,
+          item.amount,
+        ]),
+      for (var i = items.length; i < 4; i++) row(['', '', '', '', '']),
     ],
   );
 }

@@ -146,3 +146,7 @@ Every refused field carries `field`, and the message text is unchanged.
 brings the field into view. It blocks nothing. Each registered tax has "Choose
 BIR form" (`data/bir_forms.dart`), which fills the form type, filing frequency
 and due date as the web's dropdown does. A form type can still be typed.
+
+The e-invoice permit is kept on file and is not printed on invoices. The invoice
+footer prints the loose-leaf permit number, its date issued and the approved
+series only (owner, 2026-12-17).
