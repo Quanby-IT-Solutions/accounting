@@ -436,6 +436,17 @@ test("saved invoice preview uses stored history while unsaved drafts keep their 
 	f.unmount()
 })
 
+test("a saved draft opens as a fresh draft PDF; read-only accounts and issued invoices keep the saved copy", () => {
+	const f = previewFixture()
+	const open = props => f.wrapper({ invoiceId: 12, documentOnly: true, readOnly: false, ...props })
+	const draft = open({ draft: true })
+	assert.equal(draft.type.name, "DraftInvoiceDocument")
+	assert.equal(draft.props.invoiceId, 12)
+	assert.equal(open({ draft: true, readOnly: true }).type, "StoredDocumentViewer")
+	assert.equal(open({ draft: false }).type, "StoredDocumentViewer")
+	f.unmount()
+})
+
 test("typing in a draft invoice updates the same preview without generating a PDF", async () => {
 	const f = previewFixture()
 	f.render({

@@ -218,7 +218,7 @@ export class InvoicePdfController {
 				if (savedInvoice)
 					await this.access.recordRenderedInvoicePdf(session.user.id, savedInvoice, pdf)
 				signal.throwIfAborted()
-				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
+				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-") || "draft"
 				return new StreamableFile(pdf, {
 					type: "application/pdf",
 					disposition: `inline; filename="${name}.pdf"`,
