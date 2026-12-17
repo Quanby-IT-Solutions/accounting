@@ -19,6 +19,10 @@ const saveAsDraftLabel = 'Save as Draft';
 const savingLabel = 'Saving\u2026';
 const saveNeedsPreviewText =
     'Save as Draft is available once the server has worked out the totals.';
+const continueOfflineLabel = 'Continue offline';
+const continueOfflineText =
+    'You\u2019re offline. Your entries are kept. Continue to save this invoice '
+    'on this device.';
 const createRefusedText =
     'The server did not save this invoice. Check the reasons below.';
 const createDeniedText =
@@ -30,6 +34,9 @@ const outcomeUnknownText =
     'Your entries are kept. Check the invoice register before trying again; '
     'Try again sends the same request, which the server saves only once.';
 const tryAgainLabel = 'Try again';
+
+/// Reasons that say by themselves that nothing was sent.
+const _unsentReasons = {recordSaveFailedText, noConnectionText};
 
 /// Which part of a submit section to build: everything, the actions pinned
 /// in the screen's footer, or what stays in the scrolling form.
@@ -46,7 +53,15 @@ class InvoiceSubmitSection extends StatelessWidget {
     this.onOpenRegister,
     this.part = SubmitPart.all,
     this.amountDue,
+    this.offlineReason,
+    this.onContinueOffline,
   });
+
+  /// With no connection, why nothing can be saved here; `null` online.
+  final String? offlineReason;
+
+  /// With no connection, takes the entries to the offline form.
+  final VoidCallback? onContinueOffline;
 
   final SubmitPart part;
   final InvoiceDraftController controller;
@@ -74,27 +89,37 @@ class InvoiceSubmitSection extends StatelessWidget {
         phase != SubmitPhase.denied) {
       return const SizedBox.shrink();
     }
-    final due = amountDue;
-    final button = FilledButton(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, AppSizes.control),
-      ),
-      key: const ValueKey('invoice-save-as-draft'),
-      onPressed: enabled ? controller.createAndPost : null,
-      child: sending
-          ? const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 8),
-                Text(savingLabel),
-              ],
-            )
-          : const Text(saveAsDraftLabel),
-    );
+    final goOffline = sending ? null : onContinueOffline;
+    final due = goOffline == null ? amountDue : null;
+    final button = goOffline != null
+        ? FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, AppSizes.control),
+            ),
+            key: const ValueKey('invoice-continue-offline'),
+            onPressed: goOffline,
+            child: const Text(continueOfflineLabel),
+          )
+        : FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, AppSizes.control),
+            ),
+            key: const ValueKey('invoice-save-as-draft'),
+            onPressed: enabled ? controller.createAndPost : null,
+            child: sending
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text(savingLabel),
+                    ],
+                  )
+                : const Text(saveAsDraftLabel),
+          );
     return Semantics(
       container: true,
       liveRegion: true,
@@ -111,10 +136,14 @@ class InvoiceSubmitSection extends StatelessWidget {
             due == null
                 ? button
                 : TotalBesideAction(amount: due, action: button),
-          if (actions &&
+          if (actions && goOffline != null && phase != SubmitPhase.unknown)
+            const _FooterReason(continueOfflineText)
+          else if (actions &&
               phase == SubmitPhase.editing &&
               !controller.canCreateAndPost)
-            _FooterReason(controller.saveBlock ?? saveNeedsPreviewText),
+            _FooterReason(
+              controller.saveBlock ?? offlineReason ?? saveNeedsPreviewText,
+            ),
           if (actions && phase != SubmitPhase.unknown)
             if (onCancel case final cancel?)
               HiddenWithKeyboard(
@@ -131,12 +160,13 @@ class InvoiceSubmitSection extends StatelessWidget {
             EditorCallout(
               children: [
                 Text(
-                  controller.submitErrors.contains(recordSaveFailedText)
-                      ? recordSaveFailedText
-                      : createRefusedText,
+                  controller.submitErrors
+                          .where(_unsentReasons.contains)
+                          .firstOrNull ??
+                      createRefusedText,
                 ),
                 for (final reason in controller.submitErrors)
-                  if (reason != recordSaveFailedText)
+                  if (!_unsentReasons.contains(reason))
                     Padding(
                       padding: const EdgeInsets.only(top: AppSpacing.s4),
                       child: Text(

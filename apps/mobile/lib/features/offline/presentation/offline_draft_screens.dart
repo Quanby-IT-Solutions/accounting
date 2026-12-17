@@ -807,6 +807,10 @@ String? offlineNextStep(OfflineDraft draft) {
   };
 }
 
+/// The details of one draft on this phone.
+String offlineDraftRoute(String operationUuid) =>
+    '/more/offline-queue/draft/$operationUuid';
+
 /// One offline draft as a flat row (RON-380): its OFF reference, the customer saved
 /// on this phone, the capture time (device time, Philippine) and line
 /// count, its sync state as a pill and the permanent "Draft – not issued"
@@ -815,9 +819,16 @@ String? offlineNextStep(OfflineDraft draft) {
 /// reason and can be edited as a new draft. Never an official number, and
 /// no amount: nothing is priced or summed on this phone.
 class OfflineDraftTile extends ConsumerWidget {
-  const OfflineDraftTile({super.key, required this.draft});
+  const OfflineDraftTile({
+    super.key,
+    required this.draft,
+    this.opensDetails = true,
+  });
 
   final OfflineDraft draft;
+
+  /// Off on the details screen itself.
+  final bool opensDetails;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -952,6 +963,7 @@ class OfflineDraftTile extends ConsumerWidget {
         ),
       ],
     );
+    void openDetails() => context.push(offlineDraftRoute(draft.operationUuid));
     // Compact, so two actions share a line where they fit (RON-380).
     final compact = OutlinedButton.styleFrom(
       minimumSize: const Size(48, AppSizes.controlSmall),
@@ -973,17 +985,24 @@ class OfflineDraftTile extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            container: true,
-            label: summary,
-            excludeSemantics: true,
-            child: details,
+          // The whole row opens the details; a screen reader uses the button.
+          InkWell(
+            onTap: opensDetails ? openDetails : null,
+            excludeFromSemantics: true,
+            child: Semantics(
+              container: true,
+              label: summary,
+              excludeSemantics: true,
+              child: details,
+            ),
           ),
           const SizedBox(height: AppSpacing.s12),
           Wrap(
             spacing: AppSpacing.s8,
             runSpacing: AppSpacing.s8,
             children: [
+              if (opensDetails)
+                action('View details', Icons.visibility_outlined, openDetails),
               if (synced)
                 // The server draft's detail (INV-2, owner decision): its
                 // INV-8 entry says whether it can be edited and posted
@@ -1146,8 +1165,12 @@ class OfflineDraftScreen extends ConsumerStatefulWidget {
     super.key,
     this.prefill,
     this.editedFrom,
+    this.entries,
     this.doneLabel = 'Done',
   });
+
+  /// The online form's entries, continued here when its connection is gone.
+  final InvoiceDraftController? entries;
 
   /// RON-339: the operation UUID of the draft [prefill] came from; its
   /// `edited` event is recorded with the new capture.
@@ -1221,6 +1244,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _prefillLines(payload);
       _prefillDetails(payload);
     }
+    if (widget.entries case final entries?) {
+      // Entries not saved yet: leaving asks first.
+      _initial = _entered;
+      _draft.takeEntries(entries);
+    }
     // The saved buyer, items and tax treatments arrive after the form opens.
     ref
       ..listenManual(
@@ -1241,7 +1269,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     // The benefit and group discount are set once the lines are in.
     if (payload != null) _prefillBenefits(payload);
     _draft.addListener(_onDraft);
-    _initial = _entered;
+    if (widget.entries == null) _initial = _entered;
   }
 
   void _onDraft() {

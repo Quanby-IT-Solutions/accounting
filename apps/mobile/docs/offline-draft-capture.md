@@ -111,3 +111,18 @@ kept and are listed again once the session answers.
 ## Empty queue (UIUX-P4)
 
 - The empty list has a title, "Nothing waiting to sync", above the message.
+
+## The connection goes while the online form is open (owner, 2026-12-17)
+
+- The app learns that it is offline when a request gets no answer, which can be
+  after "New invoice" opened the online form.
+- An untouched form becomes the offline form by itself. A form with entries
+  replaces Save as Draft with "Continue offline", which opens the offline form
+  with every entry, verification ticks included.
+- Save as Draft with no connection at all sent nothing and can go on offline.
+  Any other lost answer stays "Outcome unknown", so there is never a second
+  invoice.
+- After the sync the invoice is a draft with no number. It gets its number when
+  the user posts it.
+
+Tests: `test/new_invoice_goes_offline_test.dart`.

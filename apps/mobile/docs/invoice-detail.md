@@ -118,3 +118,19 @@ The document archive controller (`apps/backend/src/modules/document-archive/docu
 - The status pills carry an icon.
 - Not changed: Collect payment stays an outlined button under Create buyer
   link (`integration_test/collection_test.dart` finds it as one).
+
+## Details with no connection (owner, 2026-12-17)
+
+- Every invoice opened is kept in the encrypted workspace cache
+  (`invoice-detail/<id>`). The saved first page of the register also holds its
+  rows in full, so an invoice on it opens even if it was never opened before.
+- The newest copy is shown only when the server can't be reached. The page says
+  when it was saved and offers no action but Retry.
+- A 403 or 404 replaces the copy, and hides an older register row too. Any other
+  server failure shows its own state, never a copy.
+- An invoice that is neither on the saved page nor opened before still shows
+  the offline state. A workspace switch and sign-out delete the copies.
+- A draft captured offline has its own page, "View details" in "Waiting to
+  sync": buyer, details, lines, notes and the estimate, read from the phone.
+
+Tests: `test/offline_invoice_details_test.dart`.

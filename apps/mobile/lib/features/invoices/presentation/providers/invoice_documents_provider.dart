@@ -6,10 +6,12 @@ import 'package:dio/dio.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/invoices/data/invoice_documents.dart';
+import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
+import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:printing/printing.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -27,10 +29,92 @@ Future<void> _requireRegister(Ref ref) async {
 }
 
 /// The invoice's saved facts, loaded fresh for the current workspace (AC1).
+///
+/// Owner, 2026-12-17: with no connection, the copy kept in the encrypted
+/// workspace cache is shown and says when it was saved. Each invoice opened is
+/// kept, and the register's saved page already holds its rows in full. Never
+/// after the server refused: a 403 or 404 replaces the kept copy with that
+/// refusal, which also hides an older register row.
 @Riverpod(retry: _noRetry)
 Future<InvoiceDetail> invoiceDetail(Ref ref, int id) async {
   await _requireRegister(ref);
-  return ref.read(invoiceDocumentsRepositoryProvider).invoice(id);
+  final workspace = ref.read(currentWorkspaceProvider)!;
+  final context = CacheContext.of(workspace);
+  final key = 'invoice-detail/$id';
+  final Object? json;
+  try {
+    json = await ref.read(invoiceDocumentsRepositoryProvider).invoiceJson(id);
+  } on DioException catch (error) {
+    final status = error.response?.statusCode;
+    if (status == 403 || status == 404) {
+      try {
+        // Replaces the kept copy, and outranks the older register row.
+        if (ref.mounted) {
+          await ref.read(workspaceCacheStoreProvider).write(context, key, {
+            'savedAt': DateTime.now().toUtc().toIso8601String(),
+            'refused': true,
+          });
+        }
+      } catch (_) {}
+      rethrow;
+    }
+    if (viewStateForError(error) != ViewState.offline || !ref.mounted) rethrow;
+    final kept = await _keptInvoice(ref, context, key, id);
+    if (kept == null) rethrow;
+    return kept;
+  }
+  final invoice = parseInvoiceDetail(json);
+  try {
+    if (ref.mounted) {
+      await ref.read(workspaceCacheStoreProvider).write(context, key, {
+        'savedAt': DateTime.now().toUtc().toIso8601String(),
+        'row': json,
+      });
+    }
+  } catch (_) {
+    // A cache is a convenience; failing to keep a copy changes nothing.
+  }
+  return invoice;
+}
+
+/// The newest copy of invoice [id] on this phone: the one kept when it was
+/// opened, or its row in a saved register page.
+Future<InvoiceDetail?> _keptInvoice(
+  Ref ref,
+  CacheContext context,
+  String key,
+  int id,
+) async {
+  final store = ref.read(workspaceCacheStoreProvider);
+  final pages = {
+    const RegisterFilters().cacheKey,
+    ref.read(invoiceRegisterFiltersProvider).cacheKey,
+  };
+  InvoiceDetail? newest;
+  DateTime? refusedAt;
+  for (final resource in [key, ...pages]) {
+    try {
+      final saved = await store.read(context, resource);
+      if (saved is! Map) continue;
+      final savedAt = DateTime.tryParse('${saved['savedAt']}');
+      if (saved['refused'] == true) {
+        refusedAt = savedAt;
+        continue;
+      }
+      final rows = resource == key ? [saved['row']] : saved['rows'];
+      if (savedAt == null || rows is! List) continue;
+      for (final row in rows) {
+        if (row is! Map || row['id'] != id) continue;
+        if (refusedAt != null && !savedAt.isAfter(refusedAt)) continue;
+        if (newest == null || savedAt.isAfter(newest.savedAt!)) {
+          newest = parseInvoiceDetail(row, savedAt: savedAt);
+        }
+      }
+    } catch (_) {
+      // An unreadable copy is no copy.
+    }
+  }
+  return newest;
 }
 
 /// Its saved PDF versions, newest first as the server sends them. The screen
