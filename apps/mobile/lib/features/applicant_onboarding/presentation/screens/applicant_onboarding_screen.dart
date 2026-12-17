@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
@@ -85,6 +86,9 @@ class _ApplicantOnboardingScreenState
       });
     } on Object catch (error) {
       if (!mounted || quiet) return;
+      // Still loading until the router opens their own screen.
+      if (_isRefused(error) && await _isNoApplicant()) return;
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _loadError = error;
@@ -92,6 +96,25 @@ class _ApplicantOnboardingScreenState
     } finally {
       _schedulePoll();
     }
+  }
+
+  static bool _isRefused(Object error) =>
+      error is DioException && error.response?.statusCode == 403;
+
+  /// A sign-in answer carries the stored applicant path but does not name an
+  /// onboarding reviewer; only the session check does. A designated reviewer
+  /// can keep that path, and the server refuses them an application (403), so
+  /// a refusal reads the session again. `true` when the account is not an
+  /// applicant after all: the router then sends them on.
+  Future<bool> _isNoApplicant() async {
+    try {
+      await ref.read(authStateProvider.notifier).refreshSession();
+    } on Object {
+      // No answer: the refusal stands, and Retry asks again.
+      return false;
+    }
+    return !mounted ||
+        !needsApplicantOnboarding(ref.read(authStateProvider).value?.user);
   }
 
   void _schedulePoll() {
