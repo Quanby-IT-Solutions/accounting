@@ -426,7 +426,7 @@ void main() {
     expect(row.itemDescription, 'Audit · Filing');
     expect(row.documentLabel, 'Service Invoice');
     expect(row.transactionNo, 'TXN-1');
-    expect(row.emailDelivery, 'Email accepted');
+    expect(row.emailDelivery, 'Email sent');
   });
 
   test('RON-315: an email event carries what was sent', () {

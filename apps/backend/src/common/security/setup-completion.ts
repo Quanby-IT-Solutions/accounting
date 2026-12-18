@@ -112,7 +112,6 @@ export async function loadSetupCompletionState(
 					AND tc.tin NOT LIKE 'PENDING:%'
 					AND tc.tin NOT LIKE 'TMP-%'
 					AND NULLIF(trim(tc.branch_code), '') IS NOT NULL
-					AND tc.tin_issuance_date IS NOT NULL
 					AND tc.registering_office IN ('head_office', 'branch')
 					AND NULLIF(trim(tc.business_address), '') IS NOT NULL
 					AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
@@ -120,8 +119,6 @@ export async function loadSetupCompletionState(
 					AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
 					AND tc.business_tax_regime IN ('vat', 'non_vat')
 					AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
-					AND tc.tax_relief IN ('yes', 'no')
-					AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)
 					AND EXISTS (
 						SELECT 1 FROM system_provider_profile provider
 						WHERE provider.id = 'quanby'

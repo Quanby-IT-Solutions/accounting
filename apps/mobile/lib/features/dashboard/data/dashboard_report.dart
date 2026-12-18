@@ -32,7 +32,7 @@ enum ReportStatus {
 enum ReportDelivery {
   notSent('not_sent', 'No recorded send'),
   pending('pending', 'Send attempt pending'),
-  sent('sent', 'SMTP accepted'),
+  sent('sent', 'Email sent'),
   failed('failed', 'Send failed'),
   unknown('unknown', 'Unknown (legacy)');
 

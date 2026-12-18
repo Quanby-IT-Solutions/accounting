@@ -13,11 +13,155 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
+/**
+ * BIR Revenue District Office codes for the Company Profile dropdown (owner,
+ * 2026-12-18). The stored value is the code; the dropdown shows the office.
+ * A code saved before this list keeps showing, so nothing on file is lost.
+ */
+const RDO_OFFICES: Readonly<Record<string, string>> = {
+	"001": "Laoag City, Ilocos Norte",
+	"002": "Vigan, Ilocos Sur",
+	"003": "San Fernando, La Union",
+	"004": "Calasiao, West Pangasinan",
+	"005": "Alaminos, Pangasinan",
+	"006": "Urdaneta, Pangasinan",
+	"007": "Bangued, Abra",
+	"008": "Baguio City",
+	"009": "La Trinidad, Benguet",
+	"010": "Bontoc, Mt. Province",
+	"011": "Tabuk City, Kalinga",
+	"012": "Lagawe, Ifugao",
+	"013": "Tuguegarao, Cagayan",
+	"014": "Bayombong, Nueva Vizcaya",
+	"015": "Naguilian, Isabela",
+	"016": "Cabarroguis, Quirino",
+	"17A": "Tarlac City, Tarlac",
+	"17B": "Paniqui, Tarlac",
+	"018": "Olongapo City",
+	"019": "Subic Bay Freeport Zone",
+	"020": "Balanga, Bataan",
+	"21A": "North Pampanga",
+	"21B": "South Pampanga",
+	"21C": "Clark Freeport Zone",
+	"022": "Baler, Aurora",
+	"23A": "North Nueva Ecija",
+	"23B": "South Nueva Ecija",
+	"024": "Valenzuela City",
+	"25A": "West Bulacan (Plaridel)",
+	"25B": "East Bulacan (Sta. Maria)",
+	"026": "Malabon-Navotas",
+	"027": "Caloocan City",
+	"028": "Novaliches",
+	"029": "Tondo – San Nicolas",
+	"030": "Binondo",
+	"031": "Sta. Cruz",
+	"032": "Quiapo-Sampaloc-San Miguel-Sta. Mesa",
+	"033": "Intramuros-Ermita-Malate",
+	"034": "Paco-Pandacan-Sta. Ana-San Andres",
+	"035": "Romblon",
+	"036": "Puerto Princesa",
+	"037": "San Jose, Occidental Mindoro",
+	"038": "North Quezon City",
+	"039": "South Quezon City",
+	"040": "Cubao",
+	"041": "Mandaluyong City",
+	"042": "San Juan",
+	"043": "Pasig",
+	"044": "Taguig-Pateros",
+	"045": "Marikina",
+	"046": "Cainta-Taytay",
+	"047": "East Makati",
+	"048": "West Makati",
+	"049": "North Makati",
+	"050": "South Makati",
+	"051": "Pasay City",
+	"052": "Parañaque",
+	"53A": "Las Piñas City",
+	"53B": "Muntinlupa City",
+	"54A": "Trece Martires City, East Cavite",
+	"54B": "Kawit, West Cavite",
+	"055": "San Pablo City",
+	"056": "Calamba, Laguna",
+	"057": "Biñan, Laguna",
+	"058": "Batangas City",
+	"059": "Lipa City",
+	"060": "Lucena City",
+	"061": "Gumaca, Quezon",
+	"062": "Boac, Marinduque",
+	"063": "Calapan, Oriental Mindoro",
+	"064": "Talisay, Camarines Norte",
+	"065": "Naga City",
+	"066": "Iriga City",
+	"067": "Legazpi City, Albay",
+	"068": "Sorsogon, Sorsogon",
+	"069": "Virac, Catanduanes",
+	"070": "Masbate, Masbate",
+	"071": "Kalibo, Aklan",
+	"072": "Roxas City",
+	"073": "San Jose, Antique",
+	"074": "Iloilo City",
+	"075": "Zarraga, Iloilo",
+	"076": "Victorias City, Negros Occidental",
+	"077": "Bacolod City",
+	"078": "Binalbagan, Negros Occidental",
+	"079": "Dumaguete City",
+	"080": "Mandaue City",
+	"081": "Cebu City North",
+	"082": "Cebu City South",
+	"083": "Talisay City, Cebu",
+	"084": "Tagbilaran City",
+	"085": "Catarman, Northern Samar",
+	"086": "Borongan, Eastern Samar",
+	"087": "Calbayog City, Samar",
+	"088": "Tacloban City",
+	"089": "Ormoc City",
+	"090": "Maasin, Southern Leyte",
+	"091": "Dipolog City",
+	"092": "Pagadian City, Zamboanga del Sur",
+	"093A": "Zamboanga City, Zamboanga del Sur",
+	"093B": "Ipil, Zamboanga Sibugay",
+	"094": "Isabela, Basilan",
+	"095": "Jolo, Sulu",
+	"096": "Bongao, Tawi-Tawi",
+	"097": "Gingoog City",
+	"098": "Cagayan de Oro City",
+	"099": "Malaybalay City, Bukidnon",
+	"100": "Ozamiz City",
+	"101": "Iligan City",
+	"102": "Marawi City",
+	"103": "Butuan City",
+	"104": "Bayugan City, Agusan del Sur",
+	"105": "Surigao City",
+	"106": "Tandag, Surigao del Sur",
+	"107": "Cotabato City",
+	"108": "Kidapawan, North Cotabato",
+	"109": "Tacurong, Sultan Kudarat",
+	"110": "General Santos City",
+	"111": "Koronadal City, South Cotabato",
+	"112": "Tagum, Davao del Norte",
+	"113A": "West Davao City",
+	"113B": "East Davao City",
+	"114": "Mati, Davao Oriental",
+	"115": "Digos, Davao del Sur",
+	"116": "Large Taxpayers",
+	"121": "Large Taxpayers",
+	"123": "Large Taxpayers",
+	"124": "Large Taxpayers",
+	"125": "Large Taxpayers",
+	"126": "Large Taxpayers",
+	"127": "Large Taxpayers",
+}
+
+const RDO_CODES = Object.keys(RDO_OFFICES)
+
+const RDO_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+	RDO_CODES.map(code => [code, `${code} – ${RDO_OFFICES[code]}`])
+)
+
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}-\d{5}$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
 const BUSINESS_TAX_REGIME_OPTIONS = ["Unconfigured", "VAT registered", "Non-VAT"] as const
 const VAT_TAXPAYER_CLASSIFICATION_OPTIONS = ["micro", "small", "medium", "large"] as const
-const TAX_RELIEF_OPTIONS = ["no", "yes"] as const
 const REGISTERING_OFFICE_OPTIONS = ["Head office", "Branch"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
 	goods_only: "Sales Invoice",
@@ -56,7 +200,6 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"branchCode",
 			"legalName",
 			"rdoCode",
-			"tinIssuanceDate",
 			"registeringOffice",
 			"businessAddress",
 			"taxpayerType",
@@ -83,22 +226,20 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 		id: "tax-settings",
 		title: "Tax Settings",
 		description: "Business registration used for invoice tax treatment.",
-		fields: ["businessTaxRegime", "vatTaxpayerClassification", "taxRelief", "taxReliefDetails"],
+		fields: ["businessTaxRegime", "vatTaxpayerClassification"],
 	},
 	{
 		id: "invoicing",
 		title: "Invoicing & references",
-		description: "Invoice titles, issuing scope, and optional source references.",
+		description: "Invoice titles, issuing scope, and your BIR permit to issue e-invoices.",
 		fields: [
 			"issuingScope",
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
-			"ptuAccreditationNo",
 			"databaseUpdateNotice",
 			"eInvoicePermitNo",
 			"eInvoicePermitIssuedAt",
 			"eInvoicePermitValidUntil",
-			"posSupplierAccreditationNo",
 		],
 	},
 	{
@@ -119,13 +260,7 @@ const COMPANY_ONBOARDING_LAYOUT: SetupOnboardingLayout = {
 		id: "needed",
 		title: "Details we still need",
 		description: "Copy these from your BIR Certificate of Registration (Form 2303).",
-		fields: [
-			"businessTaxRegime",
-			"issuingScope",
-			"tinIssuanceDate",
-			"taxRelief",
-			"taxReliefDetails",
-		],
+		fields: ["businessTaxRegime", "issuingScope"],
 	},
 	onFile: {
 		id: "on-file",
@@ -148,7 +283,7 @@ const COMPANY_ONBOARDING_LAYOUT: SetupOnboardingLayout = {
 	sections: [
 		{
 			id: "permit",
-			title: "BIR permit to issue e-invoices",
+			title: "Permit to Issue (PTI)",
 			description:
 				"Your BIR office (RDO or Large Taxpayers office) issues this permit to your business. It is kept on file here and is not printed on your invoices. If you do not have it yet, leave this blank and add it in Company Profile later.",
 			fields: ["eInvoicePermitNo", "eInvoicePermitIssuedAt", "eInvoicePermitValidUntil"],
@@ -196,6 +331,15 @@ async function saveCompanyProfile(draft: SetupRecord) {
 	delete companyDraft.softwareName
 	delete companyDraft.softwareVersion
 	delete companyDraft.posSupplierAccreditationNo
+	// The PTU has no field now (owner, 2026-12-18: it is part of the PTI certificate).
+	// A placeholder left on file would block invoicing with nothing to correct, so a
+	// save clears it; a real number on file is kept as it is.
+	if (
+		/\b(sample|placeholder)\b|do[- ]not[- ]file|not[- ]valid|^tmp-/i.test(
+			String(companyDraft.ptuAccreditationNo ?? "")
+		)
+	)
+		companyDraft.ptuAccreditationNo = ""
 	const response = await fetch("/api/v1/setup/save-step", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -318,7 +462,10 @@ function getCompanyProfileReadinessIssues(record: SetupRecord): Record<string, s
 				.toLowerCase()
 				.replace(/\s+/g, "_"),
 			businessTaxRegime: taxRegime,
-		}).map(issue => [issue.field, issue.message])
+		})
+			// The PTU has no field now; a placeholder is cleared on save (see saveCompanyProfile).
+			.filter(issue => issue.field !== "ptuAccreditationNo")
+			.map(issue => [issue.field, issue.message])
 	)
 	if (issues.status) {
 		issues.status =
@@ -331,8 +478,6 @@ function getCompanyProfileReadinessIssues(record: SetupRecord): Record<string, s
 			"Enter a TIN in the format 000-000-000-00000, including the five-digit branch suffix."
 	if (record.branchCode?.trim() && !/^\d{5}$/.test(record.branchCode))
 		issues.branchCode = "Branch Code must contain exactly five digits."
-	if (record.tinIssuanceDate && !isCertificateDate(record.tinIssuanceDate))
-		issues.tinIssuanceDate = "Enter a valid TIN Issuance Date."
 	if (record.businessRegistrationDate && !isCertificateDate(record.businessRegistrationDate))
 		issues.businessRegistrationDate =
 			"Enter a valid Business Registration Date, or leave this optional reference empty."
@@ -341,8 +486,6 @@ function getCompanyProfileReadinessIssues(record: SetupRecord): Record<string, s
 		!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.registeredEmail.trim())
 	)
 		issues.registeredEmail = "Enter a valid Registered Email address."
-	if (record.taxRelief === "yes" && !record.taxReliefDetails?.trim())
-		issues.taxReliefDetails = "Enter the details or legal basis for the tax relief you selected."
 	if (!normalizeIssuingScope(String(record.issuingScope ?? "")))
 		issues.issuingScope = "Choose Goods, Service, or Goods and Services for Issuing Scope."
 	const taxError = validateRegisteredTaxes(record.registeredTaxTypes)
@@ -356,7 +499,6 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"tin",
 		"branchCode",
 		"legalName",
-		"tinIssuanceDate",
 		"registeringOffice",
 		"businessAddress",
 	]
@@ -371,7 +513,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "BIR registration complete",
 			detail:
-				"TIN and branch code, taxpayer name, TIN issuance date, registering office, and registered address are present.",
+				"TIN and branch code, taxpayer name, registering office, and registered address are present.",
 			met: Boolean(active && requiredBirFields.every(key => hasValue(active, key))),
 		},
 		{
@@ -429,7 +571,7 @@ export default function CompanyProfilePage() {
 				{ key: "legalName", label: "Name of Taxpayer", subKey: "tradeName" },
 				{ key: "logoUrl", label: "Logo", subKey: "logoAlt" },
 				{ key: "tin", label: "TIN", subKey: "branchCode" },
-				{ key: "tinIssuanceDate", label: "TIN Issuance Date", subKey: "registeringOffice" },
+				{ key: "rdoCode", label: "RDO Code", subKey: "registeringOffice" },
 				{ key: "issuingScope", label: "Issuing Scope" },
 				{ key: "defaultGoodsInvoiceTitle", label: "BIR Document", subKey: "dtiPsicDescriptor" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
@@ -459,7 +601,6 @@ export default function CompanyProfilePage() {
 					helpText:
 						"Exactly five digits. 00000 is the head office. A blank code is shown and printed as 00000; existing companies are not rewritten.",
 				},
-				{ key: "tinIssuanceDate", label: "TIN Issuance Date", type: "date", required: true },
 				{
 					key: "registeringOffice",
 					label: "Registering Office",
@@ -470,8 +611,10 @@ export default function CompanyProfilePage() {
 				{
 					key: "rdoCode",
 					label: "RDO Code",
+					type: "select",
 					requiredForLive: true,
-					placeholder: "Revenue District Office code",
+					options: RDO_CODES,
+					optionLabels: RDO_LABELS,
 					helpText:
 						"Required for live invoicing and tax finalization. You can save your profile while completing this field.",
 				},
@@ -492,37 +635,22 @@ export default function CompanyProfilePage() {
 				},
 				{
 					key: "eInvoicePermitNo",
-					label: "Permit to Issue E-Invoice / E-Receipt No. (optional)",
-					placeholder: "PTU / e-invoicing permit number",
+					label: "PTI No. (optional)",
+					placeholder: "Permit to Issue e-invoice number",
 					helpText:
-						"Kept on file, not printed on your invoices. Leave it blank if it does not apply.",
+						"The PTI number from your BIR Permit to Issue certificate. Its PTU number is part of that certificate, so it is not entered separately. Kept on file, not printed on your invoices.",
 				},
 				{
 					key: "eInvoicePermitIssuedAt",
-					label: "E-invoice permit date issued (optional)",
+					label: "PTI date issued (optional)",
 					type: "date",
 				},
 				{
 					key: "eInvoicePermitValidUntil",
-					label: "E-invoice permit valid until (optional)",
+					label: "PTI valid until (optional)",
 					type: "date",
 					helpText:
 						"Kept on file, not printed on your invoices. It cannot be earlier than the date issued.",
-				},
-				{
-					key: "ptuAccreditationNo",
-					label: "PTU No. (optional)",
-					placeholder: "Enter your Permit to Use number, if issued",
-					helpText:
-						"Record an existing taxpayer PTU reference only when applicable. This optional source reference does not establish approval for this product.",
-				},
-				{
-					key: "posSupplierAccreditationNo",
-					label: "System Supplier Accreditation No. (optional)",
-					readOnly: true,
-					placeholder: "Not configured by the system owner",
-					helpText:
-						"An optional provider reference supplied by the system owner. It is read-only source information, not proof of standalone product approval.",
 				},
 				{
 					key: "softwareName",
@@ -635,20 +763,6 @@ export default function CompanyProfilePage() {
 					helpText:
 						"Additional tax-return setting; this is not the Taxpayer Type printed on the COR.",
 				},
-				{
-					key: "taxRelief",
-					label: "Availing of Tax Relief?",
-					type: "select",
-					required: true,
-					options: TAX_RELIEF_OPTIONS,
-				},
-				{
-					key: "taxReliefDetails",
-					label: "Tax Relief Details / Legal Basis",
-					visibleWhen: record =>
-						record.taxRelief === "yes" || Boolean(record.taxReliefDetails?.trim()),
-					helpText: "Required only when you select Yes for tax relief.",
-				},
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -672,16 +786,16 @@ export default function CompanyProfilePage() {
 			previewSections={[...COMPANY_FORM_SECTIONS]}
 			validationNotes={[
 				"TIN must follow the format 000-000-000-00000, including the five-digit branch suffix.",
-				"Use the taxpayer name, TIN issuance date, registering office, and registered address printed on your certificate.",
+				"Use the taxpayer name, registering office, and registered address printed on your certificate.",
 				"RDO Code is required for invoicing setup. Optional COR reference details may remain empty.",
-				"PTU and provider accreditation references are optional source information. Saving them does not register this product or grant BIR approval.",
+				"The PTI number comes from your BIR Permit to Issue certificate, which also carries the PTU number; a POS terminal keeps its own PTU in POS Terminals. Saving it does not register this product or grant BIR approval.",
 				"Business Tax Registration controls VAT or Non-VAT invoice treatment. BIR filing is not available in this workspace.",
 				"Non-VAT invoices do not add or extract VAT. Classify sales as subject to percentage tax or exempt as applicable; withholding can still apply.",
 				"Non-VAT does not automatically mean 3% percentage tax: a valid 8% income-tax election or another exemption can change the obligation. Neither rate is added automatically to the customer invoice.",
 				"Record the COR taxpayer type, PSIC, registered activity, category, and business registration date when available.",
 				"Each registered tax entry records its tax type, form type, filing start date, frequency, and due-date instructions as printed on the COR.",
 				"COR taxpayer type, PSIC, registered activity, category, dates, and registered tax entries are optional reference details.",
-				"Issuing Scope is required for invoices. Business tax registration, taxpayer size, and tax relief remain required operational tax settings.",
+				"Issuing Scope is required for invoices. Business tax registration and taxpayer size remain required operational tax settings.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
 				"Only one company profile can be Active at a time.",
 				"Company Profile is limited to one record. Edit the existing profile for changes.",
@@ -723,24 +837,14 @@ export default function CompanyProfilePage() {
 					(draft.eInvoicePermitIssuedAt || draft.eInvoicePermitValidUntil) &&
 					!draft.eInvoicePermitNo?.trim()
 				) {
-					return "Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
+					return "Enter the PTI No. for its dates, or leave the dates blank."
 				}
 				if (
 					draft.eInvoicePermitIssuedAt &&
 					draft.eInvoicePermitValidUntil &&
 					draft.eInvoicePermitValidUntil < draft.eInvoicePermitIssuedAt
 				) {
-					return "E-invoice permit Valid Until cannot be earlier than the date issued."
-				}
-				if (draft.tinIssuanceDate) {
-					const value = draft.tinIssuanceDate
-					const parsed = new Date(`${value}T00:00:00.000Z`)
-					if (
-						!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-						Number.isNaN(parsed.getTime()) ||
-						parsed.toISOString().slice(0, 10) !== value
-					)
-						return "Enter a valid TIN Issuance Date."
+					return "PTI Valid Until cannot be earlier than the date issued."
 				}
 				if (
 					draft.registeringOffice &&
@@ -751,8 +855,6 @@ export default function CompanyProfilePage() {
 					return "Enter a valid Business Registration Date."
 				const registeredTaxError = validateRegisteredTaxes(draft.registeredTaxTypes)
 				if (registeredTaxError) return registeredTaxError
-				if (draft.taxRelief === "yes" && !draft.taxReliefDetails?.trim())
-					return "Tax Relief Details / Legal Basis is required when availing of tax relief."
 				const duplicateTin = rows.some(row => row.tin === tin && row.id !== draft.id)
 				if (duplicateTin) return "TIN must be unique across all company profiles."
 				if (draft.status === "Active") {

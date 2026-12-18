@@ -557,7 +557,7 @@ test("applying all report filters changes the server query and scopes its cache 
 	})
 	assert.match(
 		text(page.part("invoice-report-applied")),
-		/2026-11-01.*Registered Branch.*paid.*SMTP accepted.*Buyer/
+		/2026-11-01.*Registered Branch.*paid.*Email sent.*Buyer/
 	)
 	assert.doesNotMatch(page.text(), /Unapplied changes/)
 })

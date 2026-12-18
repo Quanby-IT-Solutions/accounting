@@ -129,14 +129,15 @@ describe("workspace company profile checklist", () => {
 			"rdo_code",
 			"bir_certificate_of_registration_no",
 			"ptu_accreditation_no",
+			// Owner, 2026-12-18: no longer asked for.
+			"tax_relief",
+			"tin_issuance_date",
 		])
 			expect(companyGate).not.toContain(optionalReference)
 		for (const operationalField of [
 			"business_tax_regime",
 			"vat_taxpayer_classification",
-			"tax_relief",
 			"issuing_scope",
-			"tin_issuance_date",
 			"registering_office",
 		])
 			expect(companyGate).toContain(operationalField)

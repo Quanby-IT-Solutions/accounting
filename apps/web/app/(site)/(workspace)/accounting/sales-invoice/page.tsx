@@ -512,6 +512,7 @@ type TaxOption = {
 	name: string
 	taxType: "vatable" | "vat_exempt" | "zero_rated" | "non_vat" | "out_of_scope"
 	rate: string
+	isDefault?: boolean
 }
 
 type InvoiceSeriesPreview = InvoiceNumbering
@@ -1018,7 +1019,7 @@ function formatDate(value: string | null) {
 
 function buyerDeliveryLabel(status: string | null | undefined) {
 	if (status === "pending") return "Sending"
-	if (status === "sent") return "SMTP accepted"
+	if (status === "sent") return "Email sent"
 	if (status === "failed") return "Failed"
 	if (status === "unknown") return "Unknown (legacy)"
 	return "No recorded send"
@@ -1041,7 +1042,7 @@ const deliveryHistoryIcons = {
 } satisfies Record<DeliveryHistoryMode, typeof QrCodeIcon>
 
 const buyerAccessEventLabels: Partial<Record<string, string>> = {
-	"email-link": "Email link accessed",
+	"email-link": "Received (buyer opened the email)",
 	"link": "Link accessed",
 	"qr": "QR accessed",
 	"link-or-qr": "Link / QR accessed",
@@ -1052,8 +1053,8 @@ function buyerDeliveryModes(invoice: SalesInvoiceRow, sending: boolean) {
 	const created = invoice.buyerCreatedModes ?? []
 	const status = sending ? "pending" : invoice.buyerDeliveryStatus
 	const modes: { mode: DeliveryHistoryMode; label: string }[] = []
-	if (access.includes("email")) modes.push({ mode: "email", label: "Email link accessed" })
-	else if (status === "sent") modes.push({ mode: "email", label: "Email accepted" })
+	if (access.includes("email")) modes.push({ mode: "email", label: "Received" })
+	else if (status === "sent") modes.push({ mode: "email", label: "Email sent" })
 	else if (status === "pending") modes.push({ mode: "email", label: "Email sending" })
 	else if (status === "failed") modes.push({ mode: "email", label: "Email failed" })
 	else if (status === "unknown") modes.push({ mode: "email", label: "Legacy delivery" })
@@ -1787,6 +1788,27 @@ export default function SalesInvoicePage() {
 			}
 		})
 	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord, formState.benefitMode])
+	// A VAT-registered seller's line starts as VAT on local sales (owner, 2026-12-18):
+	// the company's default VAT code, else its 12% VAT code. A line keeps any tax it
+	// already has (its item's, or one the user picked), so exceptions such as a
+	// zero-rated sale to a PEZA-registered buyer are chosen per line.
+	const defaultVatTaxId = (
+		setupOptions.taxes.find(tax => tax.isDefault && tax.taxType === "vatable") ??
+		setupOptions.taxes.find(tax => tax.taxType === "vatable" && Number(tax.rate) > 0)
+	)?.id
+	useEffect(() => {
+		if (sellerIsNonVat || isHistoricalRecord || !defaultVatTaxId) return
+		setFormState(current => {
+			if (current.benefitMode === "recorded" || current.taxConfigId) return current
+			if (!current.lineItems.some(line => !line.taxConfigId)) return current
+			return {
+				...current,
+				lineItems: current.lineItems.map(line =>
+					line.taxConfigId ? line : { ...line, taxConfigId: defaultVatTaxId }
+				),
+			}
+		})
+	}, [sellerIsNonVat, isHistoricalRecord, defaultVatTaxId, formState.lineItems])
 	const templateSettingsError =
 		templateQuery.isError ||
 		(templateQuery.data && !matchingTemplate) ||
@@ -3711,7 +3733,7 @@ export default function SalesInvoicePage() {
 				)
 			else if (result.status === "sent")
 				setActionError(
-					`Invoice ${invoiceNumber(invoice)} was accepted by SMTP. This does not confirm receipt by the buyer.`
+					`Invoice ${invoiceNumber(invoice)} was emailed. It shows as Received once the buyer opens it.`
 				)
 			else throw new Error("The invoice email failed.")
 		} catch (error) {
@@ -5293,23 +5315,9 @@ export default function SalesInvoicePage() {
 															is blank.
 														</p>
 													</div>
-													<label
-														className="flex items-center gap-2 text-sm"
-														htmlFor="send-buyer-on-post"
-													>
-														<input
-															id="send-buyer-on-post"
-															type="checkbox"
-															checked={formState.sendToBuyerOnPost}
-															onChange={event =>
-																setFormState(current => ({
-																	...current,
-																	sendToBuyerOnPost: event.target.checked,
-																}))
-															}
-														/>
-														Email the buyer when this invoice is first issued online
-													</label>
+													<p className="text-muted-foreground text-xs">
+														The buyer is emailed automatically when this invoice is posted.
+													</p>
 												</div>
 												<h3 className="text-sm font-semibold">Beneficiary identification</h3>
 												<p className="text-muted-foreground mt-1 text-xs">

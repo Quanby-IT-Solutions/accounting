@@ -106,7 +106,9 @@ describe("shared setup completion", () => {
 		const { db, execute } = fixture(company(completeRequirements))
 		await loadSetupCompletionState(db, { companyId: "company-a" })
 		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
-		expect(query.sql).toContain("tc.tin_issuance_date IS NOT NULL")
+		// Owner, 2026-12-18: TIN issuance date and tax relief are no longer required.
+		expect(query.sql).not.toContain("tc.tin_issuance_date")
+		expect(query.sql).not.toContain("tc.tax_relief")
 		expect(query.sql).toContain("tc.registering_office IN ('head_office', 'branch')")
 		expect(query.sql).not.toMatch(
 			/NULLIF\(trim\(tc\.(?:rdo_code|bir_certificate_of_registration_no|ptu_accreditation_no)\)/

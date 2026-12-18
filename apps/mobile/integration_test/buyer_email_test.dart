@@ -289,7 +289,7 @@ void main() {
 
   testWidgets(
     'AC1-AC2: branch staff email the issued invoice once (saved first, keyed) '
-    'and the history shows the new attempt as SMTP accepted, never '
+    'and the history shows the new attempt as Email sent, never '
     '"delivered"',
     (tester) async {
       await launch(tester);
@@ -321,9 +321,9 @@ void main() {
       await tester.pumpAndSettle();
       await until(
         tester,
-        find.bySemanticsLabel(RegExp(r'^Email attempt, SMTP accepted\.')),
+        find.bySemanticsLabel(RegExp(r'^Email attempt, Email sent\.')),
       );
-      expect(find.textContaining('SMTP accepted: The mail server'), findsOne);
+      expect(find.textContaining('Email sent: The mail server'), findsOne);
       expect(find.textContaining('elivered'), findsNothing);
 
       final sends = network.entries.where(

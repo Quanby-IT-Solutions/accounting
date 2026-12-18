@@ -1252,7 +1252,7 @@ export class SalesInvoiceOfficialReceiptService {
 			() => this.createInvoiceRecord(input, options, scope, actorId)
 		)
 		const createdInvoice = await this.get(created.id, actorId)
-		if (createdInvoice.sendToBuyerOnPost && createdInvoice.postingStatus === "posted")
+		if (createdInvoice.postingStatus === "posted" && this.emailsBuyerOnPost(createdInvoice))
 			await this.deliverBuyerCopy(createdInvoice.id, actorId, true)
 		return createdInvoice
 	}
@@ -2216,8 +2216,19 @@ export class SalesInvoiceOfficialReceiptService {
 		if (source.recordOrigin !== "historical")
 			await this.documentArchive.ensurePostedInvoicePdf?.(source.companyId, id, actorId)
 		const posted = await this.get(id, actorId)
-		if (issued && posted.sendToBuyerOnPost) await this.deliverBuyerCopy(posted.id, actorId, true)
+		if (issued && this.emailsBuyerOnPost(posted))
+			await this.deliverBuyerCopy(posted.id, actorId, true)
 		return posted
+	}
+
+	/**
+	 * Posting emails the buyer by itself (owner, 2026-12-18) whenever the invoice
+	 * has a buyer email (the web saves the customer's email there) or the user
+	 * asked for it. Only the posting that issues the invoice sends, so it goes
+	 * once. Nothing extra is read from the database while posting.
+	 */
+	private emailsBuyerOnPost(invoice: SalesInvoiceOutput): boolean {
+		return Boolean(invoice.sendToBuyerOnPost || invoice.buyerEmail?.trim())
 	}
 
 	private async withInvoiceValidationAudit<T>(

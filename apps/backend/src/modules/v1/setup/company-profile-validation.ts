@@ -18,7 +18,6 @@ const REQUIRED_COMPANY_FIELDS = [
 	["tradeName", "Trade Name"],
 	["tin", "TIN"],
 	["branchCode", "Branch Code"],
-	["tinIssuanceDate", "TIN Issuance Date"],
 	["registeringOffice", "Registering Office"],
 	["businessAddress", "Registered Address"],
 	["zipCode", "ZIP Code"],
@@ -53,17 +52,20 @@ export function validateCompanyProfileDraft(value: unknown): void {
 	if (!/^\d{5}$/.test(textValue(draft, "branchCode"))) {
 		invalidCompanyField("branchCode", "Branch Code must contain exactly five digits.")
 	}
+	// TIN Issuance Date is no longer asked for (owner, 2026-12-18); a value
+	// already on file is still checked when it is sent back.
 	const issuanceDate = textValue(draft, "tinIssuanceDate")
 	const parsedDate = new Date(`${issuanceDate}T00:00:00.000Z`)
 	if (
-		!/^\d{4}-\d{2}-\d{2}$/.test(issuanceDate) ||
-		Number.isNaN(parsedDate.getTime()) ||
-		parsedDate.toISOString().slice(0, 10) !== issuanceDate
+		issuanceDate &&
+		(!/^\d{4}-\d{2}-\d{2}$/.test(issuanceDate) ||
+			Number.isNaN(parsedDate.getTime()) ||
+			parsedDate.toISOString().slice(0, 10) !== issuanceDate)
 	) {
 		invalidCompanyField("tinIssuanceDate", "Enter a valid TIN Issuance Date.")
 	}
 	// A registration fact cannot postdate today's Philippine business date (SET-1).
-	if (issuanceDate > philippineDateOnly(new Date()))
+	if (issuanceDate && issuanceDate > philippineDateOnly(new Date()))
 		invalidCompanyField("tinIssuanceDate", "TIN Issuance Date cannot be in the future.")
 	const office = textValue(draft, "registeringOffice").toLowerCase().replace(/[_-]/g, " ")
 	if (!["head office", "branch"].includes(office)) {
@@ -114,8 +116,15 @@ export function validateCompanyProfileDraft(value: unknown): void {
 		)
 	}
 
+	// "Availing of tax relief" is no longer asked for (owner, 2026-12-18): a
+	// blank answer is saved as "no". A value sent must still be Yes or No.
 	const relief = textValue(draft, "taxRelief").toLowerCase()
-	if (relief !== "yes" && relief !== "no") {
+	if (
+		draft.taxRelief !== undefined &&
+		draft.taxRelief !== "" &&
+		relief !== "yes" &&
+		relief !== "no"
+	) {
 		invalidCompanyField("taxRelief", "Choose Yes or No for Availing of Tax Relief.")
 	}
 	if (relief === "yes" && !textValue(draft, "taxReliefDetails")) {

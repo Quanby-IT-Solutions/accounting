@@ -260,7 +260,7 @@ void main() {
           _share('qr'),
         ];
       await _pumpRegister(tester, server);
-      expect(find.text('Email accepted'), findsOneWidget);
+      expect(find.text('Email sent'), findsOneWidget);
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       await tester.tap(find.text('Link accessed'));
       await tester.pumpAndSettle();
@@ -303,7 +303,7 @@ void main() {
     test('badges map to the web’s history modes', () {
       expect(
         [
-          'Email link accessed',
+          'Received',
           'Legacy delivery',
           'Link created',
           'QR accessed',

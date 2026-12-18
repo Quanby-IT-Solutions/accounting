@@ -17,6 +17,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Table,
@@ -87,11 +89,45 @@ body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { f
 </style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th></tr></thead><tbody>${rows || "<tr><td colspan='5'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
 }
 
+/** A Manila calendar date, YYYY-MM-DD; the server reads each day in Asia/Manila (P06). */
+function manilaDay(offsetDays = 0) {
+	const now = new Date(Date.now() + offsetDays * 86_400_000)
+	return new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).format(now)
+}
+
+function manilaWeekStart() {
+	const today = manilaDay()
+	const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
+	return manilaDay(-((weekday + 6) % 7))
+}
+
+const DATE_PRESETS = [
+	{ label: "Today", range: (): [string, string] => [manilaDay(), manilaDay()] },
+	{ label: "This week", range: (): [string, string] => [manilaWeekStart(), manilaDay()] },
+	{
+		label: "This month",
+		range: (): [string, string] => [`${manilaDay().slice(0, 8)}01`, manilaDay()],
+	},
+	{ label: "Last 30 days", range: (): [string, string] => [manilaDay(-29), manilaDay()] },
+] as const
+
 export default function AuditTrailPage() {
 	const searchParams = useSearchParams()
 	const [selected, setSelected] = useState<AccountingAuditEvent | null>(null)
 	const [error, setError] = useState<string | null>(null)
-	const query = useAccountingAuditQuery({ limit: 500 })
+	const [dateFrom, setDateFrom] = useState("")
+	const [dateTo, setDateTo] = useState("")
+	const rangeError = dateFrom && dateTo && dateFrom > dateTo ? "From cannot be after To." : null
+	// Owner, 2026-12-18: the list, CSV, print and PDF follow the chosen dates.
+	const dateFilters = rangeError
+		? {}
+		: { ...(dateFrom ? { dateFrom } : {}), ...(dateTo ? { dateTo } : {}) }
+	const query = useAccountingAuditQuery({ limit: 500, ...dateFilters }, !rangeError)
 	const exportCsv = useAccountingAuditExportMutation()
 	const recordOutput = useRecordAccountingAuditOutputMutation()
 	const events = query.data ?? []
@@ -106,7 +142,7 @@ export default function AuditTrailPage() {
 	async function downloadCsv() {
 		setError(null)
 		try {
-			const result = await exportCsv.mutateAsync({ limit: 2_000 })
+			const result = await exportCsv.mutateAsync({ limit: 2_000, ...dateFilters })
 			const url = URL.createObjectURL(new Blob([result.content], { type: result.mimeType }))
 			const anchor = document.createElement("a")
 			anchor.href = url
@@ -128,7 +164,7 @@ export default function AuditTrailPage() {
 		popup.opener = null
 		try {
 			await recordOutput.mutateAsync({
-				filters: { limit: 2_000 },
+				filters: { limit: 2_000, ...dateFilters },
 				format,
 				recordCount: events.length,
 			})
@@ -149,15 +185,29 @@ export default function AuditTrailPage() {
 			description="Review accounting activity recorded by the system and read from source documents. Protected values are masked; times use Asia/Manila."
 			headerChildren={
 				<div className="flex flex-wrap gap-2">
-					<Button type="button" variant="outline" onClick={() => printEvidence("print")}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => printEvidence("print")}
+						disabled={Boolean(rangeError)}
+					>
 						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
 						Print
 					</Button>
-					<Button type="button" variant="outline" onClick={() => printEvidence("pdf")}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => printEvidence("pdf")}
+						disabled={Boolean(rangeError)}
+					>
 						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
 						Save PDF
 					</Button>
-					<Button type="button" onClick={downloadCsv} disabled={exportCsv.isPending}>
+					<Button
+						type="button"
+						onClick={downloadCsv}
+						disabled={exportCsv.isPending || Boolean(rangeError)}
+					>
 						<HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
 						{exportCsv.isPending ? "Preparing…" : "Export CSV"}
 					</Button>
@@ -165,6 +215,65 @@ export default function AuditTrailPage() {
 			}
 		>
 			<div className="space-y-4">
+				<div className="bg-card flex flex-wrap items-end gap-3 rounded-lg border p-3">
+					<div className="space-y-1">
+						<Label htmlFor="audit-date-from">From</Label>
+						<Input
+							id="audit-date-from"
+							type="date"
+							value={dateFrom}
+							max={dateTo || undefined}
+							onChange={event => setDateFrom(event.target.value)}
+							className="w-40"
+						/>
+					</div>
+					<div className="space-y-1">
+						<Label htmlFor="audit-date-to">To</Label>
+						<Input
+							id="audit-date-to"
+							type="date"
+							value={dateTo}
+							min={dateFrom || undefined}
+							onChange={event => setDateTo(event.target.value)}
+							className="w-40"
+						/>
+					</div>
+					<div className="flex flex-wrap gap-2">
+						{DATE_PRESETS.map(preset => (
+							<Button
+								key={preset.label}
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() => {
+									const [from, to] = preset.range()
+									setDateFrom(from)
+									setDateTo(to)
+								}}
+							>
+								{preset.label}
+							</Button>
+						))}
+						{dateFrom || dateTo ? (
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								onClick={() => {
+									setDateFrom("")
+									setDateTo("")
+								}}
+							>
+								Clear dates
+							</Button>
+						) : null}
+					</div>
+					{rangeError ? (
+						<p role="alert" className="text-destructive w-full text-sm">
+							{rangeError}
+						</p>
+					) : null}
+				</div>
 				{error || query.isError ? (
 					<div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
 						{error ??

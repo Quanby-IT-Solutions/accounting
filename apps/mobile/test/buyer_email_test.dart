@@ -105,7 +105,7 @@ void main() {
         'accepted says it is not proof of inbox delivery', () {
       final labels = DeliveryStatus.values.map((s) => s.label).toSet();
       expect(labels, hasLength(DeliveryStatus.values.length));
-      expect(labels, {'Pending', 'SMTP accepted', 'Failed', 'Unknown'});
+      expect(labels, {'Pending', 'Email sent', 'Failed', 'Unknown'});
       final meanings = DeliveryStatus.values.map((s) => s.meaning).toSet();
       expect(meanings, hasLength(DeliveryStatus.values.length));
       for (final status in DeliveryStatus.values) {
@@ -266,10 +266,10 @@ void main() {
       );
       expect(historyReads().length, greaterThan(readsBefore));
       expect(
-        find.bySemanticsLabel(RegExp(r'^Email attempt, SMTP accepted\.')),
+        find.bySemanticsLabel(RegExp(r'^Email attempt, Email sent\.')),
         findsOneWidget,
       );
-      expect(find.textContaining('SMTP accepted: The mail server'), findsOne);
+      expect(find.textContaining('Email sent: The mail server'), findsOne);
       expect(find.textContaining('not proof'), findsWidgets);
     });
 
@@ -284,7 +284,7 @@ void main() {
         _event(2, 'pending', 2),
       ];
       await pump(tester);
-      for (final label in ['Unknown', 'Failed', 'Pending', 'SMTP accepted']) {
+      for (final label in ['Unknown', 'Failed', 'Pending', 'Email sent']) {
         expect(
           find.bySemanticsLabel(RegExp('^Email attempt, $label\\.')),
           findsOneWidget,
@@ -339,7 +339,7 @@ void main() {
         (await records.find(CacheContext.of(_workspace()), key))!.state,
         OperationState.confirmed.name,
       );
-      expect(find.textContaining('SMTP accepted: The mail server'), findsOne);
+      expect(find.textContaining('Email sent: The mail server'), findsOne);
       expect(sendButton(), findsOneWidget);
     });
 
@@ -364,7 +364,7 @@ void main() {
         hasLength(1),
       );
       expect(sends().map((s) => jsonEncode(s.data)).toSet(), hasLength(1));
-      expect(find.textContaining('SMTP accepted: The mail server'), findsOne);
+      expect(find.textContaining('Email sent: The mail server'), findsOne);
     });
 
     testWidgets('AC4: without invoice.delivery.send there is no send; '

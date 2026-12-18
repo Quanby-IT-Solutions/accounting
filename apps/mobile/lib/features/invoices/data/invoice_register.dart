@@ -329,9 +329,9 @@ RegisterRow parseRegisterRow(Object? json) {
         : text('documentLabel') ?? '',
     transactionNo: text('transactionNo') ?? '',
     emailDelivery: opened.contains('email')
-        ? 'Email link accessed'
+        ? 'Received'
         : switch (json['buyerDeliveryStatus']) {
-            'sent' => 'Email accepted',
+            'sent' => 'Email sent',
             'pending' => 'Email sending',
             'failed' => 'Email failed',
             'unknown' => 'Legacy delivery',
