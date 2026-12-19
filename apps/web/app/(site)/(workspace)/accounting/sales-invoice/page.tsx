@@ -1048,12 +1048,24 @@ const buyerAccessEventLabels: Partial<Record<string, string>> = {
 	"link-or-qr": "Link / QR accessed",
 }
 
+/** What the email provider reported for the latest buyer email (Resend webhook). */
+const buyerEmailProviderLabels = {
+	delivered: "Email delivered",
+	delayed: "Delivery delayed",
+	opened: "Email opened",
+	bounced: "Email bounced",
+	complained: "Marked as spam",
+} as const
+
 function buyerDeliveryModes(invoice: SalesInvoiceRow, sending: boolean) {
 	const access = invoice.buyerAccessModes ?? []
 	const created = invoice.buyerCreatedModes ?? []
 	const status = sending ? "pending" : invoice.buyerDeliveryStatus
 	const modes: { mode: DeliveryHistoryMode; label: string }[] = []
+	const provider = invoice.buyerEmailProviderStatus
 	if (access.includes("email")) modes.push({ mode: "email", label: "Received" })
+	else if (status === "sent" && provider)
+		modes.push({ mode: "email", label: buyerEmailProviderLabels[provider] })
 	else if (status === "sent") modes.push({ mode: "email", label: "Email sent" })
 	else if (status === "pending") modes.push({ mode: "email", label: "Email sending" })
 	else if (status === "failed") modes.push({ mode: "email", label: "Email failed" })
@@ -2360,6 +2372,12 @@ export default function SalesInvoicePage() {
 		)
 	}
 	function registerDelivery(invoice: SalesInvoiceRow) {
+		if (
+			sendingInvoiceId !== invoice.id &&
+			invoice.buyerDeliveryStatus === "sent" &&
+			invoice.buyerEmailProviderStatus
+		)
+			return buyerEmailProviderLabels[invoice.buyerEmailProviderStatus]
 		return buyerDeliveryLabel(
 			sendingInvoiceId === invoice.id ? "pending" : invoice.buyerDeliveryStatus
 		)

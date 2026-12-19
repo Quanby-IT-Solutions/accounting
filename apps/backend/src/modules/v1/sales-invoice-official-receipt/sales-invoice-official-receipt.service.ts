@@ -1065,6 +1065,10 @@ export class SalesInvoiceOfficialReceiptService {
 			if (isMissingSchemaError(error)) return invoices
 			throw error
 		}
+		const providerStatusByInvoiceId = await this.buyerEmailProviderStatuses(
+			invoices,
+			scope.companyId
+		)
 		const modesByInvoiceId = new Map<string, Set<BuyerAccessMode>>()
 		const createdInvoiceIds = new Set<string>()
 		for (const { invoiceId, mode } of events) {
@@ -1087,8 +1091,55 @@ export class SalesInvoiceOfficialReceiptService {
 				...(createdInvoiceIds.has(invoiceId)
 					? { buyerCreatedModes: ["link", "qr"] satisfies SalesInvoiceOutput["buyerCreatedModes"] }
 					: {}),
+				...(providerStatusByInvoiceId.has(invoiceId)
+					? { buyerEmailProviderStatus: providerStatusByInvoiceId.get(invoiceId) }
+					: {}),
 			}
 		})
+	}
+
+	/**
+	 * What the email provider (Resend webhook) last reported for each invoice's latest sent
+	 * email. A bounce or spam report outranks an open, and an open outranks delivery, so a
+	 * late "delivered" never hides an earlier "opened".
+	 */
+	private async buyerEmailProviderStatuses(
+		invoices: SalesInvoiceOutput[],
+		companyId: string
+	): Promise<Map<string, NonNullable<SalesInvoiceOutput["buyerEmailProviderStatus"]>>> {
+		const statuses = new Map<string, NonNullable<SalesInvoiceOutput["buyerEmailProviderStatus"]>>()
+		const sent = invoices.filter(invoice => invoice.buyerDeliveryStatus === "sent")
+		if (!sent.length) return statuses
+		const ids = JSON.stringify(sent.map(invoice => String(invoice.id)))
+		let found: { invoiceId: string; status: string }[]
+		try {
+			found = rowsFromExecuteResult(
+				await this.db.execute(sql`
+				SELECT a.new_values->>'salesInvoiceId' AS "invoiceId", a.new_values->>'status' AS status
+				FROM audit_logs a
+				WHERE a.company_id = ${companyId} AND a.module = 'sales-invoice'
+					AND a.entity_name = 'invoice_delivery_events'
+					AND a.new_values->>'protocol' = 'buyer-invoice-provider-event-v1'
+					AND a.new_values->>'salesInvoiceId' IN (SELECT jsonb_array_elements_text(${ids}::jsonb))
+					AND a.entity_id = (
+						SELECT max(e.id)::text FROM invoice_delivery_events e
+						WHERE e.company_id = a.company_id AND e.status = 'sent'
+							AND e.sales_invoice_id::text = a.new_values->>'salesInvoiceId'
+					)
+			`)
+			)
+		} catch (error) {
+			if (isMissingSchemaError(error)) return statuses
+			throw error
+		}
+		const rank = { delayed: 1, delivered: 2, opened: 3, complained: 4, bounced: 5 } as const
+		for (const { invoiceId, status } of found) {
+			if (!(status in rank)) continue
+			const next = status as keyof typeof rank
+			const current = statuses.get(invoiceId)
+			if (!current || rank[next] > rank[current]) statuses.set(invoiceId, next)
+		}
+		return statuses
 	}
 
 	/** One page of the invoice register, newest first, with source and buyer. */

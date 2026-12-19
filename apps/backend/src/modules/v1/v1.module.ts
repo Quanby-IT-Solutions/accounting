@@ -7,6 +7,7 @@ import { BirMonitoringModule } from "./bir-monitoring/bir-monitoring.module"
 import { BranchRequestsModule } from "./branch-requests/branch-requests.module"
 import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { EinvoiceFunctionalModule } from "./einvoice-functional/einvoice-functional.module"
+import { EmailEventsModule } from "./email-events/email-events.module"
 import { HealthModule } from "./health/health.module"
 import { IncidentReportsModule } from "./incident-reports/incident-reports.module"
 import { InvoiceCreditsModule } from "./invoice-credits/invoice-credits.module"
@@ -51,6 +52,7 @@ import { WorkspaceDataModule } from "./workspace-data/workspace-data.module"
 		AccountDeletionModule,
 		AccountingAuditModule,
 		SystemAdminModule,
+		EmailEventsModule,
 	],
 })
 export class V1Module {}

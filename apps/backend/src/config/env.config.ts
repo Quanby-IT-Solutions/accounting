@@ -137,6 +137,8 @@ export const env = createEnv({
 		// Transactional email (optional)
 		RESEND_API_KEY: z.string().optional(),
 		RESEND_FROM_EMAIL: z.string().optional(),
+		// Unset = no Resend webhook (POST /api/v1/webhooks/resend answers 404, as today).
+		RESEND_WEBHOOK_SECRET: z.string().optional(),
 
 		// ACC-8: unset/blank = no Google ID-token sign-in (today); comma list of the mobile app's
 		// Android and iOS OAuth client IDs. Used only while web Google sign-in is on.

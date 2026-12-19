@@ -17,6 +17,10 @@ const FORWARDED_REQUEST_HEADERS = [
 	"x-workspace-branch-id",
 	// OBS-2: passed through only when present; the backend ignores it unless LOG_FORMAT=json.
 	"x-request-id",
+	// Resend webhook signature (POST /api/v1/webhooks/resend); read only by that route.
+	"svix-id",
+	"svix-timestamp",
+	"svix-signature",
 ] as const
 
 const SKIPPED_RESPONSE_HEADERS = new Set([

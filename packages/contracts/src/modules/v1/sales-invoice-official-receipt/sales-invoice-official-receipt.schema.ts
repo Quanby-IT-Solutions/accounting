@@ -361,6 +361,10 @@ export const SalesInvoiceSchema = z.object({
 	creditedAmount: z.string().optional(),
 	buyerAccessModes: z.array(z.enum(["email", "link", "qr", "legacy"])).optional(),
 	buyerCreatedModes: z.array(z.enum(["link", "qr"])).optional(),
+	/** In lists: what the email provider reported for the latest buyer email. Absent without a report. */
+	buyerEmailProviderStatus: z
+		.enum(["delivered", "delayed", "opened", "bounced", "complained"])
+		.optional(),
 	sendToBuyerOnPost: z.boolean().nullable().optional(),
 	manualSerial: z.string().nullable().optional(),
 	downtimeReason: z.string().nullable().optional(),
