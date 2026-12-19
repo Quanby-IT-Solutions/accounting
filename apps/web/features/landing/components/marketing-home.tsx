@@ -20,7 +20,7 @@ const atAGlance = [
 	{
 		title: "The deadline",
 		description:
-			"Covered taxpayers must issue electronic invoices on or before December 31, 2026 (RR No. 26-2025, RMC No. 98-2026).",
+			"Under RMC No. 123-2026, covered taxpayers have until April 30, 2027 to prepare and comply, and newly covered taxpayers must start issuing electronic invoices on May 1, 2027. Existing pilot taxpayers must continue complying.",
 	},
 	{
 		title: "Two BIR approvals",
@@ -72,7 +72,7 @@ const steps = [
 const homeQuestions = [
 	["Is onboarding free?", "Yes. Onboarding with invoices.ph is free."],
 	[
-		"Who has to issue e-invoices by December 31, 2026?",
+		"Who has to issue e-invoices starting May 1, 2027?",
 		"Covered taxpayers, except Micro taxpayers: online sellers, Large Taxpayers, and businesses using a CAS, CBA or other invoicing software. POS users are not covered by this deadline unless they also belong to a covered group; they come in a later rollout (RR No. 26-2025).",
 	],
 	[
@@ -116,7 +116,7 @@ function HomeHero() {
 				<p className="marketing-eyebrow">BIR Electronic Invoicing</p>
 				<h1 className="marketing-home-title">{accreditation}</h1>
 				<p className="marketing-home-intro">
-					Get BIR e-invoicing ready before December 31, 2026. <strong>Free onboarding.</strong>{" "}
+					Get BIR e-invoicing ready before April 30, 2027. <strong>Free onboarding.</strong>{" "}
 					Create an account to save your business details, upload your documents, and track your
 					application.
 				</p>
@@ -127,7 +127,7 @@ function HomeHero() {
 					</a>
 					<p className="marketing-deadline">
 						<HugeiconsIcon icon={Calendar03Icon} className="size-3.5" aria-hidden /> BIR deadline:
-						Dec 31, 2026
+						Apr 30, 2027
 					</p>
 				</div>
 				<ul className="marketing-home-grid marketing-home-grid-three">
@@ -239,7 +239,7 @@ export function MarketingHome() {
 								Get BIR e-invoicing ready — Free onboarding
 							</h2>
 							<p>
-								Covered businesses must issue electronic invoices on or before December 31, 2026.
+								Covered businesses must issue electronic invoices starting May 1, 2027. The deadline to prepare and comply is April 30, 2027.
 								Create an account to start your application.
 							</p>
 						</div>

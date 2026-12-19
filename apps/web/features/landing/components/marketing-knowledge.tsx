@@ -18,6 +18,7 @@ const helpLinks = [
 	{ href: "/contact", label: "Contact support" },
 	{ href: "/search", label: "Browse articles" },
 	{ href: "/faq", label: "Frequently asked questions" },
+	{ href: "/resources", label: "Resource Guide: e-invoicing by industry" },
 ] as const
 
 function ArticleSearch({
@@ -134,7 +135,7 @@ export function HelpPage() {
 							</Link>
 							<p className={`${styles.eyebrow} inline-flex items-center gap-1.5`}>
 								<HugeiconsIcon icon={Calendar03Icon} className="size-4" aria-hidden="true" />
-								BIR deadline: Dec 31, 2026
+								BIR deadline: Apr 30, 2027
 							</p>
 						</div>
 					</div>
@@ -253,7 +254,7 @@ function InlineContent({ value }: { value: string }) {
 		const [, label, href] = link
 		if (!label || !href) return part
 
-		return href === "/onboarding" || href === "/register" ? (
+		return href === "/onboarding" || href === "/register" || href === "/resources" ? (
 			<Link href={href} key={index}>
 				{label}
 			</Link>

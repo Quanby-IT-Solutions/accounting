@@ -63,7 +63,7 @@ export const howItWorksSteps = [
 	},
 	{
 		title: "Ready for the deadline",
-		description: "You issue BIR-compliant electronic invoices before December 31, 2026.",
+		description: "You issue BIR-compliant electronic invoices from May 1, 2027. The deadline to prepare and comply is April 30, 2027.",
 	},
 ]
 
@@ -110,7 +110,7 @@ export const aboutCards = [
 	{
 		title: "Built for BIR e-invoicing",
 		description:
-			"We help Philippine businesses issue electronic invoices and prepare for the BIR's Electronic Invoicing System (EIS) requirements before the December 31, 2026 deadline.",
+			"We help Philippine businesses issue electronic invoices and prepare for the BIR's Electronic Invoicing System (EIS) requirements before the April 30, 2027 deadline.",
 	},
 	{
 		title: "Free onboarding",
@@ -148,22 +148,22 @@ export const faqTopics: {
 			{
 				question: "What is the deadline for e-invoicing?",
 				answer:
-					"Covered taxpayers, except Micro taxpayers, must issue electronic invoices on or before December 31, 2026. RR No. 26-2025 extended the earlier period to this date, and it allows the Commissioner to extend it further. As of the sources checked on Dec 8, 2026, no further extension was found.",
+					"Under RMC No. 123-2026, covered taxpayers, except Micro taxpayers, have until April 30, 2027 to prepare and comply. Newly covered taxpayers must start issuing electronic invoices on May 1, 2027. Existing pilot taxpayers must continue complying; the extension is not a suspension.",
 			},
 			{
-				question: "Who must issue e-invoices by December 31, 2026?",
+				question: "Who must issue e-invoices starting May 1, 2027?",
 				answer:
 					"Four groups, excluding Micro taxpayers: (1) Small, Medium and Large taxpayers in e-commerce or internet transactions; (2) taxpayers under the Large Taxpayers Service; (3) Large taxpayers under the EOPT Act; and (4) taxpayers using a CAS, CBA with electronic invoicing, or other invoicing software.",
 			},
 			{
 				question: "Who is exempt, and who comes later?",
 				answer:
-					"Micro taxpayers (gross sales below PHP 3 million) are exempt from mandatory e-invoicing, but may adopt it voluntarily. Exporters, registered business enterprises with tax incentives, and POS users come later, through separate regulations. If they also belong to a covered group, the December 31, 2026 deadline applies.",
+					"Micro taxpayers (gross sales below PHP 3 million) are exempt from mandatory e-invoicing, but may adopt it voluntarily. Exporters, registered business enterprises with tax incentives, and POS users come later, through separate regulations. If they also belong to a covered group, the April 30, 2027 deadline applies.",
 			},
 			{
 				question: "Can I switch to e-invoices even if I'm not required to?",
 				answer:
-					"Yes. Taxpayers not required to comply by December 31, 2026 may adopt e-invoicing voluntarily, as long as they get a Permit to Issue (PTI) Electronic Invoice from their RDO.",
+					"Yes. Taxpayers not required to comply by April 30, 2027 may adopt e-invoicing voluntarily, as long as they get a Permit to Issue (PTI) Electronic Invoice from their RDO.",
 			},
 			{
 				question: "Does the deadline cover my branches?",
@@ -173,7 +173,7 @@ export const faqTopics: {
 			{
 				question: "Is issuing e-invoices the same as reporting sales to the BIR?",
 				answer:
-					"No. Issuing e-invoices to customers and electronically reporting sales to the BIR are separate obligations. The December 31, 2026 deadline is for issuing e-invoices. Electronic sales reporting starts only after the BIR issues separate implementing rules.",
+					"No. Issuing e-invoices to customers and electronically reporting sales to the BIR are separate obligations. The April 30, 2027 deadline is for preparing to issue e-invoices, and newly covered taxpayers must start issuing them on May 1, 2027. Electronic sales reporting starts only after the BIR issues separate implementing rules.",
 			},
 		],
 	},

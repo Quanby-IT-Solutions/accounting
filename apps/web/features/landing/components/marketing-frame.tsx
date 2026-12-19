@@ -23,6 +23,7 @@ const footerGroups = [
 		title: "Support",
 		links: [
 			["Help Center", "/help"],
+			["Resource Guide", "/resources"],
 			["Contact", "/contact"],
 			["Track a ticket", "/track"],
 			["Articles", "/search"],
@@ -67,7 +68,7 @@ function MarketingFooter() {
 					</Link>
 					<p>
 						Your e-invoicing provider for BIR electronic invoicing. We help Philippine businesses
-						issue e-invoices and get ready before the December 31, 2026 deadline.
+						issue e-invoices and get ready before the April 30, 2027 deadline.
 					</p>
 					<a href="mailto:support@invoices.ph" className="marketing-footer-email">
 						<HugeiconsIcon icon={Mail01Icon} className="size-3.5" aria-hidden />
