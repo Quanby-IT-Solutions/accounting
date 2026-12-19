@@ -63,7 +63,8 @@ export const howItWorksSteps = [
 	},
 	{
 		title: "Ready for the deadline",
-		description: "You issue BIR-compliant electronic invoices from May 1, 2027. The deadline to prepare and comply is April 30, 2027.",
+		description:
+			"You issue BIR-compliant electronic invoices from May 1, 2027. The deadline to prepare and comply is April 30, 2027.",
 	},
 ]
 

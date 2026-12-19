@@ -38,7 +38,7 @@ export function ResourceGuidePage() {
 				<h2 id="guide-downloads">Downloadable Guides (PDF)</h2>
 				<ul className={styles.downloadGrid}>
 					{downloadableGuides.map(guide => (
-						<li className={"marketing-card " + styles.downloadCard} key={guide.href}>
+						<li className={`marketing-card ${styles.downloadCard}`} key={guide.href}>
 							<div className={styles.downloadIcon} aria-hidden="true">
 								PDF
 							</div>
@@ -54,7 +54,7 @@ export function ResourceGuidePage() {
 										className="marketing-button marketing-button-outline"
 										href={guide.href}
 										target="_blank"
-										rel="noopener"
+										rel="noopener noreferrer"
 									>
 										View in browser
 									</a>
@@ -164,8 +164,8 @@ export function ResourceGuidePage() {
 						<p>
 							Show applicable creditable withholding tax separately from the full sale. Update
 							covered systems by April 30, 2027; other existing cash register/point-of-sale systems
-							and invoicing systems not subject to the mandate have a separate March 31, 2027
-							update deadline, subject to later BIR rules (RR No. 6-2026, RMC No. 112-2026).
+							and invoicing systems not subject to the mandate have a separate March 31, 2027 update
+							deadline, subject to later BIR rules (RR No. 6-2026, RMC No. 112-2026).
 						</p>
 					</div>
 				</div>

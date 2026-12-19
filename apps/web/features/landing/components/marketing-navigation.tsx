@@ -99,8 +99,9 @@ export function MarketingFooterCallout() {
 						</p>
 						<h2 className="marketing-section-title">Get BIR e-invoicing ready — Free onboarding</h2>
 						<p>
-							Covered businesses must issue electronic invoices starting May 1, 2027. The deadline to prepare and comply is April 30, 2027.
-							Create an account to prepare and track your application.
+							Covered businesses must issue electronic invoices starting May 1, 2027. The deadline
+							to prepare and comply is April 30, 2027. Create an account to prepare and track your
+							application.
 						</p>
 					</div>
 					<MarketingAccountLinks />

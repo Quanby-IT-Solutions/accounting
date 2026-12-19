@@ -30,8 +30,16 @@ export const coverageConditions = [
 
 export const salesClassifications = [
 	{ size: "Micro", sales: "Below ₱3 million", status: "Generally exempt from current mandate" },
-	{ size: "Small", sales: "₱3 million to below ₱20 million", status: "Covered if a condition above applies" },
-	{ size: "Medium", sales: "₱20 million to below ₱1 billion", status: "Covered if a condition above applies" },
+	{
+		size: "Small",
+		sales: "₱3 million to below ₱20 million",
+		status: "Covered if a condition above applies",
+	},
+	{
+		size: "Medium",
+		sales: "₱20 million to below ₱1 billion",
+		status: "Covered if a condition above applies",
+	},
 	{ size: "Large", sales: "₱1 billion and above", status: "Covered" },
 ]
 

@@ -116,8 +116,8 @@ function HomeHero() {
 				<p className="marketing-eyebrow">BIR Electronic Invoicing</p>
 				<h1 className="marketing-home-title">{accreditation}</h1>
 				<p className="marketing-home-intro">
-					Get BIR e-invoicing ready before April 30, 2027. <strong>Free onboarding.</strong>{" "}
-					Create an account to save your business details, upload your documents, and track your
+					Get BIR e-invoicing ready before April 30, 2027. <strong>Free onboarding.</strong> Create
+					an account to save your business details, upload your documents, and track your
 					application.
 				</p>
 				<div className="marketing-home-actions">
@@ -239,8 +239,9 @@ export function MarketingHome() {
 								Get BIR e-invoicing ready — Free onboarding
 							</h2>
 							<p>
-								Covered businesses must issue electronic invoices starting May 1, 2027. The deadline to prepare and comply is April 30, 2027.
-								Create an account to start your application.
+								Covered businesses must issue electronic invoices starting May 1, 2027. The deadline
+								to prepare and comply is April 30, 2027. Create an account to start your
+								application.
 							</p>
 						</div>
 						<MarketingAccountLinks />
