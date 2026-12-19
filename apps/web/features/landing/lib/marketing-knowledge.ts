@@ -219,6 +219,7 @@ export const marketingArticles: readonly MarketingArticle[] = [
 					"Invoices printed from a CAS, CBA, POS or other system and handed over on paper, if the system **cannot** send the invoice to the buyer electronically and report sales data electronically to the BIR",
 				],
 			},
+			"**A PDF or payment receipt alone is not a compliant e-invoice.** The invoice must come from a registered, approved or accredited system and meet the three tests above.",
 			"**PDF by email:** RR No. 11-2025 lists a system-generated PDF sent by email as an example of an electronic invoice, as long as its data is structured and can be sent to the BIR. So the file type matters less than the three tests above.",
 			"**Printed copies are still allowed.** If your buyer asks for a printed copy, you must give them one. You may also print a copy for reference, for example in walk-in sales where sending it electronically isn't practical, as long as the original was generated electronically and meets the rules.",
 			"**Corrections:** an issued e-invoice **cannot be deleted, altered or modified**. To lower an amount, issue a Credit Note/Memo that refers to the original. To raise an amount, issue a new e-invoice.",
@@ -249,7 +250,7 @@ export const marketingArticles: readonly MarketingArticle[] = [
 				items: [
 					"**Choose the system.** You can use an in-house system, commercial software, or an e-invoicing service provider (ESP) like invoices.ph.",
 					"**PTI Electronic Invoice.** Before your first e-invoice, you need a PTI from your RDO or Large Taxpayer Office. The BIR evaluates it within 20 working days of complete documents. Under RMC No. 110-2026, an ESP's services include helping with the client's PTI application.",
-					"**Issue e-invoices.** Covered taxpayers must be issuing compliant e-invoices by **December 31, 2026**.",
+					"**Issue e-invoices.** Under RMC No. 123-2026, covered taxpayers have until **April 30, 2027** to prepare and comply, and newly covered taxpayers must start issuing compliant e-invoices on **May 1, 2027**. Existing pilot taxpayers must continue complying.",
 					`**EIS Certification.** Within 6 months of the PTI, your system must pass EIS Certification at ${
 						certificationLink
 					}.`,
@@ -281,7 +282,7 @@ export const marketingArticles: readonly MarketingArticle[] = [
 			{
 				ordered: true,
 				items: [
-					"**Issuing electronic invoices** to your customers. This is what is due by **December 31, 2026** for covered taxpayers.",
+					"**Issuing electronic invoices** to your customers. Under RMC No. 123-2026, covered taxpayers have until **April 30, 2027** to prepare and comply, and newly covered taxpayers must start issuing e-invoices on **May 1, 2027**.",
 					"**Reporting sales electronically to the BIR** (electronic sales reporting through the BIR's Electronic Invoicing/Receipting System, or EIS). This starts only once the BIR issues separate implementing rules.",
 				],
 			},
@@ -307,10 +308,10 @@ export const marketingArticles: readonly MarketingArticle[] = [
 		title: "Who must comply and by when",
 		category: "BIR e-invoicing",
 		description:
-			"Covered taxpayers, except Micro taxpayers, must be able to issue electronic invoices on or before December 31, 2026.",
+			"Covered taxpayers, except Micro taxpayers, have until April 30, 2027 to prepare and comply, and newly covered taxpayers must start issuing electronic invoices on May 1, 2027.",
 		body: [
-			"Covered taxpayers, **except Micro taxpayers**, must be able to issue electronic invoices **on or before December 31, 2026**.",
-			"**Covered by the December 31, 2026 deadline:**",
+			"Covered taxpayers, **except Micro taxpayers**, have until **April 30, 2027** to prepare and comply. Under **RMC No. 123-2026**, newly covered taxpayers must start issuing electronic invoices on **May 1, 2027**. Existing pilot taxpayers must continue complying; the extension is not a suspension.",
+			"**Covered by the April 30, 2027 deadline:**",
 			{
 				ordered: true,
 				items: [
@@ -322,10 +323,23 @@ export const marketingArticles: readonly MarketingArticle[] = [
 			},
 			"**Taxpayer size** is based on gross sales for the taxable year: Micro is below PHP 3 million, Small is PHP 3 million to below PHP 20 million, Medium is PHP 20 million to below PHP 1 billion, and Large is PHP 1 billion and above.",
 			"**Micro taxpayers are exempt** from mandatory e-invoicing. They may still issue e-invoices voluntarily. If they don't, they issue registered manual invoices.",
-			"**Later rollout (no date yet):** exporters of goods and services, registered business enterprises with tax incentives, and taxpayers using a POS system will be required only once the BIR has its system in place and issues separate regulations. **Exception:** if one of these businesses also falls in one of the four groups above (for example, it uses a CAS), the December 31, 2026 deadline applies to it.",
+			"**Later rollout (no date yet):** exporters of goods and services, registered business enterprises with tax incentives, and taxpayers using a POS system will be required only once the BIR has its system in place and issues separate regulations. **Exception:** if one of these businesses also falls in one of the four groups above (for example, it uses a CAS), the April 30, 2027 deadline applies to it.",
+			"**Steps for covered taxpayers:**",
+			{
+				ordered: true,
+				items: [
+					"**Choose a compliant system** or an accredited e-invoicing service provider (ESP).",
+					"**Secure a Permit to Issue (PTI)** Electronic Invoice for your system and branches.",
+					"**Issue and keep compliant digital e-invoices.** Keep them for 5 years and give a printed copy if the buyer asks. A PDF or payment receipt alone is not a compliant e-invoice, and an issued invoice must never be overwritten.",
+					"**Complete BIR EIS Certification** within 6 months after the PTI is issued.",
+					"**Get a Permit to Transmit (PTT)** for electronic sales reporting when the BIR directs you to.",
+				],
+			},
+			"**Withholding tax on invoices:** where creditable withholding tax applies, it must be shown separately from the full sale (RMC No. 112-2026 and RR No. 6-2026). Covered systems must be updated by April 30, 2027. Other cash register, POS and invoicing systems that are not subject to the mandate have a separate update deadline of March 31, 2027, subject to later BIR rules.",
 			"**Branches:** if your business has registered branches, the requirement applies to the business as a whole. The head office and **all** branches must issue e-invoices.",
 			"**If your size changes:** moving to a lower category does not remove the requirement. Moving to a higher category gives you at least 6 months from reclassification to comply.",
 			"**Voluntary adoption:** businesses not required to comply may still switch to e-invoices, as long as they get a Permit to Issue (PTI) Electronic Invoice from their RDO.",
+			"**By industry:** see the [Resource Guide: electronic invoicing by industry](/resources) for coverage, the core requirements and what each industry must invoice.",
 		],
 		sources: [
 			circular98,

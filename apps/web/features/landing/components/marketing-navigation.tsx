@@ -15,6 +15,7 @@ const links = [
 	["Requirements", "/#requirements"],
 	["FAQ", "/faq"],
 	["Contact", "/contact"],
+	["Resource Guide", "/resources"],
 	["Help Center", "/help"],
 ] as const satisfies readonly (readonly [string, Route])[]
 
@@ -55,7 +56,7 @@ export function MarketingNavigation() {
 				<MenuLinks />
 			</nav>
 			<div className="marketing-header-actions">
-				<span className="marketing-header-deadline">BIR deadline: Dec 31, 2026</span>
+				<span className="marketing-header-deadline">BIR deadline: Apr 30, 2027</span>
 				{isHome && (
 					<AuthThemeControls className="marketing-theme-controls marketing-header-theme" />
 				)}
@@ -94,12 +95,13 @@ export function MarketingFooterCallout() {
 				<div className="marketing-home-cta">
 					<div>
 						<p className="marketing-footer-callout-eyebrow">
-							BIR e-invoicing · Deadline Dec 31, 2026
+							BIR e-invoicing · Deadline Apr 30, 2027
 						</p>
 						<h2 className="marketing-section-title">Get BIR e-invoicing ready — Free onboarding</h2>
 						<p>
-							Covered businesses must issue electronic invoices on or before December 31, 2026.
-							Create an account to prepare and track your application.
+							Covered businesses must issue electronic invoices starting May 1, 2027. The deadline
+							to prepare and comply is April 30, 2027. Create an account to prepare and track your
+							application.
 						</p>
 					</div>
 					<MarketingAccountLinks />

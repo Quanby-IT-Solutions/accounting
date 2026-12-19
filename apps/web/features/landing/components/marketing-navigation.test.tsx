@@ -58,7 +58,7 @@ it("sets the shared site theme from the homepage and preserves the existing navi
 	act(() => light?.click())
 	expect(document.documentElement.classList.contains("light")).toBe(true)
 	expect(container.querySelector('nav[aria-label="Main navigation"]')?.textContent).toBe(
-		"How it worksPricingRequirementsFAQContactHelp Center"
+		"How it worksPricingRequirementsFAQContactResource GuideHelp Center"
 	)
 })
 
