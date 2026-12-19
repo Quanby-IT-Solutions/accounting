@@ -3,6 +3,7 @@ import Link from "next/link"
 import {
 	coreRequirements,
 	coverageConditions,
+	downloadableGuides,
 	industryGroups,
 	marketplaceInvoiceTable,
 	regulatoryReferences,
@@ -31,6 +32,37 @@ export function ResourceGuidePage() {
 				{resourceGuideDeadline.lines.map(line => (
 					<p key={line}>{line}</p>
 				))}
+			</section>
+
+			<section className={styles.downloads} aria-labelledby="guide-downloads">
+				<h2 id="guide-downloads">Downloadable Guides (PDF)</h2>
+				<ul className={styles.downloadGrid}>
+					{downloadableGuides.map(guide => (
+						<li className={"marketing-card " + styles.downloadCard} key={guide.href}>
+							<div className={styles.downloadIcon} aria-hidden="true">
+								PDF
+							</div>
+							<div className={styles.downloadCopy}>
+								<h3>{guide.title}</h3>
+								<p>{guide.description}</p>
+								<p className={styles.downloadMeta}>{guide.meta}</p>
+								<div className={styles.downloadActions}>
+									<a className="marketing-button" href={guide.href} download={guide.filename}>
+										Download PDF
+									</a>
+									<a
+										className="marketing-button marketing-button-outline"
+										href={guide.href}
+										target="_blank"
+										rel="noopener"
+									>
+										View in browser
+									</a>
+								</div>
+							</div>
+						</li>
+					))}
+				</ul>
 			</section>
 
 			<section className={styles.section} aria-labelledby="guide-questions">

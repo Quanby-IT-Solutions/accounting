@@ -317,3 +317,22 @@ export const regulatoryReferences = [
 
 export const resourceGuideDisclaimer =
 	"This is an executive orientation, not a taxpayer-specific ruling or BIR endorsement. Confirm entity-specific coverage with your tax team."
+
+export const downloadableGuides = [
+	{
+		title: "Industry Compliance Executive Guide",
+		description:
+			"BIR e-invoicing requirements by industry: coverage, the core taxpayer steps, and what each sector must invoice.",
+		meta: "12 pages · PDF · 5.3 MB",
+		href: "/resources/invoices-ph-industry-compliance-guide.pdf",
+		filename: "invoices-ph-industry-compliance-guide.pdf",
+	},
+	{
+		title: "Executive Onboarding & Product Overview",
+		description:
+			"How invoices.ph works, from onboarding and taxpayer approvals to invoicing, and how to start your onboarding.",
+		meta: "12 pages · PDF · 1.6 MB",
+		href: "/resources/invoices-ph-executive-onboarding-guide.pdf",
+		filename: "invoices-ph-executive-onboarding-guide.pdf",
+	},
+] as const
