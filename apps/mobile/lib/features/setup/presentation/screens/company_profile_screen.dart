@@ -1324,7 +1324,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     if (value.isEmpty) return 'Not provided';
     if (field.choices case final choices?) {
       return choices
-          .firstWhere((choice) => choice.$1 == value, orElse: () => (value, value))
+          .firstWhere(
+            (choice) => choice.$1 == value,
+            orElse: () => (value, value),
+          )
           .$2;
     }
     return value;
@@ -1498,8 +1501,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                   ...group('Registration'),
                   _subheading('Tax status and issuing scope'),
                   ...group('Tax status and issuing scope'),
-                  _subheading('Tax relief'),
-                  ...group('Tax relief'),
                   taxes,
                 ],
               ),

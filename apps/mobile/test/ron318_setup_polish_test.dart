@@ -73,7 +73,7 @@ void main() {
         'taxRelief': 'yes',
         'issuingScope': '',
       }).keys,
-      ['zipCode', 'rdoCode', 'taxReliefDetails', 'issuingScope'],
+      ['zipCode', 'rdoCode', 'issuingScope'], // RON-452: no tax relief
     );
     expect(
       companyReadinessIssues(

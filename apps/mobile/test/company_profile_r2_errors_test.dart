@@ -279,35 +279,31 @@ void main() {
       'Valid until before the date issued is caught on Valid until, unsent',
       (tester) async {
         await pump(tester);
+        await edit(tester, 'PTI No. (optional)', 'EP-1'); // RON-399
         await edit(
           tester,
-          'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-          'EP-1',
-        ); // RON-399
-        await edit(
-          tester,
-          'E-invoice permit date issued (optional)',
+          'PTI date issued (optional)',
           '2026-05-01',
         ); // RON-399
         await edit(
           tester,
-          'E-invoice permit valid until (optional)',
+          'PTI valid until (optional)',
           '2026-01-01',
         ); // RON-399
         await tapSave(tester);
         expect(server.saves, isEmpty);
         expect(
-          errorOf(tester, 'E-invoice permit valid until (optional)'), // RON-399
+          errorOf(tester, 'PTI valid until (optional)'), // RON-399
           "Valid until can't be before the date issued (2026-05-01).",
         );
         expect(
-          errorOf(tester, 'E-invoice permit date issued (optional)'),
+          errorOf(tester, 'PTI date issued (optional)'),
           isNull,
         ); // RON-399
         // Scrolled to and focused on the field to fix.
         final validUntil = tester.widget<TextField>(
           find.descendant(
-            of: field('E-invoice permit valid until (optional)'), // RON-399
+            of: field('PTI valid until (optional)'), // RON-399
             matching: find.byType(TextField),
           ),
         );
@@ -315,11 +311,11 @@ void main() {
 
         await edit(
           tester,
-          'E-invoice permit valid until (optional)',
+          'PTI valid until (optional)',
           '2027-01-01',
         ); // RON-399
         expect(
-          errorOf(tester, 'E-invoice permit valid until (optional)'),
+          errorOf(tester, 'PTI valid until (optional)'),
           isNull,
         ); // RON-399
         expect(find.textContaining('highlighted'), findsNothing);
@@ -330,11 +326,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await edit(
-        tester,
-        'E-invoice permit valid until (optional)',
-        '2027-01-01',
-      ); // RON-399
+      await edit(tester, 'PTI valid until (optional)', '2027-01-01'); // RON-399
       server.saveAnswer = (
         400,
         refusalBody(
@@ -344,7 +336,7 @@ void main() {
       );
       await tapSave(tester);
       expect(
-        errorOf(tester, 'E-invoice permit date issued (optional)'), // RON-399
+        errorOf(tester, 'PTI date issued (optional)'), // RON-399
         'Enter the e-invoice permit date issued with its Valid Until date.',
       );
     });

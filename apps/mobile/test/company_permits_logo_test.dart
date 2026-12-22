@@ -318,7 +318,7 @@ void main() {
       await pump(tester);
       await enter(
         tester,
-        'E-invoice permit valid until (optional)',
+        'PTI valid until (optional)',
         '2027-01-01',
       ); // RON-399
       server.saveAnswer = (
@@ -327,30 +327,23 @@ void main() {
       );
       await tapText(tester, 'Save company profile');
       expect(
-        errorOf(
-          tester,
-          'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-        ), // RON-399
+        errorOf(tester, 'PTI No. (optional)'), // RON-399
         'Enter the permit number first.',
       );
 
+      await enter(tester, 'PTI No. (optional)', 'EP-1'); // RON-399
       await enter(
         tester,
-        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-        'EP-1',
-      ); // RON-399
-      await enter(
-        tester,
-        'E-invoice permit date issued (optional)',
+        'PTI date issued (optional)',
         '2026-01-01',
       ); // RON-399
-      await enter(tester, 'PTU No. (optional)', 'PTU-1'); // RON-399
       await tapText(tester, 'Save company profile');
       final draft = server.savedDraft;
       expect(draft['eInvoicePermitNo'], 'EP-1');
       expect(draft['eInvoicePermitIssuedAt'], '2026-01-01');
       expect(draft['eInvoicePermitValidUntil'], '2027-01-01');
-      expect(draft['ptuAccreditationNo'], 'PTU-1');
+      // RON-452: no PTU field; the record on file is sent back unchanged.
+      expect(draft['ptuAccreditationNo'], '');
       expect(draft['taxRelief'], 'no');
       expect(find.text('Saved'), findsOneWidget);
     });
@@ -369,18 +362,11 @@ void main() {
       );
       expect(
         tester
-            .widget<TextFormField>(
-              field('Permit to Issue E-Invoice / E-Receipt No. (optional)'),
-            )
+            .widget<TextFormField>(field('PTI No. (optional)'))
             .enabled, // RON-399
         isFalse,
       );
-      expect(
-        tester
-            .widget<TextFormField>(field('PTU No. (optional)')) // RON-399
-            .enabled,
-        isTrue,
-      );
+      expect(find.text('PTU No. (optional)'), findsNothing); // RON-452
     });
   });
 

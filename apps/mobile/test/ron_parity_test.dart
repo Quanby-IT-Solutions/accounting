@@ -474,7 +474,15 @@ void main() {
       find.byKey(const ValueKey('buyer-email')),
       'n@new.ph',
     );
-    await tester.tap(find.byKey(const ValueKey('send-buyer-on-post')));
+    await tester.pump(const Duration(milliseconds: 20));
+    // RON-453: no checkbox; the web's note says the server emails on post.
+    expect(find.byKey(const ValueKey('send-buyer-on-post')), findsNothing);
+    expect(
+      find.text(
+        'The buyer is emailed automatically when this invoice is posted.',
+      ),
+      findsOneWidget,
+    );
     await tester.enterText(
       find.byKey(const ValueKey('invoice-reference')),
       'SI-9',
@@ -483,7 +491,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     expect(draft.buyer.tin, '111');
     expect(draft.buyerEmail, 'n@new.ph');
-    expect(draft.sendToBuyerOnPost, isTrue);
+    expect(draft.sendToBuyerOnPost, isFalse); // RON-453
     expect(draft.referenceInvoiceNo, 'SI-9');
     expect(draft.ownBilling, isTrue);
 
