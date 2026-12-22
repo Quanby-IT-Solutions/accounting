@@ -249,7 +249,6 @@ void main() {
 
   group('Company Profile calendar pickers', () {
     for (final (label, typed, day, picked) in const [
-      ('TIN Issuance Date', '2020-01-15', '20', '2020-01-20'), // RON-399
       (
         'Business Registration Date (COR)',
         '2019-05-01',
@@ -257,13 +256,13 @@ void main() {
         '2019-05-09',
       ), // RON-399
       (
-        'E-invoice permit date issued (optional)',
+        'PTI date issued (optional)',
         '2026-03-10',
         '25',
         '2026-03-25',
       ), // RON-399
       (
-        'E-invoice permit valid until (optional)',
+        'PTI valid until (optional)',
         '2027-12-01',
         '31',
         '2027-12-31',
@@ -281,20 +280,14 @@ void main() {
 
     testWidgets('the calendar opens on the typed date', (tester) async {
       await pump(tester);
-      await edit(
-        tester,
-        'E-invoice permit date issued (optional)',
-        '2026-03-10',
-      ); // RON-399
-      await tester.tap(
-        calendarOf('E-invoice permit date issued (optional)'),
-      ); // RON-399
+      await edit(tester, 'PTI date issued (optional)', '2026-03-10'); // RON-399
+      await tester.tap(calendarOf('PTI date issued (optional)')); // RON-399
       await tester.pumpAndSettle();
       expect(find.text('March 2026'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(
-        textIn(tester, 'E-invoice permit date issued (optional)'),
+        textIn(tester, 'PTI date issued (optional)'),
         '2026-03-10',
       ); // RON-399
     });
@@ -303,9 +296,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.tap(
-        calendarOf('E-invoice permit date issued (optional)'),
-      ); // RON-399
+      await tester.tap(calendarOf('PTI date issued (optional)')); // RON-399
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -316,65 +307,42 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await pickDay(tester, 'TIN Issuance Date', '20'); // RON-399
+      await pickDay(
+        tester,
+        'Business Registration Date (COR)',
+        '20',
+      ); // RON-452
       expect(await askedToDiscard(tester), isTrue);
     });
 
     testWidgets('a pick clears the stale permit date error', (tester) async {
       await pump(tester);
-      await edit(
-        tester,
-        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-        'EP-1',
-      ); // RON-399
-      await edit(
-        tester,
-        'E-invoice permit date issued (optional)',
-        '2026-05-01',
-      ); // RON-399
-      await edit(
-        tester,
-        'E-invoice permit valid until (optional)',
-        '2026-01-01',
-      ); // RON-399
+      await edit(tester, 'PTI No. (optional)', 'EP-1'); // RON-399
+      await edit(tester, 'PTI date issued (optional)', '2026-05-01'); // RON-399
+      await edit(tester, 'PTI valid until (optional)', '2026-01-01'); // RON-399
       await tapSave(tester);
       expect(
-        errorOf(tester, 'E-invoice permit valid until (optional)'),
+        errorOf(tester, 'PTI valid until (optional)'),
         isNotNull,
       ); // RON-399
 
-      await pickDay(
-        tester,
-        'E-invoice permit valid until (optional)',
-        '20',
-      ); // RON-399
+      await pickDay(tester, 'PTI valid until (optional)', '20'); // RON-399
       expect(
-        textIn(tester, 'E-invoice permit valid until (optional)'),
+        textIn(tester, 'PTI valid until (optional)'),
         '2026-01-20',
       ); // RON-399
-      expect(
-        errorOf(tester, 'E-invoice permit valid until (optional)'),
-        isNull,
-      ); // RON-399
+      expect(errorOf(tester, 'PTI valid until (optional)'), isNull); // RON-399
     });
 
     testWidgets('the field is not typed into; a later pick replaces it', (
       tester,
     ) async {
       await pump(tester);
-      await edit(
-        tester,
-        'E-invoice permit date issued (optional)',
-        '2026-03-10',
-      ); // RON-399
+      await edit(tester, 'PTI date issued (optional)', '2026-03-10'); // RON-399
       expect(find.text('Mar 10, 2026'), findsOneWidget);
-      await pickDay(
-        tester,
-        'E-invoice permit date issued (optional)',
-        '11',
-      ); // RON-399
+      await pickDay(tester, 'PTI date issued (optional)', '11'); // RON-399
       expect(
-        textIn(tester, 'E-invoice permit date issued (optional)'),
+        textIn(tester, 'PTI date issued (optional)'),
         '2026-03-11',
       ); // RON-399
       expect(find.text('Mar 11, 2026'), findsOneWidget);
@@ -384,14 +352,17 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      expect(textIn(tester, 'TIN Issuance Date'), '2020-01-15'); // RON-399
-      await tester.tap(find.byTooltip('Clear TIN Issuance Date')); // RON-399
+      // RON-452: the TIN issuance date is gone; the business date clears.
+      expect(textIn(tester, 'Business Registration Date (COR)'), '2019-05-01');
+      await tester.tap(
+        find.byTooltip('Clear Business Registration Date (COR)'),
+      );
       await tester.pumpAndSettle();
-      expect(textIn(tester, 'TIN Issuance Date'), isEmpty); // RON-399
+      expect(textIn(tester, 'Business Registration Date (COR)'), isEmpty);
       expect(
-        find.byTooltip('Clear TIN Issuance Date'),
+        find.byTooltip('Clear Business Registration Date (COR)'),
         findsNothing,
-      ); // RON-399
+      );
       expect(await askedToDiscard(tester), isTrue);
     });
 
@@ -400,10 +371,9 @@ void main() {
     ) async {
       await pump(tester, facts: _facts(readOnly: true));
       for (final label in const [
-        'TIN Issuance Date', // RON-399
         'Business Registration Date (COR)', // RON-399
-        'E-invoice permit date issued (optional)', // RON-399
-        'E-invoice permit valid until (optional)', // RON-399
+        'PTI date issued (optional)', // RON-399
+        'PTI valid until (optional)', // RON-399
       ]) {
         final button = calendarButton(tester, label);
         expect(button.onPressed, isNull, reason: label);
@@ -415,10 +385,9 @@ void main() {
     ) async {
       await pump(tester);
       for (final label in const [
-        'TIN Issuance Date', // RON-399
         'Business Registration Date (COR)', // RON-399
-        'E-invoice permit date issued (optional)', // RON-399
-        'E-invoice permit valid until (optional)', // RON-399
+        'PTI date issued (optional)', // RON-399
+        'PTI valid until (optional)', // RON-399
       ]) {
         final button = calendarButton(tester, label);
         expect(button.onPressed, isNotNull, reason: label);
