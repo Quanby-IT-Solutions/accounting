@@ -160,7 +160,7 @@ class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-deviceField() => find.byKey(const ValueKey('pool-device-id'));
+Finder deviceField() => find.byKey(const ValueKey('pool-device-id'));
 
 /// Whether an indeterminate progress indicator is animating. Reservation
 /// cards draw a determinate LinearProgressIndicator (value != null) for the

@@ -565,10 +565,7 @@ class _OfflineNumberPoolScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Issuing device ID',
-          style: theme.textTheme.labelLarge,
-        ),
+        Text('Issuing device ID', style: theme.textTheme.labelLarge),
         const SizedBox(height: AppSpacing.s8),
         TextField(
           key: const ValueKey('pool-device-id'),
@@ -595,15 +592,10 @@ class _OfflineNumberPoolScreenState
               ? null
               : () => unawaited(_loadReservations()),
           icon: const Icon(Icons.search),
-          label: Text(
-            _loadingReservations ? 'Loading…' : 'Load reservations',
-          ),
+          label: Text(_loadingReservations ? 'Loading…' : 'Load reservations'),
         ),
         const SizedBox(height: AppSpacing.s16),
-        Text(
-          'Document type',
-          style: theme.textTheme.labelLarge,
-        ),
+        Text('Document type', style: theme.textTheme.labelLarge),
         const SizedBox(height: AppSpacing.s8),
         DropdownButtonFormField<String>(
           key: const ValueKey('pool-document-type'),
@@ -627,7 +619,9 @@ class _OfflineNumberPoolScreenState
           style: FilledButton.styleFrom(
             minimumSize: const Size(48, AppSizes.controlSmall),
           ),
-          onPressed: canPressReserve ? () => unawaited(_reserveNumbers()) : null,
+          onPressed: canPressReserve
+              ? () => unawaited(_reserveNumbers())
+              : null,
           child: Text(_reserving ? 'Reserving…' : 'Reserve 20 numbers'),
         ),
         if (hasUnused) ...[
@@ -684,10 +678,7 @@ class _OfflineNumberPoolScreenState
                 ),
               ),
               if (_loadedDeviceId.isNotEmpty)
-                Text(
-                  _loadedDeviceId,
-                  style: AppTypography.helper(theme),
-                ),
+                Text(_loadedDeviceId, style: AppTypography.helper(theme)),
             ],
           ),
           const SizedBox(height: AppSpacing.s12),
@@ -745,10 +736,7 @@ class _ReservationBlockCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      branchName,
-                      style: AppTypography.helper(theme),
-                    ),
+                    Text(branchName, style: AppTypography.helper(theme)),
                   ],
                 ),
               ),
@@ -771,10 +759,7 @@ class _ReservationBlockCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Reserved range',
-                  style: AppTypography.helper(theme),
-                ),
+                Text('Reserved range', style: AppTypography.helper(theme)),
                 const SizedBox(height: AppSpacing.s4),
                 Text(
                   block.rangeLabel,
@@ -789,10 +774,7 @@ class _ReservationBlockCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.s8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 6,
-            ),
+            child: LinearProgressIndicator(value: ratio, minHeight: 6),
           ),
         ],
       ),
