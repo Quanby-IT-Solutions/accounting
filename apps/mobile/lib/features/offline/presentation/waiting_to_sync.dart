@@ -57,11 +57,8 @@ class WaitingToSyncGroup extends ConsumerWidget {
         syncableDraftCount(drafts) +
         issued
             .where(
-              (i) => const {
-                'issued',
-                'syncing',
-                'unconfirmed',
-              }.contains(i.state),
+              (i) =>
+                  const {'issued', 'syncing', 'unconfirmed'}.contains(i.state),
             )
             .length;
     final workspace = ref.watch(currentWorkspaceProvider);
