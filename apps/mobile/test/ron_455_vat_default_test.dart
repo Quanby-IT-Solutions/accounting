@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_tax.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_draft_controller.dart';
 import 'package:mobile/features/setup/data/products_services.dart';
