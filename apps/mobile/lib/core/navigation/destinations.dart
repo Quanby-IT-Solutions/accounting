@@ -332,6 +332,15 @@ const shellDestinations = <Destination>[
     ticket: 'OFF-5',
   ),
   Destination(
+    id: 'offline-number-pool',
+    label: 'Offline Number Pool',
+    icon: LucideIcons.hash,
+    path: '/more/offline-number-pool',
+    group: DestinationGroup.offline,
+    visible: _offlineNumberPool,
+    ticket: 'RON-456',
+  ),
+  Destination(
     id: 'reconciliation',
     label: 'Reconciliation',
     icon: LucideIcons.clipboardCheck,
@@ -462,6 +471,9 @@ bool _offlineQueue(Access a) =>
 bool _downtimeRecords(Access a) => a.can(Capability.downtimeManualView);
 // OFF-6: the screen shows the number history, the mappings, or both;
 // RON-365 adds the local invoice checks.
+bool _offlineNumberPool(Access a) =>
+    a.can(Capability.invoiceDraftWrite) ||
+    a.can(Capability.downtimeNumbersView);
 bool _reconciliation(Access a) =>
     a.can(Capability.downtimeReconciliationView) ||
     a.can(Capability.downtimeNumbersView) ||

@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/offline/data/offline_draft_export.dart';
+import 'package:mobile/features/offline/data/offline_issue.dart';
+import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
+import 'package:mobile/features/offline/presentation/offline_issue_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_post.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
@@ -37,10 +40,30 @@ class WaitingToSyncGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final loaded = ref.watch(offlineDraftsProvider);
-    final drafts = [...?loaded.value?.where(isUnsynced)];
+    final drafts = [
+      ...?loaded.value?.where(
+        (d) => isUnsynced(d) && d.status != offlineIssuedStatus,
+      ),
+    ];
+    final issued = [
+      ...?ref
+          .watch(offlineIssuedInvoicesProvider)
+          .value
+          ?.where((i) => i.state != 'synced'),
+    ];
     final writes = ref.watch(queuedWritesProvider).value ?? const [];
     final sync = ref.watch(offlineSyncProvider);
-    final toSend = syncableDraftCount(drafts);
+    final toSend =
+        syncableDraftCount(drafts) +
+        issued
+            .where(
+              (i) => const {
+                'issued',
+                'syncing',
+                'unconfirmed',
+              }.contains(i.state),
+            )
+            .length;
     final workspace = ref.watch(currentWorkspaceProvider);
     final access = ref.watch(accessProvider).value;
     final notReady =
@@ -60,7 +83,7 @@ class WaitingToSyncGroup extends ConsumerWidget {
           'The offline drafts could not be read on this phone.',
           icon: Icons.error_outline,
         ),
-      if (drafts.isNotEmpty)
+      if (drafts.isNotEmpty || issued.isNotEmpty)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -75,16 +98,28 @@ class WaitingToSyncGroup extends ConsumerWidget {
                     : () async {
                         await syncWaiting(ref);
                         if (context.mounted) {
-                          ref.invalidate(offlineDraftsProvider);
+                          ref
+                            ..invalidate(offlineDraftsProvider)
+                            ..invalidate(offlineIssuedInvoicesProvider)
+                            ..invalidate(offlineNumberStockProvider);
                         }
                       },
               ),
               const SizedBox(height: AppSpacing.s12),
             ],
-            OfflineChunkedCard<OfflineDraft>(
-              items: drafts,
-              rowBuilder: (draft) => OfflineDraftTile(draft: draft),
-            ),
+            if (drafts.isNotEmpty)
+              OfflineChunkedCard<OfflineDraft>(
+                items: drafts,
+                rowBuilder: (draft) => OfflineDraftTile(draft: draft),
+              ),
+            if (issued.isNotEmpty) ...[
+              if (drafts.isNotEmpty) const SizedBox(height: AppSpacing.s12),
+              const AppGroupLabel('Issued on this phone'),
+              OfflineChunkedCard<OfflineIssuedInvoice>(
+                items: issued,
+                rowBuilder: (row) => OfflineIssuedTile(row: row),
+              ),
+            ],
           ],
         ),
       if (writes.isNotEmpty) const QueuedWritesSection(),

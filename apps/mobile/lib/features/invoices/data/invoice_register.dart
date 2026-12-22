@@ -331,7 +331,14 @@ RegisterRow parseRegisterRow(Object? json) {
     emailDelivery: opened.contains('email')
         ? 'Received'
         : switch (json['buyerDeliveryStatus']) {
-            'sent' => 'Email sent',
+            'sent' => switch (json['buyerEmailProviderStatus']) {
+              'delivered' => 'Email delivered',
+              'delayed' => 'Delivery delayed',
+              'opened' => 'Email opened',
+              'bounced' => 'Email bounced',
+              'complained' => 'Marked as spam',
+              _ => 'Email sent',
+            },
             'pending' => 'Email sending',
             'failed' => 'Email failed',
             'unknown' => 'Legacy delivery',

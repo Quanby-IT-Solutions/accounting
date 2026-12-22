@@ -64,7 +64,6 @@ Map<String, String> companyReadinessIssues({
   }
   for (final (key, label) in const [
     ('birCertificateOfRegistrationNo', 'COR reference'),
-    ('ptuAccreditationNo', 'PTU number'),
   ]) {
     if (_placeholder.hasMatch(v(key))) {
       issues[key] =
@@ -82,9 +81,6 @@ Map<String, String> companyReadinessIssues({
   }
   bool badDate(String value) =>
       value.isNotEmpty && BusinessDate.tryParse(value) == null;
-  if (badDate(v('tinIssuanceDate'))) {
-    issues['tinIssuanceDate'] = 'Enter a valid TIN Issuance Date.';
-  }
   if (badDate(v('businessRegistrationDate'))) {
     issues['businessRegistrationDate'] =
         'Enter a valid Business Registration Date, or leave this optional '
@@ -93,10 +89,6 @@ Map<String, String> companyReadinessIssues({
   if (v('registeredEmail').isNotEmpty &&
       !_email.hasMatch(v('registeredEmail'))) {
     issues['registeredEmail'] = 'Enter a valid Registered Email address.';
-  }
-  if (v('taxRelief') == 'yes' && v('taxReliefDetails').isEmpty) {
-    issues['taxReliefDetails'] =
-        'Enter the details or legal basis for the tax relief you selected.';
   }
   if (v('issuingScope').isEmpty) {
     issues['issuingScope'] =

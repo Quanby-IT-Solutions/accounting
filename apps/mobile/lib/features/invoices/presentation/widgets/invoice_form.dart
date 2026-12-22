@@ -225,7 +225,7 @@ class InvoiceForm extends StatelessWidget {
   /// What the offline form adds under a line with no catalog link.
   final Widget? Function(int index)? lineExtra;
 
-  /// Under "Email the buyer\u2026": when that happens for an offline draft.
+  /// Under the auto-email note: when that happens for an offline draft.
   final String? sendNote;
   final String newBuyerNote;
   final bool itemsFailed;
@@ -656,17 +656,19 @@ class _DeliverySection extends StatelessWidget {
             helperMaxLines: _helpLines,
           ),
         ),
-        CheckboxListTile(
-          key: const ValueKey('send-buyer-on-post'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: controller.sendToBuyerOnPost,
-          onChanged: (v) => controller.setSendToBuyerOnPost(v == true),
-          title: const Text(
-            'Email the buyer when this invoice is first issued online',
+        if (controller.buyerEmail.trim().isNotEmpty ||
+            savedEmail.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            'The buyer is emailed automatically when this invoice is posted.',
+            key: const ValueKey('buyer-auto-email-note'),
+            style: helper,
           ),
-          subtitle: form.sendNote == null ? null : Text(form.sendNote!),
-        ),
+          if (form.sendNote case final note?) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(note, style: helper),
+          ],
+        ],
         _fieldGap,
         Semantics(
           header: true,
