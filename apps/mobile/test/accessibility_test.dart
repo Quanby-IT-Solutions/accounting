@@ -337,6 +337,9 @@ void main() {
         'lib/features/offline/presentation/manual_invoice_history_screen.dart',
         // Owner, 2026-12-17: the provisional slip PDF is gone; an offline
         // draft is only shown on screen.
+        // RON-457 (approved append): the invoice issued on the phone with a
+        // reserved official number. A draft still gets no PDF.
+        'lib/features/offline/presentation/offline_invoice_pdf.dart',
       ]);
     });
 

@@ -163,7 +163,8 @@ void main() {
     test('no visible text offers a gated action', () {
       final offer = RegExp(
         r"""['"][^'"\n]*(Submit to BIR|BIR submission|Export JSON|"""
-        r"""Reserve (official )?numbers?|Reserve block|CWT correction|"""
+        // RON-456 opened number reservations; old block reservation stays.
+        r"""Reserve block|CWT correction|"""
         r"""Subscription|Second approver|Stock movement|Record payment|"""
         r"""Record collection)[^'"\n]*['"]""",
         caseSensitive: false,

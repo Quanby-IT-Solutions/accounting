@@ -451,9 +451,8 @@ void main() {
     await type(tester, 'line-0-description', 'Rice 5kg');
     await type(tester, 'line-0-quantity', '2');
     await type(tester, 'line-0-unit-price', '120');
-    // The tax treatment is needed on every line; once for the invoice does.
-    expect(find.text('Select a tax treatment on line 1.'), findsWidgets);
-    await pick(tester, 'invoice-tax', 'VATable (12% VAT)');
+    // RON-455: the company's VAT code is already on the line.
+    expect(find.text('Select a tax treatment on line 1.'), findsNothing);
     await priced(tester);
     expect(save().onPressed, isNotNull);
     await tester.runAsync(() async {

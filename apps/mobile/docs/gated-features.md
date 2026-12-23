@@ -6,7 +6,7 @@ These features must stay **unavailable** in the app (guide §8). A contract, an 
 | --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | 1   | Direct BIR submission and the approved standalone JSON export | Gated until an approved versioned standalone schema, an authorized sandbox, measured acceptance and reviewed code activation exist. Legacy CAS v2.1 code doesn't open it. | No submit or export action anywhere.                                                                                |
 | 2   | CWT-only correction credit memos                              | No workflow changes CWT or net due while keeping sales and output VAT.                                                                                                    | Credit memos offer only quantity returns and price reductions; never relabel a price reduction as a CWT correction. |
-| 3   | New final official offline number reservations or issuance    | OFF references are draft references. Historical block records aren't a reservation feature.                                                                               | Offline drafts never get an official number on the device (P07). History is read-only.                              |
+| 3   | Offline number block reservation and serial sync              | Reserved-number issuance is open (RON-456, RON-457). The older block records stay history.                                                                                | Numbers come only from the server pool; no `offline-blocks` write. A draft gets no number.                          |
 | 4   | Financial electronic replacement of paper downtime originals  | The paper register and source copies don't post.                                                                                                                          | Paper records are evidence only; no action posts revenue, tax or payments from them.                                |
 | 5   | Unapproved commercial automation                              | No mobile subscription prices, cancellation timetable, archive retrieval entitlement or automatic termination or purge.                                                   | No billing or subscription screens; nothing is purged automatically.                                                |
 | 6   | An assumed independent approver or warehouse automation       | Credit approval doesn't force a second person; restock evidence isn't a stock movement module.                                                                            | Show approval as the server reports it; never claim two-person approval or a stock movement.                        |
@@ -25,13 +25,13 @@ The contract methods below exist (pinned artifact
 `packages/contracts/mobile/orpc-contract.json`), and the app must never call
 them. The list lives in `apps/mobile/test/gated_operations.dart`.
 
-| Item | Procedure | Method and path (`/api/v1`) |
-| --- | --- | --- |
-| 1 | `birEis.health`, `birEis.list`, `birEis.get`, `birEis.retry` | `GET /bir-eis/health`, `GET /bir-eis/submissions`, `GET /bir-eis/submissions/{id}`, `POST /bir-eis/submissions/{id}/retry` |
-| 3 | `einvoiceFunctional.reserveOfflineBlock` | `POST /einvoice/offline-blocks` (reading the historical blocks, `GET`, is allowed: OFF-6) |
-| 3 | `einvoiceFunctional.syncOfflineSerial` | `POST /einvoice/offline-serial-sync` (offline drafts sync through `POST /offline/sync`, OFF-3, and stay drafts) |
-| 5 | `salesInvoices.recordQlegalPlatformFee`, `recordQlegalSalesInvoice`, `recordQlegalServiceInvoice`, `getQlegalInvoicePdf` | `POST /sales-invoice-official-receipt/quanby-platform-fees`, `POST …/qlegal/sales-invoices`, `POST …/qlegal/service-invoices`, `GET …/qlegal/service-invoices/{id}/pdf` |
-| Backlog | `payments.acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse` (`create`, `list` and `get` opened by COL-1 and COL-2) | `/payments/acknowledgements`, `/payments/qlegal/payments`, `/payments/{id}/reconciliation`, `/payments/{id}/reverse` |
+| Item    | Procedure                                                                                                                               | Method and path (`/api/v1`)                                                                                                                                             |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | `birEis.health`, `birEis.list`, `birEis.get`, `birEis.retry`                                                                            | `GET /bir-eis/health`, `GET /bir-eis/submissions`, `GET /bir-eis/submissions/{id}`, `POST /bir-eis/submissions/{id}/retry`                                              |
+| 3       | `einvoiceFunctional.reserveOfflineBlock`                                                                                                | `POST /einvoice/offline-blocks` (reading the historical blocks, `GET`, is allowed: OFF-6)                                                                               |
+| 3       | `einvoiceFunctional.syncOfflineSerial`                                                                                                  | `POST /einvoice/offline-serial-sync` (offline drafts sync through `POST /offline/sync`, OFF-3, and stay drafts)                                                         |
+| 5       | `salesInvoices.recordQlegalPlatformFee`, `recordQlegalSalesInvoice`, `recordQlegalServiceInvoice`, `getQlegalInvoicePdf`                | `POST /sales-invoice-official-receipt/quanby-platform-fees`, `POST …/qlegal/sales-invoices`, `POST …/qlegal/service-invoices`, `GET …/qlegal/service-invoices/{id}/pdf` |
+| Backlog | `payments.acknowledge`, `recordQlegalPayment`, `updateReconciliation`, `reverse` (`create`, `list` and `get` opened by COL-1 and COL-2) | `/payments/acknowledgements`, `/payments/qlegal/payments`, `/payments/{id}/reconciliation`, `/payments/{id}/reverse`                                                    |
 
 Items 2, 4 and 6 have no operation of their own. They are checked in the
 app instead:
@@ -56,7 +56,7 @@ app instead:
   - the real route table (every full path in `appRouterProvider`) and every
     shell destination contain no gated word;
   - no visible string offers a gated action ("Submit to BIR", "Export
-    JSON", "Reserve numbers", "CWT correction", "Subscription", "Second
+    JSON", "Reserve block", "CWT correction", "Subscription", "Second
     approver", "Stock movement", "Record payment" and similar);
   - credit memo kinds are only the two allowed.
 - **`integration_test/gated_features_test.dart` (AC2):** on a device against
@@ -85,7 +85,7 @@ same change.
    - a server calculation with fixtures (FND-5);
    - an audited approval.
    - The app never relabels a price reduction.
-3. **Official offline numbers**
+3. **Offline number blocks** (reserved-number issuance opened by RON-456 and RON-457)
    - an approved reservation policy (ranges, expiry, device binding, loss
      handling);
    - a server that allocates and enforces the ranges (P07) and its
@@ -107,6 +107,7 @@ same change.
      person, never the requester);
    - for stock, an approved stock-movement module.
    - The app shows only what the server enforces.
+
 - **Collections (COL-1, COL-2):** product approval of the collection scope
   (PRD D1), and a mounted backend API that keeps money in decimal strings and
   writes with idempotency keys.
