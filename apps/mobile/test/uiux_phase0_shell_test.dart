@@ -206,13 +206,13 @@ void main() {
       expect(tester.getSize(tab).height, greaterThanOrEqualTo(48));
       expect(tester.getSize(tab).width, greaterThanOrEqualTo(48));
     }
-    // Frosted by default.
+    // RON-459: opaque by default, so no blur.
     expect(
       find.descendant(
         of: find.byType(FloatingPillBottomNav),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
