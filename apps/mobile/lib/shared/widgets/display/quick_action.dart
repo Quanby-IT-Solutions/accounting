@@ -12,6 +12,10 @@ enum QuickActionShape {
 
   /// A filled pill as wide as its label, for the corner of a page.
   floating,
+
+  /// A low outlined box, icon over label, for a row of secondary actions
+  /// (RON-461).
+  tile,
 }
 
 /// One round action with its label under it (UIUX-P5; the row under the
@@ -44,6 +48,38 @@ class QuickAction extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final enabled = onPressed != null;
+    if (shape == QuickActionShape.tile) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 56),
+            padding: const EdgeInsets.all(AppSpacing.s4),
+            foregroundColor: colors.onSurface,
+            side: AppSurfaces.hairline(colors),
+            shape: RoundedRectangleBorder(borderRadius: AppRadii.mediumRadius),
+          ),
+          onPressed: onPressed,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20),
+              const SizedBox(height: AppSpacing.s4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (shape != QuickActionShape.round) {
       final wide = shape == QuickActionShape.bar;
       return FilledButton.icon(
@@ -136,9 +172,14 @@ class QuickActionRow extends StatelessWidget {
         children: actions,
       );
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // RON-461: tiles share one height when a label takes two lines.
+    final tiles = actions.every((a) => a.shape == QuickActionShape.tile);
+    final row = Row(
+      crossAxisAlignment: tiles
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
       children: [for (final action in actions) Expanded(child: action)],
     );
+    return tiles ? IntrinsicHeight(child: row) : row;
   }
 }

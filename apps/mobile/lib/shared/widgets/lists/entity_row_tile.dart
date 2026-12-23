@@ -29,6 +29,7 @@ class EntityRowTile extends StatelessWidget {
     this.figure,
     this.identifier = false,
     this.subtitleLines = 1,
+    this.titleLines = 1,
     this.tags = const [],
     this.amountNotes = const [],
     this.wholeSubtitle = false,
@@ -49,6 +50,9 @@ class EntityRowTile extends StatelessWidget {
   final bool wholeThirdLine;
 
   bool get _wholeLines => wholeSubtitle || wholeThirdLine;
+
+  /// Lines the title may take, for a sentence (RON-461).
+  final int titleLines;
 
   /// Lines the subtitle may take, for a long email (UX-017).
   final int subtitleLines;
@@ -144,7 +148,7 @@ class EntityRowTile extends StatelessWidget {
           )
         : Text(
             title,
-            maxLines: stacked ? 3 : 1,
+            maxLines: stacked ? 3 : titleLines,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.rowTitle(theme).copyWith(color: foreground),
           );

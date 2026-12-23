@@ -432,6 +432,7 @@ class _Outputs extends ConsumerWidget {
           actions: [
             for (final output in AccountingAuditOutput.values)
               QuickAction(
+                shape: QuickActionShape.tile,
                 icon: _icons[output]!,
                 label: output.label,
                 onPressed: enabled
@@ -478,6 +479,7 @@ class _EntryRow extends StatelessWidget {
     return EntityRowTile(
       icon: Icons.history,
       title: entry.activity,
+      titleLines: 2,
       subtitle: '$source · ${entry.user}',
       thirdLine: 'Ref: ${reference ?? '—'} · $when',
       showChevron: true,

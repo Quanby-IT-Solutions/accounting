@@ -241,12 +241,11 @@ class QuickFilterRow<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (fill, ink) = BrandColors.hero(colors);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return _EdgeFade(
       child: Row(
         children: [
           for (final (index, (value, label)) in options.indexed) ...[
-            if (index > 0) const SizedBox(width: AppSpacing.s8),
+            if (index > 0) const SizedBox(width: AppSpacing.s4),
             ChoiceChip(
               materialTapTargetSize: MaterialTapTargetSize.padded,
               selected: value == selected,
@@ -261,6 +260,9 @@ class QuickFilterRow<T> extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 color: value == selected ? ink : colors.onSurface,
               ),
+              labelPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s4,
+              ),
               label: Text(label),
               onSelected: (_) {
                 if (value != selected) onSelected(value);
@@ -268,6 +270,68 @@ class QuickFilterRow<T> extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// A sideways scroll that fades at an edge with more beyond it (RON-460),
+/// so a cut chip reads as "scroll", not as clipped.
+class _EdgeFade extends StatefulWidget {
+  const _EdgeFade({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_EdgeFade> createState() => _EdgeFadeState();
+}
+
+class _EdgeFadeState extends State<_EdgeFade> {
+  bool _before = false;
+  bool _after = false;
+
+  bool _update(ScrollMetrics metrics) {
+    final before = metrics.extentBefore > 0.5;
+    final after = metrics.extentAfter > 0.5;
+    if (before != _before || after != _after) {
+      setState(() {
+        _before = before;
+        _after = after;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Only the alpha counts in the mask.
+    final solid = Theme.of(context).colorScheme.surface;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _update(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => _update(n.metrics),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) {
+            final fade = (32 / bounds.width).clamp(0.0, 0.5);
+            return LinearGradient(
+              begin: rtl ? Alignment.centerRight : Alignment.centerLeft,
+              end: rtl ? Alignment.centerLeft : Alignment.centerRight,
+              colors: [
+                _before ? Colors.transparent : solid,
+                solid,
+                solid,
+                _after ? Colors.transparent : solid,
+              ],
+              stops: [0, fade, 1 - fade, 1],
+            ).createShader(bounds);
+          },
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }
