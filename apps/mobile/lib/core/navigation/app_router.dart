@@ -73,6 +73,7 @@ import 'package:mobile/features/credits/presentation/screens/refund_request_scre
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_detail_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_tools.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -913,7 +914,10 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'account' => const AccountScreen(appearance: ThemeRow()),
   // The dashboard's own screen (DSH-1).
   // RON-369: with setup status and quick actions under the figures.
-  'dashboard' => const DashboardScreen(tools: DashboardTools()),
+  'dashboard' => const DashboardScreen(
+    header: DashboardHeader(),
+    tools: DashboardTools(),
+  ),
   // The invoice register (INV-1).
   'invoices' => const InvoiceRegisterScreen(),
   // Credit memos and refunds, by source invoice (CRD-1).

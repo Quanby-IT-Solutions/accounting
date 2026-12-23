@@ -27,7 +27,10 @@ import 'package:mobile/core/theme/brand_colors.dart';
 /// up, in whole cents as the web does (P05). No number is shown unless the
 /// server just answered with it (no cache).
 class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key, this.tools});
+  const DashboardScreen({super.key, this.header, this.tools});
+
+  /// The web's greeting and its two actions, above the filters (RON-458).
+  final Widget? header;
 
   /// Shown under "Sales movement" (RON-369: `DashboardTools`), also while the
   /// report loads or after it failed. It asks the server on its own.
@@ -254,11 +257,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () {
-        if (widget.tools != null) ref.invalidate(setupReadinessProvider);
+        if (widget.tools != null) {
+          ref.invalidate(setupReadinessProvider);
+          ref.invalidate(dashboardGlanceProvider);
+        }
         return ref.refresh(dashboardReportProvider.future);
       },
       child: _Page(
         children: [
+          if (widget.header case final header?) ...[
+            header,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           Row(
             children: [
               Expanded(
