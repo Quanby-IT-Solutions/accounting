@@ -915,6 +915,15 @@ class OfflineDraftTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // RON-470: once this draft is issued on this phone, it is the locked
+    // issued invoice (print or share only), even where a screen still holds
+    // the draft as it was saved.
+    final issuedRow = issuedOfflineInvoiceFor(ref, draft.operationUuid);
+    if (issuedRow != null) return OfflineIssuedTile(row: issuedRow);
+    if (draft.status == offlineIssuedStatus) {
+      // Issued, but its invoice isn't read yet: never the draft controls.
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final payload = jsonDecode(draft.payloadJson);
     final lines = payload is Map && payload['lineItems'] is List
@@ -2012,6 +2021,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final taxes = savedTaxes.value ?? const OfflineTaxes();
     final saved = _saved;
     if (saved != null) {
+      // RON-470: issued from this screen, the saved draft is now an issued
+      // invoice: the header says so instead of "Saved offline".
+      final issuedRow = issuedOfflineInvoiceFor(ref, saved.operationUuid);
+      final issuedNow =
+          issuedRow != null || saved.status == offlineIssuedStatus;
       return ListView(
         padding: AppLayout.scrollPadding(
           context,
@@ -2021,13 +2035,19 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           OfflineStatusCard(
             icon: Icons.check_circle_outline,
             tone: OfflineTone.ready,
-            title: 'Saved offline',
+            title: issuedNow ? 'Issued on this phone' : 'Saved offline',
             live: true,
             lines: [
-              'It is saved on this phone only. It will be sent '
-                  '${ref.watch(autoPreparationProvider) == AutoPreparation.off ? 'when you sync online' : 'by itself when you are online'}, '
-                  'and reviewed and posted online. No invoice number is given '
-                  'here.',
+              if (issuedNow)
+                '${issuedRow == null ? 'This invoice is' : 'Invoice ${issuedRow.invoiceNo} is'} '
+                    'issued on this phone. It is locked: it can’t be edited, '
+                    'removed or posted here. It reaches the server when you '
+                    'sync.'
+              else
+                'It is saved on this phone only. It will be sent '
+                    '${ref.watch(autoPreparationProvider) == AutoPreparation.off ? 'when you sync online' : 'by itself when you are online'}, '
+                    'and reviewed and posted online. No invoice number is given '
+                    'here.',
             ],
           ),
           const SizedBox(height: AppSpacing.s16),

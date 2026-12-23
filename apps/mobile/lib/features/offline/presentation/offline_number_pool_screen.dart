@@ -111,6 +111,10 @@ class _OfflineNumberPoolScreenState
   String? _reservationError;
   String? _reservationNotice;
 
+  /// RON-471: the reservations shown come from this phone's saved block
+  /// because the server couldn't be reached.
+  bool _showingLocalReservations = false;
+
   @override
   void initState() {
     super.initState();
@@ -198,12 +202,34 @@ class _OfflineNumberPoolScreenState
         _reservations = blocks;
         _loadedDeviceId = deviceId;
         _loadingReservations = false;
+        _showingLocalReservations = false;
       });
     } catch (error) {
+      // RON-471: offline, show this phone's saved reserved block (and its
+      // unused count) instead of "No reservations loaded for this device
+      // yet." Only for this phone's own device ID, and only when the server
+      // couldn't be reached at all.
+      var local = const <ReservedBlock>[];
+      final unreachable =
+          error is DioException &&
+          error.response == null &&
+          error.type != DioExceptionType.badResponse;
+      if (unreachable && deviceId == _ownDeviceId) {
+        try {
+          local = await ref
+              .read(offlineNumberStoreProvider)
+              .localBlocks(CacheContext.of(workspace));
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _loadingReservations = false;
         _reservationError = _reservationErrorMessage(error);
+        if (local.isNotEmpty) {
+          _reservations = local;
+          _loadedDeviceId = deviceId;
+          _showingLocalReservations = true;
+        }
       });
     }
   }
@@ -350,6 +376,18 @@ class _OfflineNumberPoolScreenState
             ],
           ),
           const SizedBox(height: AppSpacing.s16),
+
+          // RON-471 (Step 19): in "All branches" the reservation card is
+          // hidden, because invoiceDraftWrite needs a specific branch, so
+          // the prompt to select a branch is shown here instead.
+          if (branchId == null && !canReserve) ...[
+            const OfflineNote(
+              'Select a specific branch workspace to load or reserve '
+              'official numbers.',
+              icon: Icons.account_tree_outlined,
+            ),
+            const SizedBox(height: AppSpacing.s16),
+          ],
 
           // Card 1: Offline number reservations
           if (canReserve) ...[
@@ -689,11 +727,20 @@ class _OfflineNumberPoolScreenState
               'No reservations loaded for this device yet.',
               style: AppTypography.helper(theme),
             )
-          else
+          else ...[
+            if (_showingLocalReservations) ...[
+              Text(
+                'Saved on this phone. Connect to the internet to load the '
+                'latest reservations.',
+                style: AppTypography.helper(theme),
+              ),
+              const SizedBox(height: AppSpacing.s12),
+            ],
             for (final (index, block) in _reservations.indexed) ...[
               if (index > 0) const SizedBox(height: AppSpacing.s12),
               _ReservationBlockCard(block: block, branchName: branchName),
             ],
+          ],
         ],
       ),
     );

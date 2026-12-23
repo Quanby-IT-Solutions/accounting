@@ -15,6 +15,8 @@ import 'package:mobile/features/offline/data/offline_issue.dart';
 import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_invoice_pdf.dart';
+// The drafts provider, refreshed after an issue (RON-470).
+import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/local_db/local_database.dart';
 import 'package:mobile/services/local_db/workspace_cache.dart';
@@ -79,6 +81,44 @@ final offlineIssueStateProvider = FutureProvider.autoDispose<OfflineIssueState>(
     );
   },
 );
+
+/// RON-470: invoices issued on this phone in this session, by the draft's
+/// operation UUID. A screen that still holds the draft as it was saved (the
+/// saved-draft screen keeps its own copy) reads this, with the stored list,
+/// to show the issued invoice instead of the stale draft.
+final recentlyIssuedOfflineInvoicesProvider =
+    NotifierProvider<
+      RecentlyIssuedOfflineInvoices,
+      Map<String, OfflineIssuedInvoice>
+    >(RecentlyIssuedOfflineInvoices.new);
+
+class RecentlyIssuedOfflineInvoices
+    extends Notifier<Map<String, OfflineIssuedInvoice>> {
+  @override
+  Map<String, OfflineIssuedInvoice> build() => const {};
+
+  void record(OfflineIssuedInvoice row) {
+    state = {...state, row.operationUuid: row};
+  }
+}
+
+/// The invoice issued on this phone for the draft [operationUuid], or null
+/// while it is still a draft (RON-470).
+OfflineIssuedInvoice? issuedOfflineInvoiceFor(
+  WidgetRef ref,
+  String operationUuid,
+) {
+  final recent = ref.watch(
+    recentlyIssuedOfflineInvoicesProvider,
+  )[operationUuid];
+  if (recent != null) return recent;
+  final stored = ref.watch(offlineIssuedInvoicesProvider).value;
+  if (stored == null) return null;
+  for (final row in stored) {
+    if (row.operationUuid == operationUuid) return row;
+  }
+  return null;
+}
 
 /// The status of an issued invoice as a pill (a word, a tone and an icon), and
 /// the words a screen reader hears. Needs review is neutral, never red.
@@ -335,9 +375,14 @@ Future<void> issueOfflineInvoice(
   } catch (_) {
     refusal = 'The invoice couldn’t be issued. It stays a draft.';
   }
+  if (issued != null) {
+    ref.read(recentlyIssuedOfflineInvoicesProvider.notifier).record(issued);
+  }
   ref
     ..invalidate(offlineIssuedInvoicesProvider)
-    ..invalidate(offlineNumberStockProvider);
+    ..invalidate(offlineNumberStockProvider)
+    // RON-470: the draft is now issued; every draft list reads it again.
+    ..invalidate(offlineDraftsProvider);
   if (!context.mounted) return;
   if (issued == null) {
     await _say(context, refusal ?? 'The invoice couldn’t be issued.');

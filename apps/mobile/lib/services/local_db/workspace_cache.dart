@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/services/local_db/local_database.dart';
@@ -67,8 +69,10 @@ String _digest(String value) =>
 ///   in Keychain/Keystore. Rows in `cache_entry` carry env, user, company and
 ///   branch, and are only ever read for the exact current context.
 /// - Cached PDF files sit in a directory per context.
-/// - Everything lives in the app's cache directory, which neither iOS nor
-///   Android backs up (Android also sets `allowBackup="false"`).
+/// - Everything lives in the app's Application Support directory (see
+///   [appCacheRoot]), which neither iOS nor Android backs up (Android also
+///   sets `allowBackup="false"`) and which Android never clears when storage
+///   is low, unlike its cache directory (RON-466, RON-467).
 /// - A write from an earlier context generation is refused, so a late answer
 ///   cannot repopulate a context that was just purged.
 class WorkspaceCacheStore {
@@ -119,7 +123,7 @@ class WorkspaceCacheStore {
 
   /// Where the phone keeps its device ID and the ledger of official numbers
   /// it took (RON-343): beside the per-user databases, in the same
-  /// not-backed-up cache directory, so a restore to another phone starts with
+  /// not-backed-up local data directory, so a restore to another phone starts with
   /// neither. A sign-out or a purge never touches it.
   Future<Directory> offlineNumbersDirectory() async {
     final dir = Directory('${(await _root()).path}/offline-numbers');
@@ -639,8 +643,86 @@ class WorkspacePurge {
   Future<bool> get hasPending async => (await _pending()).isNotEmpty;
 }
 
-/// The app's cache directory: not backed up on iOS or Android.
-Future<Directory> appCacheRoot() => getApplicationCacheDirectory();
+/// The folders under the local data root that earlier builds kept in the
+/// app's cache directory.
+const _localDataFolders = ['workspace-cache', 'offline-numbers'];
+
+Future<Directory>? _localDataRoot;
+
+/// The app's local data directory: the Application Support directory
+/// (`files/` on Android, `Library/Application Support` on iOS), not backed
+/// up on iOS or Android.
+///
+/// Earlier builds kept the encrypted databases and `offline-numbers/` in the
+/// cache directory, which Android may clear when storage is low. That took
+/// the phone's device ID and drafts with it, and a database opened afterwards
+/// could no longer be written (RON-466, RON-467). What an earlier build left
+/// in the cache directory is moved here once. On iOS the folder is excluded
+/// from iCloud and computer backups.
+Future<Directory> appCacheRoot() => _localDataRoot ??= _openLocalDataRoot();
+
+Future<Directory> _openLocalDataRoot() async {
+  final root = await getApplicationSupportDirectory();
+  await root.create(recursive: true);
+  try {
+    await moveLocalDataFromCache(await getApplicationCacheDirectory(), root);
+  } on Object {
+    // Without the old cache directory there is nothing to move.
+  }
+  if (Platform.isIOS) {
+    try {
+      await const MethodChannel(
+        'com.quanby.einvoicing/local_data',
+      ).invokeMethod<void>('excludeFromBackup', root.path);
+    } on Object {
+      // The backup flag is best effort; the data itself is unaffected.
+    }
+  }
+  return root;
+}
+
+/// Moves `workspace-cache/` and `offline-numbers/` from the old cache
+/// directory [cache] into the local data root [root]. A folder already in
+/// [root] is never overwritten, and a folder that cannot be moved stays in
+/// [cache], where the next start tries again.
+@visibleForTesting
+Future<void> moveLocalDataFromCache(Directory cache, Directory root) async {
+  if (cache.absolute.path == root.absolute.path) return;
+  for (final name in _localDataFolders) {
+    final from = Directory('${cache.path}/$name');
+    final to = Directory('${root.path}/$name');
+    try {
+      if (!await from.exists() || await to.exists()) continue;
+      try {
+        await from.rename(to.path);
+      } on FileSystemException {
+        // Across file systems a rename fails: copy, then drop the old copy.
+        await _copyDirectory(from, to);
+        await from.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // Left in the cache directory; tried again at the next start.
+    }
+  }
+}
+
+Future<void> _copyDirectory(Directory from, Directory to) async {
+  await to.create(recursive: true);
+  await for (final entry in from.list(recursive: false)) {
+    final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    final target = '${to.path}/$name';
+    if (entry is Directory) {
+      await _copyDirectory(entry, Directory(target));
+    } else if (entry is File) {
+      await entry.copy(target);
+    }
+  }
+}
+
+/// Forgets the cached local data root, so a test can point [appCacheRoot]
+/// at another directory.
+@visibleForTesting
+void resetLocalDataRoot() => _localDataRoot = null;
 
 /// The cache store. Overridden in main.dart with the instance started there.
 @Riverpod(keepAlive: true)

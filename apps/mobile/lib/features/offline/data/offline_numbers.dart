@@ -427,6 +427,48 @@ class OfflineNumberStore {
     return changed > 0;
   }
 
+  /// RON-471: the blocks this phone keeps in offline_number for [context]
+  /// (this device only), as reservation summaries, so the pool screen can
+  /// show the cached reserved block while the server can't be reached. A
+  /// number still available is unused; taken and used are not.
+  Future<List<ReservedBlock>> localBlocks(CacheContext context) async {
+    final branch = int.tryParse(context.branch);
+    if (branch == null) return const [];
+    final db = await _database(context);
+    final device = await ledger.deviceId();
+    final rows =
+        await (db.select(db.offlineNumbers)
+              ..where((t) => _of(t, context, device))
+              ..orderBy([
+                (t) => OrderingTerm.desc(t.blockId),
+                (t) => OrderingTerm.asc(t.seriesNumber),
+              ]))
+            .get();
+    final grouped = <int, List<OfflineNumber>>{};
+    for (final row in rows) {
+      grouped.putIfAbsent(row.blockId, () => []).add(row);
+    }
+    return [
+      for (final entry in grouped.entries)
+        ReservedBlock(
+          id: entry.key,
+          branchId: branch,
+          deviceId: device,
+          branchCode: entry.value.first.branchCode,
+          seriesCode: entry.value.first.seriesCode,
+          documentType: entry.value.first.documentType,
+          numbers: [
+            for (final row in entry.value)
+              ReservedNumber(
+                seriesNumber: row.seriesNumber,
+                invoiceNo: row.invoiceNo,
+                unused: row.status == OfflineNumberStatus.available.name,
+              ),
+          ],
+        ),
+    ];
+  }
+
   /// Takes the server's [blocks] into [context]. A number the server shows
   /// used is used here, and one this phone's ledger says it took is used
   /// too. An existing row is never made available again.
