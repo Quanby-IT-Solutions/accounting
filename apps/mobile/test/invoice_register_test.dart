@@ -363,6 +363,14 @@ void main() {
       return (c, router);
     }
 
+    testWidgets('RON-458: the dashboard\u2019s drafts link asks for drafts', (
+      tester,
+    ) async {
+      final (c, _) = await pump(tester, location: '/invoices?status=draft');
+      expect(c.read(invoiceRegisterFiltersProvider).status, ReportStatus.draft);
+      expect(server.pages.last.queryParameters['status'], 'draft');
+    });
+
     testWidgets(
       'AC1: rows come from salesInvoices.list, paged; numbers and totals as sent',
       (tester) async {

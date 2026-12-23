@@ -153,7 +153,18 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
     final uri = GoRouter.maybeOf(
       context,
     )?.routerDelegate.currentConfiguration.uri;
-    final view = RegisterView.fromWire(uri?.queryParameters['status']);
+    final wire = uri?.queryParameters['status'];
+    // RON-458: the dashboard's "View all" drafts link, the web's plain draft
+    // filter.
+    if (wire == ReportStatus.draft.wire) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _setFilters(const RegisterFilters(status: ReportStatus.draft));
+        }
+      });
+      return;
+    }
+    final view = RegisterView.fromWire(wire);
     if (view == null || _current.view == view) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -362,6 +373,9 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
   Widget build(BuildContext context) {
     final access = ref.watch(accessProvider).value;
     final workspace = ref.watch(currentWorkspaceProvider);
+    // Watched before any early return, so a filter set from a link while
+    // access loads is kept (RON-458).
+    final filters = ref.watch(invoiceRegisterFiltersProvider);
     if (access == null || workspace == null) {
       return const StateView(ViewState.loading);
     }
@@ -370,7 +384,6 @@ class _InvoiceRegisterScreenState extends ConsumerState<InvoiceRegisterScreen> {
       ref.watch(invoiceRegisterDeniedProbeProvider);
       return const StateView(ViewState.denied);
     }
-    final filters = ref.watch(invoiceRegisterFiltersProvider);
     // RON-380: a search set elsewhere while this list is open shows in the
     // box. One typed here is already there.
     ref.listen(invoiceRegisterFiltersProvider.select((f) => f.search), (

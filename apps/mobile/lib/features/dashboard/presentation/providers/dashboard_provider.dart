@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/business_date.dart';
@@ -64,6 +65,24 @@ Future<DashboardReport?> dashboardReport(Ref ref) async {
   if (filters.periodError != null) return null;
   return ref.watch(dashboardRepositoryProvider).overview(filters);
 }
+
+/// What "Drafts to post" and "Recent invoices" list (RON-458): as on the web,
+/// the last 12 months of the workspace, whatever the report is filtered to.
+/// With the filters at their start it is the report itself, asked once.
+final dashboardGlanceProvider = FutureProvider.autoDispose<DashboardReport?>((
+  ref,
+) async {
+  final workspace = ref.watch(currentWorkspaceProvider);
+  final filters = ref.watch(dashboardFiltersProvider);
+  final glance = ReportFilters.lastTwelveMonths(
+    ref.read(dashboardClockProvider)(),
+  );
+  if (filters == glance) return ref.watch(dashboardReportProvider.future);
+  final access = await ref.watch(accessProvider.future);
+  if (workspace == null || access == null) return null;
+  if (!access.can(Capability.dashboardReportView)) return null;
+  return ref.watch(dashboardRepositoryProvider).overview(glance);
+}, retry: _noRetry);
 
 /// The branches "All branches" can be narrowed to (administrators only);
 /// `null` in a branch workspace, where the branch is the workspace's.
