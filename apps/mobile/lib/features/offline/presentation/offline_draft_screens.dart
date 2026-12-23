@@ -40,9 +40,15 @@ import 'package:mobile/features/offline/data/offline_draft_export.dart';
 import 'package:mobile/features/offline/data/offline_estimate.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_estimate.dart';
+import 'package:mobile/features/offline/data/offline_invoice_face.dart';
+import 'package:mobile/features/offline/data/offline_issue.dart'
+    hide offlineDocumentTypeOf;
+import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/data/offline_sync.dart';
 import 'package:mobile/features/offline/data/queued_writes.dart';
+import 'package:mobile/features/offline/presentation/offline_issue_actions.dart';
+import 'package:mobile/features/offline/presentation/offline_number_pool_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
 import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
 import 'package:mobile/features/offline/presentation/offline_post.dart';
@@ -237,6 +243,13 @@ Future<void> _refreshOfflineItems(
         expiresAt: expiresAt,
       );
   ref.invalidate(offlineTaxesProvider);
+  // RON-344 / RON-457: the seller details an official invoice prints. Apart,
+  // so a failure here never loses the customers, items and taxes just saved.
+  try {
+    await refreshOfflineInvoiceFace(ref, context, expiresAt);
+  } catch (_) {
+    // Offline or refused: keep what is saved.
+  }
 }
 
 /// RON-316: the web's "Download unsynced drafts": a JSON file of what waits on
@@ -371,7 +384,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
   Future<void> _sync() async {
     await syncWaiting(ref);
     if (mounted) {
-      ref.invalidate(offlineDraftsProvider);
+      ref
+        ..invalidate(offlineDraftsProvider)
+        ..invalidate(offlineIssuedInvoicesProvider)
+        ..invalidate(offlineNumberStockProvider);
     }
   }
 
@@ -410,7 +426,20 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     final unreachable = ref.watch(serverUnreachableProvider);
     final drafts = ref.watch(offlineDraftsProvider);
     final sync = ref.watch(offlineSyncProvider);
-    final pending = syncableDraftCount(drafts.value ?? const []);
+    // RON-344 / RON-457: issued invoices are listed apart from the drafts.
+    final issuedInvoices = ref.watch(offlineIssuedInvoicesProvider).value;
+    final pending =
+        syncableDraftCount(drafts.value ?? const []) +
+        (issuedInvoices
+                ?.where(
+                  (i) => const {
+                    'issued',
+                    'syncing',
+                    'unconfirmed',
+                  }.contains(i.state),
+                )
+                .length ??
+            0);
 
     // Each action's availability: the grant and the resume check (WSP-4),
     // which offline does not turn off. Unfinished setup does not stop a
@@ -579,6 +608,10 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
     ];
     final counted = drafts.value;
 
+    // RON-343 / RON-456: how many reserved official numbers are left on this phone.
+    final stock = ref.watch(offlineNumberStockProvider).value;
+    final numbersLine = stock == null ? null : offlineNumberLine(stock);
+
     final page = ListView(
       padding: AppLayout.scrollPadding(
         context,
@@ -594,7 +627,7 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
           icon: icon,
           title: title,
           tone: tone,
-          lines: [?line],
+          lines: [?line, ?numbersLine],
           live: true,
           tinted: tone == OfflineTone.ready,
           action: prepareButton,
@@ -697,7 +730,12 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             'The offline drafts could not be read on this phone.',
             icon: Icons.error_outline,
           ),
-          data: (list) {
+          data: (all) {
+            // RON-344 / RON-457: an issued invoice is not a draft any more.
+            final list = [
+              for (final d in all)
+                if (d.status != offlineIssuedStatus) d,
+            ];
             return list.isEmpty
                 ? const AppEmptyState(
                     kind: EmptyKind.noData,
@@ -712,9 +750,45 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
                   );
           },
         ),
+        if (issuedInvoices != null && issuedInvoices.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.s24),
+          const AppGroupLabel('Issued on this phone'),
+          OfflineChunkedCard<OfflineIssuedInvoice>(
+            items: issuedInvoices,
+            rowBuilder: (row) => OfflineIssuedTile(row: row),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s4,
+              AppSpacing.s12,
+              AppSpacing.s4,
+              0,
+            ),
+            child: Text(
+              'Official invoices issued here with a reserved number. They '
+              'can’t be edited, removed or cancelled on this phone. Each is '
+              'sent once when you sync, and the server tells you if it needs '
+              'a review.',
+              style: AppTypography.helper(theme),
+            ),
+          ),
+        ],
         if ((drafts.value?.any(isUnsynced) ?? false) ||
             (ref.watch(queuedWritesProvider).value?.isNotEmpty ?? false))
           const DownloadUnsyncedDraftsButton(),
+        // RON-456: open the Offline invoice number pool screen.
+        if (access.can(Capability.invoiceDraftWrite))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, AppSizes.controlSmall),
+              ),
+              onPressed: () => context.push(offlineNumberPoolPath),
+              icon: const Icon(Icons.confirmation_number_outlined),
+              label: const Text('Offline invoice number pool'),
+            ),
+          ),
         // RON-335: the web's saved workspace.
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -736,13 +810,17 @@ class _OfflineQueueScreenState extends ConsumerState<OfflineQueueScreen> {
             0,
           ),
           child: Text(
-            // RON-358, RON-418: offline never prints an official number; the
-            // server gives it when the draft is posted.
-            'Drafts captured offline wait here. They are drafts only: '
-            'nothing is issued on this phone. Syncing sends each one once, '
-            'in capture order, and each becomes a server draft. An invoice '
-            'you post offline is posted once online, and gets its number '
-            'then.',
+            // RON-457: with reserved numbers on the phone, a draft can be
+            // issued offline; otherwise drafts sync as server drafts.
+            (ref.watch(offlineIssueStateProvider).value?.offered ?? false)
+                ? 'Drafts captured offline wait here. A draft stays a draft '
+                      'until you choose Issue invoice using a reserved official '
+                      'number. Syncing sends each draft and issued invoice '
+                      'once, in order.'
+                : 'Drafts captured offline wait here. Reserve a block in '
+                      'Offline invoice number pool while online to issue '
+                      'official invoices offline; otherwise syncing sends each '
+                      'draft once as a server draft.',
             style: AppTypography.helper(theme),
           ),
         ),
@@ -837,6 +915,15 @@ class OfflineDraftTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // RON-470: once this draft is issued on this phone, it is the locked
+    // issued invoice (print or share only), even where a screen still holds
+    // the draft as it was saved.
+    final issuedRow = issuedOfflineInvoiceFor(ref, draft.operationUuid);
+    if (issuedRow != null) return OfflineIssuedTile(row: issuedRow);
+    if (draft.status == offlineIssuedStatus) {
+      // Issued, but its invoice isn't read yet: never the draft controls.
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final payload = jsonDecode(draft.payloadJson);
     final lines = payload is Map && payload['lineItems'] is List
@@ -1029,6 +1116,9 @@ class OfflineDraftTile extends ConsumerWidget {
                     extra: draft.payloadJson,
                   ),
                 ),
+              // RON-344 / RON-457: issue an official invoice using the next
+              // reserved number from this phone's pool.
+              OfflineIssueAction(draft: draft, indent: 0),
               // Owner, 2026-12-17: the draft on the invoice layout, to look
               // at only; it replaced the provisional slip. The details page
               // shows it already.
@@ -1303,11 +1393,15 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
 
   void _readTaxes(OfflineTaxes? taxes) {
     if (taxes == null) return;
-    final (:allowed, :nonVatDefault) = sellerTaxes(
+    final (:allowed, :nonVatDefault, :vatDefault) = sellerTaxes(
       taxes.options,
       taxes.sellerType,
     );
-    _draft.setAllowedTaxes(allowed, nonVatDefault: nonVatDefault);
+    _draft.setAllowedTaxes(
+      allowed,
+      nonVatDefault: nonVatDefault,
+      vatDefault: vatDefault,
+    );
   }
 
   void _prefillLines(Map payload) {
@@ -1927,6 +2021,11 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
     final taxes = savedTaxes.value ?? const OfflineTaxes();
     final saved = _saved;
     if (saved != null) {
+      // RON-470: issued from this screen, the saved draft is now an issued
+      // invoice: the header says so instead of "Saved offline".
+      final issuedRow = issuedOfflineInvoiceFor(ref, saved.operationUuid);
+      final issuedNow =
+          issuedRow != null || saved.status == offlineIssuedStatus;
       return ListView(
         padding: AppLayout.scrollPadding(
           context,
@@ -1936,13 +2035,19 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
           OfflineStatusCard(
             icon: Icons.check_circle_outline,
             tone: OfflineTone.ready,
-            title: 'Saved offline',
+            title: issuedNow ? 'Issued on this phone' : 'Saved offline',
             live: true,
             lines: [
-              'It is saved on this phone only. It will be sent '
-                  '${ref.watch(autoPreparationProvider) == AutoPreparation.off ? 'when you sync online' : 'by itself when you are online'}, '
-                  'and reviewed and posted online. No invoice number is given '
-                  'here.',
+              if (issuedNow)
+                '${issuedRow == null ? 'This invoice is' : 'Invoice ${issuedRow.invoiceNo} is'} '
+                    'issued on this phone. It is locked: it can’t be edited, '
+                    'removed or posted here. It reaches the server when you '
+                    'sync.'
+              else
+                'It is saved on this phone only. It will be sent '
+                    '${ref.watch(autoPreparationProvider) == AutoPreparation.off ? 'when you sync online' : 'by itself when you are online'}, '
+                    'and reviewed and posted online. No invoice number is given '
+                    'here.',
             ],
           ),
           const SizedBox(height: AppSpacing.s16),

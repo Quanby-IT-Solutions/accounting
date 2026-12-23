@@ -52,7 +52,7 @@ const REVIEW_MESSAGE =
 const DELIVERY_LABELS: Record<ReportRow["deliveryStatus"], string> = {
 	not_sent: "No recorded send",
 	pending: "Send attempt pending",
-	sent: "SMTP accepted",
+	sent: "Email sent",
 	failed: "Send failed",
 	unknown: "Unknown (legacy)",
 }

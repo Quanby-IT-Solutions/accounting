@@ -57,15 +57,18 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
     if (state.busy != null) return;
     final workspace = ref.read(currentWorkspaceProvider);
     if (workspace == null) return;
+    final range = ref.read(accountingAuditDateFilterProvider);
+    if (!range.isValid) return;
     final token = _token;
     bool current() => ref.mounted && identical(token, _token);
     state = AccountingAuditOutputState(busy: output);
     String? message;
     try {
       message = output == AccountingAuditOutput.csv
-          ? await _csv(workspace, current)
+          ? await _csv(workspace, range, current)
           : await _report(
               workspace,
+              range,
               current,
               print: output == AccountingAuditOutput.print,
             );
@@ -79,13 +82,21 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
       'audit-trail-'
       '${BusinessDate.todayInManila(ref.read(accountingAuditClockProvider)()).toIso()}';
 
-  Future<String?> _csv(Workspace workspace, bool Function() current) async {
+  Future<String?> _csv(
+    Workspace workspace,
+    AccountingAuditDateRange range,
+    bool Function() current,
+  ) async {
     final directory = ref.read(csvExportDirectoryProvider);
     final platform = ref.read(csvSharePlatformProvider);
     final name = '${_name()}.csv';
     final export = await ref
         .read(accountingAuditRepositoryProvider)
-        .exportCsv(workspace.branchId);
+        .exportCsv(
+          workspace.branchId,
+          dateFrom: range.dateFrom,
+          dateTo: range.dateTo,
+        );
     if (!current()) return null;
     final bytes = safeAuditCsv(export.content, export.recordCount);
     if (bytes == null) {
@@ -112,6 +123,7 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
 
   Future<String?> _report(
     Workspace workspace,
+    AccountingAuditDateRange range,
     bool Function() current, {
     required bool print,
   }) async {
@@ -119,7 +131,12 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
     final platform = ref.read(pdfPlatformProvider);
     final now = ref.read(accountingAuditClockProvider)();
     final name = '${_name()}.pdf';
-    final page = await repository.page(0, limit: auditPrintLimit);
+    final page = await repository.page(
+      0,
+      limit: auditPrintLimit,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+    );
     if (!current()) return null;
     if (page.rows.isEmpty) return 'There are no entries to print.';
     final bytes = await accountingAuditPdf(
@@ -134,6 +151,8 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
       print: print,
       recordCount: page.rows.length,
       branchId: workspace.branchId,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
     );
     if (!current()) return null;
     print

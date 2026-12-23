@@ -11,6 +11,7 @@ import 'package:mobile/features/offline/data/offline_draft.dart';
 import 'package:mobile/features/offline/data/totals/offline_totals.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_draft_slip.dart';
+import 'package:mobile/features/offline/presentation/offline_issue_actions.dart';
 import 'package:mobile/features/offline/presentation/offline_invoice_view.dart';
 import 'package:mobile/features/setup/presentation/widgets/template_live_preview.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -44,6 +45,21 @@ class OfflineDraftDetailsScreen extends ConsumerWidget {
       return const StateView(
         ViewState.empty,
         message: 'This draft is no longer on this phone.',
+      );
+    }
+    // RON-470: an issued draft is the locked issued invoice, never the
+    // draft details ("DRAFT - NOT ISSUED", "No number yet").
+    final issuedRow = issuedOfflineInvoiceFor(ref, operationUuid);
+    if (issuedRow != null || draft.status == 'issued') {
+      return ListView(
+        padding: AppLayout.scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        ),
+        children: [
+          if (issuedRow != null)
+            GroupedListCard(children: [OfflineIssuedTile(row: issuedRow)]),
+        ],
       );
     }
     final decoded = jsonDecode(draft.payloadJson);

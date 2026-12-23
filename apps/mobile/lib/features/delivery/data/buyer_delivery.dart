@@ -25,7 +25,7 @@ enum DeliveryStatus {
   ),
   smtpAccepted(
     'sent',
-    'SMTP accepted',
+    'Email sent',
     'The mail server accepted the email. That is not proof it reached the '
         'buyer’s inbox.',
   ),
@@ -191,7 +191,7 @@ class BuyerAccessEvent {
 
   /// The web's wording for the channel.
   String get label => switch (channel) {
-    'email-link' => 'Email link accessed',
+    'email-link' => 'Received',
     'link' => 'Link accessed',
     'qr' => 'QR accessed',
     'link-or-qr' => 'Link / QR accessed',

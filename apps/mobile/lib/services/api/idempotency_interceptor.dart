@@ -143,6 +143,18 @@ enum WriteOperation {
   /// (`offline-draft-audit.e2e-spec.ts`).
   offlineAuditEvents('offline.auditEvents', replaySafe: true),
 
+  /// RON-343 / RON-456: asks the server for one block of official invoice
+  /// numbers for this phone (`POST /einvoice/offline-number-reservations`,
+  /// `{requestId, deviceId, documentType}`). The `requestId` is also the key.
+  /// Replay-safe: the server binds a block to its `requestId`.
+  offlineNumberReserve('offline.reserveNumbers', replaySafe: true),
+
+  /// RON-344 / RON-457: syncs one invoice issued on the phone with a reserved
+  /// number (`POST /einvoice/offline-issued-invoices`, the `operationId` is
+  /// also the key). Replay-safe: the server records an operation once and
+  /// answers the same key and facts with `replayed: true`.
+  offlineIssuedInvoice('offline.issuedInvoice', replaySafe: true),
+
   /// OFF-8: records one paper original in the downtime register
   /// (`POST /einvoice/downtime-paper-invoices`). Replay-safe: the same key
   /// and body return the same record and one row exists, and a changed body

@@ -6,6 +6,7 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_lists.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
@@ -25,27 +26,49 @@ class DashboardTools extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Widget tools;
     if (ref.watch(accessProvider).value?.facts.administrator == false) {
-      return const _QuickActions();
-    }
-    if (AppWidthClass.of(context) != AppWidthClass.expanded) {
-      return const Column(
+      tools = const _QuickActions();
+    } else if (AppWidthClass.of(context) != AppWidthClass.expanded) {
+      tools = const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         spacing: AppSpacing.s16,
         children: [_SetupStatus(), _QuickActions()],
       );
+    } else {
+      tools = const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.s12,
+        children: [
+          Expanded(child: _SetupStatus()),
+          Expanded(child: _QuickActions()),
+        ],
+      );
     }
-    return const Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: AppSpacing.s12,
-      children: [
-        Expanded(child: _SetupStatus()),
-        Expanded(child: _QuickActions()),
-      ],
+    // The web's order (RON-458): the lists, these tools, then help.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: AppSpacing.s16,
+      children: [const DashboardLists(), tools, const DashboardHelp()],
     );
   }
 }
+
+/// "Create invoice" on the dashboard, by the rule of the Invoices tab's
+/// button.
+ActionAvailability dashboardCreateAvailability(WidgetRef ref, Access access) =>
+    withOfflineCapture(
+      ref,
+      newInvoiceRoute,
+      actionAvailability(
+        access,
+        Capability.invoiceDraftWrite,
+        revalidation: ref.watch(resumeRevalidationProvider),
+        readiness: watchIssueReadiness(ref, access),
+      ),
+    );
 
 /// The three setup steps from `GET /setup/state`. A failed read says "Not
 /// loaded" and never repeats an earlier answer (P11); neither does an answer
@@ -185,16 +208,7 @@ class _QuickActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(accessProvider).value;
     if (access == null) return const SizedBox.shrink();
-    final create = withOfflineCapture(
-      ref,
-      newInvoiceRoute,
-      actionAvailability(
-        access,
-        Capability.invoiceDraftWrite,
-        revalidation: ref.watch(resumeRevalidationProvider),
-        readiness: watchIssueReadiness(ref, access),
-      ),
-    );
+    final create = dashboardCreateAvailability(ref, access);
     final audience = access.facts.administrator
         ? _Audience.administrator
         : _Audience.staff;

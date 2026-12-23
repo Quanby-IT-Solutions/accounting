@@ -40,7 +40,7 @@ Finder _select(String label) =>
 
 const _needed = 'Details we still need';
 const _onFile = 'Details already on file';
-const _permit = 'BIR permit to issue e-invoices';
+const _permit = 'Permit to Issue (PTI)';
 const _optional = 'Optional details';
 
 void main() {
@@ -75,33 +75,18 @@ void main() {
     }
     expect(find.text('* Required information'), findsOneWidget);
     // Asked first, in order; the rest of the profile is a summary.
-    for (final label in [
-      'Business Tax Registration',
-      'Issuing Scope',
-      'Availing of Tax Relief?',
-    ]) {
+    for (final label in ['Business Tax Registration', 'Issuing Scope']) {
       expect(_in(_needed, _select(label)), findsOneWidget, reason: label);
     }
-    expect(_in(_needed, _field('TIN Issuance Date')), findsOneWidget);
-    expect(find.text('Tax Relief Details / Legal Basis'), findsNothing);
+    // RON-452: no TIN Issuance Date and no tax relief questions.
+    expect(find.text('TIN Issuance Date'), findsNothing);
+    expect(find.text('Availing of Tax Relief?'), findsNothing);
     expect(_field('Name of Taxpayer'), findsNothing);
     expect(_in(_onFile, find.text('Example Corp.')), findsOneWidget);
     expect(_in(_onFile, find.text('Micro')), findsOneWidget);
     // Filing references and the logo are not asked.
     expect(find.text('Registered Taxes (COR)'), findsNothing);
     expect(find.text('Company Logo'), findsNothing);
-  });
-
-  testWidgets('relief details come with Yes', (tester) async {
-    await pumpSetup(tester, _server());
-    await tester.tap(_select('Availing of Tax Relief?'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Yes').last);
-    await tester.pumpAndSettle();
-    expect(
-      _in(_needed, _field('Tax Relief Details / Legal Basis')),
-      findsOneWidget,
-    );
   });
 
   testWidgets('a missing detail moves to the top and stays there while typed', (
@@ -132,16 +117,16 @@ void main() {
     final semantics = tester.ensureSemantics();
     await pumpSetup(tester, _server());
     expect(find.text('Required fields'), findsOneWidget);
-    expect(find.text('12 / 15'), findsOneWidget);
+    expect(find.text('12 / 13'), findsOneWidget);
     expect(
-      find.bySemanticsLabel(RegExp('Required fields, 12 of 15')),
+      find.bySemanticsLabel(RegExp('Required fields, 12 of 13')),
       findsOneWidget,
     );
     await tester.tap(_select('Business Tax Registration'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('VAT registered').last);
     await tester.pumpAndSettle();
-    expect(find.text('13 / 15'), findsOneWidget);
+    expect(find.text('13 / 13'), findsOneWidget);
     semantics.dispose();
   });
 
@@ -150,18 +135,18 @@ void main() {
     await pumpSetup(tester, _server());
     expect(
       find.descendant(
-        of: _field('TIN Issuance Date'),
+        of: _select('Business Tax Registration'), // RON-452
         matching: find.text('*'),
       ),
       findsOneWidget,
     );
     expect(
-      find.bySemanticsLabel(RegExp('TIN Issuance Date, required')),
+      find.bySemanticsLabel(RegExp('Business Tax Registration, required')),
       findsWidgets,
     );
     expect(
       find.descendant(
-        of: _field('E-invoice permit date issued (optional)'),
+        of: _field('PTI date issued (optional)'),
         matching: find.text('*'),
       ),
       findsNothing,
@@ -192,20 +177,20 @@ void main() {
       'Line of Business / Registered Activity',
       'Default Goods Invoice Title',
       'Default Services Invoice Title',
-      'PTU No. (optional)',
-      'System Supplier Accreditation No. (optional)',
       'Software Name',
       'Software Version',
     ]) {
       expect(_in(_optional, find.text(text)), findsOneWidget, reason: text);
     }
 
-    await pumpSetup(tester, _server({'ptuAccreditationNo': 'SAMPLE-1'}));
-    expect(_in(_optional, _field('PTU No. (optional)')), findsOneWidget);
+    // RON-452: no PTU or supplier field; a placeholder PTU flags nothing.
+    expect(find.text('PTU No. (optional)'), findsNothing);
     expect(
-      _in(_optional, find.text('1 to complete or correct')),
-      findsOneWidget,
+      find.text('System Supplier Accreditation No. (optional)'),
+      findsNothing,
     );
+    await pumpSetup(tester, _server({'ptuAccreditationNo': 'SAMPLE-1'}));
+    expect(_in(_optional, find.text('1 to complete or correct')), findsNothing);
   });
 
   testWidgets('registered taxes show in setup only with a problem', (
@@ -228,9 +213,13 @@ void main() {
     await pumpSetup(tester, server);
     await tapText(tester, 'Save and Continue');
     expect(server.writes, isEmpty);
-    expect(find.text('TIN Issuance Date is required.'), findsOneWidget);
-    expect(find.text('Availing of Tax Relief? is required.'), findsOneWidget);
-    expect(find.text('Not saved. Fix 3 fields marked in red.'), findsOneWidget);
+    // RON-452: only the tax registration is still missing.
+    expect(find.text('TIN Issuance Date is required.'), findsNothing);
+    expect(find.text('Availing of Tax Relief? is required.'), findsNothing);
+    expect(
+      find.text('Not saved. Check the highlighted field.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a save sends the whole profile, hidden fields too', (
@@ -243,7 +232,7 @@ void main() {
       'customField': 'kept',
     });
     await pumpSetup(tester, server);
-    expect(find.text('15 / 15'), findsOneWidget);
+    expect(find.text('13 / 13'), findsOneWidget);
     await tapText(tester, 'Save and Continue');
     final body = server.of('POST', '/setup/save-step').single.data as Map;
     final draft = body['draft'] as Map;

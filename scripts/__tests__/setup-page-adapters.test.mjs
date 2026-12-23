@@ -245,7 +245,7 @@ test("BIR registration retains required certificate fields and every profile fie
 		"tin",
 		"branchCode",
 		"legalName",
-		"tinIssuanceDate",
+		// Owner, 2026-12-18: TIN Issuance Date is no longer asked for.
 		"registeringOffice",
 		"businessAddress",
 	]
@@ -261,7 +261,10 @@ test("BIR registration retains required certificate fields and every profile fie
 		assert.equal(props.fields.find(field => field.key === key).required, true, key)
 	}
 	assert.equal(props.fields.find(field => field.key === "legalName").label, "Name of Taxpayer")
-	assert.equal(props.fields.find(field => field.key === "tinIssuanceDate").type, "date")
+	assert.equal(
+		props.fields.find(field => field.key === "tinIssuanceDate"),
+		undefined
+	) // owner, 2026-12-18
 	assert.deepEqual(
 		Array.from(props.fields.find(field => field.key === "registeringOffice").options),
 		["Head office", "Branch"]
@@ -274,7 +277,8 @@ test("BIR registration retains required certificate fields and every profile fie
 	)
 	assert.equal(legacyCor.visibleWhen({}), false)
 	assert.equal(legacyCor.visibleWhen({ birCertificateOfRegistrationNo: "SAMPLE-COR" }), true)
-	for (const key of ["rdoCode", "ptuAccreditationNo"])
+	// Owner, 2026-12-18: the PTU is part of the PTI certificate, so it has no field.
+	for (const key of ["rdoCode"])
 		assert.notEqual(props.fields.find(field => field.key === key).required, true)
 	const rdo = props.fields.find(field => field.key === "rdoCode")
 	assert.equal(rdo.label, "RDO Code")
@@ -292,18 +296,8 @@ test("certificate date and registering office reject invalid values without gues
 		issuingScope: "Goods and Services",
 		status: "Draft",
 	})
-	for (const tinIssuanceDate of ["2023-02-29", "2020-04-31", "invalid"])
-		assert.equal(
-			props.validateDraft({ ...draft, tinIssuanceDate }, []),
-			"Enter a valid TIN Issuance Date."
-		)
-	assert.equal(
-		props.validateDraft(
-			{ ...draft, tinIssuanceDate: "2024-02-29", registeringOffice: "Head office" },
-			[]
-		),
-		null
-	)
+	// Owner, 2026-12-18: TIN Issuance Date is no longer asked for or checked here.
+	assert.equal(props.validateDraft({ ...draft, registeringOffice: "Head office" }, []), null)
 	assert.equal(
 		props.validateDraft({ ...draft, registeringOffice: "Regional office" }, []),
 		"Choose Head office or Branch for Registering Office."
@@ -326,8 +320,8 @@ test("COR tax details retain Issuing Scope and distinguish taxpayer type from si
 		"dtiPsicDescriptor",
 		"issuingScope",
 		"vatTaxpayerClassification",
-		"ptuAccreditationNo",
-		"posSupplierAccreditationNo",
+		// Owner, 2026-12-18: PTU and supplier accreditation are replaced by the PTI No.
+		"eInvoicePermitNo",
 	])
 		assert.ok(taxSection.fields.includes(key), key)
 	assert.equal(
@@ -471,24 +465,17 @@ test("company profile keeps supplier details hidden and taxpayer PTU separate fr
 		props.requirements([]).some(requirement => /software|supplier/i.test(requirement.label)),
 		false
 	)
+	// Owner, 2026-12-18: the PTU is part of the PTI certificate and the supplier
+	// accreditation is replaced by the PTI No., so neither has a field.
+	for (const key of ["ptuAccreditationNo", "posSupplierAccreditationNo"])
+		assert.equal(
+			props.fields.some(field => field.key === key),
+			false,
+			key
+		)
 	assert.equal(
-		props.fields.some(field => field.key === "ptuAccreditationNo"),
-		true,
-		"taxpayer PTU remains editable"
-	)
-	assert.notEqual(props.fields.find(field => field.key === "ptuAccreditationNo").required, true)
-	assert.equal(
-		props.fields.find(field => field.key === "ptuAccreditationNo").label,
-		"PTU No. (optional)"
-	)
-	assert.notEqual(props.fields.find(field => field.key === "ptuAccreditationNo").readOnly, true)
-	const accreditation = props.fields.find(field => field.key === "posSupplierAccreditationNo")
-	assert.equal(accreditation.readOnly, true)
-	assert.notEqual(accreditation.required, true)
-	assert.match(accreditation.helpText, /read-only source information.*not proof.*approval/)
-	assert.match(
-		props.fields.find(field => field.key === "ptuAccreditationNo").helpText,
-		/existing taxpayer PTU reference.*does not establish approval/
+		props.fields.find(field => field.key === "eInvoicePermitNo").label,
+		"PTI No. (optional)"
 	)
 	assert.ok(
 		props.validationNotes.some(note =>
@@ -500,8 +487,7 @@ test("company profile keeps supplier details hidden and taxpayer PTU separate fr
 	)
 	assert.ok(props.validationNotes.every(note => !/may generate 2550Q|tax finalization/.test(note)))
 	const taxSection = props.formSections.find(section => section.id === "invoicing")
-	assert.ok(taxSection.fields.includes("ptuAccreditationNo"))
-	assert.ok(taxSection.fields.includes("posSupplierAccreditationNo"))
+	assert.ok(taxSection.fields.includes("eInvoicePermitNo"))
 })
 
 test("company profile displays managed software details and excludes provider fields from taxpayer saves", async () => {

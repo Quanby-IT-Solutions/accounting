@@ -31,7 +31,7 @@ const statuses = ["draft", "posted", "voided", "refunded", "cancelled"] as const
 const deliveryLabels = {
 	not_sent: "No recorded send",
 	pending: "Sending (outcome pending)",
-	sent: "SMTP accepted",
+	sent: "Email sent",
 	failed: "Failed",
 	unknown: "Unknown (legacy)",
 } as const

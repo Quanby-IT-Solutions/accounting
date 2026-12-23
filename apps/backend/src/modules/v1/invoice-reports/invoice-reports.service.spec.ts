@@ -380,7 +380,7 @@ it("exports RFC4180 text with formula-safe user labels and dates-only filenames"
 	expect(body.startsWith("\uFEFFInvoice number,")).toBe(true)
 	expect(body.endsWith("\r\n")).toBe(true)
 	expect(body).toContain("SMTP tracking state")
-	expect(body).toContain("SMTP accepted")
+	expect(body).toContain("Email sent") // owner, 2026-12-18: was "SMTP accepted"
 	expect(body).toContain("Included in sales totals")
 })
 

@@ -49,7 +49,7 @@ import {
 	SANDBOX_TWO_FACTOR_ACCOUNT,
 	writePrivateJson,
 } from "./sandbox-accounts.mjs"
-import { AUTH_DIR, childEnv, REPO_ROOT, startStack } from "./stack.mjs"
+import { AUTH_DIR, childEnv, killTree, pnpmCommand, REPO_ROOT, startStack } from "./stack.mjs"
 
 export const SANDBOX_CREDENTIALS_FILE = path.join(AUTH_DIR, "sandbox-accounts.json")
 
@@ -126,11 +126,7 @@ function backendRunner({ databaseUrl, dbTls, port, origins, mail }) {
 	const stop = async () => {
 		if (!child || child.exitCode !== null) return
 		const exited = new Promise(resolve => child.once("exit", resolve))
-		try {
-			process.kill(-child.pid, "SIGTERM")
-		} catch {
-			// already gone
-		}
+		killTree(child.pid)
 		await exited
 	}
 	const start = async allowlist => {
@@ -162,7 +158,7 @@ function backendRunner({ databaseUrl, dbTls, port, origins, mail }) {
 			cwd,
 			env,
 			stdio: ["ignore", "pipe", "pipe"],
-			detached: true,
+			detached: process.platform !== "win32",
 		})
 		const keep = chunk => {
 			for (const line of chunk.toString().split(/\r?\n/)) if (line) lines.push(line)
@@ -299,7 +295,14 @@ async function main() {
 		stack = await startStack({ servers: false })
 		if (process.env.SANDBOX_SKIP_BUILD !== "1") {
 			log("building the backend")
-			const build = spawnSync("pnpm", ["turbo", "run", "build", "--filter=@repo/backend"], {
+			const [command, args, shell] = pnpmCommand([
+				"turbo",
+				"run",
+				"build",
+				"--filter=@repo/backend",
+			])
+			const build = spawnSync(command, args, {
+				...shell,
 				cwd: REPO_ROOT,
 				env: childEnv(),
 				stdio: "inherit",

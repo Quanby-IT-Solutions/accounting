@@ -37,7 +37,6 @@ async function queryAllSteps(userId: string) {
 				AND c.tin NOT LIKE 'PENDING:%'
 					AND c.tin NOT LIKE 'TMP-%'
 				AND NULLIF(trim(c.branch_code), '')                        IS NOT NULL
-				AND c.tin_issuance_date IS NOT NULL
 				AND c.registering_office IN ('head_office', 'branch')
 				AND NULLIF(trim(c.business_address), '')                   IS NOT NULL
 				AND NULLIF(trim(c.zip_code), '')                           IS NOT NULL
@@ -45,8 +44,6 @@ async function queryAllSteps(userId: string) {
 				AND NULLIF(trim(c.registered_phone), '')                   IS NOT NULL
 				AND c.business_tax_regime IN ('vat', 'non_vat')
 				AND c.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
-				AND c.tax_relief IN ('yes', 'no')
-				AND (c.tax_relief = 'no' OR NULLIF(trim(COALESCE(c.tax_relief_details, '')), '') IS NOT NULL)
 				AND EXISTS (
 					SELECT 1 FROM system_provider_profile provider
 					WHERE provider.id = 'quanby'

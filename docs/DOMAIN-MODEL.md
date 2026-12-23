@@ -188,6 +188,8 @@ New Google users start onboarding as applicants. Google sign-in uses the provide
 
 Set both Resend keys in the backend environment to deliver password recovery and reset notifications, two-factor codes, and buyer invoices over Resend's HTTPS API. `RESEND_FROM_EMAIL` accepts a display name and an address from a verified sending domain, for example `"Accounting <noreply@example.com>"`. Keep the API key on the backend. Deployments that leave both keys unset or blank keep their existing Gmail or on-premises SMTP settings. The buyer delivery record stores the provider's acceptance identifier when available.
 
+With `RESEND_WEBHOOK_SECRET` set (the signing secret of a Resend webhook pointed at `https://<domain>/api/v1/webhooks/resend`, events `email.delivered`, `email.delivery_delayed`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`, `email.failed`), each verified event about a buyer invoice email is recorded as an `audit_logs` row (protocol `buyer-invoice-provider-event-v1`, no schema change) and the register shows Delivered, Opened, Bounced, Marked as spam or Delivery delayed for the latest email. Opens need open tracking on in Resend and are not exact: some mail apps load images ahead of the reader, others block them. A buyer who opens the invoice link still shows Received. Unset, the route answers 404.
+
 ## Setting keys
 | Key | Where | Default | Ticket |
 |---|---|---|---|
@@ -207,6 +209,7 @@ Set both Resend keys in the backend environment to deliver password recovery and
 | `MOBILE_MIN_VERSION_ANDROID`, `MOBILE_MIN_VERSION_IOS` | backend env (`x.y.z`) | unset = every mobile build may write (today); an invalid value counts as unset | REL-8 |
 | `APP_STORE_URL` | mobile `--dart-define` | unset = App Store search for invoices.ph | REL-8 |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | backend | both unset keeps existing SMTP settings | Transactional email |
+| `RESEND_WEBHOOK_SECRET` | backend | unset = no webhook route (404), no provider statuses | Buyer email delivered/opened/bounced |
 | `EMAIL_LINK_URL` | backend, the site that links in emails open; it must use the same database | unset: links use `FRONTEND_URL` | Transactional email |
 | `GOOGLE_MOBILE_CLIENT_IDS` | backend, comma-separated Android and iOS OAuth client IDs | unset or blank = Google ID-token sign-in stays off (today); used only while web Google sign-in is on (cloud, `GOOGLE_OAUTH_ENABLED=true`) | ACC-8 |
 | `GOOGLE_SERVER_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | mobile `--dart-define` (public client IDs, not secrets) | unset = no "Continue with Google" button | ACC-8 |
@@ -239,7 +242,7 @@ Standard list, view and form screens need no flow.
 
 **Credit memo (F5)**: `requested → approved → posted`, or `requested → rejected`. **Linked refund**: `requested → approved → posted`, or `requested → rejected`. It needs a posted memo.
 
-**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device. RON-358: offline never issues or prints an official number; the draft stays a draft until it syncs, and the server gives the number then. `issued` is a retired status, never set.
+**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device. RON-344 / RON-457 (reversing RON-358, 2026-12-22): a `captured` draft issued on the phone with a reserved number turns `issued` in the same transaction that takes the number (locked: never edited, removed, discarded or sent as a draft) and leaves it only by syncing through `POST /einvoice/offline-issued-invoices`, which sets it `synced`; while it waits its `offline_issued_invoice.state` says `issued`, `unconfirmed` or `refused`.
 
 **Session (P01, F1)**: `unknown → checking → active | signed_out | temporarily_unavailable`. `temporarily_unavailable` keeps drafts and offers retry. It is never treated as signed out.
 

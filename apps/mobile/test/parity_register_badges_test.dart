@@ -19,12 +19,7 @@ void main() {
         'buyerAccessModes': ['email', 'qr', 'legacy'],
         'buyerCreatedModes': ['link', 'qr'],
       }).deliveryBadges,
-      [
-        'Email link accessed',
-        'Link created',
-        'QR accessed',
-        'Link / QR accessed',
-      ],
+      ['Received', 'Link created', 'QR accessed', 'Link / QR accessed'],
     );
     expect(
       _row({
@@ -37,7 +32,7 @@ void main() {
 
   test('a server that sends no openings leaves only the email badge', () {
     expect(_row({'buyerDeliveryStatus': 'sent'}).deliveryBadges, [
-      'Email accepted',
+      'Email sent',
     ]);
     expect(_row({}).deliveryBadges, isEmpty);
   });

@@ -174,8 +174,6 @@ class OfflineDraftEvents extends Table {
 /// the phone's own ledger says it was taken). Numbers are taken strictly in
 /// order and never go back to `available`. Columns exactly as DOMAIN-MODEL.md
 /// lists them; never relabelled to another context (P03).
-// RON-358: unused. Kept so existing installs and the schema pins stay valid;
-// nothing reads or writes this table any more.
 @DataClassName('OfflineNumber')
 class OfflineNumbers extends Table {
   @override
@@ -226,8 +224,6 @@ class OfflineNumbers extends Table {
 /// takes the number and marks the draft `issued`, and is never edited or
 /// deleted afterwards, except to record the sync. Columns exactly as
 /// DOMAIN-MODEL.md lists them; never relabelled to another context (P03).
-// RON-358: unused. Kept so existing installs and the schema pins stay valid;
-// nothing reads or writes this table any more.
 @DataClassName('OfflineIssuedInvoice')
 class OfflineIssuedInvoices extends Table {
   @override

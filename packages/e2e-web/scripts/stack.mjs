@@ -47,8 +47,32 @@ export function childEnv(extra = {}) {
 	return { ...env, ...extra }
 }
 
+/**
+ * RON-465: `[command, args, options]` to spawn pnpm. On Windows pnpm is a `.cmd`
+ * shim, which only a shell can start; each argument is quoted so cmd keeps `^`
+ * and spaces.
+ */
+export function pnpmCommand(args, platform = process.platform) {
+	if (platform !== "win32") return ["pnpm", args, {}]
+	return [`pnpm ${args.map(arg => `"${arg}"`).join(" ")}`, [], { shell: true }]
+}
+
+/** Ends a child started with `detached` (not on Windows) and everything it started. */
+export function killTree(pid) {
+	if (process.platform === "win32") {
+		spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" })
+		return
+	}
+	try {
+		process.kill(-pid, "SIGTERM")
+	} catch {
+		// already exited
+	}
+}
+
 function run(command, args, env, options = {}) {
-	const result = spawnSync(command, args, { env, stdio: "inherit", ...options })
+	const [file, fileArgs, shell] = command === "pnpm" ? pnpmCommand(args) : [command, args, {}]
+	const result = spawnSync(file, fileArgs, { env, stdio: "inherit", ...shell, ...options })
 	if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}`)
 }
 
@@ -101,13 +125,7 @@ export async function startStack(options = {}) {
 	const stop = () => {
 		if (stopped) return
 		stopped = true
-		for (const child of children) {
-			try {
-				process.kill(-child.pid, "SIGTERM")
-			} catch {
-				// already exited
-			}
-		}
+		for (const child of children) killTree(child.pid)
 		spawnSync("docker", ["rm", "-f", container], { stdio: "ignore" })
 		log(`removed database container ${container}`)
 	}
@@ -119,7 +137,14 @@ export async function startStack(options = {}) {
 	process.once("SIGTERM", onSignal(143))
 
 	const start = (label, command, args, env, cwd) => {
-		const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+		const [file, fileArgs, shell] = command === "pnpm" ? pnpmCommand(args) : [command, args, {}]
+		const child = spawn(file, fileArgs, {
+			cwd,
+			env,
+			stdio: ["ignore", "pipe", "pipe"],
+			detached: process.platform !== "win32",
+			...shell,
+		})
 		const handle = chunk => {
 			for (const line of chunk.toString().split(/\r?\n/)) {
 				if (!line) continue

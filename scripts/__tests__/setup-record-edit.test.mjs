@@ -336,17 +336,15 @@ test("a new company setup form has no fabricated taxpayer identity", async () =>
 		"legalName",
 		"tradeName",
 		"tin",
-		"tinIssuanceDate",
+		// Owner, 2026-12-18: TIN issuance date, PTU and tax relief are no longer asked for.
 		"registeringOffice",
 		"rdoCode",
-		"ptuAccreditationNo",
 		"businessAddress",
 		"zipCode",
 		"registeredEmail",
 		"registeredPhone",
 		"dtiPsicDescriptor",
 		"vatTaxpayerClassification",
-		"taxRelief",
 	]) {
 		assert.equal(fixture.field(key).props.value, "", key)
 	}
@@ -410,15 +408,11 @@ for (const onboarding of [true, false]) {
 			onboarding
 		)
 		if (!onboarding) fixture.edit()
-		assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
-		assert.equal(fixture.field("posSupplierAccreditationNo").props.readOnly, true)
-		assert.equal(fixture.field("posSupplierAccreditationNo").props.disabled, true)
-		assert.equal(fixture.field("ptuAccreditationNo").props.value, "CLIENT-PTU")
-		assert.notEqual(fixture.field("ptuAccreditationNo").props.readOnly, true)
+		// Owner, 2026-12-18: the PTI No. replaces the supplier accreditation, and the PTU
+		// is part of the PTI certificate, so neither has a field.
+		assert.equal(fixture.field("posSupplierAccreditationNo"), undefined)
+		assert.equal(fixture.field("ptuAccreditationNo"), undefined)
 		assert.equal(fixture.field("tradeName").props.value, "Client Trading")
-		fixture.set("ptuAccreditationNo", "EDITED-PTU")
-		assert.equal(fixture.field("ptuAccreditationNo").props.value, "EDITED-PTU")
-		assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
 	})
 }
 
@@ -434,9 +428,10 @@ test("a new company receives optional accreditation without a saved taxpayer pro
 		"company-profile",
 		true
 	)
-	assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
+	// Owner, 2026-12-18: no supplier accreditation or PTU field.
+	assert.equal(fixture.field("posSupplierAccreditationNo"), undefined)
 	assert.equal(fixture.field("tradeName").props.value, "")
-	assert.equal(fixture.field("ptuAccreditationNo").props.value, "")
+	assert.equal(fixture.field("ptuAccreditationNo"), undefined)
 })
 
 test("missing accreditation stays blank even when an old onboarding draft contains a value", async () => {
@@ -455,10 +450,10 @@ test("missing accreditation stays blank even when an old onboarding draft contai
 			},
 		}
 	)
-	assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "")
-	assert.notEqual(fixture.field("posSupplierAccreditationNo").props.required, true)
+	// Owner, 2026-12-18: no supplier accreditation or PTU field.
+	assert.equal(fixture.field("posSupplierAccreditationNo"), undefined)
 	assert.equal(fixture.field("tradeName").props.value, "Retained name")
-	assert.equal(fixture.field("ptuAccreditationNo").props.value, "RETAINED-PTU")
+	assert.equal(fixture.field("ptuAccreditationNo"), undefined)
 })
 
 test("failed company profile reads preserve genuine drafts and block overwriting unread saved data", async () => {
@@ -565,7 +560,7 @@ test("new company setup highlights incomplete required details before submitting
 		"legalName",
 		"tradeName",
 		"tin",
-		"tinIssuanceDate",
+		// Owner, 2026-12-18: TIN issuance date and tax relief are no longer asked for.
 		"registeringOffice",
 		"businessAddress",
 		"zipCode",
@@ -573,7 +568,6 @@ test("new company setup highlights incomplete required details before submitting
 		"registeredPhone",
 		"businessTaxRegime",
 		"vatTaxpayerClassification",
-		"taxRelief",
 		"rdoCode",
 	])
 		assertProfileIssue(fixture, key)
@@ -583,8 +577,6 @@ test("new company setup highlights incomplete required details before submitting
 		"businessRegistrationCategory",
 		"businessRegistrationDate",
 		"dtiPsicDescriptor",
-		"ptuAccreditationNo",
-		"posSupplierAccreditationNo",
 	])
 		assertProfileIssue(fixture, key, false)
 	assert.equal(server.requests.length, 0, "showing readiness must not write or approve a profile")
@@ -837,7 +829,7 @@ test("a complete active profile is unflagged without presenting system completen
 		"legalName",
 		"tradeName",
 		"tin",
-		"tinIssuanceDate",
+		// Owner, 2026-12-18: TIN issuance date, tax relief and PTU are no longer asked for.
 		"registeringOffice",
 		"businessAddress",
 		"zipCode",
@@ -846,8 +838,6 @@ test("a complete active profile is unflagged without presenting system completen
 		"rdoCode",
 		"businessTaxRegime",
 		"vatTaxpayerClassification",
-		"taxRelief",
-		"ptuAccreditationNo",
 	])
 		assertProfileIssue(fixture, key, false)
 	assert.equal(server.requests.length, 0)
@@ -882,14 +872,12 @@ test("placeholder registration and zero ZIP values are highlighted without flagg
 	})
 	const fixture = await mount(server, {}, "company-profile")
 	fixture.edit()
-	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
-		assertProfileIssue(fixture, key)
-	assertProfileIssue(fixture, "posSupplierAccreditationNo", false)
+	// Owner, 2026-12-18: the PTU and supplier accreditation have no field; a
+	// placeholder PTU is cleared when the profile is saved.
+	for (const key of ["businessAddress", "zipCode"]) assertProfileIssue(fixture, key)
 	fixture.set("businessAddress", "Unit 2, 100 Acacia Street, Quezon City")
 	fixture.set("zipCode", "1605")
-	fixture.set("ptuAccreditationNo", "")
-	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
-		assertProfileIssue(fixture, key, false)
+	for (const key of ["businessAddress", "zipCode"]) assertProfileIssue(fixture, key, false)
 	assert.equal(server.requests.length, 0)
 })
 
@@ -935,18 +923,15 @@ test("Company Profile retains the certificate date and office through save and r
 	const server = companyProfileServer("Draft")
 	const fixture = await mount(server, {}, "company-profile")
 	fixture.edit()
-	fixture.set("tinIssuanceDate", "2024-02-29")
+	// Owner, 2026-12-18: TIN issuance date and PTU have no field; the office stays.
 	fixture.set("registeringOffice", "Branch")
 	fixture.set("rdoCode", "")
-	fixture.set("ptuAccreditationNo", "")
 	await fixture.save()
 	fixture.render()
 	assert.equal(server.requests.length, 1)
-	assert.equal(server.requests[0].draft.tinIssuanceDate, "2024-02-29")
 	assert.equal(server.requests[0].draft.registeringOffice, "Branch")
 	const reloaded = await mount(server, {}, "company-profile")
 	reloaded.edit()
-	assert.equal(reloaded.field("tinIssuanceDate").props.value, "2024-02-29")
 	assert.equal(reloaded.field("registeringOffice").props.value, "Branch")
 })
 

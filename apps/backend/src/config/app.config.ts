@@ -58,7 +58,16 @@ function configureBodyParser(app: INestApplication): void {
 		httpAdapter.use(createAuthBodyLimit(authBodyLimit, entry => logger.warn(JSON.stringify(entry))))
 		logger.log(`Auth request body cap: ${authBodyLimit} bytes`)
 	}
-	httpAdapter.use(express.json({ limit: "2mb" }))
+	httpAdapter.use(
+		express.json({
+			limit: "2mb",
+			// Signed webhooks (Resend) are checked against the exact bytes received.
+			verify: (request, _response, buffer) => {
+				if (request.headers["svix-signature"])
+					(request as typeof request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer)
+			},
+		})
+	)
 	httpAdapter.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 100 }))
 	// Slot ⑦ (API-3): registered only with CLIENT_ERROR_JSON=true.
 	if (isClientErrorJsonEnabled(env.CLIENT_ERROR_JSON))

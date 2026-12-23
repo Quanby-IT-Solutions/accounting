@@ -77,7 +77,12 @@ class _Repository implements AccountingAuditRepository {
   final bool fails;
 
   @override
-  Future<AccountingAuditPage> page(int offset, {int limit = 50}) async {
+  Future<AccountingAuditPage> page(
+    int offset, {
+    int limit = 50,
+    String? dateFrom, // RON-454
+    String? dateTo,
+  }) async {
     if (fails) throw const FormatException('broken');
     return AccountingAuditPage(
       rows: rows,

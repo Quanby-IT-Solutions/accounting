@@ -45,7 +45,6 @@ describe("explicit Company Profile save validation", () => {
 		["tradeName", "Trade Name"],
 		["tin", "TIN"],
 		["branchCode", "Branch Code"],
-		["tinIssuanceDate", "TIN Issuance Date"],
 		["registeringOffice", "Registering Office"],
 		["businessAddress", "Registered Address"],
 		["zipCode", "ZIP Code"],
@@ -205,8 +204,9 @@ describe("explicit Company Profile save validation", () => {
 			"Choose Goods, Service, or Goods and Services"
 		)
 	})
-	it.each([undefined, "", "unknown", false, true])(
-		"requires an explicit tax-relief choice %p",
+	// Owner, 2026-12-18: tax relief is no longer asked; a blank answer is "no".
+	it.each(["unknown", false, true])(
+		"refuses a tax-relief value other than Yes or No %p",
 		taxRelief => {
 			expect(() => validateCompanyProfileDraft({ ...validDraft(), taxRelief })).toThrow(
 				"Choose Yes or No"

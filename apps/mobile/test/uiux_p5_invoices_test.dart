@@ -630,7 +630,7 @@ void main() {
       expect(find.text('1 × ₱500.00'), findsNWidgets(2));
       expect(find.text('₱500.00'), findsNWidgets(2));
       // The email history says what the mail server did.
-      expect(find.widgetWithText(StatusPill, 'SMTP accepted'), findsOneWidget);
+      expect(find.widgetWithText(StatusPill, 'Email sent'), findsOneWidget);
 
       // The one primary action: a 56 dp pill in the footer.
       final collect = find.widgetWithText(FilledButton, 'Collect payment');

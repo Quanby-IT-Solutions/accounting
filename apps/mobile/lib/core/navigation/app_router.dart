@@ -11,6 +11,7 @@ import 'package:mobile/features/offline/presentation/offline_draft_details_scree
 import 'package:mobile/features/offline/presentation/offline_draft_screens.dart';
 import 'package:mobile/features/offline/presentation/offline_preparation_screen.dart';
 import 'package:mobile/features/offline/presentation/audit_trail_screen.dart';
+import 'package:mobile/features/offline/presentation/offline_number_pool_screen.dart';
 import 'package:mobile/features/offline/presentation/offline_reconciliation_screen.dart';
 import 'package:mobile/features/offline/presentation/saved_records_screen.dart';
 import 'package:mobile/features/delivery/presentation/invoice_scan_screen.dart';
@@ -72,6 +73,7 @@ import 'package:mobile/features/credits/presentation/screens/refund_request_scre
 import 'package:mobile/features/credits/presentation/screens/invoice_credits_screen.dart';
 import 'package:mobile/features/credits/presentation/screens/refund_detail_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_tools.dart';
 import 'package:mobile/features/invoices/presentation/screens/historical_record_screen.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_detail_screen.dart';
@@ -897,6 +899,8 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'offline-queue' => OfflineQueueScreen(destination),
   // Manual invoices recorded during downtime (OFF-5).
   'downtime-records' => const ManualInvoiceHistoryScreen(),
+  // Offline invoice number pool (RON-456).
+  'offline-number-pool' => const OfflineNumberPoolScreen(),
   // Offline numbers and reconciliation (OFF-6).
   'reconciliation' => const OfflineReconciliationScreen(),
   // The administrator-only audit trail (RON-360).
@@ -910,7 +914,10 @@ Widget destinationScreen(Destination destination) => switch (destination.id) {
   'account' => const AccountScreen(appearance: ThemeRow()),
   // The dashboard's own screen (DSH-1).
   // RON-369: with setup status and quick actions under the figures.
-  'dashboard' => const DashboardScreen(tools: DashboardTools()),
+  'dashboard' => const DashboardScreen(
+    header: DashboardHeader(),
+    tools: DashboardTools(),
+  ),
   // The invoice register (INV-1).
   'invoices' => const InvoiceRegisterScreen(),
   // Credit memos and refunds, by source invoice (CRD-1).

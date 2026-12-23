@@ -186,8 +186,15 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
 
   void _readTaxes(List<TaxOption>? options) {
     if (!mounted || options == null) return;
-    final (:allowed, :nonVatDefault) = sellerTaxes(options, _sellerType);
-    _draft.setAllowedTaxes(allowed, nonVatDefault: nonVatDefault);
+    final (:allowed, :nonVatDefault, :vatDefault) = sellerTaxes(
+      options,
+      _sellerType,
+    );
+    _draft.setAllowedTaxes(
+      allowed,
+      nonVatDefault: nonVatDefault,
+      vatDefault: vatDefault,
+    );
   }
 
   /// What the catalog says about the form: the type the company starts with

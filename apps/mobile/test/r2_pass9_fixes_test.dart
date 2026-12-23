@@ -224,7 +224,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('item-create')));
       await tester.pumpAndSettle();
-      expect(find.text('VATable (12% VAT)'), findsOneWidget);
+      // RON-455: the line behind the sheet shows the same default.
+      expect(
+        find.descendant(
+          of: find.byType(InlineItemSheet),
+          matching: find.text('VATable (12% VAT)'),
+        ),
+        findsOneWidget,
+      );
       await saveInlineItem(tester);
       expect((server.writes.single.data as Map)['taxConfigId'], 2);
       await tester.tap(find.text('Add to invoice'));

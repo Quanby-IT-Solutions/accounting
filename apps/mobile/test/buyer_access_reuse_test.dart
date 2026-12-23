@@ -233,7 +233,7 @@ void main() {
       );
       expect(
         [for (final a in history.accesses) a.label],
-        ['Email link accessed', 'Link / QR accessed', 'QR accessed'],
+        ['Received', 'Link / QR accessed', 'QR accessed'],
       );
       expect(
         [for (final a in history.accesses) a.formatLabel],
@@ -252,7 +252,7 @@ void main() {
       for (final (channel, label) in [
         ('link', 'Link accessed'),
         ('qr', 'QR accessed'),
-        ('email-link', 'Email link accessed'),
+        ('email-link', 'Received'),
         ('link-or-qr', 'Link / QR accessed'),
         ('other', 'Invoice accessed'),
       ]) {
@@ -458,11 +458,11 @@ void main() {
         _created(42, 'qr'),
       ];
       await pump(tester);
-      expect(find.text('SMTP accepted'), findsOneWidget);
+      expect(find.text('Email sent'), findsOneWidget);
       expect(find.text('Buyer access'), findsOneWidget);
       expect(find.text('QR accessed'), findsOneWidget);
       expect(find.text('Link accessed'), findsOneWidget);
-      expect(find.text('Email link accessed'), findsOneWidget);
+      expect(find.text('Received'), findsOneWidget);
       expect(find.text('Invoice PDF'), findsOneWidget);
       expect(find.text('Invoice page'), findsOneWidget);
       // 07:30 UTC is 3:30 PM in Manila.
