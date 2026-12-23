@@ -10,6 +10,8 @@ import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/offline/data/offline_issue.dart';
+import 'package:mobile/features/offline/data/offline_numbers.dart';
 import 'package:mobile/features/offline/data/offline_preparation.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
@@ -205,6 +207,10 @@ class OfflinePreparationScreen extends ConsumerWidget {
         availability == ActionAvailability.enabled && !state.preparing;
     final prepared = lease.value?.snapshot;
     final ready = ref.watch(offlineCaptureReadyProvider);
+    // RON-468: numbers reserved for this phone allow issuing too.
+    final reserved = mayIssueOffline(access)
+        ? ref.watch(offlineNumberStockProvider).value?.available ?? 0
+        : 0;
 
     final expired = lease.value?.expired == true;
     final status = ready
@@ -301,9 +307,19 @@ class OfflinePreparationScreen extends ConsumerWidget {
           ],
           const SizedBox(height: AppSpacing.s24),
           const OfflineSectionTitle('What offline covers'),
-          const OfflineFactsCard([
-            ('Works offline', 'Draft invoices only'),
-            ('Issued on this phone', 'Nothing'),
+          OfflineFactsCard([
+            (
+              'Works offline',
+              reserved > 0
+                  ? 'Draft invoices and invoice issuing'
+                  : 'Draft invoices only',
+            ),
+            (
+              'Issued on this phone',
+              reserved > 0
+                  ? 'Invoices with a reserved number: $reserved left'
+                  : 'Nothing',
+            ),
             (
               'Lasts',
               '24 hours or until your session ends, whichever is earlier',

@@ -93,6 +93,10 @@ class WorkspaceCacheStore {
 
   final _open = <String, Future<LocalDatabase>>{};
 
+  /// The purge of a user's files that is running, by the same id. Nothing may
+  /// open their database until it ends (RON-466).
+  final _purging = <String, Future<void>>{};
+
   static String _userId(String env, String userId) => _digest('$env|$userId');
   static String _keyName(String id) => 'local_db_key.$id';
 
@@ -123,8 +127,14 @@ class WorkspaceCacheStore {
     return dir;
   }
 
-  Future<LocalDatabase> _database(String env, String userId) {
+  /// A database opened while [purgeUser] deletes its files would keep a
+  /// handle to a deleted file: it still reads, and refuses every write
+  /// (RON-466, RON-467). So opening waits for the purge.
+  Future<LocalDatabase> _database(String env, String userId) async {
     final id = _userId(env, userId);
+    while (_purging[id] != null) {
+      await _purging[id];
+    }
     return _open[id] ??= () async {
       var key = await _keys.readValue(_keyName(id));
       if (key == null) {
@@ -237,7 +247,23 @@ class WorkspaceCacheStore {
 
   /// Deletes everything of [userId] in [env]: the database file, its key and
   /// every cached PDF.
-  Future<void> purgeUser(String env, String userId) async {
+  Future<void> purgeUser(String env, String userId) {
+    final id = _userId(env, userId);
+    final before = _purging[id];
+    final purge = () async {
+      if (before != null) await before;
+      await _deleteUser(env, userId);
+    }();
+    // Never fails, so what waits on it goes on; [purge] carries the error.
+    late final Future<void> done;
+    done = purge.then((_) {}, onError: (_) {}).then((_) {
+      if (identical(_purging[id], done)) _purging.remove(id);
+    });
+    _purging[id] = done;
+    return purge;
+  }
+
+  Future<void> _deleteUser(String env, String userId) async {
     final id = _userId(env, userId);
     final open = _open.remove(id);
     if (open != null) {
