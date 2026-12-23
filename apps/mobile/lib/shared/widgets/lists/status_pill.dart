@@ -10,7 +10,7 @@ enum StatusTone {
   /// Draft: a grey wash.
   neutral,
 
-  /// Posted, Approved: a blue wash.
+  /// Posted, Approved: a green wash, as the web (RON-464).
   info,
 
   /// Paid: a green wash.
@@ -19,10 +19,10 @@ enum StatusTone {
   /// Partially paid, Pending: an amber wash.
   outlined,
 
-  /// Voided, Cancelled, Rejected: a red wash.
+  /// Rejected, Failed: a red wash. Voided and Cancelled are grey.
   danger,
 
-  /// Refunded: a violet wash.
+  /// Refunded (grey, as the web) and returned records (violet).
   accent,
 
   /// Tags such as "Not in sales totals": neutral outline.
@@ -34,17 +34,17 @@ StatusTone statusToneFor(String status) =>
     switch (status.trim().toLowerCase()) {
       // UIUX-P4: a live record reads as done (a check), not as waiting.
       'posted' || 'approved' || 'issued' || 'active' => StatusTone.info,
-      'paid' => StatusTone.strong,
-      'partially paid' ||
-      'pending' ||
-      'unconfirmed' ||
-      'syncing' => StatusTone.outlined,
+      'paid' || 'partially paid' => StatusTone.strong,
+      'pending' || 'unconfirmed' || 'syncing' => StatusTone.outlined,
       'synced' => StatusTone.strong,
       'failed' => StatusTone.danger,
       'voided' || 'cancelled' || 'canceled' || 'rejected' => StatusTone.danger,
       'refunded' => StatusTone.accent,
       _ => StatusTone.neutral,
     };
+
+/// The web greys a record that no longer counts (RON-464).
+const _greyStatuses = {'voided', 'cancelled', 'canceled', 'refunded'};
 
 /// The icon that goes with a status tone; a [StatusTone.tag] is a label,
 /// not a status, and has none.
@@ -79,9 +79,13 @@ class StatusPill extends StatelessWidget {
       return (fill, ink, null);
     }
 
+    final grey =
+        tone != StatusTone.tag &&
+        _greyStatuses.contains(label.trim().toLowerCase());
     final (Color fill, Color text, Color? border) = switch (tone) {
+      _ when grey => tint(StatusHue.neutral),
       StatusTone.neutral => tint(StatusHue.neutral),
-      StatusTone.info => tint(StatusHue.info),
+      StatusTone.info => tint(StatusHue.positive),
       StatusTone.strong => tint(StatusHue.positive),
       StatusTone.outlined => tint(StatusHue.caution),
       StatusTone.danger => tint(StatusHue.danger),

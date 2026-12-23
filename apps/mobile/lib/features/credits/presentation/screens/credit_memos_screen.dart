@@ -31,12 +31,13 @@ bool isCreditRefusal(Object? error) =>
         (error.response?.statusCode == 403 ||
             error.response?.statusCode == 404));
 
-/// The colour of a memo's status word ([CreditMemo.statusLabel]).
+/// The colour of a memo's status word ([CreditMemo.statusLabel]), as the
+/// web's dot (RON-464): posted green, rejected red, not posted grey.
 StatusTone creditMemoTone(CreditMemo memo) => memo.posted
     ? StatusTone.info
     : memo.status == CreditStatus.rejected
     ? StatusTone.danger
-    : StatusTone.outlined;
+    : StatusTone.neutral;
 
 /// The Credit Memos tab (RON-415), the web's Credit Memo page: what it is
 /// for, "New credit memo", "View template" and the register of the
