@@ -988,10 +988,11 @@ class MoreScreen extends ConsumerWidget {
     final unsynced = drafts?.value?.where(isUnsynced).length ?? 0;
     final queueHere = unsynced > 0 || (drafts?.hasError ?? false);
 
-    Widget? group(DestinationGroup key, String? label) {
+    Widget? group(DestinationGroup key, String? label, {Set<String>? only}) {
       final destinations = [
         for (final d in shellDestinations)
           if (d.group == key &&
+              (only?.contains(d.id) ?? true) &&
               d.visible(access) &&
               (d.id != 'offline-queue' || queueHere) &&
               // The identity card is the way to Account.
@@ -1018,9 +1019,19 @@ class MoreScreen extends ConsumerWidget {
     }
 
     final twoColumns = AppWidthClass.of(context) == AppWidthClass.expanded;
-    // The page's title already says Setup; a label only lines the first
-    // column up with the one beside it.
-    final setup = group(DestinationGroup.setup, twoColumns ? 'Setup' : null);
+    // RON-463: the web's setup menu is one flat list, so these are logical
+    // groups that keep its order.
+    final setupGroups = [
+      for (final (label, ids) in _setupGroups)
+        ?group(DestinationGroup.setup, label, only: ids),
+    ];
+    final setup = setupGroups.isEmpty
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: setupGroups,
+          );
     final rest = <Widget>[
       if (noInvoices) ?group(DestinationGroup.offline, 'Offline and downtime'),
       if (user != null) ...[
@@ -1137,6 +1148,26 @@ class MoreScreen extends ConsumerWidget {
     );
   }
 }
+
+/// RON-463: the Setup tab's groups, by destination id.
+const _setupGroups = [
+  (
+    'Invoicing',
+    {'company-profile', 'invoice-setup', 'tax-settings', 'branch-numbering'},
+  ),
+  ('Records', {'customers', 'products-services', 'user-management'}),
+  ('Compliance', {'taxpayer-export'}),
+  (
+    'Administration',
+    {
+      'client-workspaces',
+      'onboarding-applications',
+      'operations-report',
+      'incident-reports',
+      'release-log',
+    },
+  ),
+];
 
 /// One group of the Setup tab's rows.
 class _MoreGroup extends StatelessWidget {
