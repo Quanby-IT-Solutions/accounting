@@ -1024,8 +1024,9 @@ class _RowTile extends ConsumerWidget {
     final number = IdentifierText(
       invoiceNumberLine(id: row.id, number: row.number),
       style: helper.copyWith(
+        fontSize: 14,
         color: colors.onSurface,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
       ),
     );
     // The date and the branch: one muted line.
@@ -1044,18 +1045,18 @@ class _RowTile extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
             style: helper,
           );
-    final kind = [
-      if (details && row.documentLabel.isNotEmpty) row.documentLabel,
-      if (details && row.transactionNo.isNotEmpty) row.transactionNo,
-    ].join(' \u00b7 ');
-    final kindLine = kind.isEmpty
+    final kindLine = !details || row.documentLabel.isEmpty
         ? null
         : Text(
-            kind,
-            maxLines: stacked ? 3 : 2,
+            row.documentLabel,
+            maxLines: stacked ? 3 : 1,
             overflow: TextOverflow.ellipsis,
             style: helper,
           );
+    // RON-460: a long transaction or OFFLINE number stays on one line.
+    final transactionLine = !details || row.transactionNo.isEmpty
+        ? null
+        : IdentifierText(row.transactionNo, style: helper);
     final delivery = [
       if (!badgeButtons)
         for (final badge in row.deliveryBadges)
@@ -1100,6 +1101,10 @@ class _RowTile extends ConsumerWidget {
               if (kindLine != null) ...[
                 const SizedBox(height: AppSpacing.s4),
                 kindLine,
+              ],
+              if (transactionLine != null) ...[
+                const SizedBox(height: AppSpacing.s4),
+                transactionLine,
               ],
               const SizedBox(height: AppSpacing.s8),
               Wrap(
@@ -1153,6 +1158,10 @@ class _RowTile extends ConsumerWidget {
                       if (kindLine != null) ...[
                         const SizedBox(height: AppSpacing.s4),
                         Padding(padding: menuInset, child: kindLine),
+                      ],
+                      if (transactionLine != null) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        Padding(padding: menuInset, child: transactionLine),
                       ],
                       const SizedBox(height: AppSpacing.s8),
                       // The pills and the balance share a line while
