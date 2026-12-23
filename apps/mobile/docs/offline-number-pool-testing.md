@@ -27,7 +27,7 @@ Covers RON-456 (pool screen) and RON-457 (issue offline, then sync).
 
 You need a server with a **disposable database** and the flag on. Use a staging server if you have one. Otherwise use the built-in sandbox, which creates a throwaway database and test accounts.
 
-The sandbox needs Docker Desktop running. It was written for Linux and macOS, and **it has not been tried on this Windows PC**. If it fails in Windows, run it inside WSL.
+The sandbox needs Docker Desktop running. It runs on Linux, macOS and Windows.
 
 ```bash
 # From the repository root. Stop any backend already on port 3000.
@@ -35,7 +35,7 @@ pnpm install
 OFFLINE_NUMBER_RESERVATION_ENABLED=true pnpm --filter @repo/e2e-web sandbox
 ```
 
-Those lines are for Git Bash or WSL. In PowerShell, use:
+Those lines are for Git Bash, Linux or macOS. In PowerShell, use:
 
 ```powershell
 pnpm install
@@ -66,7 +66,16 @@ flutter build apk --debug --dart-define=API_BASE_URL=http://localhost:3000/api
 
 This APK is different from the one that uses `.env`: it talks to your test server only. If the phone reports a signature or update error, uninstall the old **invoices.ph** `.dev` app first (this deletes its local data).
 
-Run `adb reverse` again after unplugging the cable. To cut the connection for the offline steps, use **airplane mode**.
+Run `adb reverse` again after unplugging the cable.
+
+## Cut the connection for the offline steps
+
+The app learns that it is offline from a failed request, so the server must really be out of reach.
+
+- **Phone on USB with `adb reverse`:** airplane mode is not enough, because the reverse tunnel runs over the cable. Run `& $adb reverse --remove tcp:3000`, or unplug the cable.
+- **Android emulator (`http://10.0.2.2:3000/api`):** airplane mode alone leaves the app online. Turn **Wi-Fi** and **mobile data** off too.
+
+To go online again, undo the same step (`& $adb reverse tcp:3000 tcp:3000` for the phone).
 
 ## Test steps
 
@@ -75,7 +84,7 @@ Run `adb reverse` again after unplugging the cable. To cut the connection for th
 | # | Do | Expect |
 |---|----|--------|
 | 1 | Sign in and choose a company and **one branch** | Dashboard opens |
-| 2 | Open **Invoices** and wait a few seconds. Tap **New invoice** once, then go back | The phone saves customers, items, taxes and seller details |
+| 2 | Open **Invoices** and wait a few seconds. Tap **New invoice** once, then go back. Then open **Invoices → ⋯ → Prepare for offline** | "Offline capture is ready." The app prepares this by itself while online; if it says capture is off, tap **Prepare for offline**. The phone has saved customers, items, taxes and seller details |
 | 3 | Open **Invoices → ⋯ → Offline Number Pool** | Pool screen with the device ID filled in |
 | 4 | Choose **Sales invoice**, tap **Reserve 20 numbers** | Message "Reserved 20 numbers (first–last)" and "20 of 20 unused" |
 | 5 | Look at the Reserve button | Disabled: the device still has unused numbers |
@@ -88,7 +97,7 @@ If step 4 says reservations are turned off, the server was started without the f
 
 | # | Do | Expect |
 |---|----|--------|
-| 6 | Turn on **airplane mode** (keep the app open) | |
+| 6 | Cut the connection as above (keep the app open) | |
 | 7 | Tap **New invoice**, enter a customer and a line with a tax treatment, save the draft | Draft under "Waiting to sync", no number |
 | 8 | On the draft, tap **Issue invoice** | Confirmation shows the first reserved number, total and today's date |
 | 9 | Confirm | Invoice is issued; Print / Share are offered |
@@ -101,7 +110,7 @@ If step 4 says reservations are turned off, the server was started without the f
 
 | # | Do | Expect |
 |---|----|--------|
-| 14 | Turn airplane mode off (run `adb reverse` again if the cable was unplugged) | Syncs by itself, or tap **Sync now** |
+| 14 | Restore the connection | Syncs by itself, or tap **Sync now** |
 | 15 | Check the two invoices | Status **Synced**, with a server invoice and **View invoice** |
 | 16 | Open each one | Same number and date as printed; posted |
 | 17 | Check the invoice register | Each appears **once** |
