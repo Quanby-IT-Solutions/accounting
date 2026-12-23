@@ -328,17 +328,17 @@ void cpTests() {
           size: const Size(390, 6000),
         );
         await tester.enterText(
-          cpField('Permit to Issue E-Invoice / E-Receipt No. (optional)'),
+          cpField('PTI No. (optional)'),
           'EP-1',
         ); // RON-399
         await setDate(
           tester,
-          cpField('E-invoice permit date issued (optional)'),
+          cpField('PTI date issued (optional)'),
           '2026-05-01',
         ); // RON-399
         await setDate(
           tester,
-          cpField('E-invoice permit valid until (optional)'),
+          cpField('PTI valid until (optional)'),
           '2026-01-01',
         ); // RON-399
         await tester.pump();

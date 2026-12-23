@@ -10,6 +10,9 @@
 // change as its approved acceptance criteria (`docs/gated-features.md`).
 
 /// Why an operation is gated: the row in `docs/gated-features.md`.
+// RON-456 / RON-457 (owner, 2026-12-22) opened reserved-number issuance
+// (`offline-number-reservations`, `offline-issued-invoices`). The older block
+// reservation and serial sync below stay gated.
 enum GatedFeature {
   birSubmission('1. Direct BIR submission and the approved JSON export'),
   offlineOfficialNumbers('3. New final official offline numbers'),

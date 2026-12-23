@@ -71,12 +71,159 @@ class CompanyField {
 /// An old reference kept for companies that have one saved (RON-371).
 const _legacyCorKey = 'birCertificateOfRegistrationNo';
 const _rdoKey = 'rdoCode';
-const _reliefKey = 'taxReliefDetails';
 
-/// The single-value fields, with the web's labels and help (RON-399):
-/// identity and registration (SET-1, M16 part 1), permits and tax relief
-/// (SET-2, M16 part 2). Registered taxes and the logo have their own sections.
-const companySections = <(String, List<CompanyField>)>[
+final _placeholderPtu = RegExp(
+  r'\b(sample|placeholder)\b|do[- ]not[- ]file|not[- ]valid|^tmp-',
+  caseSensitive: false,
+);
+
+/// BIR Revenue District Office codes for the Company Profile dropdown
+/// (RON-452, matching web `RDO_OFFICES`). The stored value is the code; the
+/// dropdown shows `code – office`. A code saved before this list stays
+/// selectable, so nothing on file is lost.
+const rdoOffices = <String, String>{
+  '001': 'Laoag City, Ilocos Norte',
+  '002': 'Vigan, Ilocos Sur',
+  '003': 'San Fernando, La Union',
+  '004': 'Calasiao, West Pangasinan',
+  '005': 'Alaminos, Pangasinan',
+  '006': 'Urdaneta, Pangasinan',
+  '007': 'Bangued, Abra',
+  '008': 'Baguio City',
+  '009': 'La Trinidad, Benguet',
+  '010': 'Bontoc, Mt. Province',
+  '011': 'Tabuk City, Kalinga',
+  '012': 'Lagawe, Ifugao',
+  '013': 'Tuguegarao, Cagayan',
+  '014': 'Bayombong, Nueva Vizcaya',
+  '015': 'Naguilian, Isabela',
+  '016': 'Cabarroguis, Quirino',
+  '17A': 'Tarlac City, Tarlac',
+  '17B': 'Paniqui, Tarlac',
+  '018': 'Olongapo City',
+  '019': 'Subic Bay Freeport Zone',
+  '020': 'Balanga, Bataan',
+  '21A': 'North Pampanga',
+  '21B': 'South Pampanga',
+  '21C': 'Clark Freeport Zone',
+  '022': 'Baler, Aurora',
+  '23A': 'North Nueva Ecija',
+  '23B': 'South Nueva Ecija',
+  '024': 'Valenzuela City',
+  '25A': 'West Bulacan (Plaridel)',
+  '25B': 'East Bulacan (Sta. Maria)',
+  '026': 'Malabon-Navotas',
+  '027': 'Caloocan City',
+  '028': 'Novaliches',
+  '029': 'Tondo – San Nicolas',
+  '030': 'Binondo',
+  '031': 'Sta. Cruz',
+  '032': 'Quiapo-Sampaloc-San Miguel-Sta. Mesa',
+  '033': 'Intramuros-Ermita-Malate',
+  '034': 'Paco-Pandacan-Sta. Ana-San Andres',
+  '035': 'Romblon',
+  '036': 'Puerto Princesa',
+  '037': 'San Jose, Occidental Mindoro',
+  '038': 'North Quezon City',
+  '039': 'South Quezon City',
+  '040': 'Cubao',
+  '041': 'Mandaluyong City',
+  '042': 'San Juan',
+  '043': 'Pasig',
+  '044': 'Taguig-Pateros',
+  '045': 'Marikina',
+  '046': 'Cainta-Taytay',
+  '047': 'East Makati',
+  '048': 'West Makati',
+  '049': 'North Makati',
+  '050': 'South Makati',
+  '051': 'Pasay City',
+  '052': 'Parañaque',
+  '53A': 'Las Piñas City',
+  '53B': 'Muntinlupa City',
+  '54A': 'Trece Martires City, East Cavite',
+  '54B': 'Kawit, West Cavite',
+  '055': 'San Pablo City',
+  '056': 'Calamba, Laguna',
+  '057': 'Biñan, Laguna',
+  '058': 'Batangas City',
+  '059': 'Lipa City',
+  '060': 'Lucena City',
+  '061': 'Gumaca, Quezon',
+  '062': 'Boac, Marinduque',
+  '063': 'Calapan, Oriental Mindoro',
+  '064': 'Talisay, Camarines Norte',
+  '065': 'Naga City',
+  '066': 'Iriga City',
+  '067': 'Legazpi City, Albay',
+  '068': 'Sorsogon, Sorsogon',
+  '069': 'Virac, Catanduanes',
+  '070': 'Masbate, Masbate',
+  '071': 'Kalibo, Aklan',
+  '072': 'Roxas City',
+  '073': 'San Jose, Antique',
+  '074': 'Iloilo City',
+  '075': 'Zarraga, Iloilo',
+  '076': 'Victorias City, Negros Occidental',
+  '077': 'Bacolod City',
+  '078': 'Binalbagan, Negros Occidental',
+  '079': 'Dumaguete City',
+  '080': 'Mandaue City',
+  '081': 'Cebu City North',
+  '082': 'Cebu City South',
+  '083': 'Talisay City, Cebu',
+  '084': 'Tagbilaran City',
+  '085': 'Catarman, Northern Samar',
+  '086': 'Borongan, Eastern Samar',
+  '087': 'Calbayog City, Samar',
+  '088': 'Tacloban City',
+  '089': 'Ormoc City',
+  '090': 'Maasin, Southern Leyte',
+  '091': 'Dipolog City',
+  '092': 'Pagadian City, Zamboanga del Sur',
+  '093A': 'Zamboanga City, Zamboanga del Sur',
+  '093B': 'Ipil, Zamboanga Sibugay',
+  '094': 'Isabela, Basilan',
+  '095': 'Jolo, Sulu',
+  '096': 'Bongao, Tawi-Tawi',
+  '097': 'Gingoog City',
+  '098': 'Cagayan de Oro City',
+  '099': 'Malaybalay City, Bukidnon',
+  '100': 'Ozamiz City',
+  '101': 'Iligan City',
+  '102': 'Marawi City',
+  '103': 'Butuan City',
+  '104': 'Bayugan City, Agusan del Sur',
+  '105': 'Surigao City',
+  '106': 'Tandag, Surigao del Sur',
+  '107': 'Cotabato City',
+  '108': 'Kidapawan, North Cotabato',
+  '109': 'Tacurong, Sultan Kudarat',
+  '110': 'General Santos City',
+  '111': 'Koronadal City, South Cotabato',
+  '112': 'Tagum, Davao del Norte',
+  '113A': 'West Davao City',
+  '113B': 'East Davao City',
+  '114': 'Mati, Davao Oriental',
+  '115': 'Digos, Davao del Sur',
+  '116': 'Large Taxpayers',
+  '121': 'Large Taxpayers',
+  '123': 'Large Taxpayers',
+  '124': 'Large Taxpayers',
+  '125': 'Large Taxpayers',
+  '126': 'Large Taxpayers',
+  '127': 'Large Taxpayers',
+};
+
+final rdoChoices = <(String, String)>[
+  for (final entry in rdoOffices.entries)
+    (entry.key, '${entry.key} \u2013 ${entry.value}'),
+];
+
+/// The single-value fields, with the web's labels and help (RON-399, RON-452):
+/// identity and registration (SET-1, M16 part 1), and permits (SET-2, M16 part
+/// 2). Registered taxes and the logo have their own sections.
+final companySections = <(String, List<CompanyField>)>[
   (
     'Identity',
     [
@@ -147,12 +294,6 @@ const companySections = <(String, List<CompanyField>)>[
     'Registration',
     [
       CompanyField(
-        'tinIssuanceDate',
-        'TIN Issuance Date',
-        required: true,
-        keyboard: TextInputType.datetime,
-      ),
-      CompanyField(
         'registeringOffice',
         'Registering Office',
         required: true,
@@ -161,7 +302,7 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         _rdoKey,
         'RDO Code',
-        placeholder: 'Revenue District Office code',
+        choices: rdoChoices,
         hint:
             'Required for live use. Required for live invoicing and tax '
             'finalization. You can save your profile while completing this '
@@ -258,63 +399,33 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'eInvoicePermitNo',
-        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-        placeholder: 'PTU / e-invoicing permit number',
+        'PTI No. (optional)',
+        placeholder: 'Permit to Issue e-invoice number',
         hint:
-            'Kept on file, not printed on your invoices. Leave it blank if it '
-            'does not apply.',
+            'The PTI number from your BIR Permit to Issue certificate. Its PTU '
+            'number is part of that certificate, so it is not entered '
+            'separately. Kept on file, not printed on your invoices.',
       ),
       CompanyField(
         'eInvoicePermitIssuedAt',
-        'E-invoice permit date issued (optional)',
+        'PTI date issued (optional)',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
         'eInvoicePermitValidUntil',
-        'E-invoice permit valid until (optional)',
+        'PTI valid until (optional)',
         hint:
             'Kept on file, not printed on your invoices. It cannot be earlier '
             'than the date issued.',
         keyboard: TextInputType.datetime,
       ),
-      CompanyField(
-        'ptuAccreditationNo',
-        'PTU No. (optional)',
-        placeholder: 'Enter your Permit to Use number, if issued',
-        hint:
-            'Record an existing taxpayer PTU reference only when applicable. '
-            'This optional source reference does not establish approval for '
-            'this product.',
-      ),
-    ],
-  ),
-  (
-    'Tax relief',
-    [
-      CompanyField(
-        'taxRelief',
-        'Availing of Tax Relief?',
-        required: true,
-        choices: [('yes', 'Yes'), ('no', 'No')],
-      ),
-      CompanyField(
-        _reliefKey,
-        'Tax Relief Details / Legal Basis',
-        hint: 'Required only when you select Yes for tax relief.',
-      ),
     ],
   ),
 ];
 
-/// Setup's grouping (RON-399, the web's `COMPANY_ONBOARDING_LAYOUT`): what is
-/// asked, what is usually on file already, the permit, and the rest.
-const _setupNeeded = [
-  'businessTaxRegime',
-  'issuingScope',
-  'tinIssuanceDate',
-  'taxRelief',
-  _reliefKey,
-];
+/// Setup's grouping (RON-399, RON-452, the web's `COMPANY_ONBOARDING_LAYOUT`):
+/// what is asked, what is usually on file already, the permit, and the rest.
+const _setupNeeded = ['businessTaxRegime', 'issuingScope'];
 const _setupOnFile = [
   'legalName',
   'tradeName',
@@ -340,16 +451,10 @@ const _setupOptional = [
   'businessRegistrationCategory',
   'dtiPsicDescriptor',
   _legacyCorKey,
-  'ptuAccreditationNo',
 ];
 
 /// Read-only facts from the platform, with the web's labels.
 const _managedFacts = [
-  (
-    'posSupplierAccreditationNo',
-    'System Supplier Accreditation No. (optional)',
-    'Not configured by the system owner',
-  ),
   ('softwareName', 'Software Name', 'Not set'),
   ('softwareVersion', 'Software Version', 'Not set'),
 ];
@@ -366,14 +471,12 @@ const _permitColumns = {
 
 final _allFields = [for (final (_, fields) in companySections) ...fields];
 
-/// The groups in the order the screen shows them (UIUX-P5): tax relief sits
-/// with registration and tax, above the permits.
+/// The groups in the order the screen shows them (UIUX-P5, RON-452).
 const _shownOrder = [
   'Identity',
   'Address and contact',
   'Registration',
   'Tax status and issuing scope',
-  'Tax relief',
   'Permits',
 ];
 
@@ -402,6 +505,8 @@ String choiceValue(CompanyField field, String saved) {
   for (final (value, label) in field.choices!) {
     if (norm(value) == target || norm(label) == target) return value;
   }
+  // RON-452: a code saved before the RDO list existed stays selectable.
+  if (field.key == _rdoKey && saved.trim().isNotEmpty) return saved.trim();
   return '';
 }
 
@@ -737,6 +842,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     // there before an earlier save on this screen.
     final taxes = _taxes;
     final logo = _logo;
+    final savedPtu = widget.profile.text('ptuAccreditationNo');
     final edits = {
       ...fields,
       // A nine-digit TIN is sent with its branch code as the full TIN
@@ -744,6 +850,8 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       'tin': composedTin(fields['tin'] ?? '', fields['branchCode'] ?? ''),
       'registeredTaxTypes': encodeRegisteredTaxes(taxes),
       'logoUrl': logo,
+      // RON-452: PTU has no field now; clear any placeholder left on file.
+      if (_placeholderPtu.hasMatch(savedPtu)) 'ptuAccreditationNo': '',
     };
     final problems = {
       // In setup the user learns of every missing field at once (RON-399).
@@ -856,10 +964,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     for (final field in _allFields)
       if (field.required && fields[field.key]!.trim().isEmpty)
         field.key: '${field.label} is required.',
-    if (fields['taxRelief'] == 'yes' && fields[_reliefKey]!.trim().isEmpty)
-      _reliefKey:
-          'Tax Relief Details / Legal Basis is required when availing of tax '
-          'relief.',
   };
 
   /// RON-318: how to bring an issue's field into view, or `null` when the
@@ -875,10 +979,8 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// the cleared profile is saved. Hidden, its blank value is still sent. A
   /// refusal always has its field to show on.
   ///
-  /// The relief details follow the same rule, and also show with Yes.
   bool _shown(CompanyField field) =>
-      (field.key != _legacyCorKey && field.key != _reliefKey) ||
-      (field.key == _reliefKey && _choice['taxRelief'] == 'yes') ||
+      field.key != _legacyCorKey ||
       (_saved[field.key] ?? '').trim().isNotEmpty ||
       _text[field.key]!.text.trim().isNotEmpty ||
       _errors.containsKey(field.key);
@@ -925,7 +1027,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       border: const OutlineInputBorder(),
     );
     if (field.choices == null) {
-      final input = TextFormField(
+      return TextFormField(
         key: _fieldKeys[field.key],
         focusNode: _focus[field.key],
         controller: _text[field.key],
@@ -936,34 +1038,17 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         textInputAction: field.maxLines > 1 ? TextInputAction.next : null,
         decoration: decoration,
       );
-      if (field.key != _rdoKey) return input;
-      // RON-399: an error replaces the help, but this one says the profile
-      // can be saved without the code, so it stays (as on the web).
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          input,
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.s16,
-                AppSpacing.s4,
-                AppSpacing.s16,
-                0,
-              ),
-              child: Text(
-                field.hint!,
-                style: AppTypography.helper(Theme.of(context)),
-              ),
-            ),
-        ],
-      );
     }
-    return DropdownButtonFormField<String>(
+    final current = _choice[field.key]!;
+    final choices = field.choices!;
+    final hasLegacy =
+        field.key == _rdoKey &&
+        current.isNotEmpty &&
+        !choices.any((c) => c.$1 == current);
+    final dropdown = DropdownButtonFormField<String>(
       key: _fieldKeys[field.key],
       focusNode: _focus[field.key],
-      initialValue: _choice[field.key]!.isEmpty ? null : _choice[field.key],
+      initialValue: current.isEmpty ? null : current,
       isExpanded: true,
       decoration: decoration,
       hint: Text(
@@ -971,8 +1056,16 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         overflow: TextOverflow.ellipsis,
       ),
       items: [
-        for (final (value, label) in field.choices!)
-          DropdownMenuItem(value: value, child: Text(label)),
+        if (hasLegacy)
+          DropdownMenuItem(
+            value: current,
+            child: Text(current, overflow: TextOverflow.ellipsis),
+          ),
+        for (final (value, label) in choices)
+          DropdownMenuItem(
+            value: value,
+            child: Text(label, overflow: TextOverflow.ellipsis),
+          ),
       ],
       onChanged: canEdit
           ? (value) => setState(() {
@@ -982,6 +1075,29 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               _key = null;
             })
           : null,
+    );
+    if (field.key != _rdoKey) return dropdown;
+    // RON-399: an error replaces the help, but this one says the profile
+    // can be saved without the code, so it stays (as on the web).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        dropdown,
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.s16,
+              AppSpacing.s4,
+              AppSpacing.s16,
+              0,
+            ),
+            child: Text(
+              field.hint!,
+              style: AppTypography.helper(Theme.of(context)),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1159,7 +1275,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         gap,
       ],
       FormSection(
-        title: 'BIR permit to issue e-invoices',
+        title: 'Permit to Issue (PTI)',
         description:
             'Your BIR office (RDO or Large Taxpayers office) issues this '
             'permit to your business. It is kept on file here and is not '
@@ -1188,16 +1304,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           ),
           if (_optionalOpen) ...[
             logo,
-            ...fields([
-              for (final key in _setupOptional)
-                if (key != 'ptuAccreditationNo') key,
-            ]),
+            ...fields(_setupOptional),
             // A filing reference, not an invoice detail: the full Company
             // Profile has it. Here only a problem brings it up.
             if (taxProblem) taxes,
             const FactRow('Default Goods Invoice Title', 'Sales Invoice'),
             const FactRow('Default Services Invoice Title', 'Service Invoice'),
-            ...fields(const ['ptuAccreditationNo']),
             for (final fact in _managedFacts) _managedFact(fact),
           ],
         ],
@@ -1211,7 +1323,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     final value = _current[key]!;
     if (value.isEmpty) return 'Not provided';
     if (field.choices case final choices?) {
-      return choices.firstWhere((choice) => choice.$1 == value).$2;
+      return choices
+          .firstWhere(
+            (choice) => choice.$1 == value,
+            orElse: () => (value, value),
+          )
+          .$2;
     }
     return value;
   }
@@ -1384,8 +1501,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                   ...group('Registration'),
                   _subheading('Tax status and issuing scope'),
                   ...group('Tax status and issuing scope'),
-                  _subheading('Tax relief'),
-                  ...group('Tax relief'),
                   taxes,
                 ],
               ),

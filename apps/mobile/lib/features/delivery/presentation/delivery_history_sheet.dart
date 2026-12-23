@@ -34,7 +34,7 @@ enum DeliveryHistoryMode {
     if (badge.startsWith('Link / QR')) return legacy;
     if (badge.startsWith('Link')) return link;
     if (badge.startsWith('QR')) return qr;
-    return email; // "Email …" and "Legacy delivery".
+    return email; // "Email …", "Received", "Delivery delayed", "Marked as spam", and "Legacy delivery".
   }
 }
 

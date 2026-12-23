@@ -242,7 +242,7 @@ Standard list, view and form screens need no flow.
 
 **Credit memo (F5)**: `requested → approved → posted`, or `requested → rejected`. **Linked refund**: `requested → approved → posted`, or `requested → rejected`. It needs a posted memo.
 
-**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device. RON-358: offline never issues or prints an official number; the draft stays a draft until it syncs, and the server gives the number then. `issued` is a retired status, never set.
+**Offline draft (F6, M24)**: `captured → pending → syncing → synced(draft created, mapped to record or serial)`. From `syncing` it can also go to `failed` or `unconfirmed`. `unconfirmed → syncing` replays only the same operation; `failed → review` (user edits make a new operation) or `discarded` (explicit confirmation). It is never `issued` on the device. RON-344 / RON-457 (reversing RON-358, 2026-12-22): a `captured` draft issued on the phone with a reserved number turns `issued` in the same transaction that takes the number (locked: never edited, removed, discarded or sent as a draft) and leaves it only by syncing through `POST /einvoice/offline-issued-invoices`, which sets it `synced`; while it waits its `offline_issued_invoice.state` says `issued`, `unconfirmed` or `refused`.
 
 **Session (P01, F1)**: `unknown → checking → active | signed_out | temporarily_unavailable`. `temporarily_unavailable` keeps drafts and offers retry. It is never treated as signed out.
 

@@ -300,17 +300,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // RON-419: the estimate is the form's own totals, and a line with no tax
-  // treatment waits for one instead of counting as VAT-exempt.
-  testWidgets('the estimate follows the entries and waits for a line with '
-      'no tax treatment', (tester) async {
+  // RON-419: the estimate is the form's own totals. RON-455: an untaxed line
+  // of a VAT seller starts on the company's VAT code.
+  testWidgets('the estimate follows the entries, on the default VAT code', (
+    tester,
+  ) async {
     await pump(tester);
     await typeLine(tester);
-    expect(find.text('Select a tax treatment on line 1.'), findsOneWidget);
-    expect(find.textContaining('₱112.00'), findsNothing);
-    await tap(tester, find.byKey(const ValueKey('invoice-tax')));
-    await tester.tap(find.text('VATable (12% VAT)').last);
-    await tester.pumpAndSettle();
     expect(find.text('Select a tax treatment on line 1.'), findsNothing);
     expect(find.text(estimateConfirmedText), findsOneWidget);
     expect(find.textContaining('₱112.00'), findsWidgets);
