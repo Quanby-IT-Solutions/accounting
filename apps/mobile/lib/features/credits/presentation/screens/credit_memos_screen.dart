@@ -124,18 +124,34 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                   ),
                 ),
                 children: [
-                  Text(
-                    'Create and post credit memos against issued invoices. '
-                    'The original invoice never changes.',
-                    style: theme.textTheme.bodyMedium,
+                  // RON-462: the web's two notes, closed until asked for.
+                  ExpansionTile(
+                    title: Text(
+                      'How credit memos work',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(
+                      bottom: AppSpacing.s8,
+                    ),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    children: [
+                      Text(
+                        'Create and post credit memos against issued '
+                        'invoices. The original invoice never changes.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Text(
+                        'Withholding-tax-only (CWT) corrections require '
+                        'separate handling and must not reduce sales or '
+                        'output VAT.',
+                        style: AppTypography.helper(theme),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.s4),
-                  Text(
-                    'Withholding-tax-only (CWT) corrections require separate '
-                    'handling and must not reduce sales or output VAT.',
-                    style: AppTypography.helper(theme),
-                  ),
-                  const SizedBox(height: AppSpacing.s4),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: OutlinedButton.icon(
