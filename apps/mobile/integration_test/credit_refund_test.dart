@@ -194,11 +194,11 @@ void main() {
           .skip(before)
           .where((e) => e.uri.path.endsWith('/auth/sign-in/email'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const Key('sign-in-email')),
         account['email'] as String,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const Key('sign-in-password')),
         account['password'] as String,
       );
       await tester.tap(find.text('Sign in'));

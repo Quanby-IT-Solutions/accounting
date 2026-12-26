@@ -12,13 +12,14 @@ import 'package:mobile/features/public_info/presentation/public_info_links.dart'
 /// button.
 const assistantLauncherClearance = 72.0;
 
-/// The button, or null while the keyboard is up (it would cover a field).
+/// The round button, or null while the keyboard is up (it would cover a
+/// field).
 Widget? assistantLauncher(BuildContext context) {
   if (MediaQuery.viewInsetsOf(context).bottom > 0) return null;
-  return FloatingActionButton.extended(
+  return FloatingActionButton(
     heroTag: null,
+    tooltip: AssistantCopy.launcher,
     onPressed: () => context.push(PublicInfoRoutes.assistant),
-    icon: const Icon(LucideIcons.messageSquareText),
-    label: const Text(AssistantCopy.launcher),
+    child: const Icon(LucideIcons.messageSquareText),
   );
 }

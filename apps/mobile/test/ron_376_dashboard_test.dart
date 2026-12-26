@@ -1,21 +1,16 @@
-// RON-376: the dashboard as mockup 03 draws it. The hero card, the four
-// metric cards and the period chips, on a phone and on tablets.
+// RON-376: the dashboard's top, on a phone and on tablets: the web's three
+// summary cards and the quick period chips.
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
-import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
-import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
-import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
-import 'package:mobile/shared/widgets/cards/daily_bar_chart.dart';
-import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 
 import 'support/dashboard_harness.dart';
 
@@ -65,8 +60,6 @@ double _contrast(Color a, Color b) {
   return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
 }
 
-BusinessDate _date(String iso) => BusinessDate.tryParse(iso)!;
-
 void main() {
   late ReportServer server;
   late Directory dir;
@@ -96,146 +89,74 @@ void main() {
     period: decemberSoFar, // RON-412
   );
 
-  final metrics = find.byType(DashboardMetrics);
-  Finder metric(String text) =>
-      find.descendant(of: metrics, matching: find.text(text));
+  final summary = find.byType(DashboardSummary);
+  Finder card(String text) =>
+      find.descendant(of: summary, matching: find.text(text));
 
   group('periods', () {
-    test('the hero says which days it covers', () {
-      for (final (from, to, label) in [
-        ('2026-12-01', '2026-12-15', 'Dec 1 – 15'),
-        ('2026-12-10', '2026-12-10', 'Dec 10'),
-        ('2026-11-29', '2026-12-03', 'Nov 29 – Dec 3'),
-        ('2026-12-30', '2027-01-02', 'Dec 30, 2026 – Jan 2, 2027'),
-      ]) {
-        expect(periodLabel(_date(from), _date(to)), label);
-      }
-    });
-
-    test('Today and This week (from Monday) join the web’s periods', () {
-      String all(String today) => [
-        for (final p in periodChips(_date(today)))
-          '${p.label} ${p.from} ${p.to}',
-      ].join('; ');
-      // A Thursday.
-      expect(
-        all('2026-12-10'),
-        'Month to date 2026-12-01 2026-12-10; '
-        'Today 2026-12-10 2026-12-10; '
-        'This week 2026-12-07 2026-12-10; '
-        'Last month 2026-11-01 2026-11-30; '
-        'Last 90 days 2026-09-12 2026-12-10; '
-        'Last 12 months 2025-12-11 2026-12-10', // RON-412
-      );
-      // A Monday, and a Sunday across a month end.
-      expect(all('2026-12-07'), contains('This week 2026-12-07 2026-12-07'));
-      expect(all('2026-11-01'), contains('This week 2026-10-26 2026-11-01'));
-    });
-
-    testWidgets('a chip applies its period; Custom opens the date picker and '
-        'is marked when no chip matches', (tester) async {
-      final container = await pump(tester);
+    testWidgets('a chip applies its period and is marked', (tester) async {
+      await pump(tester);
       bool selected(String label) => tester
           .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
           .selected;
       expect(selected('Month to date'), isTrue);
-      expect(selected('Custom'), isFalse);
+      expect(selected('Last month'), isFalse);
 
-      await tester.tap(find.text('Today'));
+      await tester.tap(find.text('Last month'));
       await tester.pumpAndSettle();
-      expect(server.overviews.last.queryParameters['from'], '2026-12-10');
-      expect(server.overviews.last.queryParameters['to'], '2026-12-10');
-      expect(selected('Today'), isTrue);
-      expect(find.text(' · Dec 10'), findsOneWidget);
-
-      container
-          .read(dashboardFiltersProvider.notifier)
-          .setPeriod(_date('2026-12-02'), _date('2026-12-05'));
-      await tester.pumpAndSettle();
-      expect(selected('Custom'), isTrue);
-
-      final asked = server.overviews.length;
-      await tester.ensureVisible(find.text('Custom'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      expect(find.byType(DateRangePickerDialog), findsOneWidget);
-      expect(server.overviews, hasLength(asked), reason: 'nothing sent yet');
+      final asked = filteredReports(server.overviews).last.queryParameters;
+      expect(asked['from'], '2026-11-01');
+      expect(asked['to'], '2026-11-30');
+      expect(selected('Last month'), isTrue);
+      expect(find.text('Nov 1, 2026 – Nov 30, 2026'), findsOneWidget);
     });
   });
 
-  group('hero and metrics', () {
-    testWidgets('the figure, its period, the bars and Export are one card', (
+  group('summary cards', () {
+    testWidgets('three cards, each the server’s figure, read as one sentence', (
       tester,
     ) async {
-      await pump(tester);
-      final hero = find.byType(HeroSummaryCard);
-      for (final inside in [
-        find.text('Net invoiced'),
-        find.text(' · Dec 1 – 10'),
-        find.byType(DailyBarChart),
-        find.text('North Branch'),
-        find.text('Generated 7:47 AM'),
-        find.text('Export CSV'),
-      ]) {
-        expect(find.descendant(of: hero, matching: inside), findsOneWidget);
-      }
-      expect(
-        tester.getRect(metrics).top,
-        greaterThan(tester.getRect(hero).bottom),
-      );
-    });
-
-    testWidgets('four cards, each the server’s figure with its caption, read '
-        'as one sentence', (tester) async {
       final semantics = tester.ensureSemantics();
       await pump(tester);
-      for (final (label, value, caption) in [
-        ('Outstanding', '₱300.25', '1 invoice with a balance'),
-        ('Collected', '₱10,800.00', '2 invoices settled'),
-        ('Posted invoices', '2', 'Counted in net invoiced'), // RON-423
-        ('Drafts', '7', 'Not issued yet'),
+      for (final (label, value) in [
+        ('Posted invoices', '2'),
+        ('Sales', '₱1,249.50'),
+        ('To collect', '₱300.25'),
       ]) {
-        expect(metric(label), findsOneWidget);
-        expect(metric(value), findsOneWidget);
-        expect(metric(caption), findsOneWidget);
-        expect(find.semantics.byLabel('$label, $value'), findsOne);
+        expect(card(label), findsOneWidget);
+        expect(card(value), findsOneWidget);
       }
-      // Two by two on a phone.
-      double top(String t) => tester.getTopLeft(metric(t)).dy;
-      expect(top('Outstanding'), top('Collected'));
-      expect(top('Posted invoices'), top('Drafts')); // RON-423
-      expect(top('Posted invoices'), greaterThan(top('Outstanding')));
-      // Each figure once: the sections below don't repeat the cards.
-      for (final once in [
-        'Outstanding',
-        'Collected',
-        'Posted invoices', // RON-423
-        'Posted credits',
-        'Drafts',
+      for (final label in [
+        'Posted invoices, 2, 2 no balance due, 1 with a balance',
+        'Sales, ₱1,249.50, Last 12 months, after credits',
+        'To collect, ₱300.25, Unpaid, last 12 months',
       ]) {
-        expect(find.text(once), findsOneWidget);
+        expect(find.semantics.byLabel(label), findsOne);
       }
+      // One under another on a phone.
+      double top(String t) => tester.getTopLeft(card(t)).dy;
+      expect(top('Sales'), greaterThan(top('Posted invoices')));
+      expect(top('To collect'), greaterThan(top('Sales')));
       semantics.dispose();
     });
 
-    testWidgets('an answer without analytics shows no Collected card', (
+    testWidgets('an answer without analytics has no balance chips', (
       tester,
     ) async {
       server.analytics = null;
       await pump(tester);
-      expect(metric('Collected'), findsNothing);
-      expect(metric('Outstanding'), findsOneWidget);
-      expect(metric('Not yet paid'), findsOneWidget);
+      expect(card('Last 12 months'), findsOneWidget);
+      expect(find.textContaining('no balance due'), findsNothing);
+      expect(find.textContaining('with a balance'), findsNothing);
     });
 
-    testWidgets('a failed reload shows no card and no figure', (tester) async {
+    testWidgets('a failed reload shows dashes and no figure', (tester) async {
       final container = await pump(tester);
       server.totals = {...reportTotals, 'credits': 'broken'};
       container.invalidate(dashboardReportProvider);
+      container.invalidate(dashboardGlanceProvider);
       await tester.pumpAndSettle();
-      expect(metrics, findsNothing);
-      expect(find.byType(HeroSummaryCard), findsNothing);
+      expect(card('—'), findsNWidgets(3));
       expect(find.textContaining('₱'), findsNothing);
     });
 
@@ -258,7 +179,7 @@ void main() {
     });
 
     test('no money is turned into a floating-point number', () {
-      for (final name in ['dashboard_hero', 'dashboard_metrics']) {
+      for (final name in ['dashboard_summary', 'sales_export']) {
         final source = File(
           'lib/features/dashboard/presentation/widgets/$name.dart',
         ).readAsStringSync();
@@ -275,54 +196,44 @@ void main() {
   group('windows', () {
     void expectOneRow(WidgetTester tester) {
       final tops = {
-        for (final label in [
-          'Outstanding',
-          'Collected',
-          'Posted invoices', // RON-423
-          'Drafts',
-        ])
-          tester.getTopLeft(metric(label)).dy,
+        for (final label in ['Posted invoices', 'Sales', 'To collect'])
+          // The card's own top: a long label wraps inside its card.
+          tester
+              .getTopLeft(
+                find
+                    .ancestor(of: card(label), matching: find.byType(Material))
+                    .first,
+              )
+              .dy,
       };
       expect(tops, hasLength(1));
-      expect(
-        tops.single,
-        greaterThan(tester.getRect(find.byType(HeroSummaryCard)).bottom),
-      );
     }
 
-    for (final size in const [Size(600, 960), Size(800, 1280)]) {
-      testWidgets('medium, ${size.width.toInt()}: four cards in one row under '
-          'the hero', (tester) async {
+    for (final size in const [
+      Size(600, 960),
+      Size(800, 1280),
+      Size(1280, 800),
+    ]) {
+      testWidgets('${size.width.toInt()}: three cards in one row', (
+        tester,
+      ) async {
         await pump(tester, size: size);
         expectOneRow(tester);
       });
     }
 
-    testWidgets('turning the tablet moves the cards and asks nothing again', (
-      tester,
-    ) async {
+    testWidgets('turning the tablet asks nothing again', (tester) async {
       await pump(tester, size: const Size(800, 1280));
       final asked = server.overviews.length;
       tester.view.physicalSize = const Size(1280, 800);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-        tester.getRect(metrics).left,
-        greaterThan(tester.getRect(find.byType(HeroSummaryCard)).right),
-      );
+      expectOneRow(tester);
       tester.view.physicalSize = const Size(800, 1280);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expectOneRow(tester);
       expect(server.overviews, hasLength(asked));
-    });
-
-    testWidgets('expanded: the hero beside the cards', (tester) async {
-      await pump(tester, size: const Size(1280, 800));
-      final hero = tester.getRect(find.byType(HeroSummaryCard));
-      final cards = tester.getRect(metrics);
-      expect(cards.top, hero.top);
-      expect(cards.left, greaterThan(hero.right));
     });
 
     for (final theme in _themes.entries) {
@@ -352,7 +263,7 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(
             tester
-                .getSize(find.widgetWithText(FilledButton, 'Export CSV'))
+                .getSize(find.widgetWithText(OutlinedButton, 'Export CSV'))
                 .height,
             greaterThanOrEqualTo(AppSizes.controlSmall),
           );

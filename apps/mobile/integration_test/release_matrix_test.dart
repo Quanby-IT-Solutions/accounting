@@ -177,11 +177,8 @@ void main() {
     String password,
   ) async {
     final sent = network.to('/auth/sign-in/email').length;
-    await tester.enterText(find.widgetWithText(TextFormField, 'Email'), email);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
-      password,
-    );
+    await tester.enterText(find.byKey(const Key('sign-in-email')), email);
+    await tester.enterText(find.byKey(const Key('sign-in-password')), password);
     await tester.tap(find.text('Sign in'));
     for (var i = 0; i < 80; i++) {
       await tester.pump(const Duration(milliseconds: 250));

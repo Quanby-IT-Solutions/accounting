@@ -10,7 +10,15 @@ import 'package:mobile/services/api/connection_monitor.dart';
 /// (never colour alone). It shows what the app's last request found;
 /// tapping it checks again. Nothing is shown before the first answer.
 class ConnectionIndicator extends ConsumerWidget {
-  const ConnectionIndicator({super.key, this.monitor});
+  const ConnectionIndicator({
+    super.key,
+    this.monitor,
+    this.iconOnlyWhenOnline = false,
+  });
+
+  /// Drops the word "Online" (the tooltip and label keep it); "Offline" is
+  /// always written.
+  final bool iconOnlyWhenOnline;
 
   /// Defaults to the app's [connectionMonitor].
   final ConnectionMonitor? monitor;
@@ -31,7 +39,9 @@ class ConnectionIndicator extends ConsumerWidget {
               ? 'Online. Tap to check again'
               : 'Offline: the server can’t be reached. Tap to check again';
           // At large text the word goes and the icon stays.
-          final compact = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+          final compact =
+              MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+              online && iconOnlyWhenOnline;
           void check() =>
               ref.read(resumeRevalidationProvider.notifier).revalidate();
           return Tooltip(

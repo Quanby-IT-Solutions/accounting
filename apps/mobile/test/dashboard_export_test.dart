@@ -186,7 +186,7 @@ void main() {
       expect(share.shared, hasLength(1));
       expect(
         server.exports.single.queryParameters,
-        server.overviews.last.queryParameters,
+        filteredReports(server.overviews).last.queryParameters,
       );
     });
 

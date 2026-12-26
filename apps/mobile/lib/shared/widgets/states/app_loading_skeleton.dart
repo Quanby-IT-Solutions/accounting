@@ -4,7 +4,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 
 /// What the skeleton stands in for (spec 2.8).
 enum SkeletonLayout {
-  /// The figure panel, its action and the metric grid (Dashboard). No
+  /// The sales movement report (Dashboard). No
   /// outer margin: it stands where the report will, inside the page's own.
   dashboard,
 
@@ -68,20 +68,7 @@ class AppLoadingSkeleton extends StatelessWidget {
       ),
     );
     final children = switch (layout) {
-      SkeletonLayout.dashboard => [
-        block(340, radius: AppRadii.hero),
-        const SizedBox(height: 12),
-        for (var i = 0; i < 2; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: block(96, radius: AppRadii.card)),
-              const SizedBox(width: 8),
-              Expanded(child: block(96, radius: AppRadii.card)),
-            ],
-          ),
-        ],
-      ],
+      SkeletonLayout.dashboard => [block(220, radius: AppRadii.card)],
       SkeletonLayout.list => [for (var i = 0; i < rows; i++) row()],
       SkeletonLayout.form => [
         block(200, radius: AppRadii.card),

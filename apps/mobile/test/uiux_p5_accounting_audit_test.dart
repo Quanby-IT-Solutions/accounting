@@ -11,7 +11,6 @@ import 'package:mobile/features/accounting_audit/data/accounting_audit.dart';
 import 'package:mobile/features/accounting_audit/presentation/accounting_audit_screen.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/display/quick_action.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
@@ -153,7 +152,9 @@ void main() {
     tester,
   ) async {
     await _pump(tester, size: const Size(390, 844), textScale: 1);
-    expect(find.byType(QuickAction), findsNWidgets(3));
+    for (final label in ['Export CSV', 'Print', 'Save as PDF']) {
+      expect(find.widgetWithText(OutlinedButton, label), findsOneWidget);
+    }
     expect(find.text('This branch only: North Branch.'), findsOneWidget);
     expect(find.byType(GroupedListCard), findsOneWidget);
   });

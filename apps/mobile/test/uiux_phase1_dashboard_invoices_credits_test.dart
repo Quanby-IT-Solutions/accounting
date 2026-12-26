@@ -13,6 +13,7 @@ import 'package:mobile/core/navigation/shell/app_shell.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/screens/credit_memos_screen.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
@@ -20,7 +21,6 @@ import 'package:mobile/features/invoices/presentation/screens/invoice_register_s
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/shared/widgets/lists/filter_bottom_sheet.dart'; // UIUX-P5
-import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/states/app_loading_skeleton.dart';
 
@@ -218,11 +218,13 @@ void main() {
     });
 
     // UIUX-P5: the figure first; the search sits with the invoices it finds.
-    testWidgets('hero, then sales movement with the search', (tester) async {
+    testWidgets('summary cards, then sales movement with the search', (
+      tester,
+    ) async {
       await pumpDashboard(tester, server, exportDir: dir);
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
-        top(find.byType(HeroSummaryCard)),
+        top(find.byType(DashboardSummary)),
         top(find.text('Sales movement')), // RON-423
         top(find.byType(TextField)), // UIUX-P5
         top(find.byType(UnifiedKpiCard)),
@@ -241,17 +243,16 @@ void main() {
       expect(server.overviews, hasLength(1), reason: 'nothing before Apply');
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
-      expect(server.overviews, hasLength(2));
-      expect(server.overviews.last.queryParameters['status'], 'posted');
-      expect(server.overviews.last.queryParameters['deliveryStatus'], 'failed');
+      var filtered = filteredReports(server.overviews);
+      expect(filtered, hasLength(1));
+      expect(filtered.single.queryParameters['status'], 'posted');
+      expect(filtered.single.queryParameters['deliveryStatus'], 'failed');
       expect(find.byTooltip('Filters, 2 active'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Remove Status: Posted'));
       await tester.pumpAndSettle();
-      expect(
-        server.overviews.last.queryParameters.containsKey('status'),
-        isFalse,
-      );
+      filtered = filteredReports(server.overviews);
+      expect(filtered.last.queryParameters.containsKey('status'), isFalse);
       expect(find.byTooltip('Filters, 1 active'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Filters, 1 active'));
@@ -322,7 +323,7 @@ void main() {
       expect(find.byType(AppLoadingSkeleton), findsOneWidget);
       expect(find.textContaining('₱'), findsNothing);
       await tester.pumpAndSettle();
-      expect(find.byType(HeroSummaryCard), findsOneWidget);
+      expect(find.byType(UnifiedKpiCard), findsOneWidget);
     });
 
     testWidgets('denied: a lock card, no filters or numbers', (tester) async {

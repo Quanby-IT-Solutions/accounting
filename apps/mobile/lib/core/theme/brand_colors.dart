@@ -118,7 +118,35 @@ class BrandColors {
     surfaceTint: Color(0x00000000),
   );
 
-  static bool isBrand(ColorScheme s) => s == light || s == dark;
+  /// The night scheme of the entry screens (sign-in, account, help,
+  /// onboarding, workspace and setup): a deep forest canvas and card,
+  /// a solid green action (white on it is 5:1) and mint links
+  /// ([ColorScheme.primaryFixedDim]).
+  static final ColorScheme night = dark.copyWith(
+    primary: const Color(0xFF167A52),
+    onPrimary: white,
+    primaryFixedDim: const Color(0xFF34D399),
+    primaryContainer: const Color(0xFF113527),
+    onPrimaryContainer: const Color(0xFFF2F7F5),
+    secondaryContainer: const Color(0xFF113527),
+    onSecondaryContainer: const Color(0xFFF2F7F5),
+    inversePrimary: forest,
+    surface: const Color(0xFF07130F),
+    onSurface: const Color(0xFFF2F7F5),
+    onSurfaceVariant: const Color(0xFFA3B8AF),
+    surfaceContainerLowest: const Color(0xFF07130F),
+    surfaceContainerLow: const Color(0xFF0E1C17),
+    surfaceContainer: const Color(0xFF12231C),
+    surfaceContainerHigh: const Color(0xFF172B23),
+    surfaceContainerHighest: const Color(0xFF1E342B),
+    outline: const Color(0xFF4F7A66),
+    outlineVariant: const Color(0xFF1F3A2F),
+  );
+
+  /// The glow at the top of a night screen.
+  static const Color nightGlow = Color(0xFF0D3B2B);
+
+  static bool isBrand(ColorScheme s) => s == light || s == dark || s == night;
 
   /// The tinted fill and ink of a status (UIUX-P5): a soft wash and a dark
   /// ink of the same hue, each pair at least 4.5:1. The word and its icon
@@ -155,8 +183,9 @@ class BrandColors {
 
   /// The soft tile behind a leading icon or initials: the forest at a low
   /// alpha on the page, so rows carry a hint of the brand without a wash.
-  static (Color fill, Color ink) avatar(ColorScheme s) =>
-      s.brightness == Brightness.dark
+  static (Color fill, Color ink) avatar(ColorScheme s) => s == night
+      ? (const Color(0xFF103528), s.primaryFixedDim)
+      : s.brightness == Brightness.dark
       ? (const Color(0xFF1B2A25), sage)
       : (const Color(0xFFE8F1EE), forest);
 

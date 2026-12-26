@@ -18,6 +18,8 @@ import 'package:mobile/features/workspace/data/workspace_models.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 
+import 'support/dashboard_harness.dart' show filteredReports;
+
 void main() {
   group('money from decimal strings (P05)', () {
     test('digit for digit, grouped, two decimals at least', () {
@@ -68,6 +70,7 @@ void main() {
         'lib/features/dashboard/data/dashboard_report.dart',
         'lib/features/dashboard/presentation/providers/dashboard_provider.dart',
         'lib/features/dashboard/presentation/screens/dashboard_screen.dart',
+        'lib/features/dashboard/presentation/widgets/dashboard_summary.dart',
       ]) {
         final source = File(path).readAsStringSync();
         expect(
@@ -260,7 +263,6 @@ void main() {
       expect(find.text('₱300.25'), findsOneWidget); // outstanding
       // RON-423: tender refunds and the record count are in the CSV only.
       expect(find.text('₱10.00'), findsNothing);
-      expect(find.text('Generated 7:47 AM'), findsOneWidget);
     });
 
     testWidgets('AC1: each filter is sent to the server', (tester) async {
@@ -385,24 +387,19 @@ void main() {
     testWidgets('AC4: All branches covers the company and says reporting; '
         'a branch narrows it', (tester) async {
       final c = await pump(tester, ws: workspace(branchId: null));
-      expect(
-        find.text(
-          'All branches (reporting): totals cover every branch of North Trading Demo.',
-        ),
-        findsOneWidget,
-      );
+      final scope = find.textContaining('· All branches (reporting)');
+      expect(scope, findsOneWidget);
       expect(
         server.reports.last.queryParameters.containsKey('branchId'),
         isFalse,
       );
-      expect(
-        find.text('All branches (reporting)'),
-        findsOneWidget,
-      ); // the field
       c.read(dashboardFiltersProvider.notifier).setBranch(2);
       await tester.pumpAndSettle();
-      expect(server.reports.last.queryParameters['branchId'], '2');
-      expect(find.textContaining('totals cover every branch'), findsNothing);
+      expect(
+        filteredReports(server.reports).last.queryParameters['branchId'],
+        '2',
+      );
+      expect(scope, findsNothing);
       // The branch list came from the server's branch directory.
       expect(server.paths, contains('/api/v1/branch-workspaces'));
     });
@@ -415,8 +412,8 @@ void main() {
         server.reports.last.queryParameters.containsKey('branchId'),
         isFalse,
       );
-      expect(find.textContaining('totals cover every branch'), findsNothing);
-      expect(find.text('North Branch'), findsOneWidget);
+      expect(find.textContaining('All branches'), findsNothing);
+      expect(find.textContaining('· North Branch'), findsOneWidget);
       expect(server.paths, isNot(contains('/api/v1/branch-workspaces')));
     });
 
@@ -444,10 +441,15 @@ void main() {
         await pump(tester, size: const Size(320, 4000), textScale: 2);
         expect(tester.takeException(), isNull);
         expect(
-          find.semantics.byLabel(RegExp(r'^Net invoiced, ₱1,239\.50$')),
+          find.semantics.byLabel(
+            'Sales, ₱1,239.50, Last 12 months, after credits',
+          ),
           findsOne,
         );
-        expect(find.semantics.byLabel('Outstanding, ₱300.25'), findsOne);
+        expect(
+          find.semantics.byLabel('To collect, ₱300.25, Unpaid, last 12 months'),
+          findsOne,
+        );
         expect(
           find.semantics.byLabel(RegExp(r'^Report period, Dec 11, 2025')),
           findsOne,
@@ -507,6 +509,7 @@ void main() {
         'lib/features/dashboard/data/dashboard_report.dart',
         'lib/features/dashboard/presentation/providers/dashboard_provider.dart',
         'lib/features/dashboard/presentation/screens/dashboard_screen.dart',
+        'lib/features/dashboard/presentation/widgets/dashboard_summary.dart',
       ]) {
         final source = File(path).readAsStringSync();
         expect(source, isNot(contains('WorkspaceCacheStore')), reason: path);

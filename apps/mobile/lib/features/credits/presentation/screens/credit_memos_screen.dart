@@ -13,7 +13,6 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/credits/data/credit_history.dart';
 import 'package:mobile/features/credits/presentation/providers/credit_history_provider.dart';
 import 'package:mobile/features/credits/presentation/widgets/record_widgets.dart';
-import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/chunked_list.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -87,75 +86,60 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
     _chunks.update(rows, resetKey: (_term, memos));
     final visible = _chunks.visible;
 
-    return ActionFooterLayout(
-      actions: const [_NewCreditMemoButton()],
-      builder: (context, inline) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListFilterBar(
-            search: ListSearchField(
-              controller: _search,
-              labelText: 'Search credit memos',
-              hintText: 'Search memo, invoice, or customer',
-              maxLength: 100,
-              onChanged: _setTerm,
-              onSubmitted: _setTerm,
-              onCleared: () => _setTerm(''),
-            ),
-            countText: rows.isEmpty
-                ? null
-                : countNoun(rows.length, 'credit memo'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListFilterBar(
+          search: ListSearchField(
+            controller: _search,
+            labelText: 'Search credit memos',
+            hintText: 'Search memo, invoice, or customer',
+            maxLength: 100,
+            onChanged: _setTerm,
+            onSubmitted: _setTerm,
+            onCleared: () => _setTerm(''),
           ),
-          Expanded(
-            child: RefreshIndicator(
-              color: BrandColors.accentInk(theme.colorScheme),
-              onRefresh: () => ref.refresh(creditMemoRegisterProvider.future),
-              child: ListView(
-                controller: _scroll,
-                physics: const AlwaysScrollableScrollPhysics(),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: AppLayout.scrollPadding(
-                  context,
-                  const EdgeInsets.fromLTRB(
-                    AppSpacing.s16,
-                    AppSpacing.s8,
-                    AppSpacing.s16,
-                    AppSpacing.s16,
-                  ),
+          countText: rows.isEmpty
+              ? null
+              : countNoun(rows.length, 'credit memo'),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            color: BrandColors.accentInk(theme.colorScheme),
+            onRefresh: () => ref.refresh(creditMemoRegisterProvider.future),
+            child: ListView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: AppLayout.scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(
+                  AppSpacing.s16,
+                  AppSpacing.s8,
+                  AppSpacing.s16,
+                  AppSpacing.s16,
                 ),
-                children: [
-                  // RON-462: the web's two notes, closed until asked for.
-                  ExpansionTile(
-                    title: Text(
-                      'How credit memos work',
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(
-                      bottom: AppSpacing.s8,
-                    ),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    children: [
-                      Text(
-                        'Create and post credit memos against issued '
-                        'invoices. The original invoice never changes.',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.s4),
-                      Text(
-                        'Withholding-tax-only (CWT) corrections require '
-                        'separate handling and must not reduce sales or '
-                        'output VAT.',
-                        style: AppTypography.helper(theme),
-                      ),
-                    ],
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
+              ),
+              children: [
+                // The web page's words and its two actions.
+                Text(
+                  'Create and post credit memos against issued invoices. '
+                  'The original invoice never changes.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.s4),
+                Text(
+                  'Withholding-tax-only (CWT) corrections require separate '
+                  'handling and must not reduce sales or output VAT.',
+                  style: AppTypography.helper(theme),
+                ),
+                const SizedBox(height: AppSpacing.s12),
+                // Side by side, as on the web; they wrap on a narrow one.
+                Wrap(
+                  spacing: AppSpacing.s8,
+                  runSpacing: AppSpacing.s8,
+                  children: [
+                    OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(48, 48),
                         foregroundColor: theme.colorScheme.onSurface,
@@ -163,64 +147,62 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                         shape: const StadiumBorder(),
                       ),
                       onPressed: () => context.push('/credit-memos/template'),
-                      icon: const Icon(Icons.description_outlined, size: 18),
-                      label: const Text('View template'),
+                      child: const Text('View template'),
                     ),
+                    const _NewCreditMemoButton(),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.s12),
+                ...register.when(
+                  skipLoadingOnRefresh: false,
+                  loading: () => const [AppLoadingSkeleton()],
+                  error: (error, _) => [
+                    if (isCreditRefusal(error))
+                      const AppErrorState(ViewState.denied)
+                    else
+                      AppErrorState(
+                        viewStateForError(error),
+                        onRetry: () =>
+                            ref.invalidate(creditMemoRegisterProvider),
+                      ),
+                  ],
+                  data: (all) => [
+                    if (all.isEmpty)
+                      const AppEmptyState(
+                        kind: EmptyKind.noData,
+                        message: 'No credit memos in this workspace.',
+                      )
+                    else if (rows.isEmpty)
+                      AppEmptyState(
+                        kind: EmptyKind.noMatch,
+                        message: 'No credit memos match your search.',
+                        onClearFilters: () {
+                          _search.clear();
+                          _setTerm('');
+                        },
+                      ),
+                  ],
+                ),
+                for (final (index, memo) in visible.indexed)
+                  GroupSlice(
+                    first: index == 0,
+                    last: index == visible.length - 1,
+                    child: _MemoRow(memo),
                   ),
-                  // Large text or a short screen: the action leads the list.
-                  ...inline,
-                  const SizedBox(height: AppSpacing.s12),
-                  ...register.when(
-                    skipLoadingOnRefresh: false,
-                    loading: () => const [AppLoadingSkeleton()],
-                    error: (error, _) => [
-                      if (isCreditRefusal(error))
-                        const AppErrorState(ViewState.denied)
-                      else
-                        AppErrorState(
-                          viewStateForError(error),
-                          onRetry: () =>
-                              ref.invalidate(creditMemoRegisterProvider),
-                        ),
-                    ],
-                    data: (all) => [
-                      if (all.isEmpty)
-                        const AppEmptyState(
-                          kind: EmptyKind.noData,
-                          message: 'No credit memos in this workspace.',
-                        )
-                      else if (rows.isEmpty)
-                        AppEmptyState(
-                          kind: EmptyKind.noMatch,
-                          message: 'No credit memos match your search.',
-                          onClearFilters: () {
-                            _search.clear();
-                            _setTerm('');
-                          },
-                        ),
-                    ],
+                if (rows.isNotEmpty)
+                  ListFooter(
+                    state: _chunks.hasMore
+                        ? ListFooterState.hasMore
+                        : ListFooterState.end,
+                    loadMoreLabel: 'Show more credit memos',
+                    endText: 'All ${rows.length} shown',
+                    onLoadMore: () => setState(_chunks.showMore),
                   ),
-                  for (final (index, memo) in visible.indexed)
-                    GroupSlice(
-                      first: index == 0,
-                      last: index == visible.length - 1,
-                      child: _MemoRow(memo),
-                    ),
-                  if (rows.isNotEmpty)
-                    ListFooter(
-                      state: _chunks.hasMore
-                          ? ListFooterState.hasMore
-                          : ListFooterState.end,
-                      loadMoreLabel: 'Show more credit memos',
-                      endText: 'All ${rows.length} shown',
-                      onLoadMore: () => setState(_chunks.showMore),
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -247,7 +229,7 @@ class _NewCreditMemoButton extends ConsumerWidget {
     }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (disabledReason(availability) case final reason?) ...[
@@ -255,7 +237,7 @@ class _NewCreditMemoButton extends ConsumerWidget {
           const SizedBox(height: AppSpacing.s8),
         ],
         FilledButton.icon(
-          style: primaryActionStyle(),
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           // RON-406: the form finds the invoice itself.
           onPressed: availability == ActionAvailability.enabled
               ? () => context.push('/credit-memos/new')
@@ -290,7 +272,6 @@ class _MemoRow extends StatelessWidget {
     void open() => context.go(path);
     return EntityRowTile(
       identifier: true,
-      icon: Icons.description_outlined,
       title: number,
       subtitle: customer,
       thirdLine: 'Invoice ${memo.sourceInvoiceNo} · $date',

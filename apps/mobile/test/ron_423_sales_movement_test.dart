@@ -9,11 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/sales_movement.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/sales_movement_section.dart';
-import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 
 import 'support/dashboard_harness.dart';
@@ -336,7 +336,7 @@ void main() {
       );
       expect(
         tester.getTopLeft(section).dy,
-        greaterThan(tester.getRect(find.byType(HeroSummaryCard)).bottom),
+        greaterThan(tester.getRect(find.byType(DashboardSummary)).bottom),
       );
       for (final old in [
         'Amounts',
@@ -555,7 +555,14 @@ void main() {
       c.invalidate(dashboardReportProvider);
       await tester.pump();
       expect(c.read(dashboardReportProvider).isLoading, isTrue);
-      expect(find.textContaining('₱', findRichText: true), findsNothing);
+      // The summary cards above are never filtered, so only the section.
+      expect(
+        find.descendant(
+          of: section,
+          matching: find.textContaining('₱', findRichText: true),
+        ),
+        findsNothing,
+      );
       await tester.pumpAndSettle();
       expect(inside('₱449.50'), findsOneWidget);
     });

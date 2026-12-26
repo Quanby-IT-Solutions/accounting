@@ -1,5 +1,6 @@
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/features/auth/data/password_recovery_repository.dart';
@@ -95,6 +96,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   AuthField(
                     controller: _email,
                     label: 'Email',
+                    hint: 'you@company.com',
                     enabled: !_sending,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
@@ -113,6 +115,17 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 onPressed: _canSubmit ? _submit : null,
                 isLoading: _sending,
                 child: const Text('Send reset link'),
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              TextButton(
+                style: authLinkStyle,
+                onPressed: _back,
+                child: const Text('Back to sign in'),
+              ),
+              TextButton(
+                style: authLinkStyle,
+                onPressed: () => context.push(PublicInfoRoutes.contact),
+                child: const Text('Contact support'),
               ),
             ],
     );

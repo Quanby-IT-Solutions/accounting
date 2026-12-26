@@ -399,15 +399,18 @@ void main() {
   });
 
   // RON-415: the tab is the register, with one main button at the bottom.
-  testWidgets('Credit Memos: one group of flat rows; the main button is in '
-      'the bottom bar, not over the list', (tester) async {
+  testWidgets('Credit Memos: one group of flat rows; the main button is on '
+      'the page, above the list', (tester) async {
     await pump(tester, const CreditMemosScreen());
     expect(find.byType(GroupSlice), findsNWidgets(4));
     expect(find.widgetWithText(StatusPill, 'Posted'), findsOneWidget);
     expect(find.widgetWithText(StatusPill, 'Not posted'), findsNWidgets(2));
     expect(find.widgetWithText(StatusPill, 'Rejected'), findsOneWidget);
     expect(find.byType(FilledButton), findsOneWidget);
-    expect(inBar(find.text('New credit memo')), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'New credit memo'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('invoice credits: the invoice, two groups of rows with status '

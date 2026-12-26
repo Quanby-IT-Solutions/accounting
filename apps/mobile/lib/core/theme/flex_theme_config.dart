@@ -14,7 +14,7 @@ enum AppColorScheme { brand, blue, green, purple, red, orange, indigo }
 class FlexThemeConfig {
   FlexThemeConfig._();
 
-  static const ThemeMode defaultThemeMode = ThemeMode.system;
+  static const ThemeMode defaultThemeMode = ThemeMode.dark;
   static const AppColorScheme defaultColorScheme = AppColorScheme.brand;
 
   static FlexScheme _toFlex(AppColorScheme scheme) {
@@ -68,6 +68,87 @@ class FlexThemeConfig {
       ),
     );
     return scheme == AppColorScheme.brand ? _brandAccents(theme) : theme;
+  }
+
+  /// The entry screens' theme: the brand's dark theme on
+  /// [BrandColors.night], with green toggles, mint links and see-through
+  /// pages, so the glow behind them shows.
+  static ThemeData night() {
+    final colors = BrandColors.night;
+    final mint = colors.primaryFixedDim;
+    final base = _brandAccents(
+      withComponentThemes(
+        _withBrandType(
+          FlexThemeData.dark(
+            colorScheme: colors,
+            scaffoldBackground: colors.surface,
+            useMaterial3: true,
+            appBarStyle: FlexAppBarStyle.surface,
+            fontFamily: BrandFonts.body,
+          ),
+        ),
+      ),
+    );
+    WidgetStateProperty<Color?> selected(Color color) =>
+        WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) &&
+                  !states.contains(WidgetState.disabled)
+              ? color
+              : null,
+        );
+    return base.copyWith(
+      scaffoldBackgroundColor: Colors.transparent,
+      appBarTheme: base.appBarTheme.copyWith(
+        backgroundColor: Colors.transparent,
+      ),
+      checkboxTheme: base.checkboxTheme.copyWith(
+        fillColor: selected(colors.primary),
+        checkColor: WidgetStatePropertyAll(colors.onPrimary),
+      ),
+      radioTheme: base.radioTheme.copyWith(fillColor: selected(mint)),
+      progressIndicatorTheme: base.progressIndicatorTheme.copyWith(color: mint),
+      chipTheme: base.chipTheme.copyWith(
+        selectedColor: colors.primaryContainer,
+        checkmarkColor: mint,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? colors.onSurfaceVariant
+                : mint,
+          ),
+        ).merge(base.textButtonTheme.style),
+      ),
+      switchTheme: base.switchTheme.copyWith(
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? colors.primary : null,
+        ),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? colors.onPrimary : null,
+        ),
+      ),
+      inputDecorationTheme: base.inputDecorationTheme.copyWith(
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadii.fieldRadius,
+          borderSide: BorderSide(color: mint, width: 2),
+        ),
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        // 48 dp boxes, so the whole screen fits a phone.
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s16,
+          vertical: 13,
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        shape: const CircleBorder(),
+      ),
+    );
   }
 
   /// The brand keeps green for the hero, the primary (filled) buttons and

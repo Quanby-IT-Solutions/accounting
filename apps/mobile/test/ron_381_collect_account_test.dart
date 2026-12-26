@@ -217,7 +217,7 @@ Future<GoRouter> pumpApp(
   await tester.pumpWidget(const SizedBox());
   resize(tester, size);
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'theme_mode': 'system'});
   final prefs = await SharedPreferences.getInstance();
   final facts = _facts(readOnly: readOnly);
   final scope = ProviderContainer(

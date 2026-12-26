@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/constants/legal_constants.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -17,14 +18,19 @@ final openLegalPageProvider = Provider<OpenLegalPage>(
 /// shown.
 const legalPageFailure = 'Couldn’t open the page.';
 
-/// The pages the app links to.
-enum LegalPage {
-  privacyPolicy('Privacy policy'),
-  terms('Terms of service');
+/// The words of the button that opens a page's web address.
+const legalPageOnWeb = 'View on invoices.ph';
 
-  const LegalPage(this.label);
+/// The pages the app links to, named as on the web. Each is read in the app
+/// at [location], in the web's words, with its web address as a second way.
+enum LegalPage {
+  privacyPolicy('Privacy Policy', '/info/privacy-policy'),
+  terms('Terms of Use', '/info/terms-of-use');
+
+  const LegalPage(this.label, this.location);
 
   final String label;
+  final String location;
 
   Uri get uri => switch (this) {
     LegalPage.privacyPolicy => LegalConstants.privacyPolicy,
@@ -32,7 +38,11 @@ enum LegalPage {
   };
 }
 
-/// Opens [page] outside the app, or says it could not.
+/// Opens [page] in the app.
+void showLegalPage(BuildContext context, LegalPage page) =>
+    context.push(page.location);
+
+/// Opens [page] on the web, outside the app, or says it could not.
 Future<void> openLegalPage(
   BuildContext context,
   WidgetRef ref,
@@ -53,7 +63,7 @@ Future<void> openLegalPage(
 }
 
 /// A text link to [page]: at least 48 x 48, named for a screen reader.
-class LegalLink extends ConsumerWidget {
+class LegalLink extends StatelessWidget {
   const LegalLink(this.page, {super.key, this.label});
 
   final LegalPage page;
@@ -62,13 +72,12 @@ class LegalLink extends ConsumerWidget {
   final String? label;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    void open() => openLegalPage(context, ref, page);
+  Widget build(BuildContext context) {
+    void open() => showLegalPage(context, page);
     // One node for a screen reader: the page's name, as a link it can open.
     return Semantics(
       link: true,
       label: page.label,
-      hint: 'Opens in the browser',
       excludeSemantics: true,
       onTap: open,
       child: TextButton(

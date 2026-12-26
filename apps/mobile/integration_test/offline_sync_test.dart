@@ -210,11 +210,11 @@ void main() {
           .skip(before)
           .where((e) => e.uri.path.endsWith('/auth/sign-in/email'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const Key('sign-in-email')),
         account['email'] as String,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const Key('sign-in-password')),
         account['password'] as String,
       );
       await tester.tap(find.text('Sign in'));
@@ -442,7 +442,7 @@ void main() {
       // Sign out, as a user would: the purge removes this user's database
       // and its key together (the next test starts clean).
       await container.read(authStateProvider.notifier).signOut();
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 7)),
@@ -470,7 +470,7 @@ void main() {
           await launch(tester, wipe: false);
           // The grant change ended the session: sign in again, the same
           // user (the drafts are kept; only sign-out purges).
-          final email = find.widgetWithText(TextFormField, 'Email');
+          final email = find.byKey(const Key('sign-in-email'));
           for (var i = 0; i < 40 && email.evaluate().isEmpty; i++) {
             if (find.byType(NavigationBar).evaluate().isNotEmpty) break;
             await tester.pump(const Duration(milliseconds: 250));

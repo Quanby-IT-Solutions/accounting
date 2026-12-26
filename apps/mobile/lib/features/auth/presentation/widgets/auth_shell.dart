@@ -4,6 +4,7 @@ import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The widest the signed-out forms get.
@@ -21,6 +22,7 @@ class AuthShell extends StatelessWidget {
     this.appBar,
     this.showAssistant = false,
     this.footer,
+    this.topActions = const [],
   });
 
   final List<Widget> children;
@@ -33,43 +35,69 @@ class AuthShell extends StatelessWidget {
   /// while the keyboard is up (RON-373).
   final Widget? footer;
 
+  /// Icon buttons at the top end of the column (help).
+  final List<Widget> topActions;
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: appBar,
-    floatingActionButton: showAssistant ? assistantLauncher(context) : null,
-    body: SafeArea(
-      // Always a column, so a footer that comes and goes keeps the fields'
-      // focus and scroll.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.s24,
-                  appBar == null ? AppSpacing.s32 : AppSpacing.s8,
-                  AppSpacing.s24,
-                  AppSpacing.s24 +
-                      (showAssistant ? assistantLauncherClearance : 0),
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: authMaxWidth),
-                  child: AutofillGroup(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: children,
-                    ),
+  Widget build(BuildContext context) {
+    final floating = showAssistant ? assistantLauncher(context) : null;
+    return Scaffold(
+      appBar: appBar,
+      floatingActionButton: floating,
+      body: _body(context, floating),
+    );
+  }
+
+  Widget _body(BuildContext context, Widget? floating) => SafeArea(
+    // Always a column, so a footer that comes and goes keeps the fields'
+    // focus and scroll.
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.s24,
+                appBar == null && topActions.isEmpty
+                    ? AppSpacing.s32
+                    : AppSpacing.s8,
+                AppSpacing.s24,
+                // RON-474: the end of the column scrolls clear of the
+                // Ask Assistant button.
+                floating != null ? assistantLauncherClearance : AppSpacing.s24,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: authMaxWidth),
+                child: AutofillGroup(
+                  // The actions sit in the top corner, beside the logo,
+                  // so they take no height of their own.
+                  child: Stack(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: children,
+                      ),
+                      if (topActions.isNotEmpty)
+                        PositionedDirectional(
+                          top: 0,
+                          end: 0,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: topActions,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-          ?footer,
-        ],
-      ),
+        ),
+        ?footer,
+      ],
     ),
   );
 }
@@ -77,7 +105,15 @@ class AuthShell extends StatelessWidget {
 /// The heading of a signed-out screen (UIUX-P5): one large line and one
 /// sentence under it, announced as a header.
 class AuthHeading extends StatelessWidget {
-  const AuthHeading(this.title, {super.key, this.subtitle});
+  const AuthHeading(
+    this.title, {
+    super.key,
+    this.subtitle,
+    this.compact = false,
+  });
+
+  /// A smaller sentence under the title (the sign-in screen).
+  final bool compact;
 
   final String title;
   final String? subtitle;
@@ -98,9 +134,11 @@ class AuthHeading extends StatelessWidget {
           const SizedBox(height: AppSpacing.s8),
           Text(
             line,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style:
+                (compact
+                        ? theme.textTheme.bodyMedium
+                        : theme.textTheme.bodyLarge)
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
       ],
@@ -181,6 +219,12 @@ class AuthError extends StatelessWidget {
 /// The 48 dp text links under a signed-out form.
 final authLinkStyle = TextButton.styleFrom(minimumSize: const Size(48, 48));
 
+/// An outlined pill in a bar (Sign out).
+ButtonStyle authPillStyle(BuildContext context) => TextButton.styleFrom(
+  minimumSize: const Size(48, 48),
+  side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+);
+
 /// The bar of an entry screen (UIUX-P5): the back arrow, or nothing, and
 /// quiet text actions. The screen's name is its [AuthHeading], not the bar.
 PreferredSizeWidget authBar({
@@ -243,8 +287,8 @@ class AuthStatus extends StatelessWidget {
   }
 }
 
-/// One field of an entry form (UIUX-P5): the theme's outlined 56 dp field.
-/// With [onToggleHidden] it is a password field with a show and hide eye.
+/// One field of an entry form (UIUX-P5): its name over the theme's outlined
+/// field. With [onToggleHidden] it is a password field with Show and Hide.
 class AuthField extends StatelessWidget {
   const AuthField({
     super.key,
@@ -264,6 +308,7 @@ class AuthField extends StatelessWidget {
     this.helperText,
     this.focusNode,
     this.icon,
+    this.hint,
     this.errorMaxLines = 3,
   });
 
@@ -287,41 +332,49 @@ class AuthField extends StatelessWidget {
   final String? helperText;
   final FocusNode? focusNode;
 
-  /// Leads the field (mockup 01); the label still names it.
+  /// Leads the field; the label still names it.
   final IconData? icon;
+
+  /// An example, shown while the field is empty.
+  final String? hint;
   final int errorMaxLines;
 
   @override
   Widget build(BuildContext context) {
     final toggle = onToggleHidden;
     final noun = toggleNoun ?? label;
-    return TextField(
-      controller: controller,
-      focusNode: focusNode,
-      enabled: enabled,
-      obscureText: hidden,
-      keyboardType: keyboardType,
-      textCapitalization: capitalization,
-      autocorrect: false,
-      enableSuggestions: toggle == null && !hidden,
-      autofillHints: autofillHints,
-      textInputAction: action,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
-      decoration: InputDecoration(
-        labelText: label,
-        errorText: errorText,
-        errorMaxLines: errorMaxLines,
-        helperText: helperText,
-        prefixIcon: icon == null ? null : Icon(icon),
-        suffixIcon: toggle == null
-            ? null
-            : IconButton(
-                // REL-2: a label for TalkBack and VoiceOver.
-                tooltip: hidden ? 'Show $noun' : 'Hide $noun',
-                icon: Icon(hidden ? Icons.visibility_off : Icons.visibility),
-                onPressed: toggle,
-              ),
+    return FieldLabel(
+      label: label,
+      child: TextField(
+        // Finds the field by its name: the label is not inside it.
+        key: ValueKey('field-$label'),
+        controller: controller,
+        focusNode: focusNode,
+        enabled: enabled,
+        obscureText: hidden,
+        keyboardType: keyboardType,
+        textCapitalization: capitalization,
+        autocorrect: false,
+        enableSuggestions: toggle == null && !hidden,
+        autofillHints: autofillHints,
+        textInputAction: action,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        decoration: InputDecoration(
+          hintText: hint,
+          errorText: errorText,
+          errorMaxLines: errorMaxLines,
+          helperText: helperText,
+          prefixIcon: icon == null ? null : Icon(icon),
+          suffixIcon: toggle == null
+              ? null
+              : IconButton(
+                  // REL-2: a label for TalkBack and VoiceOver.
+                  tooltip: hidden ? 'Show $noun' : 'Hide $noun',
+                  icon: Text(hidden ? 'Show' : 'Hide'),
+                  onPressed: toggle,
+                ),
+        ),
       ),
     );
   }

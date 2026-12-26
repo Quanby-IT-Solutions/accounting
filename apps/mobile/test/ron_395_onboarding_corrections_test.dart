@@ -2,6 +2,7 @@
 // (`marketing-onboarding-corrections.tsx`, `marketing-onboarding.tsx`).
 import 'dart:io';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/applicant_onboarding/data/applicant_application.dart';
@@ -25,7 +26,10 @@ Map<String, Object?> _returned({
 Finder _inDialog(Finder matching) =>
     find.descendant(of: find.byType(AlertDialog), matching: matching);
 
-Finder _field(String label) => find.widgetWithText(TextField, label);
+Finder _field(String label) => find.descendant(
+  of: find.widgetWithText(FieldLabel, label),
+  matching: find.byType(TextField),
+);
 
 void main() {
   test('parses the corrections; without any there are none', () {

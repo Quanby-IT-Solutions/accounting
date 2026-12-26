@@ -51,14 +51,11 @@ Future<void> signInThroughScreen(
   Duration settle = const Duration(seconds: 2),
 }) async {
   for (var attempt = 0; attempt < 2; attempt++) {
-    await tester.enterText(find.widgetWithText(TextFormField, 'Email'), email);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
-      password,
-    );
+    await tester.enterText(find.byKey(const Key('sign-in-email')), email);
+    await tester.enterText(find.byKey(const Key('sign-in-password')), password);
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle(settle);
-    if (find.widgetWithText(TextFormField, 'Email').evaluate().isEmpty) {
+    if (find.byKey(const Key('sign-in-email')).evaluate().isEmpty) {
       return;
     }
     if (attempt == 0) await Future<void>.delayed(const Duration(seconds: 61));

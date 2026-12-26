@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -221,7 +222,10 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-Finder _field(String label) => find.widgetWithText(TextField, label);
+Finder _field(String label) => find.descendant(
+  of: find.widgetWithText(FieldLabel, label),
+  matching: find.byType(TextField),
+);
 Finder _primary(String label) => find.widgetWithText(FilledButton, label);
 const _toDocuments = 'Next: documents';
 const _toReview = 'Next: review and submit';

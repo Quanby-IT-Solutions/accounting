@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -420,7 +421,10 @@ void main() {
       return repository;
     }
 
-    Finder field(String label) => find.widgetWithText(TextField, label);
+    Finder field(String label) => find.descendant(
+      of: find.widgetWithText(FieldLabel, label),
+      matching: find.byType(TextField),
+    );
     FilledButton save(WidgetTester tester) => tester.widget<FilledButton>(
       find.ancestor(
         of: find.text('Save new password'),
@@ -433,7 +437,11 @@ void main() {
       (tester) async {
         await pump(tester);
         for (final check in passwordChecks('')) {
-          expect(find.text(check.label), findsOneWidget);
+          // Each rule is a chip that speaks its full sentence.
+          expect(
+            find.bySemanticsLabel(RegExp(RegExp.escape(check.label))),
+            findsOneWidget,
+          );
         }
         await tester.enterText(field('Current password'), 'old-password');
         await tester.enterText(field('New password'), 'Password123!');

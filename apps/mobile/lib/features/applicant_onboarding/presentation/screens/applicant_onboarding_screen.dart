@@ -231,10 +231,11 @@ class _ApplicantOnboardingScreenState
         implyLeading: false,
         actions: [
           TextButton(
-            style: authLinkStyle,
+            style: authPillStyle(context),
             onPressed: () => signOutWithDraftCheck(context, ref),
             child: const Text('Sign out'),
           ),
+          const SizedBox(width: AppSpacing.s8),
         ],
       ),
       body: SafeArea(top: false, child: body),

@@ -242,7 +242,7 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       await tester.tap(find.text('Sign out'));
-      await until(find.widgetWithText(TextFormField, 'Email'));
+      await until(find.byKey(const Key('sign-in-email')));
       expect(await aFile.exists(), isFalse, reason: "A's database is gone");
       expect(aPdf.existsSync(), isFalse, reason: "A's PDFs are gone");
       final keys = await const FlutterSecureStorage().readAll();

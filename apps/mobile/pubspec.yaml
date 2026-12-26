@@ -72,6 +72,7 @@ dependencies:
   # sentry_flutter), and the store page for a required update.
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
+  flutter_email_sender: ^11.2.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

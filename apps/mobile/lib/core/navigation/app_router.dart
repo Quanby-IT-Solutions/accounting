@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mobile/core/theme/night_scope.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:mobile/features/accounting_audit/presentation/accounting_audit_screen.dart';
@@ -519,23 +520,25 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (context, state) => const CentredPage(child: RegisterScreen()),
+        builder: (context, state) =>
+            const NightScope(child: CentredPage(child: RegisterScreen())),
       ),
       GoRoute(
         path: AppRoutes.twoFactor,
         builder: (context, state) =>
-            const CentredPage(child: TwoFactorScreen()),
+            const NightScope(child: CentredPage(child: TwoFactorScreen())),
       ),
       GoRoute(
         path: AppRoutes.changePassword,
         builder: (context, state) =>
-            const CentredPage(child: ChangePasswordScreen()),
+            const NightScope(child: CentredPage(child: ChangePasswordScreen())),
       ),
       // ACC-9: the applicant's onboarding application, outside the shell.
       GoRoute(
         path: AppRoutes.applicantOnboarding,
-        builder: (context, state) =>
-            const CentredPage(child: ApplicantOnboardingScreen()),
+        builder: (context, state) => const NightScope(
+          child: CentredPage(child: ApplicantOnboardingScreen()),
+        ),
       ),
       GoRoute(
         path: AppRoutes.onboardingReview,
@@ -559,9 +562,13 @@ GoRouter appRouter(Ref ref) {
       platformRoute(),
       GoRoute(
         path: AppRoutes.forgotPassword,
-        builder: (context, state) => CentredPage(
-          child: ForgotPasswordScreen(
-            initialEmail: state.extra is String ? state.extra as String : null,
+        builder: (context, state) => NightScope(
+          child: CentredPage(
+            child: ForgotPasswordScreen(
+              initialEmail: state.extra is String
+                  ? state.extra as String
+                  : null,
+            ),
           ),
         ),
       ),
@@ -571,11 +578,13 @@ GoRouter appRouter(Ref ref) {
           final email = state.uri.queryParameters['email'] ?? '';
           final token = state.uri.queryParameters['token'] ?? '';
           // A second link starts a new form, never reuses the first one's.
-          return CentredPage(
-            child: ResetPasswordScreen(
-              key: ValueKey((email, token)),
-              email: email,
-              token: token,
+          return NightScope(
+            child: CentredPage(
+              child: ResetPasswordScreen(
+                key: ValueKey((email, token)),
+                email: email,
+                token: token,
+              ),
             ),
           );
         },
@@ -609,7 +618,7 @@ GoRouter appRouter(Ref ref) {
         // ("Multiple widgets used the same GlobalKey"). WSP-1.
         pageBuilder: (context, state) => NoTransitionPage(
           key: state.pageKey,
-          child: const WorkspaceScreen(),
+          child: const NightScope(onlyInDark: true, child: WorkspaceScreen()),
         ),
       ),
       // Search (RON-332), full-screen. The results follow the page grants.
@@ -662,8 +671,10 @@ GoRouter appRouter(Ref ref) {
       // RON-333: the first-run setup wizard, outside the tabs.
       GoRoute(
         path: setupWizardRoute,
-        builder: (context, state) =>
-            const CentredPage(child: SetupWizardScreen()),
+        builder: (context, state) => const NightScope(
+          onlyInDark: true,
+          child: CentredPage(child: SetupWizardScreen()),
+        ),
       ),
       ShellRoute(
         observers: [shellForms],

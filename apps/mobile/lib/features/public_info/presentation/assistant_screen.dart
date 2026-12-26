@@ -81,6 +81,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     return PublicInfoScaffold(
       title: AssistantCopy.title,
       showAssistant: false,
+      showCallout: false,
       children: [
         Text(AssistantCopy.subtitle, style: AppTypography.helper(theme)),
         const SizedBox(height: AppSpacing.s12),

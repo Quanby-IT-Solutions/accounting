@@ -395,9 +395,7 @@ void main() {
     testWidgets('RON-415: the tab is the register, with the web\'s words and '
         'none of the old parts', (tester) async {
       await pump(tester);
-      // RON-462: the notes are behind the closed disclosure.
-      await tester.tap(find.text('How credit memos work'));
-      await tester.pumpAndSettle();
+      // As on the web, the notes are written on the page.
       expect(
         find.text(
           'Create and post credit memos against issued invoices. The '

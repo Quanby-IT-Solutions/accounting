@@ -16,6 +16,7 @@ import 'package:mobile/core/navigation/shell/floating_pill_nav.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/auth/data/models/user_model.dart';
 import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -30,7 +31,6 @@ import 'package:mobile/shared/widgets/display/connection_indicator.dart';
 import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile/shared/widgets/cards/composition_bar.dart';
-import 'package:mobile/shared/widgets/cards/hero_summary_card.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
@@ -331,34 +331,31 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('period, figure, export, then sales movement with the '
+    testWidgets('summary cards, then sales movement with export, period and '
         'search', (tester) async {
       await pump(tester, theme: _themes['light']!);
       double top(Finder f) => tester.getTopLeft(f).dy;
-      final hero = find.byType(HeroSummaryCard);
+      final summary = find.byType(DashboardSummary);
       final order = [
-        top(find.byTooltip('Filters')),
-        top(hero),
-        top(find.text('Export CSV')),
+        top(summary),
         top(find.text('Sales movement')), // RON-423
+        top(find.text('Export CSV')),
+        top(find.byTooltip('Filters')),
         top(find.byType(TextField)),
         top(find.byType(UnifiedKpiCard)),
       ];
       expect(order, [...order]..sort());
-      // The figure, its caption and the bar are one panel.
-      for (final inside in [
-        find.text('Net invoiced'),
-        find.text('Original invoiced less posted credits.'),
-        find.byType(CompositionBar),
-        find.text('North Branch'),
-      ]) {
-        expect(find.descendant(of: hero, matching: inside), findsOneWidget);
+      for (final inside in ['Posted invoices', 'Sales', 'To collect']) {
+        expect(
+          find.descendant(of: summary, matching: find.text(inside)),
+          findsOneWidget,
+        );
       }
       // Sentence case throughout: no upper-case kicker is left.
       for (final label in ['NET INVOICED', 'AMOUNTS', 'ORIGINAL INVOICED']) {
         expect(find.text(label), findsNothing);
       }
-      // The period chip and the filter button share the first row.
+      // The period chip and the filter button share a row.
       expect(
         tester.getCenter(find.byTooltip('Filters')).dy,
         moreOrLessEquals(
@@ -367,17 +364,8 @@ void main() {
         ),
       );
       // 16 dp side margins.
-      expect(tester.getTopLeft(hero).dx, 16);
-      expect(tester.getTopRight(hero).dx, 390 - 16);
-    });
-
-    testWidgets('the bar is left out when credits exceed the original', (
-      tester,
-    ) async {
-      server.totals = {...reportTotals, 'credits': '2000.00'};
-      await pump(tester, theme: _themes['light']!);
-      expect(find.text('Share of original invoiced'), findsNothing);
-      expect(find.text('Net invoiced'), findsOneWidget);
+      expect(tester.getTopLeft(summary).dx, 16);
+      expect(tester.getTopRight(summary).dx, 390 - 16);
     });
 
     testWidgets('the search still sends the report query from its new '
@@ -386,7 +374,10 @@ void main() {
       await tester.enterText(find.byType(TextField), 'ACME');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(server.overviews.last.queryParameters['search'], 'ACME');
+      expect(
+        filteredReports(server.overviews).last.queryParameters['search'],
+        'ACME',
+      );
       expect(find.byType(TextField), findsOneWidget);
     });
 
@@ -410,14 +401,14 @@ void main() {
           workspace: testWorkspace(branchId: null),
         );
         expect(tester.takeException(), isNull);
-        final export = find.widgetWithText(FilledButton, 'Export CSV');
+        final export = find.widgetWithText(OutlinedButton, 'Export CSV');
         await tester.scrollUntilVisible(
           export,
           120,
           scrollable: find.byType(Scrollable).first,
         );
         expect(tester.takeException(), isNull);
-        expect(tester.widget<FilledButton>(export).onPressed, isNotNull);
+        expect(tester.widget<OutlinedButton>(export).onPressed, isNotNull);
         expect(tester.getSize(export).height, greaterThanOrEqualTo(48));
         await tester.scrollUntilVisible(
           find.byType(TextField),
@@ -823,7 +814,7 @@ void main() {
 void headerControlsTests() {
   late SharedPreferences prefs;
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'theme_mode': 'system'});
     prefs = await SharedPreferences.getInstance();
   });
 

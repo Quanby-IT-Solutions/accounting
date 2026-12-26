@@ -27,8 +27,8 @@ unconfirmed value without the owner's check.
 | D-6 | Telemetry in store builds | Off: leave `SENTRY_DSN`, `POSTHOG_TOKEN`, `POSTHOG_HOST` unset | Decided 2026-12-14 |
 | D-7 | `API_BASE_URL` | `https://invoices.ph/api`. Set as the `API_BASE_URL` variable. | Decided 2026-12-16 |
 | D-7 | `APP_LINK_HOSTS` | `invoices.ph`. Set as the `APP_LINK_HOSTS` variable. | Decided 2026-12-16 |
-| D-7 | Privacy policy URL | **TO CONFIRM** that the page covers invoices.ph. The app and `privacy_url.txt` use `https://quanbyit.com/privacy-policy` (answers 200, checked 2026-12-14). | Open |
-| D-7 | Terms URL | **TO CONFIRM**. The app uses `https://quanbyit.com/terms-of-service` (answers 200, checked 2026-12-14). | Open |
+| D-7 | Privacy policy URL | `https://invoices.ph/privacy-policy`, the web's own page, also read in the app. The app and `privacy_url.txt` use it (answers 200, checked 2026-12-26). | Decided 2026-12-26 |
+| D-7 | Terms URL | `https://invoices.ph/terms-of-use`, the web's own page, also read in the app (answers 200, checked 2026-12-26). | Decided 2026-12-26 |
 | D-7 | Support URL and email | **TO CONFIRM**. `support_url.txt` uses `https://quanbyit.com` until a support page is named. | Open |
 | D-8 | Encryption | HTTPS, OS encryption and SQLCipher for the app's own database only: `ITSAppUsesNonExemptEncryption = false` (STR-4) | Decided 2026-12-14 |
 | D-9 | Seller and copyright name | `Quanby Solutions Inc.` (no comma), as shown in Apple Developer → Membership details | Decided 2026-12-16 |

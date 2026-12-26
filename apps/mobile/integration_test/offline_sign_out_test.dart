@@ -206,11 +206,11 @@ void main() {
           .skip(before)
           .where((e) => e.uri.path.endsWith('/auth/sign-in/email'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const Key('sign-in-email')),
         account['email'] as String,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const Key('sign-in-password')),
         account['password'] as String,
       );
       await tester.tap(find.text('Sign in'));
@@ -412,7 +412,7 @@ void main() {
         isTrue,
       );
       await tester.tap(find.text('Keep for me'));
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
       expect(
         await (await store.databaseFile(cacheEnvironment, userA)).exists(),
         isTrue,
@@ -440,7 +440,7 @@ void main() {
       // B has no draft: sign-out asks nothing and removes B's data.
       await tapSignOut(tester);
       expect(find.text('Unsynced offline drafts'), findsNothing);
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
       expect(
         await (await store.databaseFile(cacheEnvironment, userB)).exists(),
         isFalse,
@@ -471,7 +471,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Discard 1 offline draft?'), findsOneWidget);
       await tester.tap(find.text('Discard drafts'));
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
       expect(
         await (await store.databaseFile(cacheEnvironment, userA)).exists(),
         isFalse,

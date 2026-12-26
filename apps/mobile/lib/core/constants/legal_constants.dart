@@ -3,14 +3,14 @@ import 'package:flutter/foundation.dart';
 /// The privacy policy and terms of service the app links to (STR-3).
 ///
 /// From `--dart-define=PRIVACY_POLICY_URL` and `--dart-define=TERMS_URL`.
-/// Without them the Quanby pages below are used. Like `API_BASE_URL`, a
+/// Without them the invoices.ph pages below are used. Like `API_BASE_URL`, a
 /// release build with a value that is not `https://` refuses to start
 /// ([check], called from `main`).
 class LegalConstants {
   LegalConstants._();
 
-  static const defaultPrivacyPolicyUrl = 'https://quanbyit.com/privacy-policy';
-  static const defaultTermsUrl = 'https://quanbyit.com/terms-of-service';
+  static const defaultPrivacyPolicyUrl = 'https://invoices.ph/privacy-policy';
+  static const defaultTermsUrl = 'https://invoices.ph/terms-of-use';
 
   static const String _privacyPolicyUrl = String.fromEnvironment(
     'PRIVACY_POLICY_URL',

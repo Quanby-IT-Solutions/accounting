@@ -12,7 +12,6 @@ import 'package:mobile/features/accounting_audit/data/accounting_audit.dart';
 import 'package:mobile/features/accounting_audit/presentation/accounting_audit_output.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/display/quick_action.dart';
 import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
@@ -184,6 +183,13 @@ class AccountingAuditScreen extends ConsumerWidget {
           const EdgeInsets.fromLTRB(16, 16, 16, 32),
         ),
         children: [
+          Text(
+            'Review accounting activity recorded by the system and read from '
+            'source documents. Protected values are masked; times use '
+            'Asia/Manila.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.s12),
           _Outputs(
             access: access,
             hasEntries: feed.value?.rows.isNotEmpty ?? false,
@@ -192,13 +198,16 @@ class AccountingAuditScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.s12),
           _DateFilters(range: range),
           const SizedBox(height: AppSpacing.s12),
-          OfflineNote(
-            workspace.branchId == null
-                ? 'Every branch your account may review.'
-                : 'This branch only: ${workspace.branchName}.',
-            icon: Icons.account_tree_outlined,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
+            child: Text(
+              workspace.branchId == null
+                  ? 'Every branch your account may review.'
+                  : 'This branch only: ${workspace.branchName}.',
+              style: AppTypography.helper(theme),
+            ),
           ),
-          const SizedBox(height: AppSpacing.s24),
+          const SizedBox(height: AppSpacing.s16),
           if (range.isValid)
             ...feed.when(
               skipLoadingOnRefresh: false,
@@ -350,26 +359,34 @@ class _DateFiltersState extends ConsumerState<_DateFilters> {
               ],
             ),
             const SizedBox(height: AppSpacing.s8),
-            Wrap(
-              spacing: AppSpacing.s8,
-              runSpacing: AppSpacing.s4,
-              children: [
-                for (final preset in AccountingAuditDatePreset.values)
-                  OutlinedButton(
-                    key: ValueKey('audit-preset-${preset.name}'),
-                    onPressed: () => notifier.applyPreset(
-                      preset,
-                      ref.read(accountingAuditClockProvider)(),
+            // One row of quick ranges, scrolled sideways on a phone.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: AppSpacing.s8,
+                children: [
+                  for (final preset in AccountingAuditDatePreset.values)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        textStyle: theme.textTheme.labelMedium,
+                      ),
+                      key: ValueKey('audit-preset-${preset.name}'),
+                      onPressed: () => notifier.applyPreset(
+                        preset,
+                        ref.read(accountingAuditClockProvider)(),
+                      ),
+                      child: Text(preset.label),
                     ),
-                    child: Text(preset.label),
-                  ),
-                if (!range.isEmpty)
-                  TextButton(
-                    key: const ValueKey('audit-clear-dates'),
-                    onPressed: notifier.clear,
-                    child: const Text('Clear dates'),
-                  ),
-              ],
+                  if (!range.isEmpty)
+                    TextButton(
+                      key: const ValueKey('audit-clear-dates'),
+                      onPressed: notifier.clear,
+                      child: const Text('Clear dates'),
+                    ),
+                ],
+              ),
             ),
             if (range.rangeError case final message?) ...[
               const SizedBox(height: AppSpacing.s8),
@@ -402,12 +419,6 @@ class _Outputs extends ConsumerWidget {
   final bool hasEntries;
   final String? rangeError;
 
-  static const _icons = {
-    AccountingAuditOutput.csv: Icons.table_view_outlined,
-    AccountingAuditOutput.print: Icons.print_outlined,
-    AccountingAuditOutput.pdf: Icons.picture_as_pdf_outlined,
-  };
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final outputs = ref.watch(accountingAuditOutputsProvider);
@@ -428,18 +439,22 @@ class _Outputs extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        QuickActionRow(
-          actions: [
+        Wrap(
+          spacing: AppSpacing.s8,
+          runSpacing: AppSpacing.s8,
+          children: [
             for (final output in AccountingAuditOutput.values)
-              QuickAction(
-                shape: QuickActionShape.tile,
-                icon: _icons[output]!,
-                label: output.label,
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
                 onPressed: enabled
                     ? () => ref
                           .read(accountingAuditOutputsProvider.notifier)
                           .run(output)
                     : null,
+                child: Text(output.label),
               ),
           ],
         ),
@@ -477,7 +492,7 @@ class _EntryRow extends StatelessWidget {
     // RON-416: every entry says its reference, as the web's column does.
     final reference = entry.reference;
     return EntityRowTile(
-      icon: Icons.history,
+      wholeThirdLine: true,
       title: entry.activity,
       titleLines: 2,
       subtitle: '$source · ${entry.user}',

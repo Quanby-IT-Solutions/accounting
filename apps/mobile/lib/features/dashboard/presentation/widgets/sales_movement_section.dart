@@ -8,7 +8,6 @@ import 'package:mobile/features/dashboard/data/sales_movement.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/sales_bar_plot.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 String _posted(int count) =>
     '${formatCount(count)} posted ${count == 1 ? 'invoice' : 'invoices'}';
@@ -25,7 +24,8 @@ class SalesMovementSection extends StatelessWidget {
     required this.from,
     required this.to,
     required this.scope,
-    required this.search,
+    required this.actions,
+    required this.filters,
     this.report,
     this.onClearFilters,
   });
@@ -35,7 +35,12 @@ class SalesMovementSection extends StatelessWidget {
 
   /// The branch the figures cover.
   final String scope;
-  final Widget search;
+
+  /// "Refresh" and "Export CSV", beside the heading.
+  final Widget actions;
+
+  /// The report's periods, dates, filters and search.
+  final Widget filters;
   final DashboardReport? report;
 
   /// Clears the filters, offered when nothing matches them.
@@ -49,13 +54,22 @@ class SalesMovementSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const AppGroupLabel('Sales movement'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
+          child: Semantics(
+            header: true,
+            child: Text(
+              'Sales movement',
+              style: AppTypography.sectionTitle(theme),
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.s4,
-            0,
             AppSpacing.s4,
-            AppSpacing.s12,
+            AppSpacing.s4,
+            AppSpacing.s4,
           ),
           child: Text(
             'Posted invoices, after credits · ${from.rangeLabelTo(to)} · '
@@ -63,7 +77,9 @@ class SalesMovementSection extends StatelessWidget {
             style: AppTypography.helper(theme),
           ),
         ),
-        search,
+        actions,
+        const SizedBox(height: AppSpacing.s8),
+        filters,
         if (data != null) ...[
           const SizedBox(height: AppSpacing.s12),
           ..._figures(theme, data),

@@ -18,7 +18,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/flex_theme_config.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mobile/features/dashboard/presentation/screens/dashboard_screen.dart';
-import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_tools.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -202,6 +202,9 @@ void main() {
     expect(spoken('Invoice template: $template'), findsOne);
   }
 
+  /// As on the web, the card goes once all three steps are saved.
+  void expectAllReady() => expect(tool('Setup status'), findsNothing);
+
   test('the dashboard tab has the tools', () {
     final dashboard = shellDestinations.firstWhere((d) => d.id == 'dashboard');
     final screen = destinationScreen(dashboard) as DashboardScreen;
@@ -240,7 +243,7 @@ void main() {
   });
 
   group('setup status', () {
-    testWidgets('reads GET /setup/state once, under the metric cards', (
+    testWidgets('reads GET /setup/state once, under the summary cards', (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -255,7 +258,7 @@ void main() {
       expect(server.setupReads.single.method, 'GET');
       expect(
         tester.getRect(tools).top,
-        greaterThan(tester.getRect(find.byType(DashboardMetrics)).bottom),
+        greaterThan(tester.getRect(find.byType(DashboardSummary)).bottom),
       );
       expect(tool('Retry'), findsNothing);
       semantics.dispose();
@@ -268,7 +271,7 @@ void main() {
       expectSteps('Checking', 'Checking', 'Checking');
       server.gate!.complete();
       await tester.pumpAndSettle();
-      expectSteps('Ready', 'Ready', 'Ready');
+      expectAllReady();
       semantics.dispose();
     });
 
@@ -277,7 +280,7 @@ void main() {
       (tester) async {
         final semantics = tester.ensureSemantics();
         final container = await pump(tester);
-        expectSteps('Ready', 'Ready', 'Ready');
+        expectAllReady();
 
         server.status = 503;
         container.invalidate(setupReadinessProvider);
@@ -288,7 +291,7 @@ void main() {
         server.status = 200;
         await tester.tap(tool('Retry'));
         await tester.pumpAndSettle();
-        expectSteps('Ready', 'Ready', 'Ready');
+        expectAllReady();
         semantics.dispose();
       },
     );
@@ -305,10 +308,19 @@ void main() {
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
-      server.reportStatus = 503;
+      server
+        ..reportStatus = 503
+        ..steps = {'company': true, 'tax': false, 'template': true};
       await pump(tester);
-      expectSteps('Ready', 'Ready', 'Ready');
-      expect(find.byType(DashboardMetrics), findsNothing);
+      expectSteps('Ready', 'Needs setup', 'Ready');
+      // The three cards stay, with dashes and no earlier figure.
+      expect(
+        find.descendant(
+          of: find.byType(DashboardSummary),
+          matching: find.text('—'),
+        ),
+        findsNWidgets(3),
+      );
       expect(find.textContaining('₱'), findsNothing);
       semantics.dispose();
     });
@@ -367,6 +379,7 @@ void main() {
     });
 
     testWidgets('no grant: no empty card', (tester) async {
+      server.steps = {'company': true, 'tax': false, 'template': true};
       await pump(tester, access: _access(routes: {'/dashboard'}));
       expect(tool('Quick actions'), findsNothing);
       expect(tool('Setup status'), findsOneWidget);
@@ -417,6 +430,7 @@ void main() {
   });
 
   testWidgets('expanded: side by side', (tester) async {
+    server.steps = {'company': true, 'tax': false, 'template': true};
     await pump(tester, size: const Size(1280, 800));
     expect(
       tester.getTopLeft(tool('Setup status')).dy,

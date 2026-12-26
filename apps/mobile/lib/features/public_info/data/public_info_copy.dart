@@ -17,6 +17,7 @@ class NavCopy {
   static const trackTicket = 'Track a ticket';
   static const articles = 'Articles';
   static const about = 'About';
+  static const resourceGuide = 'Resource Guide';
   static const notBir =
       'invoices.ph is not the Bureau of Internal Revenue (BIR).';
   static const operatedBy =
@@ -65,7 +66,8 @@ class KnowledgeCopy {
   static const calloutLead =
       'Create an account to submit your business information, upload BIR '
       'documents, and track the review.';
-  static const deadline = 'BIR deadline: Dec 31, 2026';
+  static const deadline = 'BIR deadline: Apr 30, 2027';
+  static const resourceGuide = 'Resource Guide: e-invoicing by industry';
   static const checkRequest = 'Check a request';
   static const trackApplication = 'Track your application';
   static const contactSupport = 'Contact support';
@@ -125,6 +127,10 @@ class SupportCopy {
   static const openContactForm = 'Open the live support form';
   static const contactFormTail =
       'to send your details and attachments securely.';
+  static const attachment = 'Attachment';
+  static const attachmentHelp =
+      'Optional. PDF, image, text, or Word file, up to 25 MB.';
+  static const attachmentTooBig = 'Choose a file up to 25 MB.';
   static const trackEyebrow = 'Support';
   static const trackTitle = 'Track a ticket';
   static const trackLead =
@@ -132,6 +138,8 @@ class SupportCopy {
       'used. You can also open the link from the acknowledgement email.';
   static const openTracking = 'Open live ticket tracking';
   static const trackingTail = 'to look up your reference securely.';
+  static const reference = 'Reference';
+  static const showTicket = 'Show ticket on invoices.ph';
 }
 
 /// `marketing-assistant.tsx`.
@@ -177,7 +185,7 @@ class HomeCopy {
   static const accreditation =
       'One of the first 10 BIR-accredited e-invoicing providers in the '
       'Philippines';
-  static const intro = 'Get BIR e-invoicing ready before December 31, 2026.';
+  static const intro = 'Get BIR e-invoicing ready before April 30, 2027.';
   static const introStrong = 'Free onboarding.';
   static const introRest =
       'Create an account to save your business details, upload your '
@@ -196,8 +204,10 @@ class HomeCopy {
     ),
     (
       'The deadline',
-      'Covered taxpayers must issue electronic invoices on or before '
-          'December 31, 2026 (RR No. 26-2025, RMC No. 98-2026).',
+      'Under RMC No. 123-2026, covered taxpayers have until April 30, 2027 '
+          'to prepare and comply, and newly covered taxpayers must start '
+          'issuing electronic invoices on May 1, 2027. Existing pilot '
+          'taxpayers must continue complying.',
     ),
     (
       'Two BIR approvals',
@@ -263,7 +273,7 @@ class HomeCopy {
   static const questions = [
     ('Is onboarding free?', 'Yes. Onboarding with invoices.ph is free.'),
     (
-      'Who has to issue e-invoices by December 31, 2026?',
+      'Who has to issue e-invoices starting May 1, 2027?',
       'Covered taxpayers, except Micro taxpayers: online sellers, Large '
           'Taxpayers, and businesses using a CAS, CBA or other invoicing '
           'software. POS users are not covered by this deadline unless they '
@@ -287,8 +297,9 @@ class HomeCopy {
   static const helpCenter = 'Visit the Help Center';
   static const ctaTitle = 'Get BIR e-invoicing ready — Free onboarding';
   static const ctaBody =
-      'Covered businesses must issue electronic invoices on or before '
-      'December 31, 2026. Create an account to start your application.';
+      'Covered businesses must issue electronic invoices starting May 1, '
+      '2027. The deadline to prepare and comply is April 30, 2027. Create an '
+      'account to start your application.';
 }
 
 /// `marketing-video.tsx` (RON-337): the onboarding tutorial.
@@ -310,4 +321,76 @@ class TutorialCopy {
   /// The web's file, opened in the phone's browser or video player.
   static const videoPath =
       'videos/invoicesph-onboarding-tutorial.mp4?v=20261209b';
+}
+
+/// `marketing-resource-guide.tsx`; the guide's own words are generated.
+class ResourceGuideCopy {
+  ResourceGuideCopy._();
+  static const deadlineLabel = 'BIR e-invoicing deadline';
+  static const downloads = 'Downloadable Guides (PDF)';
+  static const download = 'Download PDF';
+  static const view = 'View in browser';
+  static const questionsTitle = 'Three questions for every organization';
+  static const coverageTitle = 'Who is required to comply?';
+  static const coverageLead =
+      'Coverage depends on the taxpayer, not simply the industry.';
+  static const coverageIntro =
+      'The current mandate covers non-micro taxpayers that meet any of these '
+      'conditions:';
+  static const classificationsTitle =
+      'Annual gross sales classifications (RR No. 8-2024)';
+  static const classificationsNote =
+      'Annual gross sales, net of VAT where applicable. Confirm actual BIR '
+      'classification; reclassification may not end an existing obligation.';
+  static const laterTitle = 'Who may be in a later phase?';
+  static const laterBody =
+      'Exporters, certain incentive-availing registered businesses and users '
+      'of point-of-sale systems alone that are not otherwise covered await '
+      'separate BIR rules. Existing sales reporting duties continue.';
+  static const branchesTitle = 'Branches and existing pilot taxpayers';
+  static const branchesBody =
+      'If the taxpayer is covered, its head office and registered branches are '
+      'included. Existing e-invoicing pilot taxpayers must continue '
+      'complying; the extension is not a suspension.';
+  static const requirementsTitle = 'What your organization must do';
+  static const requirementsLead =
+      'A short checklist for every covered taxpayer.';
+  static const basis =
+      'Basis: RMC No. 98-2026, RMC No. 123-2026, RMC No. 110-2026 and RR No. '
+      '7-2024.';
+  static const basicsTitle = 'Remember the basics';
+  static const basicsBody =
+      'A payment receipt or PDF by itself is not a compliant e-invoice. Do not '
+      'overwrite an issued invoice; document corrections through authorized '
+      'adjustments and keep a compliant fallback for outages.';
+  static const withholdingTitle = 'Withholding tax, where applicable';
+  static const withholdingBody =
+      'Show applicable creditable withholding tax separately from the full '
+      'sale. Update covered systems by April 30, 2027; other existing cash '
+      'register/point-of-sale systems and invoicing systems not subject to the '
+      'mandate have a separate March 31, 2027 update deadline, subject to '
+      'later BIR rules (RR No. 6-2026, RMC No. 112-2026).';
+  static const assign =
+      'Assign a finance/compliance lead and ask IT to confirm the system can '
+      'meet the required approval, issuance and reporting steps. An accredited '
+      'provider does not replace your own permits.';
+  static const industriesTitle = 'Compliance by industry';
+  static const covered = 'When covered';
+  static const invoice = 'What to invoice';
+  static const actions = 'What to do';
+  static const whoIssues = 'Who issues the invoice?';
+  static const referencesTitle = 'Regulatory references';
+  static const whoMustComply = 'Who must comply and by when';
+}
+
+/// `marketing-navigation.tsx`: the callout above the web's footer.
+class CalloutCopy {
+  CalloutCopy._();
+
+  /// The web writes it in upper case.
+  static const eyebrow = 'BIR e-invoicing · Deadline Apr 30, 2027';
+  static const body =
+      'Covered businesses must issue electronic invoices starting May 1, 2027. '
+      'The deadline to prepare and comply is April 30, 2027. Create an account '
+      'to prepare and track your application.';
 }

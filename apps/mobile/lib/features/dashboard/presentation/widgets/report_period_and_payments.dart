@@ -4,54 +4,39 @@ import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/invoices/presentation/widgets/record_actions.dart';
 
-/// The quick periods (DSH-4, RON-376), in one row that scrolls sideways on a
-/// phone and wraps on a wider window, then Custom, which opens the date picker. A tap applies a period at once; the
-/// chip of the period on screen is marked selected, Custom when none is.
-/// Philippine dates (P06).
+/// The web's quick periods (DSH-4). A tap applies a period at once; the chip
+/// of the period on screen is marked selected. Philippine dates (P06).
 class ReportPresetChips extends StatelessWidget {
   const ReportPresetChips({
     super.key,
     required this.filters,
     required this.presets,
     required this.onSelected,
-    required this.onCustom,
   });
 
   final ReportFilters filters;
   final List<ReportPreset> presets;
   final ValueChanged<ReportPreset> onSelected;
-  final VoidCallback onCustom;
 
   @override
   Widget build(BuildContext context) {
-    final chips = [
-      for (final preset in presets)
-        _chip(
-          context,
-          label: preset.label,
-          selected: preset.matches(filters),
-          tooltip:
-              '${preset.label}: ${preset.from.label} to ${preset.to.label}',
-          onTap: () => onSelected(preset),
-        ),
-      _chip(
-        context,
-        label: 'Custom',
-        selected: !presets.any((p) => p.matches(filters)),
-        tooltip: 'Custom: choose the dates',
-        onTap: onCustom,
-      ),
-    ];
     return Semantics(
       container: true,
       label: 'Quick periods',
-      child: AppWidthClass.of(context) == AppWidthClass.compact
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: Row(spacing: AppSpacing.s8, children: chips),
-            )
-          : Wrap(spacing: AppSpacing.s8, children: chips),
+      child: Wrap(
+        spacing: AppSpacing.s8,
+        children: [
+          for (final preset in presets)
+            _chip(
+              context,
+              label: preset.label,
+              selected: preset.matches(filters),
+              tooltip:
+                  '${preset.label}: ${preset.from.label} to ${preset.to.label}',
+              onTap: () => onSelected(preset),
+            ),
+        ],
+      ),
     );
   }
 

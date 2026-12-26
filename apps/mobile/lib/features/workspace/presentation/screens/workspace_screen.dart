@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -13,7 +14,6 @@ import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/display/step_progress_bar.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/content_width.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/profile_check_view.dart';
 
 /// Fixed text for a failed workspace load. Never a server message (P14).
@@ -99,7 +99,7 @@ class WorkspaceScreen extends ConsumerWidget {
               : null,
           actions: [
             TextButton(
-              style: authLinkStyle,
+              style: authPillStyle(context),
               onPressed: () => signOutWithDraftCheck(context, ref),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
@@ -350,9 +350,14 @@ class _CompanyListState extends ConsumerState<_CompanyList> {
     );
   }
 
-  Widget _group(List<ClientWorkspace> companies) => GroupedListCard(
-    dividerIndent: 72,
-    children: [for (final company in companies) _row(company)],
+  Widget _group(List<ClientWorkspace> companies) => WorkspaceChoiceGroup(
+    children: [
+      for (final company in companies)
+        _ChoiceCard(
+          selected: company.id == widget.step.currentCompanyId,
+          child: _row(company),
+        ),
+    ],
   );
 
   /// A tap opens the company. The one already open in the session is tinted
@@ -372,7 +377,7 @@ class _CompanyListState extends ConsumerState<_CompanyList> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (company.isHome)
-                  Text('Your firm', style: AppTypography.helper(theme)),
+                  const StatusPill('Your firm', tone: StatusTone.tag),
                 if (tin != null)
                   Text('TIN $tin', style: AppTypography.helper(theme)),
               ],
@@ -380,7 +385,6 @@ class _CompanyListState extends ConsumerState<_CompanyList> {
           : null,
       selected: selected,
       selectedColor: colors.onSurface,
-      selectedTileColor: colors.surfaceContainer,
       trailing: selected
           ? Icon(Icons.check_circle, color: colors.primary)
           : Icon(Icons.chevron_right, color: colors.outline),
@@ -497,30 +501,32 @@ class _BranchListState extends ConsumerState<_BranchList> {
               children: [
                 if (step.directory.branches.isNotEmpty) ...[
                   const AppGroupLabel('Branch'),
-                  GroupedListCard(
+                  WorkspaceChoiceGroup(
                     children: [
                       for (final branch in step.directory.branches)
-                        _option(
-                          branch.id,
-                          branch.label,
-                          branch.isHeadOffice ? 'Head office' : null,
+                        _ChoiceCard(
+                          selected: _selected == branch.id,
+                          child: _option(
+                            branch.id,
+                            branch.label,
+                            branch.isHeadOffice ? 'Head office' : null,
+                          ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.s16),
+                  const SizedBox(height: AppSpacing.s8),
                 ],
                 if (step.offersAllBranches) ...[
                   // Apart from the branches: it reports, it cannot issue
                   // (P04).
                   const AppGroupLabel('Reporting'),
-                  GroupedListCard(
-                    children: [
-                      _option(
-                        _allBranches,
-                        'All branches',
-                        'Reports only. Invoices need one branch.',
-                      ),
-                    ],
+                  _ChoiceCard(
+                    selected: _selected == _allBranches,
+                    child: _option(
+                      _allBranches,
+                      'All branches',
+                      'Reports only. Invoices need one branch.',
+                    ),
                   ),
                 ],
               ],
@@ -531,4 +537,48 @@ class _BranchListState extends ConsumerState<_BranchList> {
       ),
     );
   }
+}
+
+/// A workspace to pick: its own card, bordered and tinted when selected
+/// (the row's check says it too, never colour alone).
+class _ChoiceCard extends StatelessWidget {
+  const _ChoiceCard({required this.selected, required this.child});
+
+  final bool selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+      child: Material(
+        color: selected
+            ? colors.primaryContainer
+            : AppSurfaces.cardFill(colors),
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadii.mediumRadius,
+          side: BorderSide(
+            color: selected ? colors.primary : colors.outlineVariant,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// The firm, its clients or the branches: one card each.
+class WorkspaceChoiceGroup extends StatelessWidget {
+  const WorkspaceChoiceGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: children,
+  );
 }

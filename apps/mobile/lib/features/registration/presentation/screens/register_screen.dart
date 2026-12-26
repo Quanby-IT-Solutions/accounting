@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/features/public_info/presentation/public_info_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
@@ -181,8 +183,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       // RON-373: the pair of sign-in (mockup 01): the logo, one card with the
       // heading, the fields and the action, and the quiet links under it.
       child: AuthShell(
+        showAssistant: true,
         appBar: authBar(
           leading: BackButton(onPressed: saving ? null : _goToSignIn),
+          // Beside the back arrow, on the bar's row.
+          actions: [
+            IconButton(
+              tooltip: publicInfoTitle,
+              icon: const Icon(LucideIcons.circleQuestionMark),
+              onPressed: () => context.push(PublicInfoRoutes.hub),
+            ),
+            const SizedBox(width: AppSpacing.s8),
+          ],
         ),
         footer: pinned
             ? StickyActionBar(
@@ -213,8 +225,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 key: _fieldKeys['name'],
                 controller: _name,
                 focusNode: _focus['name'],
-                label: 'Name',
-                icon: Icons.person_outlined,
+                label: 'Full name',
+                hint: 'Enter your full name',
                 enabled: !saving,
                 capitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
@@ -226,8 +238,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 key: _fieldKeys['email'],
                 controller: _email,
                 focusNode: _focus['email'],
-                label: 'Email',
-                icon: Icons.email_outlined,
+                label: 'Email address',
+                hint: 'you@company.com',
                 enabled: !saving,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
@@ -240,7 +252,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 controller: _password,
                 focusNode: _focus['password'],
                 label: 'Password',
-                icon: Icons.lock_outlined,
+                hint: 'Create a password',
                 enabled: !saving,
                 hidden: _hidePassword,
                 onToggleHidden: toggle,
@@ -258,9 +270,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               AuthField(
                 controller: _confirm,
                 label: 'Confirm password',
-                icon: Icons.lock_outlined,
+                hint: 'Re-enter your password',
                 enabled: !saving,
                 hidden: _hidePassword,
+                // Its own name, so a screen reader tells the two apart.
+                onToggleHidden: toggle,
+                toggleNoun: 'confirm password',
                 autofillHints: const [AutofillHints.newPassword],
                 action: TextInputAction.done,
                 onChanged: (_) => setState(() {}),
@@ -336,7 +351,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               const LegalLink(LegalPage.privacyPolicy),
             ],
           ),
-          const PublicInfoLink(),
           if (installed != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.s8),

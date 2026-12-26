@@ -79,6 +79,8 @@ class HomePageScreen extends ConsumerWidget {
 
     return PublicInfoScaffold(
       title: HomeCopy.label,
+      // As on the web, the home page ends with its own.
+      showCallout: false,
       children: [
         const PublicPageHeading(
           eyebrow: HomeCopy.eyebrow,

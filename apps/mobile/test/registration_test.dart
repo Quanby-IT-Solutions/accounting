@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -360,12 +361,18 @@ void main() {
       String? confirm,
     }) async {
       for (final (label, text) in [
-        ('Name', 'New Owner'),
-        ('Email', 'new@x.test'),
+        ('Full name', 'New Owner'),
+        ('Email address', 'new@x.test'),
         ('Password', password),
         ('Confirm password', confirm ?? password),
       ]) {
-        await tester.enterText(find.widgetWithText(TextField, label), text);
+        await tester.enterText(
+          find.descendant(
+            of: find.widgetWithText(FieldLabel, label),
+            matching: find.byType(TextField),
+          ),
+          text,
+        );
       }
       await tester.pump();
     }

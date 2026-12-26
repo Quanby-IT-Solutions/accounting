@@ -31,7 +31,6 @@ import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
 import 'package:mobile/shared/widgets/cards/count_card_row.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
-import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/layout/list_detail.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
@@ -448,7 +447,7 @@ void main() {
       }
     });
 
-    testWidgets('the main button is pinned, and only with the grant', (
+    testWidgets('the main button is on the page, and only with the grant', (
       tester,
     ) async {
       await pumpApp(
@@ -458,10 +457,7 @@ void main() {
         size: const Size(390, 844),
       );
       expect(
-        find.descendant(
-          of: find.byType(StickyActionBar),
-          matching: find.widgetWithText(FilledButton, 'New credit memo'),
-        ),
+        find.widgetWithText(FilledButton, 'New credit memo'),
         findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());

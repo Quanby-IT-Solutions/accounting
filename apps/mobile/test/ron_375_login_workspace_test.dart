@@ -19,7 +19,6 @@ import 'package:mobile/features/workspace/presentation/screens/workspace_screen.
 import 'package:mobile/shared/widgets/brand_logo.dart';
 import 'package:mobile/shared/widgets/display/step_progress_bar.dart';
 import 'package:mobile/shared/widgets/layout/content_width.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
 class _Auth implements AuthRepository {
   @override
@@ -195,9 +194,9 @@ void main() {
       final card = find.byType(AuthCard);
       Finder inCard(Finder what) => find.descendant(of: card, matching: what);
       for (final what in [
-        find.text('Welcome back'),
-        find.widgetWithText(TextFormField, 'Email'),
-        find.widgetWithText(TextFormField, 'Password'),
+        find.text('Welcome back.'),
+        find.byKey(const Key('sign-in-email')),
+        find.byKey(const Key('sign-in-password')),
         find.text('Forgot password?'),
         find.text('Keep me signed in'),
         find.widgetWithText(FilledButton, 'Sign in'),
@@ -212,12 +211,7 @@ void main() {
         AppSizes.control,
       );
       final bottom = tester.getRect(card).bottom;
-      for (final label in [
-        'Create account',
-        'Help and information',
-        'Privacy policy',
-        'Version 1.0.0 (1)',
-      ]) {
+      for (final label in ['Create account', 'Version 1.0.0 (1)']) {
         expect(
           tester.getRect(find.text(label)).top,
           greaterThanOrEqualTo(bottom),
@@ -259,7 +253,7 @@ void main() {
       final handle = tester.ensureSemantics();
       await pumpEntry(tester, step: companyStep(5));
       expect(find.bySemanticsLabel('Step 1 of 2'), findsOneWidget);
-      expect(find.byType(GroupedListCard), findsNWidgets(2));
+      expect(find.byType(WorkspaceChoiceGroup), findsNWidgets(2));
       final clients = tester.getRect(find.text('Client companies'));
       expect(
         tester.getRect(find.text('North Ledger Partners')).bottom,
@@ -301,7 +295,7 @@ void main() {
         step: companyStep(3, first: 1, current: 'elsewhere'),
       );
       expect(find.byType(FilledButton), findsNothing);
-      expect(find.byType(GroupedListCard), findsOneWidget);
+      expect(find.byType(WorkspaceChoiceGroup), findsOneWidget);
       expect(find.text('Your firm'), findsNothing);
     });
 
@@ -309,7 +303,7 @@ void main() {
       await pumpEntry(tester, step: companyStep(12));
       await tester.enterText(find.byType(TextField), 'company 7');
       await tester.pump();
-      expect(find.byType(GroupedListCard), findsOneWidget);
+      expect(find.byType(WorkspaceChoiceGroup), findsOneWidget);
       expect(find.text('Client Company 7'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'nothing like it');
       await tester.pump();
@@ -336,7 +330,7 @@ void main() {
       for (final step in <WorkspaceStep>[companyStep(5), branchStep()]) {
         await pumpEntry(tester, step: step, size: size, scale: scale);
         final button = tester.getRect(find.byType(FilledButton));
-        final card = tester.getRect(find.byType(GroupedListCard).first);
+        final card = tester.getRect(find.byType(WorkspaceChoiceGroup).first);
         expect(button.left, card.left, reason: '$size $step');
         expect(button.right, card.right, reason: '$size $step');
         expect(card.width, lessThanOrEqualTo(AppLayout.contentWidth));

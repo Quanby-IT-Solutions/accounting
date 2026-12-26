@@ -2,9 +2,9 @@
 // preview and export tests.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,6 +131,17 @@ class ReportServer implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+/// The report's own requests once it is filtered. The summary cards also ask
+/// for the plain last 12 months of the harness clock, which is left out here.
+List<Uri> filteredReports(List<Uri> asked) => [
+  for (final uri in asked)
+    if (!mapEquals(uri.queryParameters, const {
+      'from': '2025-12-11',
+      'to': '2026-12-10',
+    }))
+      uri,
+];
 
 /// Records what would be shared and how the sheet closed.
 class FakeSharePlatform implements CsvSharePlatform {

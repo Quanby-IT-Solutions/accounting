@@ -122,7 +122,7 @@ void main() {
     final web = File(
       '../web/features/dashboard/components/invoice-dashboard.tsx',
     ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
-    final mobile = ['dashboard_header', 'dashboard_lists', 'dashboard_metrics']
+    final mobile = ['dashboard_header', 'dashboard_lists', 'dashboard_summary']
         .map(
           (name) => File(
             'lib/features/dashboard/presentation/widgets/$name.dart',
@@ -130,7 +130,6 @@ void main() {
         )
         .join();
     for (final words in [
-      'Invoice dashboard',
       'Welcome back',
       'Manage your invoices, payments and balances in one place.',
       'View invoices',
@@ -170,7 +169,7 @@ void main() {
     expect(find.text('Customer 8'), findsNothing);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
     final order = [
-      top('Invoice dashboard'),
+      top('Welcome back!'),
       top('Drafts to post (4)'),
       top('Recent invoices'),
       top('Quick actions'),
@@ -183,7 +182,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tester.tap(find.text('Today'));
+    await tester.tap(find.text('Month to date'));
     await tester.pumpAndSettle();
     expect(server.overviews.last.queryParameters['from'], isNotNull);
     expect(

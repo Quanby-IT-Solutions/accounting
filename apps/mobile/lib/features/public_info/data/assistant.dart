@@ -84,6 +84,12 @@ final ticketQuestion = RegExp(
   caseSensitive: false,
 );
 
+/// A question about the Resource Guide.
+final resourceQuestion = RegExp(
+  r'resource|industry|industries|sector|guide by|executive guide|gabay',
+  caseSensitive: false,
+);
+
 /// A question about price.
 final priceQuestion = RegExp(
   r'pricing|cost|how much|price|magkano',
@@ -117,6 +123,14 @@ AssistantReply answerQuestion(
       'Gamitin ang reference number at email address mula sa kumpirmasyon para masubaybayan ang ticket.',
       '/track',
       'Track a ticket',
+    );
+  }
+  if (resourceQuestion.hasMatch(question)) {
+    return reply(
+      'Our Resource Guide explains BIR e-invoicing by industry. Under RMC No. 123-2026, covered taxpayers have until April 30, 2027 to prepare and comply, and newly covered taxpayers must start issuing e-invoices on May 1, 2027.',
+      'Ipinapaliwanag ng aming Resource Guide ang BIR e-invoicing ayon sa industriya. Ayon sa RMC No. 123-2026, hanggang April 30, 2027 ang mga sakop na taxpayer para maghanda, at magsisimula ang mga bagong sakop na taxpayer sa pag-isyu ng e-invoice sa May 1, 2027.',
+      '/resources',
+      'Open the Resource Guide',
     );
   }
   if (priceQuestion.hasMatch(question)) {

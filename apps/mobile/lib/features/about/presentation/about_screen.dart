@@ -114,10 +114,8 @@ class AboutScreen extends ConsumerWidget {
                       ? LucideIcons.shieldCheck
                       : LucideIcons.fileText,
                   title: page.label,
-                  subtitle: 'Opens in the browser',
-                  semanticsLabel: '${page.label}. Opens in the browser',
-                  trailing: const Icon(LucideIcons.externalLink),
-                  onTap: () => openLegalPage(context, ref, page),
+                  showChevron: true,
+                  onTap: () => showLegalPage(context, page),
                 ),
             ],
           ),

@@ -109,6 +109,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.s16),
+                _AccountLinks(appearance: widget.appearance),
+                const SizedBox(height: AppSpacing.s16),
                 section,
                 const SizedBox(height: AppSpacing.s16),
                 const AppGroupLabel('Photo and signature'),
@@ -126,7 +128,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                   child: _SignatureLoader(userId: userId, canEdit: canEdit),
                 ),
                 const SizedBox(height: AppSpacing.s16),
-                _AccountLinks(appearance: widget.appearance),
+                _AccountLinks(appearance: widget.appearance, delete: true),
                 ...inline,
               ],
             ),
@@ -185,8 +187,8 @@ class _HairlineCard extends StatelessWidget {
   }
 }
 
-/// Who is signed in: a large avatar, then the name and email, centred. The
-/// badge on the avatar leads to the photo's controls (RON-381).
+/// Who is signed in: the avatar, name and email. The pencil leads to the
+/// photo's controls (RON-381).
 class _Identity extends StatelessWidget {
   const _Identity({
     required this.name,
@@ -203,69 +205,40 @@ class _Identity extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final shown = name.trim();
     final avatar = shown.isEmpty
-        ? const AppAvatar(icon: Icons.person_outline, size: 88)
-        : AppAvatar(name: shown, size: 88);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (onEditPhoto == null)
-          avatar
-        else
-          // Wider than the avatar, so the badge's whole target can be hit.
-          SizedBox(
-            width: 88 + 2 * AppSpacing.s12,
-            height: 88 + AppSpacing.s8,
-            child: Stack(
-              alignment: Alignment.topCenter,
+        ? const AppAvatar(icon: Icons.person_outline, size: 56)
+        : AppAvatar(name: shown, size: 56);
+    return _HairlineCard(
+      child: Row(
+        children: [
+          avatar,
+          const SizedBox(width: AppSpacing.s16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                avatar,
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: IconButton(
-                    tooltip: 'Change photo',
-                    onPressed: onEditPhoto,
-                    iconSize: 16,
-                    style: ButtonStyle(
-                      fixedSize: const WidgetStatePropertyAll(Size.square(32)),
-                      minimumSize: const WidgetStatePropertyAll(
-                        Size.square(32),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                      backgroundColor: WidgetStatePropertyAll(
-                        AppSurfaces.cardFill(colors),
-                      ),
-                      foregroundColor: WidgetStatePropertyAll(colors.onSurface),
-                      side: WidgetStatePropertyAll(
-                        AppSurfaces.hairline(colors),
-                      ),
-                    ),
-                    icon: const Icon(Icons.edit_outlined),
+                if (shown.isNotEmpty)
+                  Text(shown, style: AppTypography.sectionTitle(theme)),
+                const SizedBox(height: AppSpacing.s4),
+                Text(
+                  email,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
-        const SizedBox(height: AppSpacing.s12),
-        if (shown.isNotEmpty)
-          Text(
-            shown,
-            textAlign: TextAlign.center,
-            style: AppTypography.sectionTitle(theme).copyWith(fontSize: 22),
-          ),
-        const SizedBox(height: AppSpacing.s4),
-        Text(
-          email,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+          if (onEditPhoto != null)
+            IconButton(
+              tooltip: 'Change photo',
+              onPressed: onEditPhoto,
+              icon: const Icon(Icons.edit_outlined),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -309,9 +282,12 @@ class _ViewOnly extends StatelessWidget {
 /// my account", which stays last and reads as destructive. Same gating as
 /// DestinationActions.
 class _AccountLinks extends ConsumerWidget {
-  const _AccountLinks({required this.appearance});
+  const _AccountLinks({required this.appearance, this.delete = false});
 
   final Widget? appearance;
+
+  /// The "Delete my account" card alone, which stays at the end.
+  final bool delete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -362,17 +338,17 @@ class _AccountLinks extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (security.isNotEmpty) ...[
+        if (delete && last.isNotEmpty)
+          GroupedListCard(dividerIndent: 72, children: last),
+        if (!delete && security.isNotEmpty) ...[
           const AppGroupLabel('Account'),
           GroupedListCard(dividerIndent: 72, children: security),
           const SizedBox(height: AppSpacing.s16),
         ],
-        if (appearance case final row?) ...[
+        if (appearance case final row? when !delete) ...[
           const AppGroupLabel('Appearance'),
           GroupedListCard(dividerIndent: 72, children: [row]),
-          const SizedBox(height: AppSpacing.s16),
         ],
-        if (last.isNotEmpty) GroupedListCard(dividerIndent: 72, children: last),
       ],
     );
   }

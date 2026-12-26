@@ -21,6 +21,7 @@ const repo = join(mobile, "..", "..")
 const sources = [
 	"apps/web/features/landing/components/marketing-information-content.ts",
 	"apps/web/features/landing/lib/marketing-knowledge.ts",
+	"apps/web/features/landing/components/marketing-resource-guide-content.ts",
 ]
 const output = join(mobile, "lib/features/public_info/data/marketing_content.g.dart")
 
@@ -40,8 +41,9 @@ async function load(source) {
 
 const information = await load(sources[0])
 const knowledge = await load(sources[1])
+const guide = await load(sources[2])
 
-const { howItWorks, pricing, faq, about, privacy } = information.informationPageCopy
+const { howItWorks, pricing, faq, about, privacy, terms } = information.informationPageCopy
 const content = {
 	pages: { howItWorks, pricing, faq, about },
 	howItWorksSteps: information.howItWorksSteps,
@@ -52,9 +54,23 @@ const content = {
 	aboutCards: information.aboutCards,
 	faqTopics: information.faqTopics,
 	privacy: { title: privacy.title, updated: privacy.updated, sections: information.privacySections },
+	terms: { title: terms.title, updated: terms.updated, sections: information.termsSections },
 	articles: knowledge.marketingArticles,
 	helpCenterArticles: knowledge.helpCenterArticles.map(article => article.slug),
 	articleAudiences: knowledge.articleAudiences,
+	resourceGuide: {
+		copy: guide.resourceGuideCopy,
+		deadline: guide.resourceGuideDeadline,
+		questions: guide.resourceGuideQuestions,
+		coverageConditions: guide.coverageConditions,
+		salesClassifications: guide.salesClassifications,
+		coreRequirements: guide.coreRequirements,
+		industryGroups: guide.industryGroups,
+		marketplaceInvoiceTable: guide.marketplaceInvoiceTable,
+		regulatoryReferences: guide.regulatoryReferences,
+		disclaimer: guide.resourceGuideDisclaimer,
+		downloads: guide.downloadableGuides,
+	},
 }
 
 const json = JSON.stringify(content, null, 1)

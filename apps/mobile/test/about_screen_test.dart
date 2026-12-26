@@ -380,7 +380,7 @@ void main() {
 
   // STR-3: the privacy policy and terms, after the licences, in the same
   // card; each row a 48 dp target with a label (opening: legal_links_test).
-  testWidgets('privacy policy and terms of service follow the licences', (
+  testWidgets('privacy policy and terms of use follow the licences', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -388,25 +388,19 @@ void main() {
     double top(Finder f) => tester.getTopLeft(f).dy;
     final order = [
       top(find.text('Open-source licences')),
-      top(find.text('Privacy policy')),
-      top(find.text('Terms of service')),
+      top(find.text('Privacy Policy')),
+      top(find.text('Terms of Use')),
     ];
     expect(order, [...order]..sort());
     expect(order.toSet(), hasLength(order.length));
-    expect(
-      find.bySemanticsLabel('Privacy policy. Opens in the browser'),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsLabel('Terms of service. Opens in the browser'),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsLabel(RegExp('Privacy Policy')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Terms of Use')), findsOneWidget);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     semantics.dispose();
 
     await _pumpAbout(tester, size: const Size(360, 640), scale: 2);
-    await tester.scrollUntilVisible(find.text('Terms of service'), 200);
+    await tester.scrollUntilVisible(find.text('Terms of Use'), 200);
     expect(tester.takeException(), isNull);
   });
 }

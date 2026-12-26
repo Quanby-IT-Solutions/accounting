@@ -8,7 +8,6 @@ import 'package:mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mobile/features/auth/presentation/utils/auth_error_message.dart';
 import 'package:mobile/features/auth/presentation/widgets/auth_shell.dart';
 import 'package:mobile/shared/widgets/app_button.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
 
 /// The emailed sign-in code for an account with two-factor (ACC-1, M01, G02).
 ///
@@ -154,13 +153,8 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
       showAssistant: true,
       appBar: authBar(),
       children: [
-        const Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: AppAvatar(icon: Icons.mark_email_read_outlined, size: 56),
-        ),
-        const SizedBox(height: AppSpacing.s24),
         AuthHeading(
-          'Verify it’s you',
+          'Two-factor verification',
           subtitle: _sent
               ? 'We emailed a 6-digit code to ${email ?? 'your address'}. '
                     'It expires in 5 minutes.'

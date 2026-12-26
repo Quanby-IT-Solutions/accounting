@@ -1,7 +1,7 @@
 /// Where the public pages' links go (PUB-1, PUB-2): a web page the app also
 /// has opens in the app; the support pages, `mailto:` and outside sites open
 /// in the browser or mail app through `linkOpenerProvider`; the privacy
-/// policy and terms open like ACC-10.
+/// policy and terms are read in the app.
 library;
 
 import 'package:flutter/material.dart';
@@ -26,6 +26,9 @@ class PublicInfoRoutes {
   static const search = '/info/search';
   static const about = '/info/about';
   static const assistant = '/info/assistant';
+  static const privacyPolicy = '/info/privacy-policy';
+  static const termsOfUse = '/info/terms-of-use';
+  static const resources = '/info/resources';
 
   static String article(String slug) => '/info/articles/$slug';
 
@@ -57,14 +60,15 @@ const _webPages = {
   '/help': PublicInfoRoutes.help,
   '/search': PublicInfoRoutes.search,
   '/about': PublicInfoRoutes.about,
+  '/resources': PublicInfoRoutes.resources,
   // The applicant's application (ACC-9) and account creation (ACC-4): the
   // router sends a signed-in user on as usual.
   '/onboarding': '/onboarding',
   '/register': '/register',
 };
 
-/// The web's legal pages open the app's configured addresses (STR-3), the
-/// same ones as sign-in, registration and About.
+/// The web's legal pages, read in the app like from Create account and
+/// About.
 const _legalPages = {
   privacyPolicyPath: LegalPage.privacyPolicy,
   termsOfUsePath: LegalPage.terms,
@@ -89,7 +93,8 @@ Future<void> followPublicLink(
   String href,
 ) async {
   if (_legalPages[href] case final page?) {
-    return openLegalPage(context, ref, page);
+    showLegalPage(context, page);
+    return;
   }
   final location = appLocationFor(href);
   if (location != null) {

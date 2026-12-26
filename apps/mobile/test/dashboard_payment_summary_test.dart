@@ -207,13 +207,25 @@ void main() {
       expect(chip('Last month').selected, isFalse);
       await tester.tap(find.text('Last month'));
       await tester.pumpAndSettle();
-      expect(server.overviews.last.queryParameters['from'], '2026-11-01');
-      expect(server.overviews.last.queryParameters['to'], '2026-11-30');
+      expect(
+        filteredReports(server.overviews).last.queryParameters['from'],
+        '2026-11-01',
+      );
+      expect(
+        filteredReports(server.overviews).last.queryParameters['to'],
+        '2026-11-30',
+      );
       expect(chip('Last month').selected, isTrue);
       await tester.tap(find.text('Last 90 days'));
       await tester.pumpAndSettle();
-      expect(server.overviews.last.queryParameters['from'], '2026-09-12');
-      expect(server.overviews.last.queryParameters['to'], '2026-12-10');
+      expect(
+        filteredReports(server.overviews).last.queryParameters['from'],
+        '2026-09-12',
+      );
+      expect(
+        filteredReports(server.overviews).last.queryParameters['to'],
+        '2026-12-10',
+      );
     });
 
     testWidgets('AC3: ESP own billing is offered only where the server says '
@@ -228,7 +240,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
-      expect(server.overviews.last.queryParameters['ownBillingOnly'], 'true');
+      expect(
+        filteredReports(
+          server.overviews,
+        ).last.queryParameters['ownBillingOnly'],
+        'true',
+      );
       // The applied filter shows as a chip that removes it.
       expect(find.text('ESP own billing only'), findsOneWidget);
     });

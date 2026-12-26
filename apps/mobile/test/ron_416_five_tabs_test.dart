@@ -493,14 +493,13 @@ void main() {
 
   group('Setup', () {
     testWidgets('a business owner sees the eight items, in order, then '
-        'Account, Support, About and Sign out', (tester) async {
+        'Account, About and Sign out', (tester) async {
       await _pump(tester, '/more', size: _tall);
       double top(String text) =>
           tester.getTopLeft(find.widgetWithText(EntityRowTile, text)).dy;
       final order = [
         for (final item in _setupItems) top(item),
         tester.getTopLeft(find.text('Sam Staff')).dy,
-        top('Support'),
         top('About this app'),
         top('Sign out'),
       ];
@@ -511,6 +510,8 @@ void main() {
         'Terminals',
         'Accounting Audit Trail',
         'Service Notices',
+        'Support',
+        'Client Workspaces',
         'Products',
         'Offline',
       ]) {

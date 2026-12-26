@@ -582,11 +582,11 @@ void main() {
           tester.getSemantics(find.byType(BrandLogo)),
           matchesSemantics(label: 'invoices.ph', isHeader: true, isImage: true),
         );
-        expect(find.textContaining('Quanby'), findsNothing);
-        expect(find.bySemanticsLabel(RegExp('Quanby')), findsNothing);
+        // The maker's line under the logo (owner's sign-in design).
+        expect(find.text('powered by Quanby Solutions Inc'), findsOneWidget);
         expect(find.byIcon(Icons.receipt_long_rounded), findsNothing);
         expect(
-          find.text('Sign in with your accounting account'),
+          find.textContaining('Sign in to manage your application'),
           findsOneWidget,
         );
         handle.dispose();
@@ -628,7 +628,7 @@ void main() {
       );
       final logo = tester.getRect(find.byType(BrandLogo));
       final subtitle = tester.getRect(
-        find.text('Sign in with your accounting account'),
+        find.textContaining('Sign in to manage your application'),
       );
       // Logo (with its clear space), then the subtitle, then the error.
       expect(subtitle.top, greaterThanOrEqualTo(logo.bottom));

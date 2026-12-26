@@ -190,11 +190,11 @@ void main() {
           .skip(before)
           .where((e) => e.uri.path.endsWith('/auth/sign-in/email'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const Key('sign-in-email')),
         account['email'] as String,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const Key('sign-in-password')),
         account['password'] as String,
       );
       await tester.tap(find.text('Sign in'));
@@ -310,7 +310,7 @@ void main() {
       await launch(tester);
       // The previous test's session may survive the relaunch: sign out
       // through the app first, so this starts signed out.
-      final auth = find.widgetWithText(TextFormField, 'Email');
+      final auth = find.byKey(const Key('sign-in-email'));
       for (var i = 0; i < 40 && auth.evaluate().isEmpty; i++) {
         if (app(tester).read(authStateProvider).value != null) {
           await app(tester).read(authStateProvider.notifier).signOut();
@@ -324,7 +324,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
       }
       // Signed out: the sign-in screen, and nothing about the invoice asked.
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
       expect(
         router.routerDelegate.currentConfiguration.uri.queryParameters['from'],
         '/accounting/sales-invoice/scan/$_invoiceId',

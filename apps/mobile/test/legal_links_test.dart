@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/app_info/app_update_gate.dart';
 import 'package:mobile/core/app_info/mobile_app_info.dart';
 import 'package:mobile/core/constants/legal_constants.dart';
@@ -15,6 +16,10 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/data/models/session_model.dart';
 import 'package:mobile/features/auth/data/password_recovery_repository.dart';
 import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
+import 'package:mobile/features/public_info/data/public_info_content.dart';
+import 'package:mobile/features/public_info/presentation/public_info_pages.dart'
+    show LegalScreen;
+import 'package:mobile/features/public_info/presentation/public_info_routes.dart';
 import 'package:mobile/features/registration/presentation/screens/register_screen.dart';
 
 class _Auth implements AuthRepository {
@@ -69,7 +74,14 @@ Future<void> _pump(
           ),
         ),
       ],
-      child: MaterialApp(home: screen),
+      child: MaterialApp.router(
+        routerConfig: GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => screen),
+            publicInfoRoute(),
+          ],
+        ),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -82,6 +94,37 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// Follows [finder] to the page in the app, taps its web button, and goes
+/// back.
+Future<void> _readAndOpen(
+  WidgetTester tester,
+  Finder finder,
+  LegalPage page,
+) async {
+  await _tap(tester, finder);
+  final copy = page == LegalPage.terms
+      ? MarketingContent.instance.terms
+      : MarketingContent.instance.privacy;
+  expect(find.byType(LegalScreen), findsOneWidget);
+  expect(find.text(copy.updated), findsOneWidget);
+  expect(find.text(copy.sections.first.title), findsOneWidget);
+  final web = find.text(legalPageOnWeb);
+  await tester.scrollUntilVisible(
+    web,
+    400,
+    scrollable: find
+        .descendant(
+          of: find.byType(LegalScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await _tap(tester, web);
+  if (find.text(legalPageFailure).evaluate().isNotEmpty) return;
+  GoRouter.of(tester.element(find.byType(LegalScreen))).pop();
+  await tester.pumpAndSettle();
+}
+
 Finder _link(String label) =>
     find.descendant(of: find.byType(LegalLink), matching: find.text(label));
 
@@ -89,14 +132,14 @@ void main() {
   setUpAll(BrandFonts.registerLicence);
 
   group('addresses', () {
-    test('without defines the Quanby pages are used', () {
+    test('without defines the invoices.ph pages are used', () {
       expect(
         LegalConstants.privacyPolicy,
-        Uri.parse('https://quanbyit.com/privacy-policy'),
+        Uri.parse('https://invoices.ph/privacy-policy'),
       );
       expect(
         LegalConstants.terms,
-        Uri.parse('https://quanbyit.com/terms-of-service'),
+        Uri.parse('https://invoices.ph/terms-of-use'),
       );
       expect(LegalConstants.check, returnsNormally);
     });
@@ -164,7 +207,7 @@ void main() {
       expect(opened, isTrue);
       expect(calls, hasLength(1));
       final arguments = calls.single.arguments as Map<Object?, Object?>;
-      expect(arguments['url'], 'https://quanbyit.com/privacy-policy');
+      expect(arguments['url'], 'https://invoices.ph/privacy-policy');
       // LaunchMode.externalApplication: neither an in-app browser nor a
       // web view.
       expect(arguments['useSafariVC'], isFalse);
@@ -179,15 +222,19 @@ void main() {
       final launcher = _Launcher();
       await _pump(tester, const Scaffold(body: AboutScreen()), launcher);
 
-      await _tap(tester, find.text('Privacy policy'));
-      await _tap(tester, find.text('Terms of service'));
+      await _readAndOpen(
+        tester,
+        find.text('Privacy Policy'),
+        LegalPage.privacyPolicy,
+      );
+      await _readAndOpen(tester, find.text('Terms of Use'), LegalPage.terms);
       expect(launcher.opened, [
         LegalConstants.privacyPolicy,
         LegalConstants.terms,
       ]);
       // Below the licences, in the same card.
       expect(
-        tester.getTopLeft(find.text('Privacy policy')).dy,
+        tester.getTopLeft(find.text('Privacy Policy')).dy,
         greaterThan(tester.getTopLeft(find.text('Open-source licences')).dy),
       );
     });
@@ -200,9 +247,9 @@ void main() {
         _Launcher(fails: true),
       ]) {
         await _pump(tester, const Scaffold(body: AboutScreen()), launcher);
-        await _tap(tester, find.text('Terms of service'));
+        await _readAndOpen(tester, find.text('Terms of Use'), LegalPage.terms);
         expect(find.text('Couldn’t open the page.'), findsOneWidget);
-        expect(find.textContaining('quanbyit.com'), findsNothing);
+        expect(find.textContaining('https://invoices.ph'), findsNothing);
         expect(find.textContaining('https://'), findsNothing);
       }
     });
@@ -221,7 +268,7 @@ void main() {
         greaterThan(tester.getBottomLeft(button).dy),
       );
 
-      for (final label in ['Terms of service', 'Privacy policy']) {
+      for (final label in ['Terms of Use', 'Privacy Policy']) {
         final size = tester.getSize(
           find.ancestor(of: _link(label), matching: find.byType(TextButton)),
         );
@@ -229,8 +276,12 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(48), reason: label);
       }
 
-      await _tap(tester, _link('Terms of service'));
-      await _tap(tester, _link('Privacy policy'));
+      await _readAndOpen(tester, _link('Terms of Use'), LegalPage.terms);
+      await _readAndOpen(
+        tester,
+        _link('Privacy Policy'),
+        LegalPage.privacyPolicy,
+      );
       expect(launcher.opened, [
         LegalConstants.terms,
         LegalConstants.privacyPolicy,
@@ -242,7 +293,7 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await _pump(tester, const RegisterScreen(), _Launcher());
-      for (final label in ['Terms of service', 'Privacy policy']) {
+      for (final label in ['Terms of Use', 'Privacy Policy']) {
         expect(
           tester.getSemantics(
             find.byWidgetPredicate(
@@ -252,12 +303,7 @@ void main() {
                   widget.properties.label == label,
             ),
           ),
-          isSemantics(
-            label: label,
-            hint: 'Opens in the browser',
-            isLink: true,
-            hasTapAction: true,
-          ),
+          isSemantics(label: label, isLink: true, hasTapAction: true),
         );
       }
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
@@ -266,20 +312,13 @@ void main() {
   });
 
   group('sign-in', () {
-    testWidgets('a privacy policy link sits under the form', (tester) async {
-      final launcher = _Launcher();
-      await _pump(tester, const LoginScreen(), launcher);
+    testWidgets('no legal links: they are on Create account and About', (
+      tester,
+    ) async {
+      await _pump(tester, const LoginScreen(), _Launcher());
 
-      expect(_link('Privacy policy'), findsOneWidget);
-      expect(_link('Terms of service'), findsNothing);
-      expect(
-        tester.getTopLeft(_link('Privacy policy')).dy,
-        greaterThan(
-          tester.getBottomLeft(find.widgetWithText(FilledButton, 'Sign in')).dy,
-        ),
-      );
-      await _tap(tester, _link('Privacy policy'));
-      expect(launcher.opened, [LegalConstants.privacyPolicy]);
+      expect(_link('Privacy Policy'), findsNothing);
+      expect(_link('Terms of Use'), findsNothing);
     });
   });
 }

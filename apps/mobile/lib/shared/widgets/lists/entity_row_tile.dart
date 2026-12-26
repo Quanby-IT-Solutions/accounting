@@ -16,6 +16,7 @@ class EntityRowTile extends StatelessWidget {
     this.thirdLine,
     this.icon,
     this.initials,
+    this.leading,
     this.amount,
     this.status,
     this.statusTone,
@@ -75,6 +76,9 @@ class EntityRowTile extends StatelessWidget {
 
   /// Letters in the tile instead of [icon] (a person's row).
   final String? initials;
+
+  /// Shown instead of the avatar, such as a date.
+  final Widget? leading;
 
   /// A decimal amount string from the server.
   final String? amount;
@@ -209,7 +213,10 @@ class EntityRowTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                if ((icon != null || initials != null) && !stacked) ...[
+                if (leading != null && !stacked) ...[
+                  ExcludeSemantics(child: leading!),
+                  const SizedBox(width: AppSpacing.s12),
+                ] else if ((icon != null || initials != null) && !stacked) ...[
                   // UIUX-P5: a round, softly tinted avatar (Revolut, Wise,
                   // Stripe rows), in the error wash for a destructive row.
                   Container(

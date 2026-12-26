@@ -10,7 +10,6 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/features/workspace/presentation/widgets/workspace_banner.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 import 'package:mobile/shared/widgets/display/connection_indicator.dart';
-import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 import 'package:mobile/features/page_tour/presentation/tour_target.dart';
 
 /// The tab roots, where the header shows the workspace pill and the page
@@ -39,8 +38,8 @@ bool isTabRoot(String location) => tabRootPaths.contains(location);
 
 /// The shell's top bar (spec 2.2), always a real [AppBar].
 ///
-/// Tab roots: the workspace pill (with Switch when switching is allowed)
-/// and the theme toggle. Sub-screens: ← (when [showBack]) and one title.
+/// Tab roots: the workspace (tapped to switch, when switching is allowed)
+/// and the connection. Sub-screens: ← (when [showBack]) and one title.
 class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
   const AppCompactHeader({
     super.key,
@@ -108,7 +107,9 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      backgroundColor: theme.colorScheme.surface,
+      // A night screen's bar is see-through, so its glow runs to the edge.
+      backgroundColor:
+          theme.appBarTheme.backgroundColor ?? theme.colorScheme.surface,
       automaticallyImplyLeading: implyLeading,
       titleSpacing: tabRoot ? AppSpacing.s16 : null,
       leading: showBack
@@ -123,8 +124,7 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
       // Online or offline, then light or dark.
       actions: tabRoot
           ? const [
-              ConnectionIndicator(),
-              ThemeModeIconButton(),
+              ConnectionIndicator(iconOnlyWhenOnline: true),
               SizedBox(width: AppSpacing.s8),
             ]
           : actions,
@@ -146,8 +146,8 @@ class AppCompactHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// The workspace pill in the tab-root header: store (or reporting) icon in
-/// a white circle, company and "branch · name", and Switch + chevron when
+/// The workspace in the tab-root header: store (or reporting) icon in a
+/// circle, company and "branch · name", and a switch button when
 /// [switchChoices] allows it. Same semantics as [WorkspaceBanner].
 class WorkspacePill extends ConsumerWidget {
   const WorkspacePill({super.key});
@@ -214,25 +214,13 @@ class WorkspacePill extends ConsumerWidget {
           ),
         ),
         if (canSwitch)
-          TextButton(
+          IconButton(
+            tooltip: 'Switch workspace',
             onPressed: () => openWorkspaceSwitcher(context, ref),
-            style: TextButton.styleFrom(
-              foregroundColor: foreground,
-              backgroundColor: colors.surfaceContainer,
-              minimumSize: const Size(48, 48),
-              tapTargetSize: MaterialTapTargetSize.padded,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Spoken as "Switch workspace, button".
-                Text('Switch', semanticsLabel: 'Switch workspace'),
-                SizedBox(width: 2),
-                ExcludeSemantics(
-                  child: Icon(LucideIcons.chevronDown, size: 16),
-                ),
-              ],
+            icon: Icon(
+              LucideIcons.chevronsUpDown,
+              size: 18,
+              color: colors.onSurfaceVariant,
             ),
           ),
       ],

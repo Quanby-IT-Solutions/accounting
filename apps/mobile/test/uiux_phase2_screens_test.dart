@@ -298,10 +298,10 @@ void main() {
   ) async {
     await pump(tester, const MoreScreen());
     // RON-416: the tab's title says Setup; the groups below it are labelled.
-    expect(find.text('Support'), findsWidgets);
+    // As on the web, Support is not in the menu.
+    expect(find.text('Support'), findsNothing);
     expect(find.byType(EntityRowTile), findsWidgets);
-    // SUP-1 (owner decision 2026-12-14): Support sits above About, so
-    // Sign out, still the last row, is scrolled to first.
+    // Sign out, the last row, is scrolled to first.
     await tester.scrollUntilVisible(
       find.text('Sign out'),
       300,

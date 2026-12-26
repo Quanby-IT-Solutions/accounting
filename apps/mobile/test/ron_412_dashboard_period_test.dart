@@ -44,8 +44,7 @@ void main() {
       'to': '2026-12-10',
     });
     expect(selected('Last 12 months'), isTrue);
-    expect(selected('Custom'), isFalse);
-    expect(find.text(' · Dec 11, 2025 – Dec 10, 2026'), findsOneWidget);
+    expect(find.text('Dec 11, 2025 – Dec 10, 2026'), findsOneWidget);
     expect(
       find.textContaining(RegExp('this month', caseSensitive: false)),
       findsNothing,
@@ -53,10 +52,13 @@ void main() {
 
     await tester.tap(find.text('Month to date'));
     await tester.pumpAndSettle();
-    expect(server.overviews.last.queryParameters['from'], '2026-12-01');
+    expect(
+      filteredReports(server.overviews).last.queryParameters['from'],
+      '2026-12-01',
+    );
     expect(selected('Last 12 months'), isFalse);
 
-    await tester.tap(find.text('Last 12 months'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Last 12 months'));
     await tester.pumpAndSettle();
     expect(server.overviews.last.queryParameters['from'], '2025-12-11');
     expect(selected('Last 12 months'), isTrue);

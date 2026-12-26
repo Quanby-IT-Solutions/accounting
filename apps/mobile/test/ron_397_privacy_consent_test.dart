@@ -201,10 +201,10 @@ void main() {
     await _toConsent(tester, opener: opener);
     await tester.tap(_box);
     await tester.pumpAndSettle();
-    final link = find.widgetWithText(TextButton, 'https://privacy.gov.ph');
-    await tester.ensureVisible(link);
+    final link = find.textRange.ofSubstring('https://privacy.gov.ph');
+    link.evaluate().first.renderObject.showOnScreen();
     await tester.pumpAndSettle();
-    await tester.tap(link);
+    await tester.tapOnText(link.first);
     await tester.pumpAndSettle();
     expect(opener.opened, [Uri.parse('https://privacy.gov.ph')]);
     expect(find.byType(ApplicantPolicyReader), findsOneWidget);

@@ -4,12 +4,16 @@
 /// own (a link inside a sentence would be a smaller target).
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/core/theme/night_scope.dart';
+import 'package:mobile/features/public_info/data/public_info_copy.dart';
+import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/features/public_info/data/public_info_content.dart';
 import 'package:mobile/features/public_info/presentation/assistant_launcher.dart';
 import 'package:mobile/features/public_info/presentation/public_info_links.dart';
@@ -23,10 +27,18 @@ class PublicInfoScaffold extends StatelessWidget {
     required this.title,
     required this.children,
     this.showAssistant = true,
+    this.barTitle = false,
+    this.showCallout = true,
   });
+
+  /// Names the page in the bar, for one with no heading of its own.
+  final bool barTitle;
 
   final String title;
   final List<Widget> children;
+
+  /// The web's footer callout, on every page of the web but the home page.
+  final bool showCallout;
 
   /// Off on the assistant's own screen.
   final bool showAssistant;
@@ -34,25 +46,76 @@ class PublicInfoScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = context.canPop();
-    return CentredPage(
-      child: Scaffold(
-        appBar: AppCompactHeader.sub(
-          title: title,
-          leading: canPop
-              ? null
-              : CloseButton(onPressed: () => context.go('/')),
-        ),
-        floatingActionButton: showAssistant ? assistantLauncher(context) : null,
-        body: SafeArea(
-          top: false,
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.s16,
-              AppSpacing.s8,
-              AppSpacing.s16,
-              AppSpacing.s32 + (showAssistant ? assistantLauncherClearance : 0),
+    final floating = showAssistant ? assistantLauncher(context) : null;
+    return NightScope(
+      child: CentredPage(
+        child: Scaffold(
+          // Each page names itself in its heading; the bar only goes back.
+          appBar: AppCompactHeader.sub(
+            title: barTitle ? title : '',
+            leading: canPop
+                ? null
+                : CloseButton(onPressed: () => context.go('/')),
+          ),
+          floatingActionButton: floating,
+          // The page runs under the system's gesture bar, like sign-in; the
+          // list's end padding keeps its last rows above it.
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: ListView(
+              // The Ask Assistant button floats over the page; the space at
+              // the end lets the last rows scroll clear of it (RON-474).
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.s16,
+                AppSpacing.s8,
+                AppSpacing.s16,
+                (floating != null
+                        ? assistantLauncherClearance
+                        : AppSpacing.s32) +
+                    MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [...children, if (showCallout) const _FooterCallout()],
             ),
-            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The web's `MarketingFooterCallout`, with its account links.
+class _FooterCallout extends ConsumerWidget {
+  const _FooterCallout();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.s24),
+      child: Material(
+        color: theme.colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.s16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(CalloutCopy.eyebrow, style: AppTypography.groupLabel(theme)),
+              const SizedBox(height: AppSpacing.s8),
+              Text(HomeCopy.ctaTitle, style: AppTypography.sectionTitle(theme)),
+              const SizedBox(height: AppSpacing.s8),
+              Text(CalloutCopy.body, style: theme.textTheme.bodyMedium),
+              PublicPageAction(
+                label: HomeCopy.createAccount,
+                primary: true,
+                onPressed: () => followPublicLink(context, ref, '/register'),
+              ),
+              PublicPageAction(
+                label: HomeCopy.signIn,
+                onPressed: () => context.go('/'),
+              ),
+            ],
           ),
         ),
       ),
@@ -67,10 +130,14 @@ class PublicPageHeading extends StatelessWidget {
     this.eyebrow,
     required this.title,
     this.lead,
+    this.deadline = false,
   });
 
   PublicPageHeading.copy(PageCopy copy, {Key? key})
     : this(key: key, eyebrow: copy.eyebrow, title: copy.title, lead: copy.lead);
+
+  /// The BIR date in a pill, at the end of the eyebrow's line.
+  final bool deadline;
 
   final String? eyebrow;
   final String title;
@@ -84,8 +151,31 @@ class PublicPageHeading extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (eyebrow case final line?) ...[
-            Text(line, style: AppTypography.groupLabel(theme)),
+          if (eyebrow != null || deadline) ...[
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: eyebrow == null
+                    ? WrapAlignment.end
+                    : WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.s8,
+                children: [
+                  if (eyebrow case final line?)
+                    Text(
+                      line,
+                      style: AppTypography.groupLabel(
+                        theme,
+                      ).copyWith(color: theme.colorScheme.primaryFixedDim),
+                    ),
+                  if (deadline)
+                    const StatusPill(
+                      KnowledgeCopy.deadline,
+                      tone: StatusTone.tag,
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(height: AppSpacing.s4),
           ],
           Semantics(
@@ -107,8 +197,9 @@ class PublicPageHeading extends StatelessWidget {
   }
 }
 
-/// A sentence in [parts], then one button per link in it.
-class LinkedText extends ConsumerWidget {
+/// A sentence in [parts], its links tappable in place as on the web, then one
+/// button per link in [extraLinks].
+class LinkedText extends ConsumerStatefulWidget {
   const LinkedText(
     this.parts, {
     super.key,
@@ -123,11 +214,64 @@ class LinkedText extends ConsumerWidget {
   final List<InlinePart> extraLinks;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LinkedText> createState() => _LinkedTextState();
+}
+
+class _LinkedTextState extends ConsumerState<LinkedText> {
+  final _taps = <TapGestureRecognizer>[];
+
+  void _disposeTaps() {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeTaps();
+    super.dispose();
+  }
+
+  TapGestureRecognizer _tap(String href) {
+    final tap = TapGestureRecognizer()
+      ..onTap = () => followPublicLink(context, ref, href);
+    _taps.add(tap);
+    return tap;
+  }
+
+  TextSpan _span(ThemeData theme, InlinePart part) {
+    if (part.href case final href? when canFollow(ref, href)) {
+      return TextSpan(
+        text: part.text,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: theme.colorScheme.primary,
+          decoration: TextDecoration.underline,
+          decorationColor: theme.colorScheme.primary,
+        ),
+        recognizer: _tap(href),
+      );
+    }
+    return TextSpan(
+      text: part.text,
+      style: part.bold
+          ? const TextStyle(fontWeight: FontWeight.w600)
+          : part.code
+          ? TextStyle(
+              fontFamily: 'monospace',
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            )
+          : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final base = style ?? theme.textTheme.bodyMedium;
+    _disposeTaps();
     final links = [
-      for (final part in [...parts, ...extraLinks])
+      for (final part in widget.extraLinks)
         if (part.href case final href? when canFollow(ref, href)) part,
     ];
     return Column(
@@ -136,22 +280,8 @@ class LinkedText extends ConsumerWidget {
       children: [
         Text.rich(
           TextSpan(
-            style: base,
-            children: [
-              for (final part in parts)
-                TextSpan(
-                  text: part.text,
-                  style: part.bold || part.href != null
-                      ? const TextStyle(fontWeight: FontWeight.w600)
-                      : part.code
-                      ? TextStyle(
-                          fontFamily: 'monospace',
-                          backgroundColor:
-                              theme.colorScheme.surfaceContainerHighest,
-                        )
-                      : null,
-                ),
-            ],
+            style: widget.style ?? theme.textTheme.bodyMedium,
+            children: [for (final part in widget.parts) _span(theme, part)],
           ),
         ),
         if (links.isNotEmpty)
@@ -314,3 +444,27 @@ class PublicPageAction extends StatelessWidget {
     );
   }
 }
+
+/// One section of the privacy policy or the terms of use.
+List<Widget> legalSection(ThemeData theme, LegalSection section) => [
+  const SizedBox(height: AppSpacing.s24),
+  Semantics(
+    header: true,
+    child: Text(section.title, style: AppTypography.sectionTitle(theme)),
+  ),
+  for (final paragraph in section.paragraphs) ...[
+    const SizedBox(height: AppSpacing.s8),
+    LinkedText(infoInline(paragraph)),
+  ],
+  for (final item in section.items) ...[
+    const SizedBox(height: AppSpacing.s8),
+    Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(child: Text('•', style: theme.textTheme.bodyMedium)),
+        const SizedBox(width: AppSpacing.s8),
+        Expanded(child: LinkedText(infoInline(item))),
+      ],
+    ),
+  ],
+];

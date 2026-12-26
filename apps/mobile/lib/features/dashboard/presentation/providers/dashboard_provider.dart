@@ -73,11 +73,15 @@ final dashboardGlanceProvider = FutureProvider.autoDispose<DashboardReport?>((
   ref,
 ) async {
   final workspace = ref.watch(currentWorkspaceProvider);
-  final filters = ref.watch(dashboardFiltersProvider);
   final glance = ReportFilters.lastTwelveMonths(
     ref.read(dashboardClockProvider)(),
   );
-  if (filters == glance) return ref.watch(dashboardReportProvider.future);
+  // Only whether the filters are at their start: its figures do not depend on
+  // the filters, so a later filter or search change asks nothing again.
+  final atStart = ref.watch(
+    dashboardFiltersProvider.select((filters) => filters == glance),
+  );
+  if (atStart) return ref.watch(dashboardReportProvider.future);
   final access = await ref.watch(accessProvider.future);
   if (workspace == null || access == null) return null;
   if (!access.can(Capability.dashboardReportView)) return null;

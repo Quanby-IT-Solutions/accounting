@@ -177,11 +177,11 @@ void main() {
           .skip(before)
           .where((e) => e.uri.path.endsWith('/auth/sign-in/email'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Email'),
+        find.byKey(const Key('sign-in-email')),
         account['email'] as String,
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
+        find.byKey(const Key('sign-in-password')),
         account['password'] as String,
       );
       await tester.tap(find.text('Sign in'));
@@ -335,7 +335,7 @@ void main() {
       // AC3: the session ends (sign-out) -> capture is off; the purge
       // removes the lease with the user's database.
       await container.read(authStateProvider.notifier).signOut();
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
       expect(container.read(offlineCaptureReadyProvider), isFalse);
       expectCleanNetwork();
     },

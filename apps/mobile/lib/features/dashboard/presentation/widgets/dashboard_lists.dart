@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/format/money.dart';
@@ -8,13 +9,11 @@ import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_card.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/public_info/data/public_info_copy.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
-import 'package:mobile/shared/widgets/lists/status_pill.dart';
 import 'package:mobile/shared/widgets/states/view_state.dart';
 
 /// The Invoices tab with [filters], as the web's plain or `?status=draft`
@@ -87,6 +86,7 @@ class DashboardLists extends ConsumerWidget {
     const draftFilter = RegisterFilters(status: ReportStatus.draft);
 
     final toPost = _ListSection(
+      icon: LucideIcons.file,
       title: 'Drafts to post',
       count: drafts == 0 ? null : formatCount(drafts),
       viewAllLabel: 'View all drafts',
@@ -101,10 +101,10 @@ class DashboardLists extends ConsumerWidget {
       rows: [
         for (final row in draftRows)
           EntityRowTile(
+            leading: _DateTile(_day(row)),
             title: _customer(row),
             subtitle: 'No invoice number until posted',
             subtitleLines: 2,
-            thirdLine: _day(row),
             amount: row.originalAmount,
             showChevron: canOpen,
             onTap: canOpen
@@ -117,6 +117,7 @@ class DashboardLists extends ConsumerWidget {
       ],
     );
     final latest = _ListSection(
+      icon: LucideIcons.receiptText,
       title: 'Recent invoices',
       viewAllLabel: 'View all invoices',
       onViewAll: canOpen ? () => openInvoiceList(context, ref) : null,
@@ -128,12 +129,12 @@ class DashboardLists extends ConsumerWidget {
           if (row.includedInTotals ? row.netAmount : row.originalAmount
               case final amount)
             EntityRowTile(
+              icon: LucideIcons.file,
               title: _customer(row),
               subtitle: '${_day(row)} · ${row.invoiceNo}',
               subtitleLines: 2,
               amount: amount,
               status: _statusWords[row.status],
-              statusTone: StatusTone.neutral,
               showChevron: canOpen,
               onTap: canOpen ? () => context.go('/invoices/${row.id}') : null,
               semanticsLabel:
@@ -164,6 +165,7 @@ class DashboardLists extends ConsumerWidget {
 
 class _ListSection extends StatelessWidget {
   const _ListSection({
+    required this.icon,
     required this.title,
     required this.viewAllLabel,
     required this.onViewAll,
@@ -172,6 +174,7 @@ class _ListSection extends StatelessWidget {
     this.count,
   });
 
+  final IconData icon;
   final String title;
   final String? count;
   final String viewAllLabel;
@@ -182,32 +185,63 @@ class _ListSection extends StatelessWidget {
   final List<Widget> rows;
 
   @override
+  Widget build(BuildContext context) => DashboardCard(
+    icon: icon,
+    title: title,
+    count: count,
+    trailing: onViewAll == null
+        ? null
+        : TextButton(
+            onPressed: onViewAll,
+            child: Text('View all', semanticsLabel: viewAllLabel),
+          ),
+    children: rows.isNotEmpty
+        ? rows
+        : [
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Text(
+                empty,
+                style: AppTypography.helper(Theme.of(context)),
+              ),
+            ),
+          ],
+  );
+}
+
+/// A draft's day, as the web's date tile: the month over the day number.
+class _DateTile extends StatelessWidget {
+  const _DateTile(this.day);
+
+  /// `Dec 17`.
+  final String day;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AppGroupLabel(
-          count == null ? title : '$title ($count)',
-          trailing: onViewAll == null
-              ? null
-              : TextButton(
-                  onPressed: onViewAll,
-                  child: Text('View all', semanticsLabel: viewAllLabel),
-                ),
-        ),
-        GroupedListCard(
-          children: rows.isNotEmpty
-              ? rows
-              : [
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.s16),
-                    child: Text(empty, style: AppTypography.helper(theme)),
-                  ),
-                ],
-        ),
-      ],
+    final [month, number] = day.split(' ');
+    return Container(
+      width: AppSizes.avatar,
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: AppRadii.tileRadius,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            month,
+            textScaler: TextScaler.noScaling,
+            style: AppTypography.helper(theme).copyWith(fontSize: 11),
+          ),
+          Text(
+            number,
+            textScaler: TextScaler.noScaling,
+            style: AppTypography.rowTitle(theme),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -235,32 +269,34 @@ class DashboardHelp extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const AppGroupLabel('Need help?'),
-        DecoratedBox(
-          decoration: AppSurfaces.card(theme.colorScheme),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: AppSpacing.s8,
-              children: [
-                const Text(
-                  'Questions about an invoice, your numbering or your '
-                  'account? Send us an email.',
-                ),
-                OutlinedButton(
-                  onPressed: write,
-                  child: const Text('Contact support'),
-                ),
-                Text(
-                  SupportCopy.supportEmail,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.helper(theme),
-                ),
-              ],
+        DashboardCard(
+          icon: LucideIcons.circleQuestionMark,
+          title: 'Need help?',
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppSpacing.s8,
+                children: [
+                  const Text(
+                    'Questions about an invoice, your numbering or your '
+                    'account? Send us an email.',
+                  ),
+                  FilledButton(
+                    onPressed: write,
+                    child: const Text('Contact support'),
+                  ),
+                  Text(
+                    SupportCopy.supportEmail,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.helper(theme),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ],
     );

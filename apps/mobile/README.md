@@ -34,7 +34,7 @@ flutter build apk --release --dart-define=API_BASE_URL=https://invoices.ph/api
 
 A release build without `API_BASE_URL`, or with a non-`https://` one, refuses to start.
 
-The privacy policy and terms of service (STR-3) are linked from sign-in, registration and About. Their addresses come from `--dart-define=PRIVACY_POLICY_URL` and `--dart-define=TERMS_URL`; without them the app uses `https://quanbyit.com/privacy-policy` and `https://quanbyit.com/terms-of-service`. A release build with a non-`https://` value refuses to start.
+The privacy policy and terms of service (STR-3) are linked from sign-in, registration and About. Their addresses come from `--dart-define=PRIVACY_POLICY_URL` and `--dart-define=TERMS_URL`; without them the app uses `https://invoices.ph/privacy-policy` and `https://invoices.ph/terms-of-use`. A release build with a non-`https://` value refuses to start.
 
 **Store application ID: `com.quanby.einvoicing`** (Android `applicationId`, iOS bundle ID for Release and Profile). Debug builds use `com.quanby.einvoicing.dev`, so a development build installs beside the store app. Chosen on 8 December 2026 at the project owner's request (MOB-3); nothing has been uploaded yet, so confirm it before the first store upload. After that upload it can never change.
 

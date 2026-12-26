@@ -2,6 +2,7 @@
 // behaviour of each screen is covered by its own test file.
 import 'dart:async';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -332,7 +333,7 @@ void main() {
         tester.getTopLeft(find.text('Version 1.0.0 (1)')).dy,
         greaterThan(tester.getBottomLeft(find.text('Create account')).dy - 1),
       );
-      expect(find.textContaining('Quanby'), findsNothing);
+      expect(find.textContaining('Quanby'), findsOneWidget);
 
       for (final dark in [false, true]) {
         await _pump(
@@ -349,7 +350,7 @@ void main() {
           find.text('Version 1.0.0 (1)', skipOffstage: false),
           findsOneWidget,
         );
-        expect(find.textContaining('Quanby'), findsNothing);
+        expect(find.textContaining('Quanby'), findsOneWidget);
       }
 
       // Without a known build the line is not there.
@@ -365,11 +366,17 @@ void main() {
       expect(find.byType(BackButton), findsOneWidget);
 
       final password = tester.getRect(
-        find.widgetWithText(TextField, 'Password'),
+        find.descendant(
+          of: find.widgetWithText(FieldLabel, 'Password'),
+          matching: find.byType(TextField),
+        ),
       );
       final rules = tester.getRect(find.byType(PasswordChecklist));
       final confirm = tester.getRect(
-        find.widgetWithText(TextField, 'Confirm password'),
+        find.descendant(
+          of: find.widgetWithText(FieldLabel, 'Confirm password'),
+          matching: find.byType(TextField),
+        ),
       );
       expect(rules.top, greaterThanOrEqualTo(password.bottom));
       expect(rules.top - password.bottom, lessThanOrEqualTo(12));
@@ -377,15 +384,18 @@ void main() {
 
       // A rule that is met changes its icon and its words.
       expect(find.byIcon(Icons.check_circle), findsNothing);
-      expect(find.text('Met'), findsNothing);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
       final handle = tester.ensureSemantics();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Password'),
+        find.descendant(
+          of: find.widgetWithText(FieldLabel, 'Password'),
+          matching: find.byType(TextField),
+        ),
         'Quanby-Ledger-2026',
       );
       await tester.pump();
       expect(find.byIcon(Icons.check_circle), findsWidgets);
-      expect(find.text('Met'), findsWidgets);
+      expect(find.byIcon(Icons.check_circle), findsWidgets);
       expect(find.bySemanticsLabel(RegExp(r': met$')), findsWidgets);
       handle.dispose();
 
@@ -425,7 +435,10 @@ void main() {
       );
       _expectHeading(tester, 'Reset password');
       var field = tester.getRect(
-        find.widgetWithText(TextField, 'New password'),
+        find.descendant(
+          of: find.widgetWithText(FieldLabel, 'New password'),
+          matching: find.byType(TextField),
+        ),
       );
       var rules = tester.getRect(find.byType(PasswordChecklist));
       expect(rules.top - field.bottom, inInclusiveRange(0, 12));
@@ -435,7 +448,12 @@ void main() {
       _expectHeading(tester, 'Set a new password');
       // No way back: the exit is Sign out, under the action.
       expect(find.byType(BackButton), findsNothing);
-      field = tester.getRect(find.widgetWithText(TextField, 'New password'));
+      field = tester.getRect(
+        find.descendant(
+          of: find.widgetWithText(FieldLabel, 'New password'),
+          matching: find.byType(TextField),
+        ),
+      );
       rules = tester.getRect(find.byType(PasswordChecklist));
       expect(rules.top - field.bottom, inInclusiveRange(0, 12));
       final save = find.widgetWithText(FilledButton, 'Save new password');
@@ -451,7 +469,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, const TwoFactorScreen());
-      _expectHeading(tester, 'Verify it’s you');
+      _expectHeading(tester, 'Two-factor verification');
       expect(find.byType(TextField), findsOneWidget);
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.keyboardType, TextInputType.number);
@@ -637,7 +655,7 @@ void main() {
   });
 
   group('UIUX-P5 account', () {
-    testWidgets('account: centred identity, grouped fields, pinned Save', (
+    testWidgets('account: identity card, grouped fields, pinned Save', (
       tester,
     ) async {
       await _pump(
@@ -646,15 +664,15 @@ void main() {
         size: const Size(390, 3200),
       );
       final avatar = find.byWidgetPredicate(
-        (w) => w is AppAvatar && w.size == 88,
+        (w) => w is AppAvatar && w.size == 56,
       );
       expect(avatar, findsOneWidget);
-      expect(tester.getCenter(avatar).dx, closeTo(195, 1));
       final name = tester.getRect(
         find.byWidgetPredicate((w) => w is Text && w.data == 'Sam Staff'),
       );
       final email = tester.getRect(find.text(_user.email));
-      expect(name.top, greaterThanOrEqualTo(tester.getRect(avatar).bottom));
+      expect(name.left, greaterThanOrEqualTo(tester.getRect(avatar).right));
+      expect(email.left, name.left);
       expect(email.top, greaterThanOrEqualTo(name.bottom));
 
       // The fields sit in short, named groups.
@@ -776,10 +794,9 @@ void main() {
   // large text, in both themes: reachable, 48 dp, nothing overflows.
   group('STR-3 legal links', () {
     final screens = <String, (Widget Function(), List<String>)>{
-      'login': (() => const LoginScreen(), ['Privacy policy']),
       'register': (
         () => const RegisterScreen(),
-        ['Terms of service', 'Privacy policy'],
+        ['Terms of Use', 'Privacy Policy'],
       ),
     };
     for (final MapEntry(key: name, value: (screen, links)) in screens.entries) {

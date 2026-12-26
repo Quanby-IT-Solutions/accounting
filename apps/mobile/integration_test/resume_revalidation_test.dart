@@ -405,7 +405,7 @@ void main() {
       now = now.add(const Duration(minutes: 3));
       final mark = wire.sent.length;
       await foreground(tester);
-      await until(tester, find.widgetWithText(TextFormField, 'Email'));
+      await until(tester, find.byKey(const Key('sign-in-email')));
 
       expect(app(tester).read(sessionStatusProvider), SessionStatus.signedOut);
       expect(app(tester).read(currentWorkspaceProvider), isNull);

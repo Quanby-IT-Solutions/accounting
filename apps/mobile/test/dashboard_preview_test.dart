@@ -135,8 +135,9 @@ void main() {
       server.totals = {...reportTotals, 'recordCount': 1, 'issuedCount': 1};
       c.read(dashboardFiltersProvider.notifier).setStatus(ReportStatus.paid);
       await tester.pumpAndSettle();
-      expect(server.overviews, hasLength(2));
-      expect(server.overviews.last.queryParameters['status'], 'paid');
+      final filtered = filteredReports(server.overviews);
+      expect(filtered, hasLength(1));
+      expect(filtered.single.queryParameters['status'], 'paid');
       expect(find.text('From 2 posted invoices'), findsNothing); // RON-423
       expect(find.text('From 1 posted invoice'), findsOneWidget); // RON-423
       expect(server.exports, isEmpty, reason: 'nothing exported by itself');

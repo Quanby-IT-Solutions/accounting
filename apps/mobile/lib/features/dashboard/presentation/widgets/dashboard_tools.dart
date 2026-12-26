@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/core/lifecycle/resume_revalidation.dart';
 import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_card.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/dashboard_lists.dart';
 import 'package:mobile/features/offline/presentation/offline_status.dart';
 import 'package:mobile/features/setup/data/setup_readiness.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:mobile/shared/widgets/display/app_avatar.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
-import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 import 'package:mobile/shared/widgets/lists/status_pill.dart';
 
 /// "Setup status" and "Quick actions" (RON-369), as on the web dashboard:
@@ -104,34 +104,29 @@ class _SetupStatus extends ConsumerWidget {
           : ('Needs setup', StatusTone.outlined);
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    // As on the web: once every step is ready there is nothing left to say.
+    if (readiness != null &&
+        _labels.keys.every((s) => readiness.steps[s] == StepStatus.saved)) {
+      return const SizedBox.shrink();
+    }
+    return DashboardCard(
+      icon: LucideIcons.shieldCheck,
+      title: 'Setup status',
+      trailing: failed
+          ? TextButton(
+              onPressed: () => ref.invalidate(setupReadinessProvider),
+              child: const Text('Retry', semanticsLabel: 'Retry setup status'),
+            )
+          : null,
       children: [
-        AppGroupLabel(
-          'Setup status',
-          trailing: failed
-              ? TextButton(
-                  onPressed: () => ref.invalidate(setupReadinessProvider),
-                  child: const Text(
-                    'Retry',
-                    semanticsLabel: 'Retry setup status',
-                  ),
-                )
-              : null,
-        ),
-        GroupedListCard(
-          children: [
-            for (final MapEntry(key: step, value: label) in _labels.entries)
-              if (status(step) case (final word, final tone))
-                EntityRowTile(
-                  title: label,
-                  status: word,
-                  statusTone: tone,
-                  semanticsLabel: '$label: $word',
-                ),
-          ],
-        ),
+        for (final MapEntry(key: step, value: label) in _labels.entries)
+          if (status(step) case (final word, final tone))
+            EntityRowTile(
+              title: label,
+              status: word,
+              statusTone: tone,
+              semanticsLabel: '$label: $word',
+            ),
       ],
     );
   }
@@ -234,13 +229,10 @@ class _QuickActions extends ConsumerWidget {
           ),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const AppGroupLabel('Quick actions'),
-        GroupedListCard(dividerIndent: 72, children: rows),
-      ],
+    return DashboardCard(
+      icon: LucideIcons.star,
+      title: 'Quick actions',
+      children: rows,
     );
   }
 }

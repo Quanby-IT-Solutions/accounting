@@ -1356,7 +1356,7 @@ void auTests() {
       // UIUX-P5: the fields sit on the page under one heading, with no
       // slab behind them.
       expect(find.byType(AuthCard), findsOneWidget);
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text('Welcome back.'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Sign in');
       expect(tester.getSize(button).height, greaterThanOrEqualTo(52));
       expect(find.byTooltip('Show password'), findsOneWidget);

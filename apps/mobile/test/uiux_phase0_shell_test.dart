@@ -267,13 +267,14 @@ void main() {
     );
   });
 
-  testWidgets('tab root: workspace pill and theme toggle in the app bar, '
+  testWidgets('tab root: workspace pill and no theme toggle in the app bar, '
       'one large title in the page', (tester) async {
     final semantics = tester.ensureSemantics();
     await pump(tester, '/invoices');
     expect(inAppBar(find.byType(WorkspacePill)), findsOneWidget);
     expect(inAppBar(find.text('North Trading Demo')), findsOneWidget);
-    expect(inAppBar(find.byTooltip(RegExp('^Theme: '))), findsOneWidget);
+    // The theme is chosen in Account.
+    expect(inAppBar(find.byTooltip(RegExp('^Theme: '))), findsNothing);
     expect(inAppBar(find.text('Invoices')), findsNothing);
     expect(inAppBar(find.byType(BackButton)), findsNothing);
     expect(

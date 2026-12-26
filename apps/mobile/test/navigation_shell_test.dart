@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/access/access_provider.dart';
 import 'package:mobile/core/access/capabilities.dart';
@@ -547,11 +548,12 @@ void main() {
         find.semantics.byLabel('Workspace: North Trading Demo, North Branch'),
         findsOne,
       );
-      expect(find.semantics.byLabel('Switch workspace'), findsOne);
       expect(
-        tester.getSemantics(find.widgetWithText(TextButton, 'Switch')),
+        tester.getSemantics(
+          find.widgetWithIcon(IconButton, LucideIcons.chevronsUpDown),
+        ),
         matchesSemantics(
-          label: 'Switch workspace',
+          tooltip: 'Switch workspace',
           isButton: true,
           hasEnabledState: true,
           isEnabled: true,
@@ -573,7 +575,10 @@ void main() {
         '/dashboard',
         canSwitch: true,
       );
-      final switchButton = find.widgetWithText(TextButton, 'Switch');
+      final switchButton = find.widgetWithIcon(
+        IconButton,
+        LucideIcons.chevronsUpDown,
+      );
       var reached = false;
       for (var i = 0; i < 20 && !reached; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -584,7 +589,7 @@ void main() {
             find
                 .descendant(
                   of: find.byElementPredicate((e) => identical(e, focused)),
-                  matching: find.text('Switch'),
+                  matching: find.byIcon(LucideIcons.chevronsUpDown),
                 )
                 .evaluate()
                 .isNotEmpty;

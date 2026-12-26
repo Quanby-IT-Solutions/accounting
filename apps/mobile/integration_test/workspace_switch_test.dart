@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile/app.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/services/api/context_generation_interceptor.dart';
@@ -24,7 +25,6 @@ import 'package:mobile/core/navigation/unsaved_changes.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 // UI/UX P0: the workspace banner became the header's WorkspacePill.
 import 'package:mobile/core/navigation/shell/app_compact_header.dart';
-import 'package:mobile/shared/widgets/theme_mode_toggle.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
@@ -200,7 +200,10 @@ void main() {
         password: who['password'] as String,
       );
 
-  final switchButton = find.widgetWithText(TextButton, 'Switch');
+  final switchButton = find.widgetWithIcon(
+    IconButton,
+    LucideIcons.chevronsUpDown,
+  );
 
   /// A client in [who]'s portfolio that has at least one branch, probed
   /// with its own sign-in (a separate server session).
@@ -373,7 +376,7 @@ void main() {
         ),
         findsOne,
       );
-      expect(find.semantics.byLabel('Switch workspace'), findsOne);
+      expect(find.byTooltip('Switch workspace'), findsOneWidget);
 
       // AC4 on the device: All branches reads as reporting, and creating an
       // invoice is disabled with the reason.
@@ -453,7 +456,7 @@ void main() {
       expect(staff.branchId, isNotNull, reason: 'the assigned branch');
       expect(staff.canSwitch, isFalse);
       expect(switchButton, findsNothing);
-      expect(find.text('Switch'), findsNothing);
+      expect(switchButton, findsNothing);
       expect(find.byType(WorkspacePill), findsOneWidget);
       expect(find.text(staff.companyName), findsOneWidget);
 
@@ -525,14 +528,10 @@ void main() {
 
       expect(await tabTo(switchButton), isTrue, reason: 'Tab reaches Switch');
       // Reading order (UI/UX P0 header): Switch sits in the header's
-      // workspace pill, and the theme button follows it on the same row.
+      // workspace pill, and Tab moves on from it.
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      expect(
-        focusIn(find.byType(ThemeModeIconButton)),
-        isTrue,
-        reason: 'after Switch: the theme button',
-      );
+      expect(focusIn(switchButton), isFalse, reason: 'Tab moves on');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);

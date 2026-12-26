@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -895,7 +896,10 @@ class _ApplicantApplicationFormState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _input(field),
+        FieldLabel(
+          label: field.optional ? '${field.label} (optional)' : field.label,
+          child: _input(field),
+        ),
         if (correction != null) ...[
           const SizedBox(height: AppSpacing.s8),
           ApplicantCorrectionMark(correction),
@@ -905,7 +909,6 @@ class _ApplicantApplicationFormState
   }
 
   Widget _input(ApplicantField field) {
-    final label = field.optional ? '${field.label} (optional)' : field.label;
     final options = field.options;
     if (options != null) {
       final value = applicantText(_values, field.id);
@@ -915,7 +918,6 @@ class _ApplicantApplicationFormState
         initialValue: value.isEmpty ? null : value,
         isExpanded: true,
         decoration: InputDecoration(
-          labelText: label,
           errorText: _fieldErrors[field.id],
           errorMaxLines: 3,
         ),
@@ -958,7 +960,6 @@ class _ApplicantApplicationFormState
       inputFormatters: [LengthLimitingTextInputFormatter(field.maxLength)],
       onChanged: (value) => _setValue(field.id, value),
       decoration: InputDecoration(
-        labelText: label,
         hintText: field.hint,
         helperText: field.help,
         helperMaxLines: 3,

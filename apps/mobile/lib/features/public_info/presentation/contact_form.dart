@@ -1,9 +1,15 @@
 /// The web's Contact form (`marketing-support.tsx`). The web stores nothing:
 /// on invoices.ph it opens an email to support, so the app opens one too,
-/// with what was typed already in it. Nothing is sent or saved by the app.
+/// with what was typed and the chosen file already in it. Nothing is sent or
+/// saved by the app.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_email_sender/flutter_email_sender.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile/features/public_info/data/support_mail.dart';
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/navigation/legal_links.dart';
 import 'package:mobile/core/theme/app_styles.dart';
@@ -34,7 +40,7 @@ class ContactForm extends ConsumerStatefulWidget {
     'Something else',
   ];
   static const nameLabel = 'Name';
-  static const emailLabel = 'Your email';
+  static const emailLabel = 'Email';
   static const roleLabel = 'I am a';
   static const topicLabel = 'Topic';
   static const messageLabel = 'Message';
@@ -50,8 +56,14 @@ class ContactForm extends ConsumerStatefulWidget {
   static const consentMissing = 'Tick the box to continue.';
   static const submit = 'Continue to send ticket';
   static const sendNote =
-      'Your email app opens with the message ready. Attach any file there, '
-      'then press send.';
+      'Your email app opens with the message ready. Check it, then press '
+      'send.';
+  static const chooseFile = 'Choose a file';
+  static const removeFile = 'Remove file';
+  static const pickFailed = 'This file could not be read. Choose another.';
+  static const attachFailed =
+      'No email app on this phone can attach the file. Use the live support '
+      'form, or remove the file.';
   static const subject = 'New support request';
 
   @override
@@ -67,6 +79,8 @@ class _ContactFormState extends ConsumerState<ContactForm> {
   String? _topic;
   var _consent = false;
   var _consentMissing = false;
+  SupportAttachment? _attachment;
+  String? _attachmentError;
 
   @override
   void dispose() {
@@ -78,6 +92,24 @@ class _ContactFormState extends ConsumerState<ContactForm> {
 
   String? _required(String? value) =>
       value == null || value.trim().isEmpty ? 'Fill in this field.' : null;
+
+  Future<void> _pick() async {
+    final SupportAttachment? picked;
+    try {
+      picked = await ref.read(supportAttachmentPickerProvider)();
+    } on PlatformException {
+      if (mounted) {
+        setState(() => _attachmentError = ContactForm.pickFailed);
+      }
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final tooBig = picked.size > supportAttachmentMaxBytes;
+    setState(() {
+      _attachment = tooBig ? null : picked;
+      _attachmentError = tooBig ? SupportCopy.attachmentTooBig : null;
+    });
+  }
 
   Future<void> _submit() async {
     final valid = _formKey.currentState!.validate();
@@ -91,6 +123,22 @@ class _ContactFormState extends ConsumerState<ContactForm> {
       '',
       _message.text.trim(),
     ].join('\r\n');
+    if (_attachment case final file?) {
+      final opened = await ref.read(supportMailerProvider)(
+        Email(
+          recipients: const [SupportCopy.supportEmail],
+          subject: ContactForm.subject,
+          body: body,
+          attachmentPaths: [file.path],
+        ),
+      );
+      if (mounted) {
+        setState(
+          () => _attachmentError = opened ? null : ContactForm.attachFailed,
+        );
+      }
+      return;
+    }
     // Built by hand: `Uri(queryParameters:)` writes spaces as "+", which a
     // mail app shows literally.
     await openOutside(
@@ -109,16 +157,20 @@ class _ContactFormState extends ConsumerState<ContactForm> {
     List<String> options,
     String? value,
     ValueChanged<String?> onChanged,
-  ) => DropdownButtonFormField<String>(
-    initialValue: value,
-    isExpanded: true,
-    decoration: InputDecoration(labelText: label),
-    items: [
-      for (final option in options)
-        DropdownMenuItem(value: option, child: Text(option)),
-    ],
-    validator: _required,
-    onChanged: onChanged,
+  ) => FieldLabel(
+    label: label,
+    child: DropdownButtonFormField<String>(
+      key: ValueKey('contact-$label'),
+      initialValue: value,
+      isExpanded: true,
+      hint: const Text('Choose one'),
+      items: [
+        for (final option in options)
+          DropdownMenuItem(value: option, child: Text(option)),
+      ],
+      validator: _required,
+      onChanged: onChanged,
+    ),
   );
 
   @override
@@ -129,56 +181,128 @@ class _ContactFormState extends ConsumerState<ContactForm> {
       key: _formKey,
       child: PublicCard(
         children: [
-          TextFormField(
-            controller: _name,
-            decoration: const InputDecoration(labelText: ContactForm.nameLabel),
-            autofillHints: const [AutofillHints.name],
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            validator: _required,
-          ),
-          gap,
-          TextFormField(
-            controller: _email,
-            decoration: const InputDecoration(
-              labelText: ContactForm.emailLabel,
+          LinkedText([
+            InlinePart(
+              SupportCopy.openContactForm,
+              href: officialSupportUrl('contact').toString(),
             ),
-            autofillHints: const [AutofillHints.email],
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autocorrect: false,
-            validator: (value) => (value ?? '').trim().contains('@')
-                ? null
-                : 'Enter an email address.',
-          ),
+            const InlinePart(' ${SupportCopy.contactFormTail}'),
+          ], style: AppTypography.helper(theme)),
           gap,
-          _choice(
-            ContactForm.roleLabel,
-            ContactForm.roles,
-            _role,
-            (value) => setState(() => _role = value),
-          ),
-          gap,
-          _choice(
-            ContactForm.topicLabel,
-            ContactForm.topics,
-            _topic,
-            (value) => setState(() => _topic = value),
-          ),
-          gap,
-          TextFormField(
-            controller: _message,
-            decoration: const InputDecoration(
-              labelText: ContactForm.messageLabel,
-              helperText: ContactForm.messageHelp,
-              helperMaxLines: 3,
-              alignLabelWithHint: true,
+          FieldLabel(
+            label: ContactForm.nameLabel,
+            child: TextFormField(
+              key: const Key('contact-name'),
+              controller: _name,
+              decoration: const InputDecoration(hintText: 'Your name'),
+              autofillHints: const [AutofillHints.name],
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              validator: _required,
             ),
-            minLines: 4,
-            maxLines: 8,
-            maxLength: 1500,
-            textCapitalization: TextCapitalization.sentences,
-            validator: _required,
+          ),
+          gap,
+          FieldLabel(
+            label: ContactForm.emailLabel,
+            child: TextFormField(
+              key: const Key('contact-email'),
+              controller: _email,
+              decoration: const InputDecoration(hintText: 'you@company.com'),
+              autofillHints: const [AutofillHints.email],
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              validator: (value) => (value ?? '').trim().contains('@')
+                  ? null
+                  : 'Enter an email address.',
+            ),
+          ),
+          gap,
+          // Side by side when both fit, as on the web.
+          LayoutBuilder(
+            builder: (context, box) {
+              final role = _choice(
+                ContactForm.roleLabel,
+                ContactForm.roles,
+                _role,
+                (value) => setState(() => _role = value),
+              );
+              final topic = _choice(
+                ContactForm.topicLabel,
+                ContactForm.topics,
+                _topic,
+                (value) => setState(() => _topic = value),
+              );
+              if (box.maxWidth < 280 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [role, gap, topic],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: role),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(child: topic),
+                ],
+              );
+            },
+          ),
+          gap,
+          FieldLabel(
+            label: ContactForm.messageLabel,
+            child: TextFormField(
+              key: const Key('contact-message'),
+              controller: _message,
+              decoration: const InputDecoration(
+                helperText: ContactForm.messageHelp,
+                helperMaxLines: 3,
+              ),
+              minLines: 4,
+              maxLines: 8,
+              maxLength: 1500,
+              textCapitalization: TextCapitalization.sentences,
+              validator: _required,
+            ),
+          ),
+          gap,
+          FieldLabel(
+            label: SupportCopy.attachment,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('contact-attachment'),
+                  onPressed: _pick,
+                  icon: const Icon(LucideIcons.paperclip),
+                  label: Text(_attachment?.name ?? ContactForm.chooseFile),
+                ),
+                if (_attachment != null)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _attachment = null;
+                      _attachmentError = null;
+                    }),
+                    child: const Text(ContactForm.removeFile),
+                  ),
+                Text(
+                  SupportCopy.attachmentHelp,
+                  style: AppTypography.helper(theme),
+                ),
+                if (_attachmentError case final error?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           gap,
           LinkedText(const [

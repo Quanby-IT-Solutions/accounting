@@ -132,6 +132,20 @@ Future<void> _tapText(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+/// Taps a link inside a sentence.
+Future<void> _tapLink(WidgetTester tester, String text) async {
+  final link = find.textRange.ofSubstring(text);
+  final scrollable = find.byType(Scrollable).first;
+  for (var i = 0; i < 60 && link.evaluate().isEmpty; i++) {
+    await tester.drag(scrollable, const Offset(0, -200));
+    await tester.pump();
+  }
+  link.evaluate().first.renderObject.showOnScreen();
+  await tester.pumpAndSettle();
+  await tester.tapOnText(link.first);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   final content = MarketingContent.instance;
 
@@ -203,6 +217,7 @@ void main() {
       final knowledge = _flat('$_web/components/marketing-knowledge.tsx');
       final support = _flat('$_web/components/marketing-support.tsx');
       final assistant = _flat('$_web/components/marketing-assistant.tsx');
+      final guide = _flat('$_web/components/marketing-resource-guide.tsx');
       final notFound = _flat(
         '../web/app/(site)/(public)/(marketing)/(public-pages)/not-found.tsx',
       );
@@ -214,6 +229,38 @@ void main() {
           NavCopy.faq,
           NavCopy.contact,
           NavCopy.helpCenter,
+          NavCopy.resourceGuide,
+        ],
+        guide: [
+          ResourceGuideCopy.deadlineLabel,
+          ResourceGuideCopy.downloads,
+          ResourceGuideCopy.download,
+          ResourceGuideCopy.view,
+          ResourceGuideCopy.questionsTitle,
+          ResourceGuideCopy.coverageTitle,
+          ResourceGuideCopy.coverageLead,
+          ResourceGuideCopy.coverageIntro,
+          ResourceGuideCopy.classificationsTitle,
+          ResourceGuideCopy.classificationsNote,
+          ResourceGuideCopy.laterTitle,
+          ResourceGuideCopy.laterBody,
+          ResourceGuideCopy.branchesTitle,
+          ResourceGuideCopy.branchesBody,
+          ResourceGuideCopy.requirementsTitle,
+          ResourceGuideCopy.requirementsLead,
+          ResourceGuideCopy.basis,
+          ResourceGuideCopy.basicsTitle,
+          ResourceGuideCopy.basicsBody,
+          ResourceGuideCopy.withholdingTitle,
+          ResourceGuideCopy.withholdingBody,
+          ResourceGuideCopy.assign,
+          ResourceGuideCopy.industriesTitle,
+          ResourceGuideCopy.covered,
+          ResourceGuideCopy.invoice,
+          ResourceGuideCopy.actions,
+          ResourceGuideCopy.whoIssues,
+          ResourceGuideCopy.referencesTitle,
+          ResourceGuideCopy.whoMustComply,
         ],
         frame: [
           NavCopy.trackTicket,
@@ -252,6 +299,7 @@ void main() {
           KnowledgeCopy.calloutTitle,
           KnowledgeCopy.calloutLead,
           KnowledgeCopy.deadline,
+          KnowledgeCopy.resourceGuide,
           KnowledgeCopy.checkRequest,
           KnowledgeCopy.trackApplication,
           KnowledgeCopy.contactSupport,
@@ -290,11 +338,16 @@ void main() {
           SupportCopy.salesBody,
           SupportCopy.openContactForm,
           SupportCopy.contactFormTail,
+          SupportCopy.attachment,
+          SupportCopy.attachmentHelp,
+          SupportCopy.attachmentTooBig,
           SupportCopy.trackEyebrow,
           SupportCopy.trackTitle,
           SupportCopy.trackLead,
           SupportCopy.openTracking,
           SupportCopy.trackingTail,
+          SupportCopy.reference,
+          SupportCopy.showTicket,
         ],
         assistant: [
           AssistantCopy.launcher,
@@ -359,7 +412,12 @@ void main() {
         at = found;
         expect(content.article(slug), isNotNull, reason: slug);
       }
-      for (final pattern in [ticketQuestion, priceQuestion, filipinoQuestion]) {
+      for (final pattern in [
+        ticketQuestion,
+        resourceQuestion,
+        priceQuestion,
+        filipinoQuestion,
+      ]) {
         expect(web, contains('/${pattern.pattern}/i'), reason: pattern.pattern);
       }
     });
@@ -590,7 +648,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Sign in'), findsWidgets);
-      await _tapText(tester, publicInfoTitle);
+      await tester.tap(find.byTooltip(publicInfoTitle));
+      await tester.pumpAndSettle();
       expect(find.text(NavCopy.requirements), findsOneWidget);
       await _tapText(tester, NavCopy.pricing);
       expect(find.text(content.pricing.title), findsOneWidget);
@@ -599,7 +658,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text(publicInfoTitle), findsOneWidget);
+      expect(find.byTooltip(publicInfoTitle), findsOneWidget);
       expect(find.text('Sign in'), findsWidgets);
     });
 
@@ -643,12 +702,15 @@ void main() {
         'address, and nothing else', (tester) async {
       final opener = _FakeOpener();
       await _pump(tester, PublicInfoRoutes.contact, opener: opener);
-      await _tapText(tester, SupportCopy.openContactForm);
+      await _tapLink(tester, SupportCopy.openContactForm);
       await _tapText(tester, SupportCopy.supportEmail);
       expect(opener.opened, [
         Uri.parse('https://invoices.ph/contact'),
         Uri.parse('mailto:support@invoices.ph'),
       ]);
+      // The link sits in "What happens next", above the form.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 5000));
+      await tester.pumpAndSettle();
       await _tapText(tester, NavCopy.trackTicket);
       expect(find.text(SupportCopy.trackLead), findsOneWidget);
     });
@@ -656,7 +718,7 @@ void main() {
     testWidgets('Track a ticket opens live ticket tracking', (tester) async {
       final opener = _FakeOpener();
       await _pump(tester, PublicInfoRoutes.track, opener: opener);
-      await _tapText(tester, SupportCopy.openTracking);
+      await _tapLink(tester, SupportCopy.openTracking);
       expect(opener.opened, [Uri.parse('https://invoices.ph/track')]);
     });
 
@@ -666,7 +728,7 @@ void main() {
         PublicInfoRoutes.track,
         opener: _FakeOpener(result: false),
       );
-      await _tapText(tester, SupportCopy.openTracking);
+      await _tapLink(tester, SupportCopy.openTracking);
       expect(find.text(linkOpenFailedMessage), findsOneWidget);
       expect(find.textContaining('invoices.ph/track'), findsNothing);
     });
@@ -683,7 +745,7 @@ void main() {
         find.text('Permit to Issue (PTI) vs EIS Certification'),
         findsOneWidget,
       );
-      await _tapText(tester, 'eis-cert.bir.gov.ph');
+      await _tapLink(tester, 'eis-cert.bir.gov.ph');
       expect(opener.opened.first, Uri.parse('https://eis-cert.bir.gov.ph'));
       await _tapText(tester, 'Who must comply and by when');
       expect(
@@ -720,7 +782,7 @@ void main() {
       final opener = _FakeOpener();
       await _pump(tester, PublicInfoRoutes.faq, opener: opener);
       await _tapText(tester, 'What does "EIS" mean?');
-      await _tapText(tester, 'https://eis-cert.bir.gov.ph');
+      await _tapLink(tester, 'https://eis-cert.bir.gov.ph');
       expect(opener.opened, [Uri.parse('https://eis-cert.bir.gov.ph')]);
     });
   });

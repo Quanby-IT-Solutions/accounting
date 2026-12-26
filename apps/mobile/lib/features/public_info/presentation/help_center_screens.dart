@@ -157,6 +157,7 @@ class _HelpCenterScreenState extends ConsumerState<HelpCenterScreen> {
             row(KnowledgeCopy.contactSupport, '/contact'),
             row(KnowledgeCopy.browseArticles, '/search'),
             row(KnowledgeCopy.faqs, '/faq'),
+            row(KnowledgeCopy.resourceGuide, '/resources'),
           ],
         ),
         const SizedBox(height: AppSpacing.s16),

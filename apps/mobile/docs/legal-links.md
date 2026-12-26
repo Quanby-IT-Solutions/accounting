@@ -1,24 +1,20 @@
 # Privacy policy and terms links
 
-Every privacy policy and terms link in the app, except the onboarding
-consent (RON-397), opens the same two addresses:
-STR-3's `LegalPage.privacyPolicy` and `LegalPage.terms`
-(`lib/core/legal/legal_links.dart`), set by the `PRIVACY_POLICY_URL` and
-`TERMS_URL` build settings (defaults in `lib/core/constants/legal_constants.dart`).
+The Privacy Policy and Terms of Use are the web's. The app shows both
+(`/info/privacy-policy`, `/info/terms-of-use`, `LegalScreen`) from the web's
+own text (`tool/marketing_content.mjs`), so change the web content and run
+the tool again. Each page has **View on invoices.ph**, which opens STR-3's
+address in the browser.
 
 | Where | Link |
 | --- | --- |
-| Sign in, registration, About | STR-3's links |
-| Public pages and Ask Assistant (PUB-1, PUB-2) | The web's copy links to `/privacy-policy` and `/terms-of-use`; the app opens STR-3's addresses for them |
-| Applicant consent (ACC-9, RON-397) | No link: the invoices.ph policy is shown inside the app, from the web's own text |
+| Registration, About | The in-app page |
+| Public pages and Ask Assistant (PUB-1, PUB-2) | The web's links to `/privacy-policy` and `/terms-of-use` open the in-app page |
+| Applicant consent (ACC-9, RON-397) | The same policy text, in the consent reader |
 
-ACC-10 first built its own footer and More rows, addressed from the first
-`APP_LINK_HOSTS` host. They were dropped when `mobile-app` was merged
-(2026-12-14) so the app has one address per page. Which address that is
-(quanbyit.com or the web's own `/privacy-policy` and `/terms-of-use` on the
-production web host) is open decision D-7 in `apps/mobile/DEPLOYMENT.md`;
-changing it needs only the build settings.
-
-Pages open in the browser; if nothing can open one, a fixed message says so
+The web addresses default to `https://invoices.ph/privacy-policy` and
+`https://invoices.ph/terms-of-use` (`lib/core/constants/legal_constants.dart`;
+`PRIVACY_POLICY_URL` and `TERMS_URL` override them). The store listing uses
+the same privacy address. If nothing can open a page, a fixed message says so
 and the address is never shown (P14). Tests: `test/legal_links_test.dart`,
 `test/public_info_test.dart`.

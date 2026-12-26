@@ -39,12 +39,11 @@ class DashboardHeader extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Invoice dashboard', style: AppTypography.helper(theme)),
                   Semantics(
                     header: true,
                     child: Text(
                       name.isEmpty ? 'Welcome back!' : 'Welcome back, $first!',
-                      style: AppTypography.screenTitle(theme),
+                      style: AppTypography.subScreenTitle(theme),
                     ),
                   ),
                   Text(
@@ -67,7 +66,7 @@ class DashboardHeader extends ConsumerWidget {
                 child: const Text('View invoices'),
               ),
             if (create != ActionAvailability.hidden)
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 onPressed: reason == null
                     ? () => context.push(newInvoiceRoute)
                     : null,

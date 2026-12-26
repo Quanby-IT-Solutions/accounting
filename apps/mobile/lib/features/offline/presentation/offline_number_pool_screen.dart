@@ -705,18 +705,21 @@ class _OfflineNumberPoolScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // RON-473: the heading sits above the device ID, so it always has
+          // the full width and never breaks mid-word beside the long ID.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Device reservations',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              Text(
+                'Device reservations',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              if (_loadedDeviceId.isNotEmpty)
+              if (_loadedDeviceId.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s4),
                 Text(_loadedDeviceId, style: AppTypography.helper(theme)),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.s12),

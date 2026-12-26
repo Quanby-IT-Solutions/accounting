@@ -3,6 +3,7 @@
 // registration_test.dart.
 import 'dart:async';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -116,12 +117,15 @@ Future<void> _pump(
 }
 
 final _button = find.widgetWithText(FilledButton, 'Create account');
-Finder _field(String label) => find.widgetWithText(TextField, label);
+Finder _field(String label) => find.descendant(
+  of: find.widgetWithText(FieldLabel, label),
+  matching: find.byType(TextField),
+);
 
 Future<void> _fill(WidgetTester tester) async {
   for (final (label, text) in [
-    ('Name', 'New Owner'),
-    ('Email', 'new@x.test'),
+    ('Full name', 'New Owner'),
+    ('Email address', 'new@x.test'),
     ('Password', 'Quanby-Ledger-2026'),
     ('Confirm password', 'Quanby-Ledger-2026'),
   ]) {
@@ -178,34 +182,33 @@ void main() {
     final card = find.byType(AuthCard);
     for (final inside in [
       find.text('Create your account'),
-      _field('Name'),
+      _field('Full name'),
       _field('Confirm password'),
       _button,
     ]) {
       expect(find.descendant(of: card, matching: inside), findsOneWidget);
     }
-    for (final (label, icon) in [
-      ('Name', Icons.person_outlined),
-      ('Email', Icons.email_outlined),
-      ('Password', Icons.lock_outlined),
+    // The reference's fields carry their names above, and no leading icons.
+    for (final icon in [
+      Icons.person_outlined,
+      Icons.email_outlined,
+      Icons.lock_outlined,
     ]) {
-      expect(
-        find.descendant(of: _field(label), matching: find.byIcon(icon)),
-        findsOneWidget,
-      );
+      expect(find.byIcon(icon), findsNothing);
     }
     final under = tester.getBottomLeft(card).dy;
     for (final text in [
       'Already have an account?',
-      'Privacy policy',
-      'Terms of service',
-      'Help and information',
+      'Privacy Policy',
+      'Terms of Use',
     ]) {
       expect(
         tester.getTopLeft(find.text(text)).dy,
         greaterThanOrEqualTo(under),
       );
     }
+    // Help and information is the icon in the corner.
+    expect(find.byTooltip('Help and information'), findsOneWidget);
     expect(find.textContaining('Version 1.0.0'), findsOneWidget);
     expect(find.byType(GoogleSignInButton), findsNothing);
     expect(find.text('or'), findsNothing);
@@ -219,15 +222,15 @@ void main() {
       'goes on through the change', (tester) async {
     await _pump(tester, size: _small);
     expect(find.byType(StickyActionBar), findsNothing);
-    await tester.showKeyboard(_field('Email'));
-    await tester.enterText(_field('Email'), 'a@x.test');
+    await tester.showKeyboard(_field('Email address'));
+    await tester.enterText(_field('Email address'), 'a@x.test');
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: find.byType(StickyActionBar), matching: _button),
       findsOneWidget,
     );
-    final email = tester.widget<TextField>(_field('Email'));
+    final email = tester.widget<TextField>(_field('Email address'));
     expect(email.focusNode!.hasFocus, isTrue);
     expect(email.controller!.text, 'a@x.test');
     tester.view.viewInsets = FakeViewPadding.zero;
@@ -261,7 +264,7 @@ void main() {
     await _submit(tester);
 
     for (final (label, message) in [
-      ('Email', 'Enter another email'),
+      ('Email address', 'Enter another email'),
       ('Password', 'Password must contain a digit'),
     ]) {
       expect(
@@ -283,9 +286,12 @@ void main() {
       ),
       findsNothing,
     );
-    expect(tester.widget<TextField>(_field('Email')).focusNode!.hasFocus, true);
+    expect(
+      tester.widget<TextField>(_field('Email address')).focusNode!.hasFocus,
+      true,
+    );
 
-    await tester.enterText(_field('Email'), 'other@x.test');
+    await tester.enterText(_field('Email address'), 'other@x.test');
     await tester.pump();
     expect(find.text('Enter another email'), findsNothing);
     expect(find.text('Password must contain a digit'), findsOneWidget);
@@ -325,7 +331,7 @@ void main() {
       matching: find.byType(FilledButton),
     );
     expect(tester.widget<FilledButton>(action).onPressed, isNull);
-    expect(tester.widget<TextField>(_field('Name')).enabled, isFalse);
+    expect(tester.widget<TextField>(_field('Full name')).enabled, isFalse);
 
     answer.completeError(
       const RegistrationFailure(RegistrationFailureReason.unconfirmed),
@@ -335,8 +341,8 @@ void main() {
     expect(find.textContaining('We could not confirm'), findsOneWidget);
     expect(find.text('Go to sign in'), findsOneWidget);
     for (final (label, text) in [
-      ('Name', 'New Owner'),
-      ('Email', 'new@x.test'),
+      ('Full name', 'New Owner'),
+      ('Email address', 'new@x.test'),
       ('Password', 'Quanby-Ledger-2026'),
       ('Confirm password', 'Quanby-Ledger-2026'),
     ]) {

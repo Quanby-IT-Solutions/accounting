@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:mobile/shared/widgets/app_text_field.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:mobile/features/admin/presentation/onboarding_review_screens.dart';
@@ -485,7 +486,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Finder field(String label) => find.widgetWithText(TextField, label);
+    Finder field(String label) => find.descendant(
+      of: find.widgetWithText(FieldLabel, label),
+      matching: find.byType(TextField),
+    );
 
     Future<void> tap(WidgetTester tester, String text) async {
       final target = find.text(text).last;

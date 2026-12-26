@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -20,6 +21,8 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/sales_export.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:mobile/services/storage/secure_storage_service.dart';
 import 'package:mobile/services/storage/theme_storage_service.dart';
@@ -147,13 +150,30 @@ void main() {
 
   final today = BusinessDate.todayInManila();
 
+  /// The report is on screen: "Sales movement" has its answer.
+  final loaded = find.byWidgetPredicate(
+    (w) => w is SalesReportActions && w.report != null,
+  );
+
+  /// The report's own requests once it is filtered. The summary cards also
+  /// ask for the plain last 12 months, which is left out here.
+  Iterable<Uri> filtered() =>
+      [for (final report in network.reports) report.uri].where(
+        (uri) => !mapEquals(uri.queryParameters, {
+          'from': BusinessDate.fromPicked(
+            today.toUtcMidnight().subtract(const Duration(days: 364)),
+          ).toIso(),
+          'to': today.toIso(),
+        }),
+      );
+
   testWidgets(
     'AC1 + AC2: branch staff see the server totals for the last 12 months; '
     'each filter is sent; an invalid period is never sent',
     (tester) async {
       await launch(tester);
       await signIn(tester, 'branch-staff');
-      await until(tester, find.text('Net invoiced'));
+      await until(tester, loaded);
 
       final first = network.reports.first;
       expect(first.status, 200);
@@ -165,21 +185,19 @@ void main() {
       });
       // Amounts are the server's decimal strings, shown as pesos.
       expect(find.textContaining('₱'), findsWidgets);
-      // RON-423
-      expect(find.textContaining('Generated '), findsOneWidget);
 
       final filters = app(tester).read(dashboardFiltersProvider.notifier);
       filters.setStatus(ReportStatus.posted);
-      await until(tester, find.text('Net invoiced'));
+      await until(tester, loaded);
       filters.setDelivery(ReportDelivery.notSent);
-      await until(tester, find.text('Net invoiced'));
+      await until(tester, loaded);
       await tester.enterText(
         find.widgetWithText(TextField, 'Search'),
         'zz-none',
       );
       await tester.testTextInput.receiveAction(TextInputAction.search);
-      await until(tester, find.text('Net invoiced'));
-      expect(network.reports.last.uri.queryParameters, {
+      await until(tester, loaded);
+      expect(filtered().last.queryParameters, {
         'from': BusinessDate.fromPicked(
           today.toUtcMidnight().subtract(const Duration(days: 364)),
         ).toIso(), // RON-412
@@ -194,22 +212,19 @@ void main() {
       BusinessDate back(int days) => BusinessDate.fromPicked(
         today.toUtcMidnight().subtract(Duration(days: days)),
       );
-      var sent = network.reports.length;
+      var sent = filtered().length;
       expect(filters.setPeriod(back(365), today), isNull);
-      await until(tester, find.text('Net invoiced'));
-      expect(network.reports.length, sent + 1);
-      expect(
-        network.reports.last.uri.queryParameters['from'],
-        back(365).toIso(),
-      );
+      await until(tester, loaded);
+      expect(filtered().length, sent + 1);
+      expect(filtered().last.queryParameters['from'], back(365).toIso());
       expect(network.reports.last.status, 200);
-      sent = network.reports.length;
+      sent = filtered().length;
       expect(
         filters.setPeriod(back(366), today),
         contains('Choose a period of 1 to 366 days'),
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
-      expect(network.reports.length, sent, reason: 'no request was sent');
+      expect(filtered().length, sent, reason: 'no request was sent');
       expectCleanNetwork();
     },
     skip: skip,
@@ -226,13 +241,10 @@ void main() {
       await tester.tap(find.text('All branches'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
-      await until(tester, find.text('Net invoiced'));
+      await until(tester, loaded);
 
-      expect(
-        find.textContaining('totals cover every branch of'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('All branches (reporting)'), findsWidgets);
+      final scope = find.textContaining('· All branches (reporting)');
+      expect(scope, findsOneWidget);
       final companyWide = network.reports.last;
       expect(companyWide.status, 200);
       expect(companyWide.uri.queryParameters.containsKey('branchId'), isFalse);
@@ -243,13 +255,13 @@ void main() {
       app(
         tester,
       ).read(dashboardFiltersProvider.notifier).setBranch(branches.last.id);
-      await until(tester, find.text('Net invoiced'));
+      await until(tester, loaded);
       expect(
-        network.reports.last.uri.queryParameters['branchId'],
+        filtered().last.queryParameters['branchId'],
         '${branches.last.id}',
       );
       expect(network.reports.last.status, 200);
-      expect(find.textContaining('totals cover every branch of'), findsNothing);
+      expect(scope, findsNothing);
       expectCleanNetwork();
     },
     skip: skip,
@@ -344,7 +356,7 @@ void main() {
         expect(network.reports, isNotEmpty, reason: 'the server was asked');
         expect(network.reports.last.status, 403);
         expect(find.textContaining('₱'), findsNothing);
-        expect(find.text('Net invoiced'), findsNothing);
+        expect(find.byType(DashboardSummary), findsNothing);
         expectCleanNetwork(
           (e) => e.uri.path.endsWith('/invoice-reports') && e.status == 403,
         );

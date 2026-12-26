@@ -167,7 +167,7 @@ class _ApplicantPolicyReaderState extends State<ApplicantPolicyReader> {
                             style: AppTypography.helper(theme),
                           ),
                           for (final section in policy.sections)
-                            ..._section(theme, section),
+                            ...legalSection(theme, section),
                         ],
                       ),
                     ),
@@ -209,27 +209,4 @@ class _ApplicantPolicyReaderState extends State<ApplicantPolicyReader> {
       ),
     );
   }
-
-  List<Widget> _section(ThemeData theme, LegalSection section) => [
-    const SizedBox(height: AppSpacing.s24),
-    Semantics(
-      header: true,
-      child: Text(section.title, style: AppTypography.sectionTitle(theme)),
-    ),
-    for (final paragraph in section.paragraphs) ...[
-      const SizedBox(height: AppSpacing.s8),
-      LinkedText(infoInline(paragraph)),
-    ],
-    for (final item in section.items) ...[
-      const SizedBox(height: AppSpacing.s8),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ExcludeSemantics(child: Text('•', style: theme.textTheme.bodyMedium)),
-          const SizedBox(width: AppSpacing.s8),
-          Expanded(child: LinkedText(infoInline(item))),
-        ],
-      ),
-    ],
-  ];
 }

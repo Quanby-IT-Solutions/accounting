@@ -87,7 +87,7 @@ class LegalSection {
   final List<String> items;
 }
 
-/// A legal page's title, dates and text (RON-397: the privacy policy).
+/// A legal page's title, dates and text (the privacy policy and the terms of use).
 class LegalCopy {
   const LegalCopy({
     required this.title,
@@ -208,6 +208,10 @@ class MarketingContent {
           ),
       ],
       privacy = LegalCopy._fromJson(json['privacy'] as Map<String, dynamic>),
+      terms = LegalCopy._fromJson(json['terms'] as Map<String, dynamic>),
+      resourceGuide = ResourceGuide._fromJson(
+        json['resourceGuide'] as Map<String, dynamic>,
+      ),
       articles = [
         for (final a in (json['articles'] as List)) _article(a as Map),
       ],
@@ -237,6 +241,8 @@ class MarketingContent {
   final List<InfoCard> aboutCards;
   final List<FaqTopic> faqTopics;
   final LegalCopy privacy;
+  final LegalCopy terms;
+  final ResourceGuide resourceGuide;
   final List<Article> articles;
   final List<String> helpCenterSlugs;
   final List<ArticleAudience> audiences;
@@ -395,3 +401,105 @@ List<InlinePart> infoInline(String value) => [
     else
       InlinePart(part),
 ];
+
+List<T> _each<T>(Object? list, T Function(Map<String, dynamic>) of) => [
+  for (final item in (list as List)) of(item as Map<String, dynamic>),
+];
+
+List<String> _strings(Object? list) => [...?(list as List?)?.cast<String>()];
+
+/// The web's Resource Guide (`marketing-resource-guide-content.ts`). Each
+/// record keeps the web's field names.
+class ResourceGuide {
+  ResourceGuide._fromJson(Map<String, dynamic> json)
+    : eyebrow = json['copy']['eyebrow'] as String,
+      title = json['copy']['title'] as String,
+      description = json['copy']['description'] as String,
+      deadlineDate = json['deadline']['date'] as String,
+      deadlineLines = _strings(json['deadline']['lines']),
+      questions = _each(
+        json['questions'],
+        (q) => (q['title'] as String, q['description'] as String),
+      ),
+      coverageConditions = _strings(json['coverageConditions']),
+      salesClassifications = _each(
+        json['salesClassifications'],
+        (row) => (
+          size: row['size'] as String,
+          sales: row['sales'] as String,
+          status: row['status'] as String,
+        ),
+      ),
+      coreRequirements = _each(
+        json['coreRequirements'],
+        (step) => (step['title'] as String, step['description'] as String),
+      ),
+      industryGroups = _each(
+        json['industryGroups'],
+        (group) => (
+          id: group['id'] as String,
+          title: group['title'] as String,
+          intro: group['intro'] as String?,
+          entries: _each(
+            group['entries'],
+            (entry) => (
+              name: entry['name'] as String,
+              examples: entry['examples'] as String?,
+              covered: entry['covered'] as String,
+              invoice: entry['invoice'] as String,
+              actions: _strings(entry['actions']),
+            ),
+          ),
+          notes: _strings(group['notes']),
+        ),
+      ),
+      marketplaceInvoiceTable = _each(
+        json['marketplaceInvoiceTable'],
+        (row) => (row['sale'] as String, row['issuer'] as String),
+      ),
+      regulatoryReferences = _strings(json['regulatoryReferences']),
+      disclaimer = json['disclaimer'] as String,
+      downloads = _each(
+        json['downloads'],
+        (d) => (
+          title: d['title'] as String,
+          description: d['description'] as String,
+          meta: d['meta'] as String,
+          href: d['href'] as String,
+        ),
+      );
+
+  final String eyebrow;
+  final String title;
+  final String description;
+  final String deadlineDate;
+  final List<String> deadlineLines;
+  final List<(String, String)> questions;
+  final List<String> coverageConditions;
+  final List<({String size, String sales, String status})> salesClassifications;
+  final List<(String, String)> coreRequirements;
+  final List<
+    ({
+      String id,
+      String title,
+      String? intro,
+      List<
+        ({
+          String name,
+          String? examples,
+          String covered,
+          String invoice,
+          List<String> actions,
+        })
+      >
+      entries,
+      List<String> notes,
+    })
+  >
+  industryGroups;
+  final List<(String, String)> marketplaceInvoiceTable;
+  final List<String> regulatoryReferences;
+  final String disclaimer;
+  final List<({String title, String description, String meta, String href})>
+  downloads;
+}

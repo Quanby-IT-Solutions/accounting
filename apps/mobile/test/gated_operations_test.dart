@@ -171,8 +171,12 @@ void main() {
       );
       final hits = [
         for (final MapEntry(key: path, value: text) in sources.entries)
-          for (final match in offer.allMatches(_code(text)))
-            '$path: ${match.group(0)}',
+          // The web's own words (the Resource Guide names "subscriptions"
+          // as something to invoice): informational, not an offered action
+          // (owner, 2026-12-26).
+          if (!path.endsWith('marketing_content.g.dart'))
+            for (final match in offer.allMatches(_code(text)))
+              '$path: ${match.group(0)}',
       ];
       expect(hits, isEmpty);
     });

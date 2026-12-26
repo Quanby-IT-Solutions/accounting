@@ -1048,10 +1048,6 @@ class MoreScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.s16),
       ] else
         ?group(DestinationGroup.account, 'Account'),
-      // SUP-1: help sits above About; Sign out stays the last row. One row
-      // needs no label of the same name. It opens the service notices too
-      // (RON-416).
-      ?group(DestinationGroup.support, null),
       // REL-7: what is installed and the registered software.
       // BRAND-3: the fonts' licence (and every package's), for every
       // signed-in user. Over the shell: the page has its own app bar.
@@ -1160,7 +1156,6 @@ const _setupGroups = [
   (
     'Administration',
     {
-      'client-workspaces',
       'onboarding-applications',
       'operations-report',
       'incident-reports',

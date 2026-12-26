@@ -7,9 +7,9 @@ import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/payment_summary.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_provider.dart';
-import 'package:mobile/features/dashboard/presentation/widgets/dashboard_hero.dart';
-import 'package:mobile/features/dashboard/presentation/widgets/dashboard_metrics.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/dashboard_summary.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/report_period_and_payments.dart';
+import 'package:mobile/features/dashboard/presentation/widgets/sales_export.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/sales_movement_section.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -254,13 +254,110 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ),
     );
 
+    final controls = Material(
+      color: AppSurfaces.cardFill(colors),
+      shape: AppSurfaces.cardShape(colors),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ReportPresetChips(
+              filters: filters,
+              presets: reportPresets(
+                BusinessDate.todayInManila(ref.read(dashboardClockProvider)()),
+              ),
+              onSelected: _applyPreset,
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _PeriodChip(
+                      filters: filters,
+                      onTap: () => _pickPeriod(filters),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.s8),
+                FilterButton(
+                  activeCount: activeFilterCount(sections),
+                  focusNode: _filterFocus,
+                  onPressed: () => _openFilters(sections),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            search,
+            Wrap(
+              spacing: AppSpacing.s8,
+              children: [
+                if (filters.branchId != null && workspace.branchId == null)
+                  ActiveFilterChip(
+                    label: 'Branch: ${branchName ?? filters.branchId}',
+                    onRemove: () => _filters.setBranch(null),
+                  ),
+                if (filters.status case final status?)
+                  ActiveFilterChip(
+                    label: 'Status: ${status.label}',
+                    onRemove: () => _filters.setStatus(null),
+                  ),
+                if (filters.delivery case final delivery?)
+                  ActiveFilterChip(
+                    label: 'Email: ${delivery.label}',
+                    onRemove: () => _filters.setDelivery(null),
+                  ),
+                if (filters.ownBillingOnly)
+                  ActiveFilterChip(
+                    label: 'ESP own billing only',
+                    onRemove: () => _filters.setOwnBillingOnly(false),
+                  ),
+              ],
+            ),
+            if (_periodError case final error?)
+              Semantics(
+                liveRegion: true,
+                container: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.error_outline,
+                          size: 18,
+                          color: colors.error,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: Text(
+                          error,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
     return RefreshIndicator(
       color: BrandColors.accentInk(Theme.of(context).colorScheme),
       onRefresh: () {
         if (widget.tools != null) {
           ref.invalidate(setupReadinessProvider);
-          ref.invalidate(dashboardGlanceProvider);
         }
+        ref.invalidate(dashboardGlanceProvider);
         return ref.refresh(dashboardReportProvider.future);
       },
       child: _Page(
@@ -269,141 +366,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             header,
             const SizedBox(height: AppSpacing.s16),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: _PeriodChip(
-                    filters: filters,
-                    onTap: () => _pickPeriod(filters),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s8),
-              FilterButton(
-                activeCount: activeFilterCount(sections),
-                focusNode: _filterFocus,
-                onPressed: () => _openFilters(sections),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          ReportPresetChips(
-            filters: filters,
-            presets: periodChips(
-              BusinessDate.todayInManila(ref.read(dashboardClockProvider)()),
-            ),
-            onSelected: _applyPreset,
-            onCustom: () => _pickPeriod(filters),
-          ),
-          const SizedBox(height: AppSpacing.s4),
-          Wrap(
-            spacing: AppSpacing.s8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (filters.branchId != null && workspace.branchId == null)
-                ActiveFilterChip(
-                  label: 'Branch: ${branchName ?? filters.branchId}',
-                  onRemove: () => _filters.setBranch(null),
-                ),
-              if (filters.status case final status?)
-                ActiveFilterChip(
-                  label: 'Status: ${status.label}',
-                  onRemove: () => _filters.setStatus(null),
-                ),
-              if (filters.delivery case final delivery?)
-                ActiveFilterChip(
-                  label: 'Email: ${delivery.label}',
-                  onRemove: () => _filters.setDelivery(null),
-                ),
-              if (filters.ownBillingOnly)
-                ActiveFilterChip(
-                  label: 'ESP own billing only',
-                  onRemove: () => _filters.setOwnBillingOnly(false),
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                  vertical: AppSpacing.s4,
-                ),
-                child: Text(
-                  'Philippine dates',
-                  style: AppTypography.helper(theme),
-                ),
-              ),
-            ],
-          ),
-          if (_periodError case final error?)
-            Semantics(
-              liveRegion: true,
-              container: true,
-              child: Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.s4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        Icons.error_outline,
-                        size: 18,
-                        color: colors.error,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s8),
-                    Expanded(
-                      child: Text(
-                        error,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.error,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (companyWide) ...[
-            const SizedBox(height: AppSpacing.s8),
-            Semantics(
-              container: true,
-              child: Container(
-                padding: const EdgeInsets.all(AppSpacing.s12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainer,
-                  borderRadius: AppRadii.tileRadius,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        LucideIcons.chartBar,
-                        size: 18,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s8),
-                    Expanded(
-                      child: Text(
-                        'All branches (reporting): totals cover every branch '
-                        'of ${workspace.companyName}.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.s16),
+          const DashboardSummary(),
+          const SizedBox(height: AppSpacing.s24),
           _ReportView(
             scope: companyWide
                 ? 'All branches (reporting)'
                 : branchName ?? 'One branch',
-            search: search,
+            controls: controls,
             tools: widget.tools,
             onClearFilters:
                 activeFilterCount(sections) > 0 || filters.search.isNotEmpty
@@ -493,7 +462,7 @@ class _PeriodChip extends StatelessWidget {
 class _ReportView extends ConsumerWidget {
   const _ReportView({
     required this.scope,
-    required this.search,
+    required this.controls,
     required this.onClearFilters,
     this.tools,
   });
@@ -501,25 +470,25 @@ class _ReportView extends ConsumerWidget {
   final String scope;
   final Widget? tools;
 
-  /// The search field, shown in every state, so a search can be changed
-  /// while the report loads or after it failed.
-  final Widget search;
+  /// The quick periods, dates, filters and search, shown in every state, so
+  /// they can be changed while the report loads or after it failed.
+  final Widget controls;
   final VoidCallback? onClearFilters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final report = ref.watch(dashboardReportProvider);
     final filters = ref.watch(dashboardFiltersProvider);
-    Widget page(Widget top, {DashboardReport? data}) => Column(
+    Widget page(Widget? top, {DashboardReport? data}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        top,
-        const SizedBox(height: AppSpacing.s24),
+        if (top != null) ...[top, const SizedBox(height: AppSpacing.s12)],
         SalesMovementSection(
           from: filters.from,
           to: filters.to,
           scope: scope,
-          search: search,
+          actions: SalesReportActions(report: data),
+          filters: controls,
           report: data,
           onClearFilters: onClearFilters,
         ),
@@ -552,50 +521,8 @@ class _ReportView extends ConsumerWidget {
         RefreshingIndicator(active: report.isLoading),
         Opacity(
           opacity: report.isLoading ? 0.6 : 1,
-          child: page(
-            _HeroAndMetrics(
-              hero: DashboardHero(
-                report: value,
-                loading: report.isLoading,
-                scope: scope,
-              ),
-              report: value,
-            ),
-            data: value,
-          ),
+          child: page(null, data: value),
         ),
-      ],
-    );
-  }
-}
-
-/// The figure and its four metric cards (RON-376): under each other, or side
-/// by side on a wide window.
-class _HeroAndMetrics extends StatelessWidget {
-  const _HeroAndMetrics({required this.hero, required this.report});
-
-  final Widget hero;
-  final DashboardReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final metrics = DashboardMetrics(report: report);
-    if (AppWidthClass.of(context) != AppWidthClass.expanded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          hero,
-          const SizedBox(height: AppSpacing.s12),
-          metrics,
-        ],
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(flex: 5, child: hero),
-        const SizedBox(width: AppSpacing.s12),
-        Expanded(flex: 3, child: metrics),
       ],
     );
   }
