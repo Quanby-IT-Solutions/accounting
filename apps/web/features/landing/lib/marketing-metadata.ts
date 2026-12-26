@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 
 const defaultDescription =
-	"One of the first 10 BIR-accredited e-invoicing providers in the Philippines. Free onboarding to get your business ready for BIR e-invoicing before December 31, 2026."
+	"One of the first 10 BIR-accredited e-invoicing providers in the Philippines. Free onboarding to get your business ready for BIR e-invoicing before April 30, 2027."
 
 export function marketingMetadata(
 	path: string,

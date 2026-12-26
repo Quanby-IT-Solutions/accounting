@@ -37,7 +37,7 @@ const topics = [
 const introduction =
 	"Hi, I'm Assistant, your virtual assistant. Ask me a question and I'll answer from this help center."
 type Language = "auto" | "en" | "fil"
-type AssistantRoute = Route<`/articles/${string}`>
+type AssistantRoute = Route<`/articles/${string}` | "/resources">
 type ChatMessage = {
 	id: number
 	role: "visitor" | "assistant"
@@ -62,6 +62,14 @@ function answerQuestion(question: string, language: Language): Omit<ChatMessage,
 			"Gamitin ang reference number at email address mula sa kumpirmasyon para masubaybayan ang ticket.",
 			"/track",
 			"Track a ticket"
+		)
+	}
+	if (/resource|industry|industries|sector|guide by|executive guide|gabay/i.test(question)) {
+		return reply(
+			"Our Resource Guide explains BIR e-invoicing by industry. Under RMC No. 123-2026, covered taxpayers have until April 30, 2027 to prepare and comply, and newly covered taxpayers must start issuing e-invoices on May 1, 2027.",
+			"Ipinapaliwanag ng aming Resource Guide ang BIR e-invoicing ayon sa industriya. Ayon sa RMC No. 123-2026, hanggang April 30, 2027 ang mga sakop na taxpayer para maghanda, at magsisimula ang mga bagong sakop na taxpayer sa pag-isyu ng e-invoice sa May 1, 2027.",
+			"/resources",
+			"Open the Resource Guide"
 		)
 	}
 	if (/pricing|cost|how much|price|magkano/i.test(question)) {
