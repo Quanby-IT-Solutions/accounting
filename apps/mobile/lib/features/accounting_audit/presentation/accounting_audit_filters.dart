@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/features/accounting_audit/data/accounting_audit.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -64,35 +63,9 @@ class _FilterDialog extends StatefulWidget {
 
 class _FilterDialogState extends State<_FilterDialog> {
   final _form = GlobalKey<FormState>();
-  late BusinessDate? _from = widget.filters.from;
-  late BusinessDate? _to = widget.filters.to;
   late String _buyer = widget.filters.buyer;
   late String _invoiceNo = widget.filters.invoiceNo;
   late String _tin = widget.filters.tin;
-
-  Future<void> _pickDate({required bool from}) async {
-    final today = BusinessDate.todayInManila().toUtcMidnight();
-    final first = from
-        ? DateTime.utc(1900)
-        : _from?.toUtcMidnight() ?? DateTime.utc(1900);
-    final last = from ? _to?.toUtcMidnight() ?? today : today;
-    final value = (from ? _from : _to)?.toUtcMidnight() ?? last;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: value,
-      currentDate: today,
-      firstDate: first,
-      lastDate: last,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (from) {
-        _from = BusinessDate.fromPicked(picked);
-      } else {
-        _to = BusinessDate.fromPicked(picked);
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -104,16 +77,6 @@ class _FilterDialogState extends State<_FilterDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextButton.icon(
-            onPressed: () => _pickDate(from: true),
-            icon: const Icon(Icons.calendar_today_outlined),
-            label: Text('From: ${_from?.label ?? 'Any date'}'),
-          ),
-          TextButton.icon(
-            onPressed: () => _pickDate(from: false),
-            icon: const Icon(Icons.calendar_today_outlined),
-            label: Text('To: ${_to?.label ?? 'Any date'}'),
-          ),
           TextFormField(
             decoration: const InputDecoration(labelText: 'Buyer'),
             initialValue: _buyer,
@@ -156,8 +119,6 @@ class _FilterDialogState extends State<_FilterDialog> {
           Navigator.pop(
             context,
             AccountingAuditFilters(
-              from: _from,
-              to: _to,
               buyer: _buyer,
               invoiceNo: _invoiceNo,
               tin: _tin,

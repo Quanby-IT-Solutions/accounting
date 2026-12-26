@@ -80,6 +80,28 @@ const nonVatSellerTaxTypes = {'non_vat', 'vat_exempt', 'out_of_scope'};
 /// Whether [rate] is zero, read from its digits (not a money amount).
 bool _zeroRate(String rate) => RegExp(r'^0*(\.0*)?$').hasMatch(rate.trim());
 
+/// Whether [rate] is strictly positive, read from its decimal digits (P05).
+bool _positiveRate(String rate) {
+  final trimmed = rate.trim();
+  return trimmed.isNotEmpty &&
+      !trimmed.startsWith('-') &&
+      !_zeroRate(trimmed) &&
+      RegExp(r'[1-9]').hasMatch(trimmed);
+}
+
+/// RON-455: the default VAT treatment for a VAT-registered seller's untaxed
+/// lines — the company's default VATable code, else its positive-rate VATable
+/// code (12% VAT).
+String? defaultVatTaxId(List<TaxOption> all) {
+  for (final tax in all) {
+    if (tax.isDefault && tax.taxType == 'vatable') return tax.id;
+  }
+  for (final tax in all) {
+    if (tax.taxType == 'vatable' && _positiveRate(tax.rate)) return tax.id;
+  }
+  return null;
+}
+
 /// AC1: the treatments a seller with [sellerVatRegistrationType] may pick,
 /// as on the web: a non-VAT seller gets only zero-rate Non-VAT, exempt and
 /// out-of-scope treatments; any other seller gets every active one.
@@ -94,17 +116,6 @@ List<TaxOption> allowedTaxOptions(
       ]
     : List.unmodifiable(all);
 
-TaxOption? _localVatOption(List<TaxOption> options) =>
-    options
-        .where((tax) => tax.taxType == 'vatable' && tax.isDefault)
-        .firstOrNull ??
-    options
-        .where(
-          (tax) =>
-              tax.taxType == 'vatable' && (double.tryParse(tax.rate) ?? 0) > 0,
-        )
-        .firstOrNull;
-
 /// New items start with VAT on local sales where available for a VAT seller.
 /// The remaining choices use the saved company default or usual treatment.
 TaxOption? defaultTaxOption(
@@ -112,8 +123,8 @@ TaxOption? defaultTaxOption(
   String sellerVatRegistrationType,
 ) {
   final allowed = allowedTaxOptions(all, sellerVatRegistrationType);
-  if (_localVatOption(allowed) case final vat?) {
-    return vat;
+  if (defaultVatTaxId(allowed) case final id?) {
+    return allowed.firstWhere((tax) => tax.id == id);
   }
   final usual = sellerVatRegistrationType == 'non_vat' ? 'non_vat' : 'vatable';
   for (final tax in allowed) {
@@ -164,7 +175,8 @@ String lineTaxTypeLabel(String taxType) => switch (taxType) {
   _ => 'Review tax treatment',
 };
 
-/// RON-419: gives the form's lines the treatments this seller may use.
+/// RON-419 / RON-455: gives the form's lines the treatments this seller may
+/// use, and the default tax for untaxed lines.
 ({Set<String> allowed, String? nonVatDefault, String? vatDefault}) sellerTaxes(
   List<TaxOption> all,
   String sellerType,
@@ -173,7 +185,7 @@ String lineTaxTypeLabel(String taxType) => switch (taxType) {
   nonVatDefault: sellerType == 'non_vat'
       ? defaultTaxOption(all, sellerType)?.id
       : null,
-  vatDefault: sellerType == 'vat' ? _localVatOption(all)?.id : null,
+  vatDefault: sellerType == 'non_vat' ? null : defaultVatTaxId(all),
 );
 
 /// The treatment an item's saved tax code names (`VAT12 - VAT 12%`), when

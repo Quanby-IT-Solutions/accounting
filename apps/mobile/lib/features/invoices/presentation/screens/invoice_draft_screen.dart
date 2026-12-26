@@ -230,8 +230,9 @@ class _InvoiceDraftScreenState extends ConsumerState<InvoiceDraftScreen> {
     if (oldWidget.template?.sellerVatRegistrationType !=
         widget.template?.sellerVatRegistrationType) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _reading)
+        if (mounted && _reading) {
           _readTaxes(ref.read(invoiceTaxOptionsProvider).value);
+        }
       });
     }
     _leaveUntouched();

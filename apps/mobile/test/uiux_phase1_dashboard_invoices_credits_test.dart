@@ -237,7 +237,7 @@ void main() {
       await tester.tap(find.byTooltip('Filters'));
       await tester.pumpAndSettle();
       await _choose(tester, 'Posted');
-      await _choose(tester, 'Send failed');
+      await _choose(tester, 'Email failed');
       expect(server.overviews, hasLength(1), reason: 'nothing before Apply');
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();

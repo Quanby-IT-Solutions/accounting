@@ -13,7 +13,6 @@ import 'package:mobile/core/access/capabilities.dart';
 import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/delivery/data/buyer_link.dart';
 import 'package:mobile/features/delivery/presentation/buyer_link_action.dart';
-import 'package:mobile/features/delivery/presentation/delivery_history_sheet.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_register_provider.dart';
 import 'package:mobile/features/invoices/presentation/screens/invoice_register_screen.dart';
 import 'package:mobile/features/setup/data/invoice_template.dart';
@@ -262,12 +261,14 @@ void main() {
       await _pumpRegister(tester, server);
       expect(find.text('Email sent'), findsOneWidget);
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-      await tester.tap(find.text('Link accessed'));
+      await tester.tap(find.text('Invoice viewed (Link)'));
       await tester.pumpAndSettle();
       expect(find.text('Link history — 000001'), findsOneWidget);
       expect(find.text('First opened'), findsOneWidget);
       expect(find.text('Buyer access'), findsOneWidget);
-      expect(find.text('QR accessed'), findsNothing);
+      expect(find.text('Invoice viewed'), findsOneWidget);
+      expect(find.text('Link · Invoice PDF'), findsOneWidget);
+      expect(find.text('QR · Invoice PDF'), findsNothing);
       // The active link of this channel is shown again, not made.
       expect(find.text(_link), findsOneWidget);
       expect(server.paths.where((p) => p.startsWith('POST')), isEmpty);
@@ -300,16 +301,18 @@ void main() {
       expect(server.paths.where((p) => p.startsWith('POST')), hasLength(1));
     });
 
-    test('badges map to the web’s history modes', () {
+    test('legacy badge labels map to their original history modes', () {
       expect(
         [
           'Received',
+          'Email received',
           'Legacy delivery',
           'Link created',
           'QR accessed',
           'Link / QR accessed',
         ].map(DeliveryHistoryMode.ofBadge),
         [
+          DeliveryHistoryMode.email,
           DeliveryHistoryMode.email,
           DeliveryHistoryMode.email,
           DeliveryHistoryMode.link,

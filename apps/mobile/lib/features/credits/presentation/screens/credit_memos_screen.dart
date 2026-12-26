@@ -31,12 +31,13 @@ bool isCreditRefusal(Object? error) =>
         (error.response?.statusCode == 403 ||
             error.response?.statusCode == 404));
 
-/// The colour of a memo's status word ([CreditMemo.statusLabel]).
+/// The colour of a memo's status word ([CreditMemo.statusLabel]), as the
+/// web's dot (RON-464): posted green, rejected red, not posted grey.
 StatusTone creditMemoTone(CreditMemo memo) => memo.posted
     ? StatusTone.info
     : memo.status == CreditStatus.rejected
     ? StatusTone.danger
-    : StatusTone.outlined;
+    : StatusTone.neutral;
 
 /// The Credit Memos tab (RON-415), the web's Credit Memo page: what it is
 /// for, "New credit memo", "View template" and the register of the
@@ -124,18 +125,34 @@ class _CreditMemosScreenState extends ConsumerState<CreditMemosScreen> {
                   ),
                 ),
                 children: [
-                  Text(
-                    'Create and post credit memos against issued invoices. '
-                    'The original invoice never changes.',
-                    style: theme.textTheme.bodyMedium,
+                  // RON-462: the web's two notes, closed until asked for.
+                  ExpansionTile(
+                    title: Text(
+                      'How credit memos work',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(
+                      bottom: AppSpacing.s8,
+                    ),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    children: [
+                      Text(
+                        'Create and post credit memos against issued '
+                        'invoices. The original invoice never changes.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Text(
+                        'Withholding-tax-only (CWT) corrections require '
+                        'separate handling and must not reduce sales or '
+                        'output VAT.',
+                        style: AppTypography.helper(theme),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.s4),
-                  Text(
-                    'Withholding-tax-only (CWT) corrections require separate '
-                    'handling and must not reduce sales or output VAT.',
-                    style: AppTypography.helper(theme),
-                  ),
-                  const SizedBox(height: AppSpacing.s4),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: OutlinedButton.icon(

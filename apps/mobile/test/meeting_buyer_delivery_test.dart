@@ -12,21 +12,21 @@ RegisterRow _row(Map<String, Object?> extra) => parseRegisterRow({
 });
 
 void main() {
-  test('only a known QR opening is labeled as a QR view', () {
-    expect(
-      _row({
-        'buyerAccessModes': ['qr', 'legacy'],
-      }).deliveryBadges,
-      ['Invoice viewed through QR', 'Link / QR accessed'],
+  test('QR and legacy openings keep their own history channels', () {
+    final row = _row({
+      'buyerAccessModes': ['qr', 'legacy'],
+    });
+    expect(row.deliveryEntries.map((entry) => (entry.mode, entry.label)), [
+      (DeliveryHistoryMode.qr, 'Invoice viewed'),
+      (DeliveryHistoryMode.legacy, 'Invoice viewed'),
+    ]);
+    final qrView = BuyerAccessEvent(
+      id: 1,
+      channel: 'qr',
+      occurredAt: DateTime.utc(2026, 12, 20),
     );
-    expect(
-      BuyerAccessEvent(
-        id: 1,
-        channel: 'qr',
-        occurredAt: DateTime.utc(2026, 12, 20),
-      ).label,
-      'Invoice viewed through QR',
-    );
+    expect(qrView.label, 'Invoice viewed');
+    expect(qrView.channelLabel, 'QR');
     expect(
       _row({
         'buyerCreatedModes': ['qr'],
@@ -40,19 +40,19 @@ void main() {
     expect(_row(sent).emailDelivery, 'Email sent');
     expect(
       _row({...sent, 'buyerEmailProviderStatus': 'delivered'}).emailDelivery,
-      'Email delivered',
+      'Email sent',
     );
     expect(
       _row({...sent, 'buyerEmailProviderStatus': 'opened'}).emailDelivery,
-      'Email opened',
+      'Email sent',
     );
     expect(
       _row({
         ...sent,
         'buyerEmailProviderStatus': 'opened',
         'buyerAccessModes': ['email'],
-      }).emailDelivery,
-      'Received',
+      }).deliveryBadges,
+      ['Email received', 'Invoice viewed'],
     );
     expect(
       _row({...sent, 'buyerEmailProviderStatus': 'unknown'}).emailDelivery,

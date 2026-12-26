@@ -94,8 +94,8 @@ void main() {
     expect(find.text('Physical store'), findsOneWidget);
     expect(find.text('Unclassified'), findsOneWidget);
     expect(find.text('Invoice delivery'), findsOneWidget);
-    expect(find.text('Received via email link'), findsOneWidget);
-    expect(find.text('Invoice viewed through QR'), findsOneWidget);
+    expect(find.text('Email received'), findsOneWidget);
+    expect(find.text('Invoice viewed (QR)'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);
   });
 }

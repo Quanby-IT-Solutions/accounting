@@ -223,12 +223,12 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// RON-419: the treatment chosen for every line, or empty for per-line.
   String _invoiceTax = '';
-  String? _defaultVatTax;
 
   /// RON-419: the treatments a line must name, or `null` while the company's
   /// list isn't known (the server then uses the item's setting).
   Set<String>? _allowedTaxes;
   bool _nonVatTaxes = false;
+  String? _vatDefaultTax;
 
   /// INV-10 AC3: the beneficiary and lines when a verification was ticked,
   /// and the server's business date it was ticked for.
@@ -349,36 +349,43 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
-  /// Apply the seller's available treatments, preserving each existing VAT
-  /// line selection. Only an unclassified line takes the local VAT default.
+  /// RON-419 / RON-455: the treatments this seller may use, once known.
+  /// Untaxed new lines take [vatDefault] for VAT sellers. Non-VAT sellers'
+  /// lines without an allowed treatment take [nonVatDefault].
   void setAllowedTaxes(
     Set<String> allowed, {
     String? nonVatDefault,
     String? vatDefault,
   }) {
     final nonVat = nonVatDefault != null;
+    final nextVatDefault = nonVat ? null : vatDefault;
     if (allowed.isEmpty ||
         (setEquals(_allowedTaxes, allowed) &&
             _nonVatTaxes == nonVat &&
-            _defaultVatTax == vatDefault)) {
+            _vatDefaultTax == nextVatDefault)) {
       return;
     }
     final priced = canPreview;
     _allowedTaxes = allowed;
     _nonVatTaxes = nonVat;
-    _defaultVatTax = vatDefault;
+    _vatDefaultTax = nextVatDefault;
     if (locked || _recorded) return;
     var changed = false;
     if (nonVatDefault != null) {
       final none = !_lines.any((line) => allowed.contains(line.taxConfigId));
       if (none) _invoiceTax = nonVatDefault;
-    }
-    final defaultTax = nonVatDefault ?? vatDefault;
-    if (defaultTax != null && (nonVat || _recordId == null)) {
       for (var i = 0; i < _lines.length; i++) {
-        final taxId = _lines[i].taxConfigId;
-        if (nonVat ? !allowed.contains(taxId) : (taxId ?? '').isEmpty) {
-          _lines[i] = _lines[i].withTaxConfig(defaultTax);
+        if (!allowed.contains(_lines[i].taxConfigId)) {
+          _lines[i] = _lines[i].withTaxConfig(nonVatDefault);
+          changed = true;
+        }
+      }
+    } else if (nextVatDefault != null &&
+        _invoiceTax.isEmpty &&
+        _recordId == null) {
+      for (var i = 0; i < _lines.length; i++) {
+        if ((_lines[i].taxConfigId ?? '').isEmpty) {
+          _lines[i] = _lines[i].withTaxConfig(nextVatDefault);
           changed = true;
         }
       }
@@ -799,11 +806,14 @@ class InvoiceDraftController extends ChangeNotifier {
   /// item just created inline (with the ID the server answered).
   void addLine(LinePick line) {
     if (locked || _recorded) return;
-    _lines.add(
-      (line.taxConfigId ?? '').isEmpty && _defaultVatTax != null
-          ? line.withTaxConfig(_defaultVatTax)
-          : line,
-    );
+    final next =
+        !_nonVatTaxes &&
+            _invoiceTax.isEmpty &&
+            _vatDefaultTax != null &&
+            (line.taxConfigId ?? '').isEmpty
+        ? line.withTaxConfig(_vatDefaultTax)
+        : line;
+    _lines.add(next);
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
@@ -811,7 +821,9 @@ class InvoiceDraftController extends ChangeNotifier {
   void _addBlankLine() {
     _lines.add(
       LinePick.blank(
-        taxConfigId: _invoiceTax.isEmpty ? _defaultVatTax : _invoiceTax,
+        taxConfigId: _invoiceTax.isNotEmpty
+            ? _invoiceTax
+            : (!_nonVatTaxes && !_recorded ? _vatDefaultTax : null),
         vatInclusive: priceIncludesVat ?? true,
       ),
     );
@@ -838,7 +850,8 @@ class InvoiceDraftController extends ChangeNotifier {
       _lines[index] = line.linkedTo(
         item,
         taxConfigId: _invoiceTax.isEmpty
-            ? taxConfigId ?? line.taxConfigId ?? _defaultVatTax
+            ? (taxConfigId ??
+                  ((line.taxConfigId ?? '').isEmpty ? _vatDefaultTax : null))
             : _invoiceTax,
       );
     }
@@ -1406,7 +1419,8 @@ class InvoiceDraftController extends ChangeNotifier {
   void _clearEdit() {
     _invoiceTax = '';
     _allowedTaxes = null;
-    _defaultVatTax = null;
+    _nonVatTaxes = false;
+    _vatDefaultTax = null;
     _group = const GroupDiscountDraft();
     _groupReviewedFor = null;
     _groupReviewKey = null;

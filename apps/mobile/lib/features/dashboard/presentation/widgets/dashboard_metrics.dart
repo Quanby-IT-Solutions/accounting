@@ -46,6 +46,13 @@ class DashboardMetrics extends StatelessWidget {
         label: 'Posted invoices',
         count: totals.issuedCount,
         caption: 'Counted in net invoiced',
+        // RON-458: the web card's two chips.
+        chips: payment == null
+            ? const []
+            : [
+                '${formatCount(payment.fullySettledCount)} no balance due',
+                '${formatCount(payment.openBalanceCount)} with a balance',
+              ],
       ),
       _MetricCard(
         icon: LucideIcons.circleDashed,
@@ -94,6 +101,7 @@ class _MetricCard extends StatelessWidget {
     required this.caption,
     this.amount = '',
     this.count,
+    this.chips = const [],
   });
 
   final IconData icon;
@@ -103,6 +111,7 @@ class _MetricCard extends StatelessWidget {
   final String amount;
   final int? count;
   final String caption;
+  final List<String> chips;
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +163,34 @@ class _MetricCard extends StatelessWidget {
                 theme,
               ).copyWith(fontSize: 12, fontWeight: FontWeight.w600),
             ),
+            if (chips.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Wrap(
+                spacing: AppSpacing.s4,
+                runSpacing: AppSpacing.s4,
+                children: [
+                  for (final chip in chips)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: AppRadii.tileRadius,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.s8,
+                          vertical: AppSpacing.s4,
+                        ),
+                        child: Text(
+                          chip,
+                          style: AppTypography.helper(
+                            theme,
+                          ).copyWith(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

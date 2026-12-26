@@ -455,9 +455,9 @@ void main() {
     await pump(tester, prefill: _oldPayload);
     expect(find.text('Coffee'), findsOneWidget);
     expect(find.text('ACME Trading'), findsOneWidget);
-    // RON-419: a catalog treatment is now chosen for every line.
+    // RON-455: an untaxed line gets the company's VAT code, as on the web.
     await tap(tester, find.widgetWithText(FilledButton, saveOnDeviceLabel));
-    expect(find.text('Select a tax treatment on line 1.'), findsWidgets);
+    expect(find.text('Select a tax treatment on line 1.'), findsNothing);
   });
 
   testWidgets('a typed buyer is saved with the draft, then saved as a '

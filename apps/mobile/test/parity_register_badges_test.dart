@@ -1,5 +1,6 @@
 // The register's delivery badges: the web's `buyerDeliveryModes`.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/invoices/data/invoice_register.dart';
 
 RegisterRow _row(Map<String, Object?> extra) => parseRegisterRow({
@@ -12,21 +13,25 @@ RegisterRow _row(Map<String, Object?> extra) => parseRegisterRow({
 });
 
 void main() {
-  test('an opening wins over a creation and over the send status', () {
-    expect(
-      _row({
-        'buyerDeliveryStatus': 'sent',
-        'buyerAccessModes': ['email', 'qr', 'legacy'],
-        'buyerCreatedModes': ['link', 'qr'],
-      }).deliveryBadges,
-      ['Received', 'Link created', 'QR accessed', 'Link / QR accessed'],
-    );
+  test('a view supersedes share creation for the same history channel', () {
+    final row = _row({
+      'buyerDeliveryStatus': 'sent',
+      'buyerAccessModes': ['email', 'qr', 'legacy'],
+      'buyerCreatedModes': ['link', 'qr'],
+    });
+    expect(row.deliveryEntries.map((entry) => (entry.mode, entry.label)), [
+      (DeliveryHistoryMode.email, 'Email received'),
+      (DeliveryHistoryMode.email, 'Invoice viewed'),
+      (DeliveryHistoryMode.link, 'Link created'),
+      (DeliveryHistoryMode.qr, 'Invoice viewed'),
+      (DeliveryHistoryMode.legacy, 'Invoice viewed'),
+    ]);
     expect(
       _row({
         'buyerDeliveryStatus': 'failed',
         'buyerAccessModes': ['link'],
       }).deliveryBadges,
-      ['Email failed', 'Link accessed'],
+      ['Email failed', 'Invoice viewed'],
     );
   });
 

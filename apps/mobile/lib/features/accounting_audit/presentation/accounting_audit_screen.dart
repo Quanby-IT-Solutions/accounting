@@ -14,6 +14,7 @@ import 'package:mobile/features/accounting_audit/presentation/accounting_audit_o
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/shared/widgets/display/quick_action.dart';
+import 'package:mobile/shared/widgets/forms/calendar_date_field.dart';
 import 'package:mobile/shared/widgets/forms/sectioned_form_layout.dart';
 import 'package:mobile/shared/widgets/lists/entity_row_tile.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
@@ -73,11 +74,17 @@ class AccountingAuditFeed extends AsyncNotifier<AccountingAuditFeedState?> {
   Future<AccountingAuditFeedState?> build() async {
     _token = Object();
     final workspace = ref.watch(currentWorkspaceProvider);
+    final range = ref.watch(accountingAuditDateFilterProvider);
     final repository = ref.watch(filteredAccountingAuditRepositoryProvider);
     final access = await ref.watch(accessProvider.future);
     if (workspace == null || access == null) return null;
     if (!access.can(Capability.accountingAuditView)) return null;
-    final page = await repository.page(0);
+    if (!range.isValid) return null;
+    final page = await repository.page(
+      0,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+    );
     return AccountingAuditFeedState(
       rows: page.rows,
       nextOffset: page.rows.length,
@@ -88,13 +95,23 @@ class AccountingAuditFeed extends AsyncNotifier<AccountingAuditFeedState?> {
 
   Future<void> loadMore() async {
     final current = state.value;
-    if (current == null || current.loadingMore || !current.hasMore) return;
+    final range = ref.read(accountingAuditDateFilterProvider);
+    if (current == null ||
+        current.loadingMore ||
+        !current.hasMore ||
+        !range.isValid) {
+      return;
+    }
     final token = _token;
     state = AsyncData(current.more(loading: true));
     try {
       final page = await ref
           .read(filteredAccountingAuditRepositoryProvider)
-          .page(current.nextOffset);
+          .page(
+            current.nextOffset,
+            dateFrom: range.dateFrom,
+            dateTo: range.dateTo,
+          );
       // Dropped when the list was rebuilt meanwhile (a switch, a refresh).
       if (!ref.mounted || !identical(token, _token)) return;
       final known = {for (final row in current.rows) row.key};
@@ -157,6 +174,7 @@ class AccountingAuditScreen extends ConsumerWidget {
       return const StateView(ViewState.denied, message: _deniedMessage);
     }
     final theme = Theme.of(context);
+    final range = ref.watch(accountingAuditDateFilterProvider);
     final feed = ref.watch(accountingAuditFeedProvider);
     return RefreshIndicator(
       color: BrandColors.accentInk(theme.colorScheme),
@@ -170,7 +188,10 @@ class AccountingAuditScreen extends ConsumerWidget {
           _Outputs(
             access: access,
             hasEntries: feed.value?.rows.isNotEmpty ?? false,
+            rangeError: range.rangeError,
           ),
+          const SizedBox(height: AppSpacing.s12),
+          _DateFilters(range: range),
           const SizedBox(height: AppSpacing.s12),
           OfflineNote(
             workspace.branchId == null
@@ -183,23 +204,24 @@ class AccountingAuditScreen extends ConsumerWidget {
             child: AccountingAuditFilterButton(),
           ),
           const SizedBox(height: AppSpacing.s24),
-          ...feed.when(
-            skipLoadingOnRefresh: false,
-            skipLoadingOnReload: false,
-            loading: () => [const StateView(ViewState.loading)],
-            error: (error, _) => [
-              StateView(
-                viewStateForError(error),
-                message: viewStateForError(error) == ViewState.denied
-                    ? _deniedMessage
-                    : null,
-                onRetry: () => ref.invalidate(accountingAuditFeedProvider),
-              ),
-            ],
-            data: (data) => data == null
-                ? [const StateView(ViewState.loading)]
-                : _entries(context, ref, data),
-          ),
+          if (range.isValid)
+            ...feed.when(
+              skipLoadingOnRefresh: false,
+              skipLoadingOnReload: false,
+              loading: () => [const StateView(ViewState.loading)],
+              error: (error, _) => [
+                StateView(
+                  viewStateForError(error),
+                  message: viewStateForError(error) == ViewState.denied
+                      ? _deniedMessage
+                      : null,
+                  onRetry: () => ref.invalidate(accountingAuditFeedProvider),
+                ),
+              ],
+              data: (data) => data == null
+                  ? [const StateView(ViewState.loading)]
+                  : _entries(context, ref, data),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.s4,
@@ -226,10 +248,11 @@ class AccountingAuditScreen extends ConsumerWidget {
   ) {
     if (data.rows.isEmpty) {
       final filters = ref.watch(accountingAuditFiltersProvider);
+      final range = ref.watch(accountingAuditDateFilterProvider);
       return [
         AppEmptyState(
           kind: EmptyKind.noData,
-          message: filters.isEmpty
+          message: filters.isEmpty && range.isEmpty
               ? 'No activity has been recorded here yet.'
               : 'No audit events match these filters.',
         ),
@@ -261,11 +284,132 @@ class AccountingAuditScreen extends ConsumerWidget {
 
 /// Export CSV, Print and Save as PDF. They are POSTs, so a read-only
 /// workspace shows them disabled with the reason.
+class _DateFilters extends ConsumerStatefulWidget {
+  const _DateFilters({required this.range});
+
+  final AccountingAuditDateRange range;
+
+  @override
+  ConsumerState<_DateFilters> createState() => _DateFiltersState();
+}
+
+class _DateFiltersState extends ConsumerState<_DateFilters> {
+  late final TextEditingController _from;
+  late final TextEditingController _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _from = TextEditingController(text: widget.range.from?.toIso() ?? '');
+    _to = TextEditingController(text: widget.range.to?.toIso() ?? '');
+  }
+
+  @override
+  void didUpdateWidget(covariant _DateFilters oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextFrom = widget.range.from?.toIso() ?? '';
+    if (_from.text != nextFrom) _from.text = nextFrom;
+    final nextTo = widget.range.to?.toIso() ?? '';
+    if (_to.text != nextTo) _to.text = nextTo;
+  }
+
+  @override
+  void dispose() {
+    _from.dispose();
+    _to.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final notifier = ref.read(accountingAuditDateFilterProvider.notifier);
+    final range = widget.range;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.s12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: CalendarDateField(
+                    label: 'From',
+                    fieldKey: const ValueKey('audit-date-from'),
+                    controller: _from,
+                    clearable: true,
+                    onChanged: (value) =>
+                        notifier.setFrom(BusinessDate.tryParse(value.trim())),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(
+                  child: CalendarDateField(
+                    label: 'To',
+                    fieldKey: const ValueKey('audit-date-to'),
+                    controller: _to,
+                    clearable: true,
+                    onChanged: (value) =>
+                        notifier.setTo(BusinessDate.tryParse(value.trim())),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            Wrap(
+              spacing: AppSpacing.s8,
+              runSpacing: AppSpacing.s4,
+              children: [
+                for (final preset in AccountingAuditDatePreset.values)
+                  OutlinedButton(
+                    key: ValueKey('audit-preset-${preset.name}'),
+                    onPressed: () => notifier.applyPreset(
+                      preset,
+                      ref.read(accountingAuditClockProvider)(),
+                    ),
+                    child: Text(preset.label),
+                  ),
+                if (!range.isEmpty)
+                  TextButton(
+                    key: const ValueKey('audit-clear-dates'),
+                    onPressed: notifier.clear,
+                    child: const Text('Clear dates'),
+                  ),
+              ],
+            ),
+            if (range.rangeError case final message?) ...[
+              const SizedBox(height: AppSpacing.s8),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  key: const ValueKey('audit-date-error'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Outputs extends ConsumerWidget {
-  const _Outputs({required this.access, required this.hasEntries});
+  const _Outputs({
+    required this.access,
+    required this.hasEntries,
+    this.rangeError,
+  });
 
   final Access access;
   final bool hasEntries;
+  final String? rangeError;
 
   static const _icons = {
     AccountingAuditOutput.csv: Icons.table_view_outlined,
@@ -285,6 +429,7 @@ class _Outputs extends ConsumerWidget {
     final enabled =
         availability == ActionAvailability.enabled &&
         hasEntries &&
+        rangeError == null &&
         outputs.busy == null;
     final busy = outputs.busy;
     final message = outputs.message;
@@ -296,6 +441,7 @@ class _Outputs extends ConsumerWidget {
           actions: [
             for (final output in AccountingAuditOutput.values)
               QuickAction(
+                shape: QuickActionShape.tile,
                 icon: _icons[output]!,
                 label: output.label,
                 onPressed: enabled
@@ -342,6 +488,7 @@ class _EntryRow extends StatelessWidget {
     return EntityRowTile(
       icon: Icons.history,
       title: entry.activity,
+      titleLines: 2,
       subtitle: '$source · ${entry.user}',
       thirdLine: 'Ref: ${reference ?? '—'} · $when',
       showChevron: true,

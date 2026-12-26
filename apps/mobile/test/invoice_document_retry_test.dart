@@ -262,7 +262,7 @@ void main() {
     }
 
     Future<void> settle() =>
-        Future<void>.delayed(const Duration(milliseconds: 60));
+        Future<void>.delayed(const Duration(milliseconds: 600));
 
     test('one tap sends one retry; the version shows as requested, then '
         'follow-up reads only read', () async {

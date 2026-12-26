@@ -16,9 +16,9 @@ typedef PillNavItem = ({String path, String label, IconData icon});
 /// one tinted pill holding its icon and label, both in the accent and
 /// bold; the others are muted. A two-word label takes two lines and a label
 /// too wide for its tab is set smaller, so five tabs stay whole on a narrow
-/// phone at large text (RON-416). The pill is 80 % surface over a 22 px blur,
-/// or opaque surfaceContainer when [frosted] is off, [AppLayout.frostedNav]
-/// is off, or high contrast is on.
+/// phone at large text (RON-416). The pill is opaque surfaceContainer
+/// (RON-459); only with [frosted] or [AppLayout.frostedNav] on, and no high
+/// contrast, is it 80 % surface over a 22 px blur.
 class FloatingPillBottomNav extends StatelessWidget {
   const FloatingPillBottomNav({
     super.key,

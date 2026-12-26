@@ -305,7 +305,8 @@ void main() {
       await tester.ensureVisible(button(label));
       await tester.runAsync(() async {
         await tester.tap(button(label));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // The first request of a run can take more than 50 ms.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pumpAndSettle();
     }

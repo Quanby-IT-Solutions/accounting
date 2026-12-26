@@ -232,8 +232,12 @@ void main() {
         DeliveryStatus.smtpAccepted,
       );
       expect(
-        [for (final a in history.accesses) a.label],
-        ['Received', 'Link / QR accessed', 'QR accessed'],
+        [for (final event in history.accesses) (event.label, event.channel)],
+        [
+          ('Invoice viewed', 'email-link'),
+          ('Invoice viewed', 'link-or-qr'),
+          ('Invoice viewed', 'qr'),
+        ],
       );
       expect(
         [for (final a in history.accesses) a.formatLabel],
@@ -247,19 +251,19 @@ void main() {
       );
     });
 
-    test('the web\'s words for each channel; anything else is "Invoice '
-        'accessed"', () {
-      for (final (channel, label) in [
-        ('link', 'Link accessed'),
-        ('qr', 'QR accessed'),
-        ('email-link', 'Received'),
-        ('link-or-qr', 'Link / QR accessed'),
-        ('other', 'Invoice accessed'),
+    test('invoice views retain the channel label when it is known', () {
+      for (final (channel, channelLabel) in [
+        ('link', 'Link'),
+        ('qr', 'QR'),
+        ('email-link', 'Email'),
+        ('link-or-qr', 'Link / QR'),
+        ('other', null),
       ]) {
-        expect(
-          parseBuyerHistory([_accessed(1, channel)]).accesses.single.label,
-          label,
-        );
+        final event = parseBuyerHistory([
+          _accessed(1, channel),
+        ]).accesses.single;
+        expect(event.label, 'Invoice viewed');
+        expect(event.channelLabel, channelLabel);
       }
     });
 
@@ -455,16 +459,16 @@ void main() {
         _accessed(5, 'qr', format: 'pdf'),
         _accessed(6, 'link', format: 'html'),
         _accessed(7, 'email-link'),
+        {..._accessed(8, 'email-link'), 'status': 'received'},
         _created(42, 'qr'),
       ];
       await pump(tester);
       expect(find.text('Email sent'), findsOneWidget);
       expect(find.text('Buyer access'), findsOneWidget);
-      expect(find.text('QR accessed'), findsOneWidget);
-      expect(find.text('Link accessed'), findsOneWidget);
-      expect(find.text('Received'), findsOneWidget);
-      expect(find.text('Invoice PDF'), findsOneWidget);
-      expect(find.text('Invoice page'), findsOneWidget);
+      expect(find.text('Invoice viewed'), findsNWidgets(3));
+      expect(find.text('Email received'), findsOneWidget);
+      expect(find.text('QR · Invoice PDF'), findsOneWidget);
+      expect(find.text('Link · Invoice page'), findsOneWidget);
       // 07:30 UTC is 3:30 PM in Manila.
       expect(
         find.text('Dec 12, 2026, 3:30 PM, Philippine time'),
@@ -486,20 +490,12 @@ void main() {
         for (var i = 1; i <= 4; i++) {..._accessed(i, 'qr'), 'id': 20 + i},
       ];
       await pump(tester);
-      expect(
-        find.text('Link accessed').evaluate().length +
-            find.text('QR accessed').evaluate().length,
-        10,
-      );
+      expect(find.text('Invoice viewed'), findsNWidgets(10));
       await tester.ensureVisible(find.text('Show all 13'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show all 13'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Link accessed').evaluate().length +
-            find.text('QR accessed').evaluate().length,
-        13,
-      );
+      expect(find.text('Invoice viewed'), findsNWidgets(13));
     });
 
     testWidgets('AC2: an active link is shown again; no new link is made', (
@@ -600,7 +596,7 @@ void main() {
       await pump(tester);
       expect(
         find.bySemanticsLabel(
-          'QR accessed. Invoice PDF. Dec 12, 2026, 1:30 PM, Philippine time',
+          'Invoice viewed. QR · Invoice PDF. Dec 12, 2026, 1:30 PM, Philippine time',
         ),
         findsOneWidget,
       );

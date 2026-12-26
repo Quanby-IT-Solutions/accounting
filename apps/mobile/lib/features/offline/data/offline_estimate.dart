@@ -51,3 +51,21 @@ OfflineTotalsResult estimateOfflineTotals(
     return const OfflineTotalsRefused(estimateUnreadableText);
   }
 }
+
+/// 1-based line numbers in [payload] that have no tax treatment of their own
+/// or from their item.
+List<int> untaxedLines(Map<Object?, Object?> payload, List<OfflineItem> items) {
+  final lines = payload['lineItems'];
+  if (lines is! List) return const [];
+  return [
+    for (final (index, line) in lines.indexed)
+      if (line is Map &&
+          line['taxConfigId'] == null &&
+          items
+                  .where((item) => item.id == line['productServiceId'])
+                  .firstOrNull
+                  ?.taxConfigId ==
+              null)
+        index + 1,
+  ];
+}

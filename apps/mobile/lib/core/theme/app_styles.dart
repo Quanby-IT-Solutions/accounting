@@ -203,9 +203,9 @@ class AppLayout {
   );
 
   /// The single switch for the frosted (blurred, translucent) pill. Off
-  /// gives the opaque surfaceContainer fallback everywhere; high contrast
-  /// always gets the fallback.
-  static const bool frostedNav = true;
+  /// (RON-459: content under it showed through) gives the opaque
+  /// surfaceContainer pill everywhere; high contrast always gets it.
+  static const bool frostedNav = false;
 }
 
 /// The type scale (spec 1.4). Sizes and weights only; colours come from

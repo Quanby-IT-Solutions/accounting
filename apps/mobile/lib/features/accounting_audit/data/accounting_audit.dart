@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/data/csv_safety.dart';
+import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:mobile/services/api/api_client.dart';
 
 /// The general accounting audit trail (RON-364): the web's Audit Trail page
@@ -230,6 +231,85 @@ AccountingAuditPage parseAccountingAudit(Object? data) {
   );
 }
 
+/// From / To Manila calendar dates for the accounting audit trail (RON-454).
+class AccountingAuditDateRange {
+  const AccountingAuditDateRange({this.from, this.to});
+
+  final BusinessDate? from;
+  final BusinessDate? to;
+
+  bool get isEmpty => from == null && to == null;
+
+  /// Matches the web: `"From cannot be after To."` when invalid, else `null`.
+  String? get rangeError =>
+      from != null && to != null && from!.compareTo(to!) > 0
+      ? 'From cannot be after To.'
+      : null;
+
+  bool get isValid => rangeError == null;
+
+  String? get dateFrom => isValid ? from?.toIso() : null;
+  String? get dateTo => isValid ? to?.toIso() : null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AccountingAuditDateRange && other.from == from && other.to == to;
+
+  @override
+  int get hashCode => Object.hash(from, to);
+}
+
+/// The web's four Manila-date presets (RON-454).
+enum AccountingAuditDatePreset {
+  today('Today'),
+  thisWeek('This week'),
+  thisMonth('This month'),
+  last30Days('Last 30 days');
+
+  const AccountingAuditDatePreset(this.label);
+  final String label;
+
+  AccountingAuditDateRange rangeFor(DateTime now) {
+    final day = BusinessDate.todayInManila(now);
+    return switch (this) {
+      today => AccountingAuditDateRange(from: day, to: day),
+      thisWeek => AccountingAuditDateRange(
+        from: day.daysBefore(day.toUtcMidnight().weekday - 1),
+        to: day,
+      ),
+      thisMonth => AccountingAuditDateRange(from: day.startOfMonth, to: day),
+      last30Days => AccountingAuditDateRange(from: day.daysBefore(29), to: day),
+    };
+  }
+}
+
+/// Current From / To date filter for the accounting audit trail. Resets when
+/// the workspace changes (P03).
+class AccountingAuditDateFilter extends Notifier<AccountingAuditDateRange> {
+  @override
+  AccountingAuditDateRange build() {
+    ref.watch(currentWorkspaceProvider);
+    return const AccountingAuditDateRange();
+  }
+
+  void setFrom(BusinessDate? from) =>
+      state = AccountingAuditDateRange(from: from, to: state.to);
+
+  void setTo(BusinessDate? to) =>
+      state = AccountingAuditDateRange(from: state.from, to: to);
+
+  void applyPreset(AccountingAuditDatePreset preset, DateTime now) =>
+      state = preset.rangeFor(now);
+
+  void clear() => state = const AccountingAuditDateRange();
+}
+
+final accountingAuditDateFilterProvider =
+    NotifierProvider.autoDispose<
+      AccountingAuditDateFilter,
+      AccountingAuditDateRange
+    >(AccountingAuditDateFilter.new);
+
 /// The most entries one CSV holds, the web's and the server's limit.
 const auditExportLimit = 2000;
 
@@ -255,17 +335,32 @@ class AccountingAuditRepository {
   static const pageSize = 50;
   static final _noStore = Options(headers: {'Cache-Control': 'no-store'});
 
-  Future<AccountingAuditPage> page(int offset, {int limit = pageSize}) async {
-    final pagination = {'limit': limit, 'offset': offset};
+  Map<String, String> _requestFilters(String? dateFrom, String? dateTo) => {
+    ..._filters.fields,
+    'dateFrom': ?dateFrom,
+    'dateTo': ?dateTo,
+  };
+
+  Future<AccountingAuditPage> page(
+    int offset, {
+    int limit = pageSize,
+    String? dateFrom,
+    String? dateTo,
+  }) async {
+    final criteria = {
+      'limit': limit,
+      'offset': offset,
+      ..._requestFilters(dateFrom, dateTo),
+    };
     final response = _filters.isEmpty
         ? await _dio.get<Object?>(
             ApiConstants.accountingAuditEntries,
-            queryParameters: pagination,
+            queryParameters: criteria,
             options: _noStore,
           )
         : await _dio.post<Object?>(
             ApiConstants.accountingAuditSearch,
-            data: {...pagination, ..._filters.fields},
+            data: criteria,
             options: _noStore,
           );
     return parseAccountingAudit(response.data);
@@ -273,13 +368,17 @@ class AccountingAuditRepository {
 
   /// The server's CSV and how many entries it holds. [branchId] is the
   /// workspace's branch, so the file covers what the list shows.
-  Future<({String content, int recordCount})> exportCsv(int? branchId) async {
+  Future<({String content, int recordCount})> exportCsv(
+    int? branchId, {
+    String? dateFrom,
+    String? dateTo,
+  }) async {
     final response = await _dio.post<Object?>(
       ApiConstants.accountingAuditExport,
       data: {
         'limit': auditExportLimit,
         'branchId': ?branchId,
-        ..._filters.fields,
+        ..._requestFilters(dateFrom, dateTo),
       },
       options: Options(
         headers: {'Cache-Control': 'no-store'},
@@ -301,6 +400,8 @@ class AccountingAuditRepository {
     required bool print,
     required int recordCount,
     required int? branchId,
+    String? dateFrom,
+    String? dateTo,
   }) async {
     final response = await _dio.post<Object?>(
       ApiConstants.accountingAuditRecordOutput,
@@ -308,7 +409,7 @@ class AccountingAuditRepository {
         'filters': {
           'limit': auditPrintLimit,
           'branchId': ?branchId,
-          ..._filters.fields,
+          ..._requestFilters(dateFrom, dateTo),
         },
         'format': print ? 'print' : 'pdf',
         'recordCount': recordCount,

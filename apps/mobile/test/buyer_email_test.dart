@@ -105,7 +105,7 @@ void main() {
         'accepted says it is not proof of inbox delivery', () {
       final labels = DeliveryStatus.values.map((s) => s.label).toSet();
       expect(labels, hasLength(DeliveryStatus.values.length));
-      expect(labels, {'Pending', 'Email sent', 'Failed', 'Unknown'});
+      expect(labels, {'Pending', 'Email sent', 'Email failed', 'Unknown'});
       final meanings = DeliveryStatus.values.map((s) => s.meaning).toSet();
       expect(meanings, hasLength(DeliveryStatus.values.length));
       for (final status in DeliveryStatus.values) {
@@ -284,7 +284,12 @@ void main() {
         _event(2, 'pending', 2),
       ];
       await pump(tester);
-      for (final label in ['Unknown', 'Failed', 'Pending', 'Email sent']) {
+      for (final label in [
+        'Unknown',
+        'Email failed',
+        'Pending',
+        'Email sent',
+      ]) {
         expect(
           find.bySemanticsLabel(RegExp('^Email attempt, $label\\.')),
           findsOneWidget,
@@ -303,7 +308,7 @@ void main() {
       expect(sends(), hasLength(1));
       expect(find.text(BuyerEmailFailure.failed.message), findsOneWidget);
       expect(
-        find.bySemanticsLabel(RegExp(r'^Email attempt, Failed\.')),
+        find.bySemanticsLabel(RegExp(r'^Email attempt, Email failed\.')),
         findsOneWidget,
       );
       final key = sends().single.headers['Idempotency-Key'] as String;

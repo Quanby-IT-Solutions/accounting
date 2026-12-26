@@ -73,6 +73,13 @@ class CompanyField {
 const _legacyCorKey = 'birCertificateOfRegistrationNo';
 const _rdoKey = 'rdoCode';
 
+/// BIR Revenue District Office choices (RON-452), in the web's order.
+const rdoChoices = revenueDistrictOffices;
+final rdoOffices = Map<String, String>.unmodifiable({
+  for (final (code, label) in rdoChoices)
+    code: label.substring(code.length + ' – '.length),
+});
+
 /// The single-value fields, with the web's labels and help (RON-399):
 /// identity and registration (SET-1, M16 part 1), and permits
 /// (SET-2, M16 part 2). Registered taxes and the logo have their own sections.
@@ -155,7 +162,7 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         _rdoKey,
         'RDO Code',
-        choices: revenueDistrictOffices,
+        choices: rdoChoices,
         hint:
             'Required for live use. Required for live invoicing and tax '
             'finalization. You can save your profile while completing this '
@@ -341,7 +348,6 @@ final _shownFields = [
 /// The saved value of a choice field, matched to one of its choices the way
 /// the server reads it (case, `_` and `-` ignored); empty when none matches.
 String choiceValue(CompanyField field, String saved) {
-  if (field.key == _rdoKey) return saved.trim();
   String norm(String v) =>
       v.toLowerCase().replaceAll(RegExp(r'[_-]+'), ' ').trim();
   final target = norm(saved);
@@ -359,6 +365,8 @@ String choiceValue(CompanyField field, String saved) {
   for (final (value, label) in field.choices!) {
     if (norm(value) == target || norm(label) == target) return value;
   }
+  // RON-452: a code saved before the RDO list existed stays selectable.
+  if (field.key == _rdoKey && saved.trim().isNotEmpty) return saved.trim();
   return '';
 }
 
@@ -694,17 +702,16 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     // there before an earlier save on this screen.
     final taxes = _taxes;
     final logo = _logo;
+    final savedPtu = widget.profile.text('ptuAccreditationNo');
     final edits = {
       ...fields,
-      if (isCompanyProfilePlaceholder(
-        widget.profile.text('ptuAccreditationNo'),
-      ))
-        'ptuAccreditationNo': '',
       // A nine-digit TIN is sent with its branch code as the full TIN
       // (R2-F3). The screen keeps showing what was loaded.
       'tin': composedTin(fields['tin'] ?? '', fields['branchCode'] ?? ''),
       'registeredTaxTypes': encodeRegisteredTaxes(taxes),
       'logoUrl': logo,
+      // RON-452: PTU has no field now; clear any placeholder left on file.
+      if (isCompanyProfilePlaceholder(savedPtu)) 'ptuAccreditationNo': '',
     };
     final problems = {
       // In setup the user learns of every missing field at once (RON-399).
@@ -929,9 +936,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           : null,
     );
     if (field.key != _rdoKey || error == null) return dropdown;
-    // Readiness can mark RDO missing even though a profile save accepts it.
+    // RON-399: keep the help when readiness marks the RDO code as missing.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         dropdown,
         Padding(
@@ -1124,7 +1132,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         gap,
       ],
       FormSection(
-        title: 'BIR permit to issue e-invoices',
+        title: 'Permit to Issue (PTI)',
         description:
             'Your BIR office (RDO or Large Taxpayers office) issues this '
             'permit to your business. It is kept on file here and is not '
@@ -1346,8 +1354,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
                   ...group('Registration'),
                   _subheading('Tax status and issuing scope'),
                   ...group('Tax status and issuing scope'),
-                  _subheading('Tax relief'),
-                  ...group('Tax relief'),
                   taxes,
                 ],
               ),
