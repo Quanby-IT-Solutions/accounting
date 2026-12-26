@@ -24,6 +24,7 @@ type FilterForm = {
 	branch: string
 	status: string
 	delivery: string
+	salesChannel: NonNullable<ReportInput["salesChannel"]> | ""
 	search: string
 	ownBillingOnly: boolean
 }
@@ -32,8 +33,13 @@ const deliveryLabels = {
 	not_sent: "No recorded send",
 	pending: "Sending (outcome pending)",
 	sent: "Email sent",
-	failed: "Failed",
+	failed: "Email failed",
 	unknown: "Unknown (legacy)",
+} as const
+const salesChannelLabels = {
+	online: "Online store",
+	physical: "Physical store",
+	unclassified: "Unclassified",
 } as const
 const selectClass = "border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
 const calendarDayMs = 86_400_000
@@ -452,6 +458,63 @@ function PostedInvoiceFigures({
 	)
 }
 
+function ChannelAndDelivery({ analytics }: { analytics: Analytics }) {
+	const delivery = analytics.delivery
+	return (
+		<div className={styles.analytics} data-customers={Boolean(analytics.salesChannels && delivery)}>
+			{analytics.salesChannels ? (
+				<section className={styles.chart} aria-labelledby="invoice-channel-title">
+					<h3 id="invoice-channel-title" className={styles.cardTitle}>
+						Sales channels
+					</h3>
+					<dl className={styles.metrics}>
+						{Object.entries(salesChannelLabels).map(([channel, label]) => {
+							const totals = analytics.salesChannels?.find(row => row.salesChannel === channel)
+							return (
+								<div key={channel}>
+									<dt>{label}</dt>
+									<dd>
+										<strong>{formatInvoiceReportMoney(totals?.netInvoiced ?? "0.00")}</strong>
+										<span>{(totals?.issuedCount ?? 0).toLocaleString("en-PH")} issued</span>
+									</dd>
+								</div>
+							)
+						})}
+					</dl>
+				</section>
+			) : null}
+			{delivery ? (
+				<section className={styles.chart} aria-labelledby="invoice-delivery-title">
+					<h3 id="invoice-delivery-title" className={styles.cardTitle}>
+						Invoice delivery
+					</h3>
+					<dl className={styles.metrics}>
+						{(
+							[
+								[deliveryLabels.sent, delivery.emailSent],
+								["Email received", delivery.received],
+								[deliveryLabels.failed, delivery.emailFailed],
+								[
+									delivery.invoiceViewed === undefined ? "Invoice viewed (QR)" : "Invoice viewed",
+									delivery.invoiceViewed ?? delivery.qrViewed,
+								],
+								["Latest send pending", delivery.emailPending],
+							] as const
+						).map(([label, value]) => (
+							<div key={label}>
+								<dt>{label}</dt>
+								<dd>
+									<strong>{value.toLocaleString("en-PH")}</strong>
+								</dd>
+							</div>
+						))}
+					</dl>
+				</section>
+			) : null}
+		</div>
+	)
+}
+
 /** Format database amounts without converting their integer or fraction through Number. */
 export function formatInvoiceReportMoney(value: string) {
 	const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value)
@@ -483,6 +546,7 @@ function initialFilters(period: ReportPeriod = "month"): FilterForm {
 		branch: "",
 		status: "",
 		delivery: "",
+		salesChannel: "",
 		search: "",
 		ownBillingOnly: false,
 	}
@@ -496,6 +560,7 @@ function filterInput(form: FilterForm): ReportInput {
 		...(form.delivery
 			? { deliveryStatus: form.delivery as NonNullable<ReportInput["deliveryStatus"]> }
 			: {}),
+		...(form.salesChannel ? { salesChannel: form.salesChannel } : {}),
 		...(form.search.trim() ? { search: form.search.trim() } : {}),
 		...(form.ownBillingOnly ? { ownBillingOnly: true } : {}),
 	}
@@ -655,6 +720,7 @@ export function InvoiceReportPanel({
 			branch: applied.branchId ? String(applied.branchId) : "",
 			status: applied.status ?? "",
 			delivery: applied.deliveryStatus ?? "",
+			salesChannel: applied.salesChannel ?? "",
 			search: applied.search ?? "",
 			ownBillingOnly: applied.ownBillingOnly === true,
 		})
@@ -919,6 +985,27 @@ export function InvoiceReportPanel({
 									}
 								/>
 							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="invoice-report-channel">Sales channel</Label>
+								<select
+									id="invoice-report-channel"
+									className={selectClass}
+									value={form.salesChannel}
+									onChange={event =>
+										setForm(current => ({
+											...current,
+											salesChannel: event.target.value as FilterForm["salesChannel"],
+										}))
+									}
+								>
+									<option value="">All sales channels</option>
+									{Object.entries(salesChannelLabels).map(([value, label]) => (
+										<option value={value} key={value}>
+											{label}
+										</option>
+									))}
+								</select>
+							</div>
 							{ownBillingAvailable ? (
 								<div className="flex items-center gap-2 self-end pb-2">
 									<input
@@ -959,6 +1046,7 @@ export function InvoiceReportPanel({
 						!advancedFilters &&
 						!applied.status &&
 						!applied.deliveryStatus &&
+						!applied.salesChannel &&
 						!applied.search &&
 						!applied.ownBillingOnly
 					}
@@ -966,6 +1054,7 @@ export function InvoiceReportPanel({
 					Applied report: {applied.from} to {applied.to} · {branchName} ·{" "}
 					{applied.status?.replaceAll("_", " ") || "All invoice statuses"} ·{" "}
 					{applied.deliveryStatus ? deliveryLabels[applied.deliveryStatus] : "All email statuses"}
+					{applied.salesChannel ? ` · ${salesChannelLabels[applied.salesChannel]}` : ""}
 					{applied.search ? ` · Search: ${applied.search}` : ""}.
 					{applied.ownBillingOnly ? " ESP own billing only." : ""}
 				</p>
@@ -996,6 +1085,9 @@ export function InvoiceReportPanel({
 			{data && ready ? (
 				<>
 					<PostedInvoiceFigures data={data} from={applied.from} to={applied.to} />
+					{data.analytics?.salesChannels || data.analytics?.delivery ? (
+						<ChannelAndDelivery analytics={data.analytics} />
+					) : null}
 					{data.analytics ? (
 						<div className={styles.analytics} data-customers={Boolean(data.analytics.topCustomers)}>
 							<SalesMovement

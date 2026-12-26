@@ -27,6 +27,7 @@ const NEVER_RECEIPTED = [
 	/^\/api\/v\d+\/users\/forgot-password(?:\/|$)/i,
 	/^\/api\/v\d+\/users\/[^/]+\/reset-password(?:\/|$)/i,
 	/^\/api\/v\d+\/einvoice\/buyer(?:-link)?(?:\/|$)/i,
+	/^\/api\/v\d+\/accounting-audit-entries\/search\/?$/i,
 ]
 
 function neverReceipted(url: string) {

@@ -42,6 +42,7 @@ Under the main cards, one section replaces "Amounts", "Invoice counts", "Payment
   - Posted credits, with the original amount they were taken off.
 - **Net sales by day, week or month:** up to 16 days by day, up to 112 by week (counted from the first day), longer by month. One bar is always read out: the latest with sales, until another is picked. A part of a week or month is never compared with a whole one; an unfinished month says "(so far)" or "(part)".
 - **View as a table** lists the same bars, newest first.
+- **Sales channels** shows posted invoice counts and net sales after credits for online, physical, and unclassified sales. **Invoice delivery** shows Email sent, pending sends, Email failed, Email received for clicks on emailed invoice links, and Invoice viewed across supported channels. Older reports show the QR-only count as Invoice viewed (QR). Both cards use the scoped report and are hidden when its server omits them.
 - **Top customers:** at most five, from `analytics.topCustomers`. An older server doesn't send it, and the card is not shown. An empty list says there are no sales.
 - **No sales:** "No posted sales match the selected period and filters."
 - **No `analytics`** (older server): only the average and the credits.

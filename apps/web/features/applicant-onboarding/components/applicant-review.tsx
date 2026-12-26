@@ -34,7 +34,12 @@ import {
 } from "@/features/landing/components/marketing-onboarding-documents"
 import { StatusPill } from "@/features/system-admin/components/status-pill"
 
-import { detailLabels, detailText, statusLabel } from "../lib/application-labels"
+import {
+	applicantStoreSelection,
+	detailLabels,
+	detailText,
+	statusLabel,
+} from "../lib/application-labels"
 import { ApplicationQueue } from "./application-queue"
 import { ApplicationRevision } from "./application-revision"
 import { CorrectionRequestDialog } from "./correction-request-dialog"
@@ -43,14 +48,15 @@ import { CorrectionRequestDialog } from "./correction-request-dialog"
 const documentTheme = { "--marketing-border": "var(--border)" } as CSSProperties
 
 function ApplicationFacts({ details }: { details: ApplicantDetails }) {
+	const reviewDetails = { ...details, ...applicantStoreSelection(details) }
 	return (
 		<dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
 			{(Object.keys(detailLabels) as (keyof ApplicantDetails)[]).map(key => {
-				const display = detailText(details[key])
+				const display = detailText(reviewDetails[key])
 				return display ? (
 					<div key={key} className="min-w-0 text-sm">
 						<dt className="text-muted-foreground text-xs">{detailLabels[key]}</dt>
-						<dd className="mt-1 whitespace-pre-line font-medium [overflow-wrap:anywhere]">
+						<dd className="mt-1 font-medium [overflow-wrap:anywhere] whitespace-pre-line">
 							{display}
 						</dd>
 					</div>
@@ -147,7 +153,7 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 					>
 						{businessName}
 					</h2>
-					<p className="text-muted-foreground mt-1 break-all text-sm">{application.email}</p>
+					<p className="text-muted-foreground mt-1 text-sm break-all">{application.email}</p>
 				</div>
 				<StatusPill
 					status={application.status}
@@ -189,7 +195,7 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 							</ul>
 						) : null}
 						{application.reviewNote ? (
-							<p className="text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">
+							<p className="text-muted-foreground [overflow-wrap:anywhere] whitespace-pre-line">
 								{application.reviewNote}
 							</p>
 						) : null}
@@ -200,7 +206,7 @@ function ApplicationReviewPanel({ reviewerId, userId }: { reviewerId: string; us
 					<ApplicationFacts details={application.details} />
 				</div>
 				<div
-					className="[&_ul]:justify-start! xl:[&>div]:grid-cols-2! space-y-4"
+					className="space-y-4 [&_ul]:justify-start! xl:[&>div]:grid-cols-2!"
 					style={documentTheme}
 				>
 					<h3 className="font-semibold">Documents</h3>

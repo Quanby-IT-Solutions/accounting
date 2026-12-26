@@ -8,7 +8,11 @@ import {
 
 type Snapshot = Pick<ApplicantApplication, "details" | "documents">
 
-function detailText(value: ApplicantDetails[keyof ApplicantDetails]) {
+const storeDefaults: Partial<ApplicantDetails> = { physicalStore: true, onlineStore: false }
+
+function detailText(details: ApplicantDetails, key: keyof ApplicantDetails) {
+	const value = details[key] ?? storeDefaults[key]
+	if (typeof value === "boolean") return value ? "Yes" : "No"
 	return Array.isArray(value) ? value.join(", ") : (value ?? "")
 }
 
@@ -35,11 +39,11 @@ export function buildApplicantRevision(
 		const correction = request.corrections?.find(entry => entry.item === item)
 		const isDetail = item in ApplicantDetailsSchema.shape
 		const earlier =
-			before && isDetail ? detailText(before.details[item as keyof ApplicantDetails]) : undefined
+			before && isDetail ? detailText(before.details, item as keyof ApplicantDetails) : undefined
 		const changed =
 			before &&
 			(isDetail
-				? earlier !== detailText(after.details[item as keyof ApplicantDetails])
+				? earlier !== detailText(after.details, item as keyof ApplicantDetails)
 				: fileIds(before, item) !== fileIds(after, item))
 		if (!correction && !changed) continue
 		changes.push({

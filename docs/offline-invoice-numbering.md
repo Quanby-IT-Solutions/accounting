@@ -1,5 +1,28 @@
 # Offline draft references and server invoice numbers
 
+## Reserving a pool for an issuing device
+
+In a deployment with `OFFLINE_NUMBER_RESERVATION_ENABLED=true`, a company
+administrator can open **Offline Official Numbers** while online and choose a
+branch workspace. Enter the planned issuing device’s existing device ID, load
+its reservations, select the document type, and confirm **Reserve 20 numbers**.
+Use the same account that will operate the issuing device. The list shows the
+official range and unused count for reservations associated with that account,
+device, and selected workspace. **All branches** can review matching
+reservations. Reserving requires a single issuing branch and write access.
+
+The server reserves the range from the online counter. Online posting skips
+reserved numbers. A device can get another range for that document type after
+its existing range is used. If a reservation’s outcome is uncertain, use the
+same company, branch, device ID, and document type to reload the list and retry
+the same saved request if needed. This admin control manages reservations.
+The normal web offline workflow still captures drafts for online posting.
+
+The reservation panel stays hidden on deployments that leave the flag unset.
+The original history remains available in either configuration.
+
+## Ordinary offline drafts
+
 Offline entry creates a **draft**, not an issued sales invoice. New sales drafts
 receive a provisional reference based on their recorded creation date and time:
 
@@ -36,13 +59,11 @@ resume offline work.
    pair. That pair is allowed only for sales drafts and participates in the
    operation's request hash. Ordinary invoice create/update requests cannot supply
    or overwrite this provenance.
-3. The existing server transaction assigns the **next available invoice serial**
-   from the configured invoice series and saves the draft, original offline
-   reference/time and synchronization receipt together. It remains a draft for
-   normal online review/posting; synchronization does not record a payment.
+3. The server transaction saves the draft, original offline reference and time,
+   and synchronization receipt together. A synced draft has no official number.
+   Review and post it online to assign the next available number.
 4. A matching server acknowledgement maps the offline reference to the saved
-   record and server invoice number. Retries replay the existing result rather
-   than allocating another number. Unconfirmed requests remain pending; validation
+   draft. Retries replay the saved result. Unconfirmed requests remain pending. Validation
    failures remain available for review and retry.
 5. The offline reference and the device capture time stay on the saved record, its
    archived snapshot, the synced queue and the offline reconciliation. The invoice

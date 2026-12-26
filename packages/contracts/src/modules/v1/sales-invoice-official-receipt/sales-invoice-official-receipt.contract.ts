@@ -20,6 +20,8 @@ import {
 	SalesInvoiceTotalsPreviewSchema,
 	UpdateReceiptTemplateSchema,
 	UpdateSalesInvoiceSchema,
+	VatRemittanceReferencesSchema,
+	VatRemittanceReferenceUpdateSchema,
 } from "./sales-invoice-official-receipt.schema.js"
 
 const SALES_INVOICE_TAG = "Sales Invoice / Official Receipt"
@@ -87,6 +89,26 @@ export const salesInvoicesContract = {
 		})
 		.input(PostSalesInvoiceSchema)
 		.output(SalesInvoiceSchema),
+
+	getVatRemittanceReferences: oc
+		.route({
+			method: "GET",
+			path: "/sales-invoice-official-receipt/invoices/{id}/vat-remittance-references",
+			summary: "Read the buyer's VAT remittance references",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(SalesInvoiceIdSchema)
+		.output(VatRemittanceReferencesSchema),
+
+	saveVatRemittanceReferences: oc
+		.route({
+			method: "PATCH",
+			path: "/sales-invoice-official-receipt/invoices/{id}/vat-remittance-references",
+			summary: "Record supporting buyer VAT remittance references",
+			tags: [SALES_INVOICE_TAG],
+		})
+		.input(VatRemittanceReferenceUpdateSchema)
+		.output(VatRemittanceReferencesSchema),
 
 	recordQlegalPlatformFee: oc
 		.route({

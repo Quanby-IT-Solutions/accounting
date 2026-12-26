@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
+import type { VatOnLocalSalesRemittance, VatOnLocalSalesSummary } from "@repo/contracts"
+
 import { Button } from "@/core/components/ui/button"
 import { loginRedirectPath } from "@/core/lib/return-path"
 import type { V1Inputs } from "@/services/orpc/contract-types"
@@ -107,7 +109,15 @@ type SalesData = {
 	zeroRatedSales: string | null
 	outputVat: string | null
 	withholdingTax: string | null
+	vatOnLocalSales?: VatOnLocalSalesSummary
 }
+
+const localVatRemittanceLabels = {
+	buyer_goods_ecozone: "Buyer via BIR Form 0605",
+	buyer_withholding: "Buyer via VAT withholding",
+	seller_b2c: "Seller",
+} satisfies Record<VatOnLocalSalesRemittance, string>
+
 type Report = {
 	company: Company
 	year: number
@@ -307,19 +317,26 @@ function EvidenceFields({
 function RecordEvidence({ kind, row }: { kind: Kind; row: Report["records"][number] }) {
 	if (kind === "invoices" && row.salesData) {
 		const sales = row.salesData
+		const localVat = sales.vatOnLocalSales
 		return (
 			<details key={row.id}>
 				<summary className="text-primary cursor-pointer">View sales amounts</summary>
 				<EvidenceFields
 					fields={[
 						["Issuing branch ID", sales.branchId],
-						["Gross amount", sales.grossAmount],
+						[
+							localVat ? "Gross transaction value" : "Gross amount",
+							localVat?.grossTransactionValue ?? sales.grossAmount,
+						],
 						["Discount", sales.discountAmount],
 						["VATable sales", sales.vatableSales],
 						["VAT-exempt sales", sales.vatExemptSales],
 						["Zero-rated sales", sales.zeroRatedSales],
-						["Output VAT", sales.outputVat],
-						["Withholding tax", sales.withholdingTax],
+						[localVat ? "Seller output VAT" : "Output VAT", sales.outputVat],
+						["VAT on Local Sales", localVat?.vatAmount],
+						["VAT remitted by", localVat && localVatRemittanceLabels[localVat.remittance]],
+						[localVat ? "Creditable withholding tax" : "Withholding tax", sales.withholdingTax],
+						["Amount due to seller", localVat?.amountDueToSeller],
 					]}
 				/>
 			</details>

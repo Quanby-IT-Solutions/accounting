@@ -16,7 +16,15 @@ export * from "./modules/v1/applicant-onboarding/applicant-onboarding.schema.js"
 export * from "./modules/v1/branch-requests/branch-requests.contract.js"
 export * from "./modules/v1/branch-requests/branch-requests.schema.js"
 export {
+	RbeTaxRegimeSchema,
+	VatOnLocalSalesRemittanceSchema,
+	VatOnLocalSalesSummarySchema,
+	vatLocalSalesBuyerType,
 	WithholdingTaxAllocationSchema,
+	type RbeTaxRegime,
+	type VatOnLocalSalesRemittance,
+	type VatOnLocalSalesSummary,
+	type VatRemittanceReferences,
 	type WithholdingTaxAllocation,
 } from "./modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema.js"
 export {

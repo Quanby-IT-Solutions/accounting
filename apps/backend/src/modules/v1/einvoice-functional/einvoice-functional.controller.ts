@@ -246,7 +246,7 @@ export class EinvoiceFunctionalController {
 	@Implement(v1.einvoiceFunctional.publicInvoice)
 	async publicInvoice() {
 		return implement(v1.einvoiceFunctional.publicInvoice).handler(async ({ input }) =>
-			this.service.publicInvoice(input.token)
+			this.service.publicInvoice(input.token, input.metadataOnly)
 		)
 	}
 

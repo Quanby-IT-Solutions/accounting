@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { SalesChannelSchema } from "../sales-invoice-official-receipt/sales-invoice-official-receipt.schema.js"
+
 const day = z
 	.string()
 	.regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -28,6 +30,8 @@ export const InvoiceReportDeliverySchema = z.enum([
 	"failed",
 	"unknown",
 ])
+const reportSalesChannel = SalesChannelSchema.or(z.literal("unclassified"))
+const count = z.number().int().nonnegative()
 export const InvoiceReportInputSchema = z
 	.object({
 		from: day,
@@ -35,6 +39,7 @@ export const InvoiceReportInputSchema = z
 		branchId: z.number().int().positive().optional(),
 		status: InvoiceReportStatusSchema.optional(),
 		deliveryStatus: InvoiceReportDeliverySchema.optional(),
+		salesChannel: reportSalesChannel.optional(),
 		search: z.string().trim().max(100).optional(),
 		ownBillingOnly: z.boolean().optional(),
 	})
@@ -58,6 +63,7 @@ export const InvoiceReportRowSchema = z.object({
 	customerName: z.string().nullable(),
 	status: InvoiceReportStatusSchema,
 	deliveryStatus: InvoiceReportDeliverySchema,
+	salesChannel: reportSalesChannel.optional(),
 	originalAmount: money,
 	creditAmount: money,
 	netAmount: money,
@@ -83,6 +89,20 @@ const invoiceReportAnalytics = z.object({
 	),
 	fullySettledCount: z.number().int().nonnegative(),
 	openBalanceCount: z.number().int().nonnegative(),
+	salesChannels: z
+		.array(z.object({ salesChannel: reportSalesChannel, issuedCount: count, netInvoiced: money }))
+		.max(3)
+		.optional(),
+	delivery: z
+		.object({
+			emailSent: count,
+			emailPending: count,
+			emailFailed: count,
+			received: count,
+			qrViewed: count,
+			invoiceViewed: count.optional(),
+		})
+		.optional(),
 	daily: z
 		.array(
 			z.object({

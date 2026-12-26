@@ -21,7 +21,12 @@ import {
 	requestedDocumentKinds,
 } from "@/features/landing/components/marketing-onboarding-documents"
 
-import { detailLabels, detailText } from "../lib/application-labels"
+import {
+	applicantStoreFields,
+	applicantStoreSelection,
+	detailLabels,
+	detailText,
+} from "../lib/application-labels"
 
 type CorrectionItem = ApplicantCorrection["item"]
 type Choice = { item: CorrectionItem; label: string; current: string }
@@ -38,6 +43,7 @@ const correctableDetails = [
 	"position",
 	"phone",
 	"taxpayerSize",
+	...applicantStoreFields,
 	"categories",
 	"notes",
 ] as const
@@ -116,7 +122,7 @@ export function CorrectionDialog<Item extends string>({
 													</span>
 												</label>
 												{ticked ? (
-													<div className="pb-3 pl-11 pr-4">
+													<div className="pr-4 pb-3 pl-11">
 														<Input
 															value={remark}
 															onChange={event => {
@@ -189,13 +195,14 @@ export function CorrectionRequestDialog({
 	onSend: (request: { corrections: ApplicantCorrection[]; note?: string }) => void
 }) {
 	const { details, documents } = application
+	const reviewDetails = { ...details, ...applicantStoreSelection(details) }
 	const groups: { title: string; choices: Choice[] }[] = [
 		{
 			title: "Business details",
 			choices: correctableDetails.map(item => ({
 				item,
 				label: detailLabels[item],
-				current: detailText(details[item]) || "Not provided",
+				current: detailText(reviewDetails[item]) || "Not provided",
 			})),
 		},
 		{

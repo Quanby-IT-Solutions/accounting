@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common"
 
+import type { VatOnLocalSalesSummary } from "@repo/contracts"
 import {
 	groupInvoiceFigures,
 	type StoredGroupDiscountAllocation,
@@ -22,6 +23,7 @@ export type PreviewField =
 	| "discountAmount"
 	| "taxConfigId"
 	| "withholdingTax"
+	| "vatOnLocalSalesRemittance"
 	| "statutoryBenefitVerification"
 
 /** One reason a preview was refused (`SalesInvoicePreviewFieldErrorSchema`). */
@@ -121,6 +123,7 @@ type PricedLine = {
 	taxType: "vatable" | "vat_exempt" | "zero_rated" | "non_vat" | "out_of_scope" | null
 	vatInclusive: boolean
 	vatAmount: string
+	localSalesVatAmount?: string
 	netAmount: string
 	grossAmount: string
 }
@@ -206,7 +209,8 @@ export function invoiceTotalsPreview(
 	totals: PricedTotals,
 	withholdingTax: string,
 	amountDue: string,
-	transactionDate: string
+	transactionDate: string,
+	vatOnLocalSales?: VatOnLocalSalesSummary
 ) {
 	const benefits = new Map(
 		(totals.statutoryDiscountBreakdown ?? []).map(row => [
@@ -232,6 +236,7 @@ export function invoiceTotalsPreview(
 		statutoryDiscountAmount: totals.statutoryDiscountAmount ?? "0.00",
 		withholdingTax,
 		amountDue,
+		...(vatOnLocalSales ? { vatOnLocalSales } : {}),
 		...(totals.salesSummary
 			? {
 					salesSummary: {
@@ -260,6 +265,9 @@ export function invoiceTotalsPreview(
 			taxType: line.taxType,
 			vatInclusive: line.vatInclusive,
 			vatAmount: line.vatAmount,
+			...(line.localSalesVatAmount === undefined
+				? {}
+				: { localSalesVatAmount: line.localSalesVatAmount }),
 			netAmount: line.netAmount,
 			grossAmount: line.grossAmount,
 			...(benefits.has(line.lineNo) ? { benefit: benefits.get(line.lineNo) } : {}),

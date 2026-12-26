@@ -40,6 +40,47 @@ export const WithholdingTaxAllocationSchema = z.strictObject({
 })
 export type WithholdingTaxAllocation = z.infer<typeof WithholdingTaxAllocationSchema>
 
+export const RbeTaxRegimeSchema = z.enum(["rbe_scit", "rbe_gie", "rbe_ith", "rbe_edr"])
+export type RbeTaxRegime = z.infer<typeof RbeTaxRegimeSchema>
+
+export const VatOnLocalSalesRemittanceSchema = z.enum([
+	"buyer_goods_ecozone",
+	"buyer_withholding",
+	"seller_b2c",
+])
+export type VatOnLocalSalesRemittance = z.infer<typeof VatOnLocalSalesRemittanceSchema>
+
+export function vatLocalSalesBuyerType(
+	customerType?: string | null
+): "business" | "consumer" | null {
+	const normalized = customerType?.toLowerCase().replace(/[-\s]/g, "_")
+	if (normalized === "company" || normalized === "government") return "business"
+	if (normalized === "individual" || normalized === "walk_in") return "consumer"
+	return null
+}
+
+const vatRemittanceReference = z.string().trim().max(100).optional()
+export const VatRemittanceReferencesSchema = z.strictObject({
+	form0605Reference: vatRemittanceReference,
+	form1600VtReference: vatRemittanceReference,
+	form2307Reference: vatRemittanceReference,
+})
+export type VatRemittanceReferences = z.infer<typeof VatRemittanceReferencesSchema>
+
+export const VatRemittanceReferenceUpdateSchema = z.object({
+	id: z.number().int().positive(),
+	references: VatRemittanceReferencesSchema,
+})
+
+export const VatOnLocalSalesSummarySchema = z.object({
+	remittance: VatOnLocalSalesRemittanceSchema,
+	taxableSales: WithholdingAllocationAmountSchema,
+	vatAmount: WithholdingAllocationAmountSchema,
+	grossTransactionValue: WithholdingAllocationAmountSchema,
+	amountDueToSeller: WithholdingAllocationAmountSchema,
+})
+export type VatOnLocalSalesSummary = z.infer<typeof VatOnLocalSalesSummarySchema>
+
 const BeneficiaryIdTypeSchema = z.enum(BENEFICIARY_ID_TYPES)
 const VerifiedQuantitySchema = z
 	.string()
@@ -247,6 +288,7 @@ export const ReceiptTaxTreatmentSchema = z.enum([
 ])
 
 const RecordOriginSchema = z.enum(["system_issued", "historical"])
+export const SalesChannelSchema = z.enum(["online", "physical"])
 const HistoricalEvidenceTypeSchema = z.enum(["client_ledger_extract", "original_invoice"])
 const HistoricalCaptureFields = {
 	sourceCustomerName: z.string().trim().min(1).max(240).optional(),
@@ -275,6 +317,7 @@ export const SalesInvoiceLineSchema = z.object({
 	taxType: ReceiptTaxTreatmentSchema.exclude(["mixed"]).nullable().optional(),
 	vatInclusive: z.boolean(),
 	vatAmount: MoneyStringSchema,
+	localSalesVatAmount: WithholdingAllocationAmountSchema.optional(),
 	netAmount: MoneyStringSchema,
 	grossAmount: MoneyStringSchema,
 })
@@ -325,6 +368,8 @@ export const SalesInvoiceSchema = z.object({
 	sourceCustomerAddress: z.string().nullable().optional(),
 	recordOrigin: RecordOriginSchema.optional(),
 	originalInvoiceNo: z.string().nullable().optional(),
+	salesChannel: SalesChannelSchema.nullable().optional(),
+	vatOnLocalSales: VatOnLocalSalesSummarySchema.nullish(),
 	sourceReference: z.string().nullable().optional(),
 	evidenceType: HistoricalEvidenceTypeSchema.nullable().optional(),
 	historicalSellerVatRegistrationType: z.enum(["vat", "non_vat"]).nullable().optional(),
@@ -361,6 +406,8 @@ export const SalesInvoiceSchema = z.object({
 	creditedAmount: z.string().optional(),
 	buyerAccessModes: z.array(z.enum(["email", "link", "qr", "legacy"])).optional(),
 	buyerCreatedModes: z.array(z.enum(["link", "qr"])).optional(),
+	/** In lists: the invoice's link from an email was opened. */
+	buyerEmailReceived: z.boolean().optional(),
 	/** In lists: what the email provider reported for the latest buyer email. Absent without a report. */
 	buyerEmailProviderStatus: z
 		.enum(["delivered", "delayed", "opened", "bounced", "complained"])
@@ -466,6 +513,8 @@ export const CreateSalesInvoiceSchema = z
 		branchId: z.number().int().positive().optional(),
 		terminalId: z.number().int().positive().optional(),
 		customerId: z.number().int().positive().optional(),
+		salesChannel: SalesChannelSchema.nullable().optional(),
+		vatOnLocalSalesRemittance: VatOnLocalSalesRemittanceSchema.nullish(),
 		cashierId: z.string().optional(),
 		transactionDate: DateStringSchema.describe(
 			"Electronic date preview; the server sets the Philippine issuance date. Manual paper and historical records retain their original invoice date."
@@ -546,6 +595,7 @@ export const salesInvoicePreviewFields = [
 	"discountAmount",
 	"taxConfigId",
 	"withholdingTax",
+	"vatOnLocalSalesRemittance",
 	"statutoryBenefitVerification",
 ] as const
 
@@ -594,6 +644,7 @@ export const SalesInvoiceTotalsPreviewSchema = z.object({
 	statutoryDiscountAmount: MoneyStringSchema,
 	withholdingTax: MoneyStringSchema,
 	amountDue: MoneyStringSchema,
+	vatOnLocalSales: VatOnLocalSalesSummarySchema.nullish(),
 	/** RON-419: the summary rows of the invoice form; absent from an older server. */
 	salesSummary: z
 		.object({
@@ -620,6 +671,8 @@ export const UpdateSalesInvoiceSchema = z
 		branchId: z.number().int().positive().optional(),
 		terminalId: z.number().int().positive().optional(),
 		customerId: z.number().int().positive().optional(),
+		salesChannel: SalesChannelSchema.nullable().optional(),
+		vatOnLocalSalesRemittance: VatOnLocalSalesRemittanceSchema.nullish(),
 		cashierId: z.string().optional(),
 		transactionDate: DateStringSchema.describe(
 			"Electronic date preview; a draft cannot set its own issuance date. Manual paper and historical records retain their original invoice date."
@@ -818,6 +871,7 @@ export const UpdateReceiptTemplateSchema = z.object({
 })
 
 export const SalesInvoiceReceiptPreviewSchema = z.object({
+	vatOnLocalSales: VatOnLocalSalesSummarySchema.nullish(),
 	offlineReference: z.string().nullable().optional(),
 	offlineCreatedAt: DateTimeStringSchema.nullable().optional(),
 	offlineProvisionalNumber: z.string().nullable().optional(),
@@ -930,6 +984,7 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 			unitPrice: MoneyStringSchema,
 			discountAmount: MoneyStringSchema,
 			vatAmount: MoneyStringSchema,
+			localSalesVatAmount: WithholdingAllocationAmountSchema.optional(),
 			netAmount: MoneyStringSchema,
 		})
 	),

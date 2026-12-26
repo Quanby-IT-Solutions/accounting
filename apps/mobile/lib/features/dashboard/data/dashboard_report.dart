@@ -6,6 +6,7 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/dashboard/data/payment_summary.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/services/api/api_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -33,7 +34,7 @@ enum ReportDelivery {
   notSent('not_sent', 'No recorded send'),
   pending('pending', 'Send attempt pending'),
   sent('sent', 'Email sent'),
-  failed('failed', 'Send failed'),
+  failed('failed', 'Email failed'),
   unknown('unknown', 'Unknown (legacy)');
 
   const ReportDelivery(this.wire, this.label);
@@ -232,6 +233,17 @@ class ReportCustomer {
   final int issuedCount;
 }
 
+typedef ReportChannelTotals = ({int issuedCount, String netInvoiced});
+
+typedef ReportDeliveryCounts = ({
+  int emailSent,
+  int emailPending,
+  int emailFailed,
+  int received,
+  int qrViewed,
+  int? invoiceViewed,
+});
+
 /// The server's settlement figures and per-day series for the period
 /// (`analytics`, DSH-3). Older servers leave it out.
 class ReportAnalytics {
@@ -241,6 +253,8 @@ class ReportAnalytics {
     required this.openBalanceCount,
     required this.daily,
     this.topCustomers,
+    this.salesChannels,
+    this.delivery,
   });
 
   final String appliedPayments;
@@ -253,6 +267,9 @@ class ReportAnalytics {
   /// Highest first, at most [maxTopCustomers]; null when an older server
   /// sent none.
   final List<ReportCustomer>? topCustomers;
+
+  final Map<InvoiceSalesChannel, ReportChannelTotals>? salesChannels;
+  final ReportDeliveryCounts? delivery;
 }
 
 /// The most customers the server lists in `analytics.topCustomers`.
@@ -370,8 +387,8 @@ ReportAnalytics parseReportAnalytics(Object? analytics) {
     throw const MalformedReport();
   }
 
-  int count(String key) {
-    final value = analytics[key];
+  int count(Map<Object?, Object?> from, String key) {
+    final value = from[key];
     if (value is int && value >= 0) return value;
     throw const MalformedReport();
   }
@@ -418,12 +435,51 @@ ReportAnalytics parseReportAnalytics(Object? analytics) {
     );
   }
 
+  final channelRows = analytics['salesChannels'];
+  Map<InvoiceSalesChannel, ReportChannelTotals>? salesChannels;
+  if (channelRows != null) {
+    if (channelRows is! List ||
+        channelRows.length > InvoiceSalesChannel.values.length) {
+      throw const MalformedReport();
+    }
+    salesChannels = {};
+    for (final row in channelRows) {
+      if (row is! Map) throw const MalformedReport();
+      final channel = switch (row['salesChannel']) {
+        'online' => InvoiceSalesChannel.online,
+        'physical' => InvoiceSalesChannel.physical,
+        'unclassified' => InvoiceSalesChannel.unclassified,
+        _ => throw const MalformedReport(),
+      };
+      if (salesChannels.containsKey(channel)) throw const MalformedReport();
+      salesChannels[channel] = (
+        issuedCount: count(row, 'issuedCount'),
+        netInvoiced: money(row, 'netInvoiced'),
+      );
+    }
+  }
+  final delivery = analytics['delivery'];
+  if (delivery != null && delivery is! Map) throw const MalformedReport();
+
   return ReportAnalytics(
     appliedPayments: money(analytics, 'appliedPayments'),
-    fullySettledCount: count('fullySettledCount'),
-    openBalanceCount: count('openBalanceCount'),
+    fullySettledCount: count(analytics, 'fullySettledCount'),
+    openBalanceCount: count(analytics, 'openBalanceCount'),
     daily: days,
     topCustomers: top is List ? [for (final row in top) customer(row)] : null,
+    salesChannels: salesChannels,
+    delivery: delivery is Map
+        ? (
+            emailSent: count(delivery, 'emailSent'),
+            emailPending: count(delivery, 'emailPending'),
+            emailFailed: count(delivery, 'emailFailed'),
+            received: count(delivery, 'received'),
+            qrViewed: count(delivery, 'qrViewed'),
+            invoiceViewed: delivery['invoiceViewed'] == null
+                ? null
+                : count(delivery, 'invoiceViewed'),
+          )
+        : null,
   );
 }
 

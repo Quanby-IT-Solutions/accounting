@@ -27,6 +27,8 @@ export function assertCanSubmitApplication(
 	const values = ApplicantSubmissionDetailsSchema.safeParse(details)
 	if (!values.success)
 		throw new BadRequestException("Complete the required business and contact details.")
+	if (values.data.physicalStore === false && !values.data.onlineStore)
+		throw new BadRequestException("Select at least one type of store.")
 	if (APPLICANT_REQUIRED_DOCUMENTS.some(kind => !documentKinds.includes(kind)))
 		throw new BadRequestException("Upload the BIR Form 2303 and the representative's valid ID.")
 	return values.data

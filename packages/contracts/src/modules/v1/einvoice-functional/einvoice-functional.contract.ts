@@ -25,6 +25,7 @@ import {
 	OfflineNumberReservationSchema,
 	OfflineReconciliationSchema,
 	PrintedInvoiceQrSchema,
+	PublicBuyerInvoiceInputSchema,
 	PublicBuyerInvoiceSchema,
 	PublicBuyerPdfSchema,
 	RecordDowntimePaperResultSchema,
@@ -208,7 +209,7 @@ export const einvoiceFunctionalContract = {
 			summary: "View an invoice with a buyer link",
 			tags: [TAG],
 		})
-		.input(BuyerTokenSchema)
+		.input(PublicBuyerInvoiceInputSchema)
 		.output(PublicBuyerInvoiceSchema),
 
 	publicInvoicePdf: oc

@@ -1,5 +1,6 @@
 import type { WithholdingTaxAllocation } from "@repo/contracts"
 import type { ReceiptPreviewData, ReceiptTemplateSettings } from "@repo/contracts/receipt-template"
+import type { VatOnLocalSalesSummary } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import type { ArchiveFailure } from "./archive-failure"
 import type { ArchiveRetentionMetadata } from "./archive-retention"
@@ -30,6 +31,7 @@ export type ArchivedInvoiceEisLine = {
 	taxType: string | null
 	revenueAmount: string
 	outputVatAmount: string
+	localSalesVatAmount?: string
 	eisNetBase?: string | null
 	eisNetDiscount?: string | null
 	eisStatutoryDiscountAmount?: string
@@ -44,6 +46,7 @@ export type ArchivedInvoiceEisPostingFacts = {
 	zeroRatedAmount: string
 	withholdingTax: string
 	withholdingTaxAllocation?: WithholdingTaxAllocation
+	vatOnLocalSales?: VatOnLocalSalesSummary
 	lines: readonly ArchivedInvoiceEisLine[]
 }
 export type ArchivedInvoiceEisSource = {
@@ -85,6 +88,12 @@ export interface DocumentSnapshot {
 	postingCosts?: InvoicePostingCosts
 	/** Exact, allowlisted reporting facts captured in the original electronic issuance transaction. */
 	eisSource?: ArchivedInvoiceEisSource
+	/** Preview-only CAS documents frozen at issuance when the saved invoice can be mapped. */
+	frozenCasPreview?: {
+		profile: "cas-v2.2"
+		workbookSha256: string
+		rawDocuments: string[]
+	}
 	/** Added only to a new rendition; the referenced frozen source is never updated. */
 	qrRendition?: {
 		protocol:

@@ -11,6 +11,9 @@ final _placeholder = RegExp(
   r'\b(sample|placeholder)\b|do[- ]not[- ]file|not[- ]valid|^tmp-',
   caseSensitive: false,
 );
+
+bool isCompanyProfilePlaceholder(String value) =>
+    _placeholder.hasMatch(value.trim());
 final _tin = RegExp(r'^\d{3}-\d{3}-\d{3}-\d{5}$');
 final _fiveDigits = RegExp(r'^\d{5}$');
 final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
@@ -53,7 +56,7 @@ Map<String, String> companyReadinessIssues({
     final value = key == 'tin' ? tin.trim() : v(key);
     if (value.isEmpty) {
       issues[key] = 'Enter your company’s $label.';
-    } else if (_placeholder.hasMatch(value)) {
+    } else if (isCompanyProfilePlaceholder(value)) {
       issues[key] =
           'Replace the placeholder $label with your company’s actual '
           'details.';
@@ -66,7 +69,7 @@ Map<String, String> companyReadinessIssues({
     ('birCertificateOfRegistrationNo', 'COR reference'),
     ('ptuAccreditationNo', 'PTU number'),
   ]) {
-    if (_placeholder.hasMatch(v(key))) {
+    if (isCompanyProfilePlaceholder(v(key))) {
       issues[key] =
           'Clear the placeholder $label, or replace it with the actual '
           'reference if available.';

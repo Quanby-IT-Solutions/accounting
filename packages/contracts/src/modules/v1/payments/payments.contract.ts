@@ -86,4 +86,10 @@ export const paymentsContract = {
 		.output(PaymentSchema),
 } as const
 
+export const collectionsContract = {
+	list: paymentsContract.list,
+	get: paymentsContract.get,
+	create: paymentsContract.create,
+} as const
+
 export type PaymentsContract = typeof paymentsContract

@@ -1,18 +1,18 @@
 # Company Profile (SET-1, SET-2)
 
 Setup › Company Profile (`/more/company-profile`) edits the company's identity
-and registration (M16 part 1, SET-1), and permits, tax relief, registered taxes
+and registration (M16 part 1, SET-1), and permits, registered taxes
 and the logo (M16 part 2, SET-2).
 
 ## Fields
 
-| Section                      | Fields (server key)                                                                                                                                                                                                                                                                                                                                                                                               |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity                     | Name of taxpayer `legalName`, Trade name `tradeName`, TIN `tin` (000-000-000-00000, with the five-digit suffix), Branch code `branchCode` (five digits)                                                                                                                                                                                                                                                           |
-| Registration                 | TIN issuance date `tinIssuanceDate`, Registering office `registeringOffice` (Head office / Branch), RDO code `rdoCode`, Legacy COR reference `birCertificateOfRegistrationNo`, Taxpayer type `taxpayerType`, Taxpayer size `vatTaxpayerClassification`, Business registration date `businessRegistrationDate`, PSIC code `psicCode`, Business category `businessRegistrationCategory`, Line of business `dtiPsicDescriptor` |
-| Address and contact          | `businessAddress`, `zipCode`, `registeredEmail`, `registeredPhone`                                                                                                                                                                                                                                                                                                                                                |
-| Tax status and issuing scope | VAT status `businessTaxRegime` (VAT registered / Non-VAT), Issuing scope `issuingScope` (Goods / Service / Goods and Services)                                                                                                                                                                                                                                                                                    |
-| Software and provider        | Software name, software version, supplier accreditation number: managed by the platform, read-only                                                                                                                                                                                                                                                                                                                |
+| Section                      | Fields (server key)                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                     | Name of taxpayer `legalName`, Trade name `tradeName`, TIN `tin` (000-000-000-00000, with the five-digit suffix), Branch code `branchCode` (five digits)                                                                                                                                                                                                                                                                     |
+| Registration                 | Registering office `registeringOffice` (Head office / Branch), RDO code `rdoCode` (dropdown with code and office name), Legacy COR reference `birCertificateOfRegistrationNo`, Taxpayer type `taxpayerType`, Taxpayer size `vatTaxpayerClassification`, Business registration date `businessRegistrationDate`, PSIC code `psicCode`, Business category `businessRegistrationCategory`, Line of business `dtiPsicDescriptor` |
+| Address and contact          | `businessAddress`, `zipCode`, `registeredEmail`, `registeredPhone`                                                                                                                                                                                                                                                                                                                                                          |
+| Tax status and issuing scope | VAT status `businessTaxRegime` (VAT registered / Non-VAT), Issuing scope `issuingScope` (Goods / Service / Goods and Services)                                                                                                                                                                                                                                                                                              |
+| Software and provider        | Software name and version, managed by the platform                                                                                                                                                                                                                                                                                                                                                                          |
 
 **Legacy COR reference (RON-371).** As on the web, the field is optional and
 shows only while a reference is saved. It stays on screen while it is being
@@ -23,19 +23,23 @@ Field labels, help and placeholders are the web's (RON-399; the full list is
 `companySections` in `company_profile_screen.dart`). A required field has `*`
 after its label, read out as "required".
 
+A previously saved RDO code remains selectable. Company Profile does not ask
+for TIN Issuance Date or whether the company avails of tax relief. A save keeps
+historical values already on file.
+
 ## In workspace setup (RON-399)
 
 As step 1 of the wizard the same form has the web's four sections
 (`COMPANY_ONBOARDING_LAYOUT`) under a "Required fields" progress card:
 
-| Section | Holds |
-| --- | --- |
-| Details we still need | What is missing or wrong, then Business Tax Registration, Issuing Scope, TIN Issuance Date and tax relief |
-| Details already on file | A summary of what is saved and complete; "Change these details" opens the fields |
-| BIR permit to issue e-invoices | The three e-invoice permit fields |
-| Optional details | Logo, other certificate references, PTU number and system facts, behind "Show optional details" |
+| Section                        | Holds                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| Details we still need          | What is missing or wrong, then Business Tax Registration and Issuing Scope          |
+| Details already on file        | A summary of what is saved and complete; "Change these details" opens the fields    |
+| BIR permit to issue e-invoices | PTI No., date issued and valid until                                                |
+| Optional details               | Logo, other certificate references and system facts, behind "Show optional details" |
 
-- Fields are sorted into the first two sections by the *saved* profile, so a
+- Fields are sorted into the first two sections by the _saved_ profile, so a
   field never moves while it is typed in.
 - A problem is shown on its field, and opens the section that holds it.
   Registered taxes show here only when they have a problem.
@@ -45,15 +49,16 @@ As step 1 of the wizard the same form has the web's four sections
 
 Setup › Company Profile keeps its own sections.
 
-## Permits, tax relief, registered taxes and logo (SET-2)
+## Permits, registered taxes and logo (SET-2)
 
-| Section          | Fields (server key)                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Permits          | E-invoice permit number `eInvoicePermitNo`, date issued `eInvoicePermitIssuedAt`, valid until `eInvoicePermitValidUntil`, PTU number `ptuAccreditationNo`. All optional        |
-| Tax relief       | `taxRelief` (Yes / No), `taxReliefDetails` (required with Yes)                                                                                                                  |
-| Registered taxes | `registeredTaxTypes`: up to 50 rows of tax type, form type, filing start date, filing frequency, filing due date. A row with nothing typed is dropped by the server            |
-| Company logo     | `logoUrl`: PNG, JPG or WebP up to 5 MB                                                                                                                                          |
+| Section          | Fields (server key)                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Permits          | PTI No. `eInvoicePermitNo`, date issued `eInvoicePermitIssuedAt`, valid until `eInvoicePermitValidUntil`. All optional                                              |
+| Registered taxes | `registeredTaxTypes`: up to 50 rows of tax type, form type, filing start date, filing frequency, filing due date. A row with nothing typed is dropped by the server |
+| Company logo     | `logoUrl`: PNG, JPG or WebP up to 5 MB                                                                                                                              |
 
+- The company PTU is part of the PTI certificate. A POS terminal’s own PTU
+  can be recorded under **POS Terminals**.
 - A permit date needs the permit number, Valid Until needs the date issued,
   and Valid Until cannot be earlier than the date issued.
 - Nothing is inferred from a logo or a company name.
@@ -105,7 +110,7 @@ The server checks the profile (`company-profile-validation.ts`), including
 these SET-1 rules:
 
 - TIN as 000-000-000-00000 and Branch Code as five digits;
-- TIN Issuance Date and Business Registration Date not after today's
+- Business Registration Date not after today's
   Asia/Manila date ("… cannot be in the future.").
 
 Every refused field carries `field`, and the message text is unchanged.

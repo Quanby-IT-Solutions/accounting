@@ -103,9 +103,16 @@ class PublicBuyerRepository {
 
   final Dio _dio;
 
-  Future<T> _get<T>(String path, T Function(Object?) parse) async {
+  Future<T> _get<T>(
+    String path,
+    T Function(Object?) parse, {
+    Map<String, Object?>? queryParameters,
+  }) async {
     try {
-      final response = await _dio.get<Object?>(path);
+      final response = await _dio.get<Object?>(
+        path,
+        queryParameters: queryParameters,
+      );
       return parse(response.data);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
@@ -119,6 +126,7 @@ class PublicBuyerRepository {
   Future<PublicBuyerInvoice> invoice(String token) => _get(
     '${ApiConstants.buyerPublicInvoice}/$token',
     parsePublicBuyerInvoice,
+    queryParameters: const {'metadataOnly': true},
   );
 
   Future<PublicBuyerPdf> pdf(String token) => _get(

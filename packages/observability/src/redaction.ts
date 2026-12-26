@@ -54,6 +54,16 @@ function isApplicantDataPath(path: string | undefined): boolean {
 	return Boolean(route && /^\/(?:registration|onboarding)(?:\/|$)/i.test(route))
 }
 
+function isAuditFilterPath(path: string | undefined) {
+	const route = path?.split("?")[0]?.replace(/^\/api\/v\d+/i, "")
+	return Boolean(
+		route &&
+		/^\/(?:accounting-audit-entries\/search|accounting-audit\/(?:export|record-output))\/?$/i.test(
+			route
+		)
+	)
+}
+
 function normalizeKey(key: string): string {
 	return key.toLowerCase().replace(/[-_]/g, "")
 }
@@ -172,7 +182,8 @@ export function redact<T>(value: T, depth = 0, key?: string): T {
  * redact individual fields on other routes.
  */
 export function logBody(path: string | undefined, body: unknown): unknown {
-	if (body === undefined || body === null || isApplicantDataPath(path)) return undefined
+	if (body === undefined || body === null || isApplicantDataPath(path) || isAuditFilterPath(path))
+		return undefined
 	if (isMoneyDetailPath(path)) {
 		const bytes =
 			typeof body === "string"

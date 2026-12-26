@@ -527,24 +527,24 @@ class BuyerEmailSection extends ConsumerWidget {
                 ),
           data: (history) {
             final attempts = attemptsOf(history.emails);
-            final emails = attempts.isEmpty
-                ? quiet(
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: AppSpacing.s16,
+              children: [
+                if (attempts.isNotEmpty)
+                  EmailAttemptList(attempts: attempts)
+                else if (history.providerFailures.isEmpty)
+                  quiet(
                     Text(
                       'This invoice has not been emailed yet.',
                       style: AppTypography.helper(theme),
                     ),
-                  )
-                : EmailAttemptList(attempts: attempts);
-            if (history.accesses.isEmpty) return emails;
-            // DLV-5: when the buyer opened the invoice, by link, QR or the
-            // emailed link, as the web's delivery history lists it.
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                emails,
-                const SizedBox(height: AppSpacing.s16),
-                BuyerAccessGroup(events: history.accesses),
+                  ),
+                if (history.providerFailures.isNotEmpty)
+                  EmailProviderFailureList(events: history.providerFailures),
+                if (history.accesses.isNotEmpty)
+                  BuyerAccessGroup(events: history.accesses),
               ],
             );
           },
@@ -566,16 +566,29 @@ class EmailAttemptList extends StatelessWidget {
     dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
     children: [
       for (final attempt in attempts)
-        _hasContent(attempt)
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _AttemptTile(attempt: attempt),
-                  _EmailContent(event: attempt.latest),
-                ],
-              )
-            : _AttemptTile(attempt: attempt),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _EmailStatusTile(event: attempt.latest, when: attempt.startedAt),
+            if (_hasContent(attempt)) _EmailContent(event: attempt.latest),
+          ],
+        ),
+    ],
+  );
+}
+
+class EmailProviderFailureList extends StatelessWidget {
+  const EmailProviderFailureList({super.key, required this.events});
+
+  final List<DeliveryEvent> events;
+
+  @override
+  Widget build(BuildContext context) => GroupedListCard(
+    dividerIndent: AppSpacing.s16 + AppSizes.avatar + AppSpacing.s12,
+    children: [
+      for (final event in events)
+        _EmailStatusTile(event: event, when: event.occurredAt),
     ],
   );
 }
@@ -639,25 +652,30 @@ class _EmailContent extends StatelessWidget {
   }
 }
 
-class _AttemptTile extends StatelessWidget {
-  const _AttemptTile({required this.attempt});
+class _EmailStatusTile extends StatelessWidget {
+  const _EmailStatusTile({required this.event, required this.when});
 
-  final DeliveryAttempt attempt;
+  final DeliveryEvent event;
+  final DateTime when;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final status = attempt.status;
-    final when = formatManilaInstant(attempt.startedAt);
-    final to = attempt.latest.recipient;
-    final reason = status == DeliveryStatus.failed
-        ? failureReason(attempt.latest.errorCategory)
+    final status = event.status;
+    final providerFailure = event.channel == 'provider';
+    final time = formatManilaInstant(when);
+    final to = event.recipient;
+    final reason = status == DeliveryStatus.failed && !providerFailure
+        ? failureReason(event.errorCategory)
         : null;
+    final meaning = providerFailure
+        ? 'The mail provider reported that the email could not be delivered.'
+        : status.meaning;
     final detail = [
-      status.meaning,
+      meaning,
       if (reason != null) reason,
       if (to != null) 'To $to',
-      when,
+      time,
     ].join(' ');
     final icon = switch (status) {
       DeliveryStatus.smtpAccepted => Icons.outbox_outlined,
@@ -665,7 +683,6 @@ class _AttemptTile extends StatelessWidget {
       DeliveryStatus.failed => Icons.error_outline,
       DeliveryStatus.unknown => Icons.help_outline,
     };
-    // The pill says what the mail server did; nothing reads "delivered".
     final tone = switch (status) {
       DeliveryStatus.smtpAccepted => StatusTone.info,
       DeliveryStatus.pending => StatusTone.outlined,
@@ -674,9 +691,12 @@ class _AttemptTile extends StatelessWidget {
     };
     final helper = AppTypography.helper(theme);
     final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final heading = providerFailure
+        ? status.label
+        : 'Email attempt, ${status.label}';
     return Semantics(
       container: true,
-      label: 'Email attempt, ${status.label}. $detail',
+      label: '$heading. $detail',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -700,11 +720,11 @@ class _AttemptTile extends StatelessWidget {
                   if (to != null)
                     Text('To $to', style: theme.textTheme.bodyMedium),
                   Text(
-                    [status.meaning, if (reason != null) reason].join(' '),
+                    [meaning, if (reason != null) reason].join(' '),
                     style: helper,
                   ),
                   const SizedBox(height: AppSpacing.s4),
-                  Text(when, style: helper),
+                  Text(time, style: helper),
                 ],
               ),
             ),
@@ -715,9 +735,8 @@ class _AttemptTile extends StatelessWidget {
   }
 }
 
-/// The buyer's openings of the invoice (DLV-5), newest first: how it was
-/// opened ("Link accessed", "QR accessed", "Email link accessed"), what
-/// (the page or the PDF) and when, in Philippine time. The server keeps the
+/// The buyer's openings of the invoice (DLV-5), newest first. The history
+/// shows the channel, the document format and the time in Manila. The server keeps the
 /// latest 100 per channel; the first [_shown] show, then "Show all".
 class BuyerAccessGroup extends StatefulWidget {
   const BuyerAccessGroup({super.key, required this.events});
@@ -771,7 +790,10 @@ class _AccessTile extends StatelessWidget {
     final theme = Theme.of(context);
     final helper = AppTypography.helper(theme);
     final when = '${formatManilaInstant(event.occurredAt)}, Philippine time';
-    final what = event.formatLabel;
+    final details = [
+      if (!event.emailReceived) ?event.channelLabel,
+      ?event.formatLabel,
+    ].join(' · ');
     final icon = switch (event.channel) {
       'qr' => Icons.qr_code_2,
       'email-link' => Icons.mark_email_read_outlined,
@@ -780,7 +802,7 @@ class _AccessTile extends StatelessWidget {
     final large = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     return Semantics(
       container: true,
-      label: [event.label, ?what, when].join('. '),
+      label: [event.label, if (details.isNotEmpty) details, when].join('. '),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -800,7 +822,7 @@ class _AccessTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(event.label, style: AppTypography.rowTitle(theme)),
-                  if (what != null) Text(what, style: helper),
+                  if (details.isNotEmpty) Text(details, style: helper),
                   const SizedBox(height: AppSpacing.s4),
                   Text(when, style: helper),
                 ],

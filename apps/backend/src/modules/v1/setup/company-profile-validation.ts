@@ -157,13 +157,10 @@ function assertPermitDates(
 	const valid = textValue(draft, validKey)
 	// Each refusal names its draft key (SET-2) so a client can show it there.
 	if (number.length > 80) {
-		invalidCompanyField(numberKey, "Permit to Issue E-Invoice / E-Receipt No. is too long.")
+		invalidCompanyField(numberKey, "PTI No. is too long.")
 	}
 	if ((issued || valid) && !number) {
-		invalidCompanyField(
-			numberKey,
-			"Enter the Permit to Issue E-Invoice / E-Receipt No. for its dates, or leave the dates blank."
-		)
+		invalidCompanyField(numberKey, "Enter the PTI No. for its dates, or leave the dates blank.")
 	}
 	if (issued && !isoDate(issued)) {
 		invalidCompanyField(issuedKey, "Enter a valid e-invoice permit date issued.")

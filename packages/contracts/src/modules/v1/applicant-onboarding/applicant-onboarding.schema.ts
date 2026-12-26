@@ -38,6 +38,8 @@ const details = {
 	position: z.string().trim().max(120),
 	phone: z.string().trim().max(40),
 	taxpayerSize: z.string().trim().max(50),
+	physicalStore: z.boolean(),
+	onlineStore: z.boolean(),
 	// Older applications may already contain these values.
 	branchCount: z.string().trim().max(5),
 	system: z.string().trim().max(80),

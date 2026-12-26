@@ -15,6 +15,7 @@ export const REPORT_STATUSES = [
 	"cancelled",
 ] as const
 const DELIVERY_STATUSES = ["not_sent", "pending", "sent", "failed", "unknown"] as const
+const SALES_CHANNELS = ["online", "physical", "unclassified"] as const
 
 /** Validate again at the service boundary, including direct internal callers. */
 export function validateInvoiceReportInput(input: InvoiceReportInput): InvoiceReportInput {
@@ -36,6 +37,7 @@ export function validateInvoiceReportInput(input: InvoiceReportInput): InvoiceRe
 			(!Number.isSafeInteger(input.branchId) || input.branchId <= 0)) ||
 		(input.status !== undefined && !REPORT_STATUSES.includes(input.status)) ||
 		(input.deliveryStatus !== undefined && !DELIVERY_STATUSES.includes(input.deliveryStatus)) ||
+		(input.salesChannel !== undefined && !SALES_CHANNELS.includes(input.salesChannel)) ||
 		(input.ownBillingOnly !== undefined && typeof input.ownBillingOnly !== "boolean") ||
 		(input.search !== undefined &&
 			(typeof input.search !== "string" || input.search.trim().length > 100))
@@ -47,6 +49,7 @@ export function validateInvoiceReportInput(input: InvoiceReportInput): InvoiceRe
 		branchId: input.branchId,
 		status: input.status,
 		deliveryStatus: input.deliveryStatus,
+		salesChannel: input.salesChannel,
 		search: input.search?.trim() || undefined,
 		ownBillingOnly: input.ownBillingOnly,
 	}

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import type { WithholdingTaxAllocation } from "@repo/contracts"
+import type { VatOnLocalSalesSummary, WithholdingTaxAllocation } from "@repo/contracts"
 import type { AuditEventInput } from "@repo/db/audit-log"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
@@ -89,6 +89,11 @@ export function salesInvoiceAuditEvent(input: {
 	before?: Record<string, unknown> | null
 	posting?: LocalPostingEvidence
 	draftLineCount?: number
+	salesChannel?: "online" | "physical" | null
+	vatOnLocalSalesEvidence?: {
+		summary: VatOnLocalSalesSummary
+		lineVatAmounts: Record<string, string>
+	} | null
 }): AuditEventInput {
 	const reference = recordedInvoiceNo(input.invoice.invoiceNo, input.invoice.receiptNo) || null
 	const posting = input.action === "post" ? input.posting : undefined
@@ -107,6 +112,12 @@ export function salesInvoiceAuditEvent(input: {
 		oldValues: input.before ?? null,
 		newValues: {
 			...salesInvoiceAuditValues(input.invoice),
+			...((draft || input.action === "post") && input.salesChannel !== undefined
+				? { salesChannel: input.salesChannel }
+				: {}),
+			...((draft || input.action === "post") && input.vatOnLocalSalesEvidence !== undefined
+				? { vatOnLocalSalesEvidence: input.vatOnLocalSalesEvidence }
+				: {}),
 			...(draft && input.draftLineCount !== undefined
 				? {
 						validationScope: `local-invoice-${input.action}`,

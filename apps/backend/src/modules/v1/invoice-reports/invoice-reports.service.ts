@@ -44,7 +44,11 @@ type QueryResult = {
 	analytics: Overview["analytics"]
 	invalid: boolean
 }
-type WorkspaceUser = Pick<CurrentActor, "isAdmin" | "role"> & { branchId: number | null }
+type WorkspaceUser = Pick<CurrentActor, "isAdmin" | "role"> & {
+	branchId: number | null
+	auditHistoryAvailable: boolean
+	deliveryHistoryAvailable: boolean
+}
 const resultRows = <T>(value: unknown): T[] =>
 	Array.isArray(value) ? value : ((value as { rows?: T[] } | null)?.rows ?? [])
 const REVIEW_MESSAGE =
@@ -53,9 +57,14 @@ const DELIVERY_LABELS: Record<ReportRow["deliveryStatus"], string> = {
 	not_sent: "No recorded send",
 	pending: "Send attempt pending",
 	sent: "Email sent",
-	failed: "Send failed",
+	failed: "Email failed",
 	unknown: "Unknown (legacy)",
 }
+const CHANNEL_LABELS = {
+	online: "Online store",
+	physical: "Physical store",
+	unclassified: "Unclassified",
+} as const
 
 @Injectable()
 export class InvoiceReportsService {
@@ -66,7 +75,10 @@ export class InvoiceReportsService {
 		const homeCompanyId = homeCompanyForWorkspace(actor.id, actor.companyId)
 		const [home] = resultRows<WorkspaceUser>(
 			await this.db.execute(sql`
-			SELECT branch_id AS "branchId", ${users.isAdmin} AS "isAdmin", role FROM users
+			SELECT branch_id AS "branchId", ${users.isAdmin} AS "isAdmin", role,
+				to_regclass('audit_logs') IS NOT NULL AS "auditHistoryAvailable",
+				to_regclass('invoice_delivery_events') IS NOT NULL AS "deliveryHistoryAvailable"
+			FROM users
 			WHERE id=${actor.id} AND company_id=${homeCompanyId}
 			AND is_suspended=false AND locked_at IS NULL AND must_change_password=false LIMIT 1
 		`)
@@ -102,7 +114,15 @@ export class InvoiceReportsService {
 			actor.workspaceRole !== "viewer" &&
 			home?.isAdmin === true
 		)
-		return { companyId: actor.companyId, branchId, ownBillingAvailable }
+		return {
+			companyId: actor.companyId,
+			branchId,
+			ownBillingAvailable,
+			storage: {
+				auditHistory: home?.auditHistoryAvailable === true,
+				emailHistory: home?.deliveryHistoryAvailable === true,
+			},
+		}
 	}
 
 	private row(row: RawRow): ReportRow {
@@ -116,6 +136,7 @@ export class InvoiceReportsService {
 			customerName: row.customerName,
 			status: row.status,
 			deliveryStatus: row.deliveryStatus,
+			salesChannel: row.salesChannel,
 			originalAmount: amounts.originalAmount,
 			creditAmount: amounts.creditAmount,
 			netAmount: amounts.netAmount,
@@ -134,7 +155,13 @@ export class InvoiceReportsService {
 			)
 		const [report] = resultRows<QueryResult>(
 			await this.db.execute(
-				invoiceReportQuery(workspace.companyId, workspace.branchId, filters, limit)
+				invoiceReportQuery(
+					workspace.companyId,
+					workspace.branchId,
+					filters,
+					limit,
+					workspace.storage
+				)
 			)
 		)
 		if (!report || report.invalid) throw new ConflictException(REVIEW_MESSAGE)
@@ -211,6 +238,7 @@ export class InvoiceReportsService {
 				"Outstanding",
 				"Recorded tender refunds (all filtered records)",
 				"Included in sales totals",
+				"Sales channel",
 			],
 			report.rows.map(row => [
 				row.invoiceNo,
@@ -225,6 +253,7 @@ export class InvoiceReportsService {
 				row.outstanding,
 				row.tenderRefunds,
 				row.includedInTotals ? "Yes" : "No",
+				CHANNEL_LABELS[row.salesChannel ?? "unclassified"],
 			])
 		)
 		return {

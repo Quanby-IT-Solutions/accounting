@@ -35,6 +35,15 @@ export class AccountingAuditController {
 		)
 	}
 
+	@Header("Cache-Control", "private, no-store")
+	@AuditPageDenial(listDenial)
+	@Implement(v1.accountingAudit.searchPage)
+	async searchPage(@Session() session: UserSession) {
+		return implement(v1.accountingAudit.searchPage).handler(({ input }) =>
+			withHttpErrors(() => this.service.page(input, session.user.id))
+		)
+	}
+
 	@Implement(v1.accountingAudit.get)
 	async get(@Session() session: UserSession) {
 		return implement(v1.accountingAudit.get).handler(({ input }) =>

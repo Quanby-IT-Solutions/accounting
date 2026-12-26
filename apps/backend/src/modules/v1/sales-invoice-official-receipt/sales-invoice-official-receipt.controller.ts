@@ -133,6 +133,25 @@ export class SalesInvoiceOfficialReceiptController {
 		)
 	}
 
+	@Implement(v1.salesInvoices.getVatRemittanceReferences)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	async getVatRemittanceReferences(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.getVatRemittanceReferences).handler(({ input }) =>
+			templateResponse(this.service.getVatRemittanceReferences(input.id, session.user.id))
+		)
+	}
+
+	@Implement(v1.salesInvoices.saveVatRemittanceReferences)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
+	@AuditPageDenial({ module: "sales-invoice", entityName: "VAT remittance references" })
+	async saveVatRemittanceReferences(@Session() session: UserSession) {
+		return implement(v1.salesInvoices.saveVatRemittanceReferences).handler(({ input }) =>
+			templateResponse(
+				this.service.saveVatRemittanceReferences(input.id, input.references, session.user.id)
+			)
+		)
+	}
+
 	@Implement(v1.salesInvoices.recordQlegalPlatformFee)
 	@QlegalAccess()
 	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")

@@ -396,6 +396,23 @@ enum SaleType {
   final String label;
 }
 
+enum InvoiceSalesChannel {
+  unclassified(null, 'Unclassified'),
+  online('online', 'Online store'),
+  physical('physical', 'Physical store');
+
+  const InvoiceSalesChannel(this.wire, this.label);
+
+  final String? wire;
+  final String label;
+
+  static InvoiceSalesChannel fromWire(Object? value) => switch (value) {
+    'online' => online,
+    'physical' => physical,
+    _ => unclassified,
+  };
+}
+
 /// The longest terms the server accepts (`terms`, max 120).
 const invoiceTermsMaxLength = 120;
 

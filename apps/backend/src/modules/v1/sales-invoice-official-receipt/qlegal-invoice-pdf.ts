@@ -63,6 +63,10 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 	const documentNo = preview.receiptNo || invoice.primaryDocumentNo
 	return {
 		...summary,
+		...(preview.vatOnLocalSales && {
+			vatOnLocalSales: preview.vatOnLocalSales,
+			calculationComplete: true,
+		}),
 		// A draft without a number prints none, as its saved copy does.
 		documentNo:
 			invoice.status === "draft" && documentNo === UNNUMBERED_DRAFT_LABEL ? "" : documentNo,
@@ -144,6 +148,10 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 			quantity: Number(line.quantity),
 			unitPrice: Number(line.unitPrice),
 			amount: Number(line.netAmount),
+			...(line.localSalesVatAmount !== undefined && {
+				localSalesVatAmount: line.localSalesVatAmount,
+				vatInclusive: invoice.lineItems[index]?.vatInclusive,
+			}),
 		})),
 		discountDetails: preview.discountDetails.map(discount => ({
 			...discount,

@@ -3,7 +3,9 @@ import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/core/format/money.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
+import 'package:mobile/features/delivery/data/buyer_delivery.dart';
 import 'package:mobile/features/invoices/data/invoice_draft_review.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/features/invoices/data/invoice_number.dart';
 import 'package:mobile/features/invoices/data/invoice_pickers.dart';
 import 'package:mobile/features/invoices/data/invoice_withholding.dart';
@@ -175,6 +177,7 @@ class RegisterRow {
     this.itemDescription = '',
     this.documentLabel = '',
     this.transactionNo = '',
+    this.salesChannel = InvoiceSalesChannel.unclassified,
     this.emailDelivery,
     this.openingDelivery = const [],
     this.creditedAmount,
@@ -196,16 +199,29 @@ class RegisterRow {
   final String documentLabel;
   final String transactionNo;
 
+  final InvoiceSalesChannel salesChannel;
+
+  String? get salesChannelLabel =>
+      salesChannel.wire == null ? null : salesChannel.label;
+
   /// The web's delivery badge for the invoice email, or `null` when none is
   /// recorded.
   final String? emailDelivery;
 
-  /// The web's link and QR badges, from the server's openings and creations;
-  /// empty when it records none or does not send them.
-  final List<String> openingDelivery;
+  /// The buyer's views and recorded shares, with the channel needed to open
+  /// the right delivery history.
+  final List<RegisterDeliveryBadge> openingDelivery;
+
+  List<RegisterDeliveryBadge> get deliveryEntries => [
+    if (emailDelivery case final label?)
+      RegisterDeliveryBadge(DeliveryHistoryMode.email, label),
+    ...openingDelivery,
+  ];
 
   /// Every delivery badge, in the web's order.
-  List<String> get deliveryBadges => [?emailDelivery, ...openingDelivery];
+  List<String> get deliveryBadges => [
+    for (final entry in deliveryEntries) entry.label,
+  ];
 
   /// INV-16: the server's payment status (`unpaid`, `partially_paid`,
   /// `paid`), empty when not sent.
@@ -234,6 +250,16 @@ class RegisterRow {
 
   /// RON-418: the number, or "draft 123" while there is none.
   String get reference => invoiceReference(id: id, number: number);
+}
+
+class RegisterDeliveryBadge {
+  const RegisterDeliveryBadge(this.mode, this.label);
+
+  final DeliveryHistoryMode mode;
+  final String label;
+
+  String get caption =>
+      label == invoiceViewedLabel ? '$label (${mode.label})' : label;
 }
 
 /// RON-405: the buyer an invoice names, or `null`. The server labels an
@@ -287,17 +313,19 @@ RegisterRow parseRegisterRow(Object? json) {
     money(json['netAmount'] == null ? 'totalAmountDue' : 'netAmount'),
   );
   final date = json['transactionDate'];
-  // The web's `buyerDeliveryModes`: an opening wins over a creation, and an
-  // email opening over the send status.
+  // An invoice view wins over a share creation in the same channel. Email
+  // receipt and a successful invoice view are separate evidence.
   Set<Object?> modes(String key) =>
       json[key] is List ? (json[key] as List).toSet() : const {};
   final opened = modes('buyerAccessModes');
   final created = modes('buyerCreatedModes');
-  String? badge(String mode, String name) => opened.contains(mode)
-      ? '$name accessed'
-      : created.contains(mode)
-      ? '$name created'
-      : null;
+  final received = json['buyerEmailReceived'];
+  final emailReceived = received is bool ? received : opened.contains('email');
+  final emailStatus = DeliveryStatus.fromWire(json['buyerDeliveryStatus']);
+  final emailFailed =
+      emailStatus == DeliveryStatus.failed ||
+      (emailStatus == DeliveryStatus.smtpAccepted &&
+          json['buyerEmailProviderStatus'] == 'bounced');
   return RegisterRow(
     id: id,
     number: shownInvoiceNumber(
@@ -328,19 +356,39 @@ RegisterRow parseRegisterRow(Object? json) {
         ? 'Original document type unconfirmed'
         : text('documentLabel') ?? '',
     transactionNo: text('transactionNo') ?? '',
-    emailDelivery: opened.contains('email')
-        ? 'Received'
-        : switch (json['buyerDeliveryStatus']) {
-            'sent' => 'Email sent',
-            'pending' => 'Email sending',
-            'failed' => 'Email failed',
-            'unknown' => 'Legacy delivery',
-            _ => null,
+    salesChannel: InvoiceSalesChannel.fromWire(json['salesChannel']),
+    emailDelivery: emailFailed
+        ? DeliveryStatus.failed.label
+        : emailStatus == DeliveryStatus.pending
+        ? 'Email sending'
+        : emailReceived
+        ? emailReceivedLabel
+        : switch (emailStatus) {
+            DeliveryStatus.unknown => 'Legacy delivery',
+            _ => emailStatus?.label,
           },
     openingDelivery: [
-      ?badge('link', 'Link'),
-      ?badge('qr', 'QR'),
-      if (opened.contains('legacy')) 'Link / QR accessed',
+      if (opened.contains('email'))
+        const RegisterDeliveryBadge(
+          DeliveryHistoryMode.email,
+          invoiceViewedLabel,
+        ),
+      if (opened.contains('link'))
+        const RegisterDeliveryBadge(
+          DeliveryHistoryMode.link,
+          invoiceViewedLabel,
+        )
+      else if (created.contains('link'))
+        const RegisterDeliveryBadge(DeliveryHistoryMode.link, 'Link created'),
+      if (opened.contains('qr'))
+        const RegisterDeliveryBadge(DeliveryHistoryMode.qr, invoiceViewedLabel)
+      else if (created.contains('qr'))
+        const RegisterDeliveryBadge(DeliveryHistoryMode.qr, 'QR created'),
+      if (opened.contains('legacy'))
+        const RegisterDeliveryBadge(
+          DeliveryHistoryMode.legacy,
+          invoiceViewedLabel,
+        ),
     ],
     creditedAmount: creditLabel == null ? null : credited,
     creditLabel: creditLabel,

@@ -558,11 +558,9 @@ export function SetupModulePage({
 
 	function recordValue(key: string, record: SetupRecord) {
 		const value = fieldValue(key, record)
-		return fieldByKey.get(key)?.type === "registered-taxes" ? (
-			<CompanyRegisteredTaxesPreview value={value} />
-		) : (
-			value
-		)
+		const field = fieldByKey.get(key)
+		if (field?.type === "registered-taxes") return <CompanyRegisteredTaxesPreview value={value} />
+		return field?.optionLabels?.[value] ?? value
 	}
 
 	const maxRecordsMessage =

@@ -1,6 +1,7 @@
 "use client"
 
 import { getCompanyReadinessIssues } from "@repo/contracts/company-readiness"
+import type { RbeTaxRegime } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import { getApiErrorMessage } from "@/core/lib/api-error"
 
@@ -161,6 +162,13 @@ const RDO_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
 const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}-\d{5}$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
 const BUSINESS_TAX_REGIME_OPTIONS = ["Unconfigured", "VAT registered", "Non-VAT"] as const
+const RBE_TAX_REGIME_LABELS = {
+	regular: "Regular registration (no RBE incentives)",
+	rbe_scit: "RBE – Special Corporate Income Tax (SCIT)",
+	rbe_gie: "RBE – Gross Income Earned (GIE)",
+	rbe_ith: "RBE – Income Tax Holiday (ITH)",
+	rbe_edr: "RBE – Enhanced Deductions Regime (EDR)",
+} satisfies Record<"regular" | RbeTaxRegime, string>
 const VAT_TAXPAYER_CLASSIFICATION_OPTIONS = ["micro", "small", "medium", "large"] as const
 const REGISTERING_OFFICE_OPTIONS = ["Head office", "Branch"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
@@ -178,6 +186,7 @@ const EMPTY_COMPANY_DRAFT: Partial<SetupRecord> = {
 	status: "Active",
 	branchCode: "00000",
 	businessTaxRegime: "Unconfigured",
+	rbeTaxRegime: "regular",
 	issuingScope: "Goods and Services",
 	invoiceStrategy: "single_mixed",
 	defaultGoodsInvoiceTitle: "Sales Invoice",
@@ -226,16 +235,14 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 		id: "tax-settings",
 		title: "Tax Settings",
 		description: "Business registration used for invoice tax treatment.",
-		fields: ["businessTaxRegime", "vatTaxpayerClassification"],
+		fields: ["businessTaxRegime", "vatTaxpayerClassification", "rbeTaxRegime"],
 	},
 	{
 		id: "invoicing",
 		title: "Invoicing & references",
-		description: "Invoice titles, issuing scope, and your BIR permit to issue e-invoices.",
+		description: "Issuing scope and your BIR permit to issue e-invoices.",
 		fields: [
 			"issuingScope",
-			"defaultGoodsInvoiceTitle",
-			"defaultServicesInvoiceTitle",
 			"databaseUpdateNotice",
 			"eInvoicePermitNo",
 			"eInvoicePermitIssuedAt",
@@ -317,6 +324,9 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 		records: (data.records ?? []).map(record => ({
 			...record,
 			issuingScope: issuingScopeLabel(String(record.issuingScope ?? "")),
+			...(Object.hasOwn(record, "rbeTaxRegime") && {
+				rbeTaxRegime: record.rbeTaxRegime || "regular",
+			}),
 		})),
 		managedFields: {
 			softwareName: data.managedFields?.softwareName ?? "",
@@ -328,6 +338,7 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 
 async function saveCompanyProfile(draft: SetupRecord) {
 	const companyDraft = invoiceCompanyDraft(draft)
+	if (companyDraft.rbeTaxRegime === "regular") companyDraft.rbeTaxRegime = ""
 	delete companyDraft.softwareName
 	delete companyDraft.softwareVersion
 	delete companyDraft.posSupplierAccreditationNo
@@ -573,7 +584,6 @@ export default function CompanyProfilePage() {
 				{ key: "tin", label: "TIN", subKey: "branchCode" },
 				{ key: "rdoCode", label: "RDO Code", subKey: "registeringOffice" },
 				{ key: "issuingScope", label: "Issuing Scope" },
-				{ key: "defaultGoodsInvoiceTitle", label: "BIR Document", subKey: "dtiPsicDescriptor" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
 			fields={[
@@ -637,8 +647,6 @@ export default function CompanyProfilePage() {
 					key: "eInvoicePermitNo",
 					label: "PTI No. (optional)",
 					placeholder: "Permit to Issue e-invoice number",
-					helpText:
-						"The PTI number from your BIR Permit to Issue certificate. Its PTU number is part of that certificate, so it is not entered separately. Kept on file, not printed on your invoices.",
 				},
 				{
 					key: "eInvoicePermitIssuedAt",
@@ -709,18 +717,6 @@ export default function CompanyProfilePage() {
 					fullWidth: true,
 				},
 				{
-					key: "defaultGoodsInvoiceTitle",
-					label: "Default Goods Invoice Title",
-					readOnly: true,
-					placeholder: "Sales Invoice",
-				},
-				{
-					key: "defaultServicesInvoiceTitle",
-					label: "Default Services Invoice Title",
-					readOnly: true,
-					placeholder: "Service Invoice",
-				},
-				{
 					key: "businessAddress",
 					label: "Registered Address",
 					type: "textarea",
@@ -762,6 +758,16 @@ export default function CompanyProfilePage() {
 					options: VAT_TAXPAYER_CLASSIFICATION_OPTIONS,
 					helpText:
 						"Additional tax-return setting; this is not the Taxpayer Type printed on the COR.",
+				},
+				{
+					key: "rbeTaxRegime",
+					label: "RBE incentive registration",
+					type: "select",
+					fullWidth: true,
+					options: Object.keys(RBE_TAX_REGIME_LABELS),
+					optionLabels: RBE_TAX_REGIME_LABELS,
+					helpText:
+						"Choose your registered business enterprise incentive. This enables the applicable tax treatment for eligible domestic sales.",
 				},
 			]}
 			metrics={rows => [
@@ -864,6 +870,11 @@ export default function CompanyProfilePage() {
 				if (!["VAT registered", "Non-VAT"].includes(String(draft.businessTaxRegime ?? ""))) {
 					return "Choose VAT registered or Non-VAT before saving the company profile."
 				}
+				if (
+					(draft.rbeTaxRegime === "rbe_ith" || draft.rbeTaxRegime === "rbe_edr") &&
+					draft.businessTaxRegime !== "VAT registered"
+				)
+					return "ITH and EDR require VAT registration."
 				const scope = normalizeIssuingScope(String(draft.issuingScope ?? ""))
 				if (!scope) return "Choose Goods, Service, or Goods and Services for Issuing Scope."
 				const expectedTitle = expectedInvoiceTitle(scope)

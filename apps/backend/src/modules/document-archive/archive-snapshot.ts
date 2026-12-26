@@ -47,6 +47,7 @@ export interface SnapshotSource {
 	taxTypes?: string[]
 	payment?: Row | null
 	postingCostLines?: InvoicePostingCostLine[]
+	eisPostingFacts?: ArchivedInvoiceEisPostingFacts
 }
 
 /** Caller supplies rows read in the source transaction, never presentation codes or current user scope. */
@@ -116,6 +117,7 @@ export function buildArchivedInvoiceEisSource(
 			vatExemptAmount: posting.vatExemptAmount,
 			zeroRatedAmount: posting.zeroRatedAmount,
 			withholdingTax: posting.withholdingTax,
+			...(posting.vatOnLocalSales && { vatOnLocalSales: { ...posting.vatOnLocalSales } }),
 			...(posting.withholdingTaxAllocation && {
 				withholdingTaxAllocation: { ...posting.withholdingTaxAllocation },
 			}),
@@ -147,6 +149,9 @@ export function buildArchivedInvoiceEisSource(
 			taxType: line.taxType,
 			revenueAmount: line.revenueAmount,
 			outputVatAmount: line.outputVatAmount,
+			...(line.localSalesVatAmount !== undefined && {
+				localSalesVatAmount: line.localSalesVatAmount,
+			}),
 			eisNetBase: line.eisNetBase,
 			eisNetDiscount: line.eisNetDiscount,
 			eisStatutoryDiscountAmount: line.eisStatutoryDiscountAmount,
@@ -455,9 +460,16 @@ export function buildDocumentSnapshot(
 	})
 	const isElectronicInvoice =
 		!isPayment && i.record_origin !== "historical" && !text(i.manual_serial).trim()
+	const localVat = isElectronicInvoice ? source.eisPostingFacts?.vatOnLocalSales : undefined
+	const localVatByLine = new Map(
+		localVat
+			? source.eisPostingFacts?.lines.map(line => [line.lineNo, line.localSalesVatAmount])
+			: []
+	)
 	const generatedByCurrentSoftware = isPayment || isElectronicInvoice
 	const receipt: ReceiptPreviewData = {
 		...recordedSummary,
+		...(localVat && { vatOnLocalSales: { ...localVat }, calculationComplete: true }),
 		companyId: i.company_id,
 		isElectronicInvoice,
 		...(generatedByCurrentSoftware ? { softwareIdentity: PRODUCT_IDENTITY } : {}),
@@ -548,23 +560,27 @@ export function buildDocumentSnapshot(
 		salesType: i.sales_type || "credit",
 		paymentRecorded: amount(i.amount_paid) > 0,
 		amountPaid: amount(i.amount_paid),
-		lineItems: source.lines.map(line => ({
-			taxType: savedLineTaxType(line.tax_type),
-			unit: text(line.unit),
-			description: text(line.description),
-			quantity: amount(line.quantity),
-			unitPrice: amount(line.unit_price),
-			amount: amount(line.net_amount),
-			discountAmount:
-				line.discount_amount === null || line.discount_amount === undefined
-					? undefined
-					: amount(line.discount_amount),
-			vatAmount:
-				line.output_vat_amount === null || line.output_vat_amount === undefined
-					? undefined
-					: amount(line.output_vat_amount),
-			vatInclusive: typeof line.vat_inclusive === "boolean" ? line.vat_inclusive : undefined,
-		})),
+		lineItems: source.lines.map(line => {
+			const localSalesVatAmount = localVatByLine.get(Number(line.line_no))
+			return {
+				taxType: savedLineTaxType(line.tax_type),
+				unit: text(line.unit),
+				description: text(line.description),
+				quantity: amount(line.quantity),
+				unitPrice: amount(line.unit_price),
+				amount: amount(line.net_amount),
+				discountAmount:
+					line.discount_amount === null || line.discount_amount === undefined
+						? undefined
+						: amount(line.discount_amount),
+				vatAmount:
+					line.output_vat_amount === null || line.output_vat_amount === undefined
+						? undefined
+						: amount(line.output_vat_amount),
+				vatInclusive: typeof line.vat_inclusive === "boolean" ? line.vat_inclusive : undefined,
+				...(localSalesVatAmount !== undefined && { localSalesVatAmount }),
+			}
+		}),
 		description: source.lines.map(line => text(line.description)).join("; "),
 		quantity: 1,
 		unitPrice: amount(i.net_amount),

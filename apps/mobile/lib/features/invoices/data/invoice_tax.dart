@@ -94,13 +94,27 @@ List<TaxOption> allowedTaxOptions(
       ]
     : List.unmodifiable(all);
 
-/// The treatment a new item starts with: the company's default, else VATable
-/// (Non-VAT for a non-VAT seller), else the first allowed; `null` when none.
+TaxOption? _localVatOption(List<TaxOption> options) =>
+    options
+        .where((tax) => tax.taxType == 'vatable' && tax.isDefault)
+        .firstOrNull ??
+    options
+        .where(
+          (tax) =>
+              tax.taxType == 'vatable' && (double.tryParse(tax.rate) ?? 0) > 0,
+        )
+        .firstOrNull;
+
+/// New items start with VAT on local sales where available for a VAT seller.
+/// The remaining choices use the saved company default or usual treatment.
 TaxOption? defaultTaxOption(
   List<TaxOption> all,
   String sellerVatRegistrationType,
 ) {
   final allowed = allowedTaxOptions(all, sellerVatRegistrationType);
+  if (_localVatOption(allowed) case final vat?) {
+    return vat;
+  }
   final usual = sellerVatRegistrationType == 'non_vat' ? 'non_vat' : 'vatable';
   for (final tax in allowed) {
     if (tax.isDefault) return tax;
@@ -151,7 +165,7 @@ String lineTaxTypeLabel(String taxType) => switch (taxType) {
 };
 
 /// RON-419: gives the form's lines the treatments this seller may use.
-({Set<String> allowed, String? nonVatDefault}) sellerTaxes(
+({Set<String> allowed, String? nonVatDefault, String? vatDefault}) sellerTaxes(
   List<TaxOption> all,
   String sellerType,
 ) => (
@@ -159,6 +173,7 @@ String lineTaxTypeLabel(String taxType) => switch (taxType) {
   nonVatDefault: sellerType == 'non_vat'
       ? defaultTaxOption(all, sellerType)?.id
       : null,
+  vatDefault: sellerType == 'vat' ? _localVatOption(all)?.id : null,
 );
 
 /// The treatment an item's saved tax code names (`VAT12 - VAT 12%`), when

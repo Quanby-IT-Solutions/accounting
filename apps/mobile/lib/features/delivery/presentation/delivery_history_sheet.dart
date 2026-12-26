@@ -18,25 +18,8 @@ import 'package:mobile/features/workspace/presentation/providers/workspace_provi
 import 'package:mobile/shared/widgets/display/qr_code_view.dart';
 import 'package:mobile/shared/widgets/lists/grouped_list_card.dart';
 
-/// The channel a register delivery badge opens (RON-331), as the web's
-/// `DeliveryHistoryMode`.
-enum DeliveryHistoryMode {
-  email('Email'),
-  link('Link'),
-  qr('QR'),
-  legacy('Link / QR');
-
-  const DeliveryHistoryMode(this.label);
-  final String label;
-
-  /// The mode of a register badge (`RegisterRow.deliveryBadges`).
-  static DeliveryHistoryMode ofBadge(String badge) {
-    if (badge.startsWith('Link / QR')) return legacy;
-    if (badge.startsWith('Link')) return link;
-    if (badge.startsWith('QR')) return qr;
-    return email; // "Email …" and "Legacy delivery".
-  }
-}
+export 'package:mobile/features/delivery/data/buyer_delivery.dart'
+    show DeliveryHistoryMode;
 
 /// One channel's delivery history of an invoice, as the web's dialog opened
 /// from a register badge. [shareable] is the server's sharing rule for the
@@ -252,8 +235,8 @@ class DeliveryHistorySheet extends ConsumerWidget {
             const SizedBox(height: AppSpacing.s4),
             Text(
               mode == DeliveryHistoryMode.email
-                  ? 'SMTP acceptance records the mail server’s handoff. Buyer '
-                        'receipt remains unconfirmed at that stage. Times are '
+                  ? 'Email sent means the mail server accepted the email. '
+                        'Email received means its invoice link was clicked. Times are '
                         'in Philippine time.'
                   : 'Times are in Philippine time.',
               style: helper,
@@ -305,12 +288,7 @@ class DeliveryHistorySheet extends ConsumerWidget {
 
   List<Widget> _events(BuildContext context, BuyerHistory history) {
     final theme = Theme.of(context);
-    final channel = switch (mode) {
-      DeliveryHistoryMode.email => 'email-link',
-      DeliveryHistoryMode.link => 'link',
-      DeliveryHistoryMode.qr => 'qr',
-      DeliveryHistoryMode.legacy => 'link-or-qr',
-    };
+    final channel = mode.channel;
     final email = mode == DeliveryHistoryMode.email;
     final attempts = email ? attemptsOf(history.emails) : <DeliveryAttempt>[];
     final accesses = [
@@ -372,6 +350,8 @@ class DeliveryHistorySheet extends ConsumerWidget {
           ],
         ),
       if (attempts.isNotEmpty) EmailAttemptList(attempts: attempts),
+      if (email && history.providerFailures.isNotEmpty)
+        EmailProviderFailureList(events: history.providerFailures),
       if (accesses.isNotEmpty) BuyerAccessGroup(events: accesses),
     ];
     if (sections.isEmpty) {

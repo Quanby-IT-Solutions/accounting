@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Download01Icon, File01Icon, ViewIcon } from "@hugeicons/core-free-icons"
@@ -17,8 +17,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import { Input } from "@/core/components/ui/input"
-import { Label } from "@/core/components/ui/label"
 import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Table,
@@ -29,11 +27,21 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import {
+	readAccountingAuditPage,
+	useAccountingAuditEventQuery,
 	useAccountingAuditExportMutation,
 	useAccountingAuditQuery,
 	useRecordAccountingAuditOutputMutation,
 	type AccountingAuditEvent,
 } from "@/features/accounting-audit/api/use-accounting-audit"
+import {
+	AuditTrailFilters,
+	type AuditTrailSearchField,
+} from "@/features/accounting-audit/components/audit-trail-filters"
+
+import { RecordPagination } from "../components/record-pagination"
+
+const PRINT_LIMIT = 500
 
 function formatDate(value: string) {
 	return new Intl.DateTimeFormat("en-PH", {
@@ -70,7 +78,7 @@ function escapeHtml(value: unknown) {
 		.replaceAll('"', "&quot;")
 }
 
-function createPrintDocument(events: AccountingAuditEvent[]) {
+function createPrintDocument(events: AccountingAuditEvent[], limited: boolean) {
 	const generatedAt = formatDate(new Date().toISOString())
 	const rows = events
 		.map(
@@ -80,69 +88,102 @@ function createPrintDocument(events: AccountingAuditEvent[]) {
 <td>${escapeHtml(event.module)}</td>
 <td>${escapeHtml(event.action)}</td>
 <td>${escapeHtml(event.activity)}<br><small>Ref: ${escapeHtml(event.reference)}</small></td>
+<td>${escapeHtml(event.invoiceNo)}</td>
+<td>${escapeHtml(event.buyerName)}${event.buyerTin ? `<br><small>TIN ${escapeHtml(event.buyerTin)}</small>` : ""}</td>
 </tr>`
 		)
 		.join("")
 	return `<!doctype html><html><head><title>Audit trail evidence</title><style>
 @page { size: A4 landscape; margin: 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; } }
 body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { font-size: 18px; margin: 0; } p { margin: 4px 0; color: #46536a; } table { border-collapse: collapse; width: 100%; margin-top: 14px; } th { background: #1e4c8f; color: white; text-align: left; } th, td { border: 1px solid #cdd6e5; padding: 6px; vertical-align: top; overflow-wrap: anywhere; white-space: normal; } tr { break-inside: avoid; } small { color: #59677e; } .footer { position: fixed; bottom: 0; font-size: 9px; color: #59677e; }
-</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th></tr></thead><tbody>${rows || "<tr><td colspan='5'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
+</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}${limited ? " (most recent matching records)" : ""}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th><th>Invoice</th><th>Buyer</th></tr></thead><tbody>${rows || "<tr><td colspan='7'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
 }
-
-/** A Manila calendar date, YYYY-MM-DD; the server reads each day in Asia/Manila (P06). */
-function manilaDay(offsetDays = 0) {
-	const now = new Date(Date.now() + offsetDays * 86_400_000)
-	return new Intl.DateTimeFormat("en-CA", {
-		timeZone: "Asia/Manila",
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-	}).format(now)
-}
-
-function manilaWeekStart() {
-	const today = manilaDay()
-	const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
-	return manilaDay(-((weekday + 6) % 7))
-}
-
-const DATE_PRESETS = [
-	{ label: "Today", range: (): [string, string] => [manilaDay(), manilaDay()] },
-	{ label: "This week", range: (): [string, string] => [manilaWeekStart(), manilaDay()] },
-	{
-		label: "This month",
-		range: (): [string, string] => [`${manilaDay().slice(0, 8)}01`, manilaDay()],
-	},
-	{ label: "Last 30 days", range: (): [string, string] => [manilaDay(-29), manilaDay()] },
-] as const
 
 export default function AuditTrailPage() {
 	const searchParams = useSearchParams()
 	const [selected, setSelected] = useState<AccountingAuditEvent | null>(null)
 	const [error, setError] = useState<string | null>(null)
-	const [dateFrom, setDateFrom] = useState("")
-	const [dateTo, setDateTo] = useState("")
+	const [dateRange, setDateRange] = useState({ dateFrom: "", dateTo: "" })
+	const [draftSearch, setDraftSearch] = useState("")
+	const [appliedSearch, setAppliedSearch] = useState("")
+	const [searchField, setSearchField] = useState<AuditTrailSearchField>("all")
+	const [page, setPage] = useState(1)
+	const [pageSize, setPageSize] = useState(20)
+	const [printing, setPrinting] = useState(false)
+	const active = useRef(false)
+	const openedNotification = useRef(0)
+	const { dateFrom, dateTo } = dateRange
 	const rangeError = dateFrom && dateTo && dateFrom > dateTo ? "From cannot be after To." : null
-	// Owner, 2026-12-18: the list, CSV, print and PDF follow the chosen dates.
-	const dateFilters = rangeError
-		? {}
-		: { ...(dateFrom ? { dateFrom } : {}), ...(dateTo ? { dateTo } : {}) }
-	const query = useAccountingAuditQuery({ limit: 500, ...dateFilters }, !rangeError)
+	const searchUnapplied = draftSearch.trim() !== appliedSearch
+	const filters = {
+		...(!rangeError && dateFrom ? { dateFrom } : {}),
+		...(!rangeError && dateTo ? { dateTo } : {}),
+		...(appliedSearch ? { query: appliedSearch } : {}),
+		...(appliedSearch && searchField !== "all" ? { queryField: searchField } : {}),
+	}
+	const query = useAccountingAuditQuery(
+		{ limit: pageSize, offset: (page - 1) * pageSize, ...filters },
+		!rangeError
+	)
 	const exportCsv = useAccountingAuditExportMutation()
 	const recordOutput = useRecordAccountingAuditOutputMutation()
-	const events = query.data ?? []
+	const events = rangeError ? [] : (query.data?.rows ?? [])
+	const total = rangeError ? 0 : (query.data?.total ?? 0)
+	const totalPages = Math.max(1, Math.ceil(total / pageSize))
+	const canPrint = !rangeError && !searchUnapplied && query.isSuccess && !query.isFetching
 	const notificationEventId = Number(searchParams.get("event"))
+	const notificationInPage = events.find(event => event.id === notificationEventId)
+	const notificationQuery = useAccountingAuditEventQuery(
+		notificationEventId,
+		Number.isSafeInteger(notificationEventId) && notificationEventId > 0 && !notificationInPage
+	)
+	const notificationEvent = notificationInPage ?? notificationQuery.data
+	let emptyMessage = Object.keys(filters).length
+		? "No audit events match. Try another search or date range."
+		: "No audit events are recorded for this workspace."
+	if (rangeError) emptyMessage = "Choose a valid date range."
+	else if (query.isError) emptyMessage = "Audit records could not be loaded."
+	else if (query.fetchStatus === "paused")
+		emptyMessage = "Connect to the internet to load audit records."
+	else if (query.isPending) emptyMessage = "Loading audit records…"
 
 	useEffect(() => {
-		if (!Number.isInteger(notificationEventId) || notificationEventId < 1) return
-		const notificationEvent = events.find(event => event.id === notificationEventId)
-		if (notificationEvent) setSelected(notificationEvent)
-	}, [events, notificationEventId])
+		active.current = true
+		return () => {
+			active.current = false
+		}
+	}, [])
+
+	useEffect(() => {
+		if (notificationEvent && notificationEvent.id !== openedNotification.current) {
+			openedNotification.current = notificationEvent.id
+			setSelected(notificationEvent)
+		}
+	}, [notificationEvent])
+
+	useEffect(() => {
+		if (query.data) setPage(current => Math.min(current, totalPages))
+	}, [query.data, totalPages])
+
+	function applySearch(value: string, field: AuditTrailSearchField) {
+		setDraftSearch(value)
+		setAppliedSearch(value)
+		setSearchField(field)
+		setPage(1)
+		setError(null)
+	}
+
+	function applyDates(dateFrom: string, dateTo: string) {
+		setDateRange({ dateFrom, dateTo })
+		setPage(1)
+		setError(null)
+	}
 
 	async function downloadCsv() {
 		setError(null)
 		try {
-			const result = await exportCsv.mutateAsync({ limit: 2_000, ...dateFilters })
+			const result = await exportCsv.mutateAsync({ limit: 2_000, ...filters })
+			if (!active.current) return
 			const url = URL.createObjectURL(new Blob([result.content], { type: result.mimeType }))
 			const anchor = document.createElement("a")
 			anchor.href = url
@@ -150,7 +191,8 @@ export default function AuditTrailPage() {
 			anchor.click()
 			URL.revokeObjectURL(url)
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Unable to create the audit CSV.")
+			if (active.current)
+				setError(cause instanceof Error ? cause.message : "Unable to create the audit CSV.")
 		}
 	}
 
@@ -162,20 +204,36 @@ export default function AuditTrailPage() {
 			return
 		}
 		popup.opener = null
+		setPrinting(true)
 		try {
-			await recordOutput.mutateAsync({
-				filters: { limit: 2_000, ...dateFilters },
-				format,
-				recordCount: events.length,
+			const { rows, total, truncated } = await readAccountingAuditPage({
+				limit: PRINT_LIMIT,
+				...filters,
 			})
+			if (!active.current) {
+				popup.close()
+				return
+			}
+			await recordOutput.mutateAsync({
+				filters: { limit: PRINT_LIMIT, ...filters },
+				format,
+				recordCount: rows.length,
+			})
+			if (!active.current) {
+				popup.close()
+				return
+			}
 			popup.document.open()
-			popup.document.write(createPrintDocument(events))
+			popup.document.write(createPrintDocument(rows, total > rows.length || truncated))
 			popup.document.close()
 			popup.focus()
 			popup.print()
 		} catch (cause) {
 			popup.close()
-			setError(cause instanceof Error ? cause.message : "Unable to record the evidence output.")
+			if (active.current)
+				setError(cause instanceof Error ? cause.message : "Unable to record the evidence output.")
+		} finally {
+			if (active.current) setPrinting(false)
 		}
 	}
 
@@ -189,7 +247,7 @@ export default function AuditTrailPage() {
 						type="button"
 						variant="outline"
 						onClick={() => printEvidence("print")}
-						disabled={Boolean(rangeError)}
+						disabled={!canPrint || printing}
 					>
 						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
 						Print
@@ -198,7 +256,7 @@ export default function AuditTrailPage() {
 						type="button"
 						variant="outline"
 						onClick={() => printEvidence("pdf")}
-						disabled={Boolean(rangeError)}
+						disabled={!canPrint || printing}
 					>
 						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
 						Save PDF
@@ -206,7 +264,7 @@ export default function AuditTrailPage() {
 					<Button
 						type="button"
 						onClick={downloadCsv}
-						disabled={exportCsv.isPending || Boolean(rangeError)}
+						disabled={exportCsv.isPending || Boolean(rangeError) || searchUnapplied}
 					>
 						<HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
 						{exportCsv.isPending ? "Preparing…" : "Export CSV"}
@@ -215,154 +273,170 @@ export default function AuditTrailPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="bg-card flex flex-wrap items-end gap-3 rounded-lg border p-3">
-					<div className="space-y-1">
-						<Label htmlFor="audit-date-from">From</Label>
-						<Input
-							id="audit-date-from"
-							type="date"
-							value={dateFrom}
-							max={dateTo || undefined}
-							onChange={event => setDateFrom(event.target.value)}
-							className="w-40"
-						/>
-					</div>
-					<div className="space-y-1">
-						<Label htmlFor="audit-date-to">To</Label>
-						<Input
-							id="audit-date-to"
-							type="date"
-							value={dateTo}
-							min={dateFrom || undefined}
-							onChange={event => setDateTo(event.target.value)}
-							className="w-40"
-						/>
-					</div>
-					<div className="flex flex-wrap gap-2">
-						{DATE_PRESETS.map(preset => (
-							<Button
-								key={preset.label}
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => {
-									const [from, to] = preset.range()
-									setDateFrom(from)
-									setDateTo(to)
-								}}
-							>
-								{preset.label}
-							</Button>
-						))}
-						{dateFrom || dateTo ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								onClick={() => {
-									setDateFrom("")
-									setDateTo("")
-								}}
-							>
-								Clear dates
-							</Button>
-						) : null}
-					</div>
-					{rangeError ? (
-						<p role="alert" className="text-destructive w-full text-sm">
-							{rangeError}
-						</p>
-					) : null}
-				</div>
+				<AuditTrailFilters
+					draft={draftSearch}
+					query={appliedSearch}
+					searchField={searchField}
+					dateFrom={dateFrom}
+					dateTo={dateTo}
+					rangeError={rangeError}
+					onDraftChange={setDraftSearch}
+					onSearch={applySearch}
+					onDateChange={applyDates}
+				/>
 				{error || query.isError ? (
-					<div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
+					<div
+						role="alert"
+						className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm"
+					>
 						{error ??
 							(query.error instanceof Error
 								? query.error.message
 								: "Audit evidence could not be loaded.")}
 					</div>
 				) : null}
-				<div className="bg-card min-w-0 overflow-x-auto rounded-lg border">
-					<Table>
+				<div className="bg-card min-w-0 overflow-hidden rounded-xl border">
+					<Table
+						stackOnSmallScreens
+						containerClassName="rounded-none border-0"
+						aria-label="Audit records"
+						aria-busy={query.isFetching}
+					>
+						<colgroup>
+							<col className="w-[13%]" />
+							<col className="w-[11%]" />
+							<col className="w-[11%]" />
+							<col className="w-[22%]" />
+							<col className="w-[12%]" />
+							<col className="w-[13%]" />
+							<col className="w-[10%]" />
+							<col className="w-[8%]" />
+						</colgroup>
 						<TableHeader>
 							<TableRow>
 								<TableHead>Date / time</TableHead>
 								<TableHead>User</TableHead>
 								<TableHead>Module</TableHead>
 								<TableHead>Activity</TableHead>
+								<TableHead>Invoice</TableHead>
+								<TableHead>Buyer</TableHead>
 								<TableHead>Reference</TableHead>
-								<TableHead className="text-right">Evidence</TableHead>
+								<TableHead className="text-right">
+									<span className="whitespace-nowrap">Evidence</span>
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
 							{events.map(event => (
 								<TableRow key={event.id}>
-									<TableCell className="text-xs whitespace-nowrap">
+									<TableCell data-label="Date / time" className="text-xs whitespace-nowrap">
 										{formatDate(event.createdAt)}
 									</TableCell>
-									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
-										<div>{event.userName ?? "System"}</div>
-										<div className="text-muted-foreground text-xs">
-											{event.userRole ?? event.userId ?? "—"}
-										</div>
-									</TableCell>
-									<TableCell>
-										<Badge variant="outline">{event.module}</Badge>
-									</TableCell>
-									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
-										<div className="max-w-md font-medium">{event.activity}</div>
-										<div className="text-muted-foreground mt-1 text-xs">
-											{event.entityName} · {event.action}
-										</div>
-									</TableCell>
-									<TableCell className="font-mono text-xs [overflow-wrap:anywhere] whitespace-normal">
-										{event.reference ?? "—"}
-									</TableCell>
-									<TableCell className="text-right">
-										{event.origin === "record" ? (
-											<div className="text-muted-foreground mb-1 text-xs">from record</div>
-										) : null}
-										<RowActionsMenu label={`Actions for ${event.reference ?? event.id}`}>
-											<div className="flex justify-end gap-2">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => setSelected(event)}
-												>
-													<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
-													Details
-												</Button>
-												{event.sourceHref ? (
-													<Button
-														variant="ghost"
-														size="sm"
-														nativeButton={false}
-														render={<Link href={event.sourceHref as never} />}
-													>
-														Source
-													</Button>
-												) : null}
+									<TableCell data-label="User">
+										<div>
+											<div>{event.userName ?? "System"}</div>
+											<div
+												className="text-muted-foreground truncate text-xs"
+												title={event.userRole ?? event.userId ?? undefined}
+											>
+												{event.userRole ?? event.userId ?? "—"}
 											</div>
-										</RowActionsMenu>
+										</div>
+									</TableCell>
+									<TableCell data-label="Module">
+										<Badge variant="outline" className="h-auto max-w-full whitespace-normal">
+											{event.module}
+										</Badge>
+									</TableCell>
+									<TableCell data-label="Activity">
+										<div>
+											<div className="max-w-md font-medium">{event.activity}</div>
+											<div className="text-muted-foreground mt-1 text-xs">
+												{event.entityName} · {event.action}
+											</div>
+										</div>
+									</TableCell>
+									<TableCell data-label="Invoice">
+										<span className="font-mono text-xs">{event.invoiceNo ?? "—"}</span>
+									</TableCell>
+									<TableCell data-label="Buyer">
+										<div>
+											<span>{event.buyerName ?? "—"}</span>
+											{event.buyerTin ? (
+												<div className="text-muted-foreground mt-1 text-xs">
+													TIN {event.buyerTin}
+												</div>
+											) : null}
+										</div>
+									</TableCell>
+									<TableCell data-label="Reference">
+										<span className="font-mono text-xs">{event.reference ?? "—"}</span>
+									</TableCell>
+									<TableCell data-label="Evidence" className="text-right">
+										<div>
+											{event.origin === "record" ? (
+												<div className="text-muted-foreground mb-1 text-xs">from record</div>
+											) : null}
+											<RowActionsMenu
+												label={`Actions for ${event.reference ?? event.invoiceNo ?? event.id}`}
+											>
+												<div className="flex justify-end gap-2">
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => setSelected(event)}
+													>
+														<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
+														Details
+													</Button>
+													{event.sourceHref ? (
+														<Button
+															variant="ghost"
+															size="sm"
+															nativeButton={false}
+															render={<Link href={event.sourceHref as never} />}
+														>
+															Source
+														</Button>
+													) : null}
+												</div>
+											</RowActionsMenu>
+										</div>
 									</TableCell>
 								</TableRow>
 							))}
 							{events.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={6} className="text-muted-foreground h-32 text-center">
-										{query.isError
-											? query.error instanceof Error
-												? query.error.message
-												: "Audit evidence could not be loaded."
-											: query.isPending || query.isLoading
-												? "Loading audit evidence…"
-												: "No audit events are recorded for this workspace."}
+									<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
+										{emptyMessage}
 									</TableCell>
 								</TableRow>
 							) : null}
 						</TableBody>
 					</Table>
+					{total > 0 ? (
+						<div className="border-t">
+							<p role="status" className="sr-only">
+								{total} audit {total === 1 ? "record" : "records"} found.
+							</p>
+							<RecordPagination
+								compact
+								page={page}
+								pageSize={pageSize}
+								totalItems={total}
+								totalPages={totalPages}
+								setPage={setPage}
+								setPageSize={setPageSize}
+							/>
+							{query.data?.truncated ? (
+								<p className="text-muted-foreground px-3 pb-3 text-xs">
+									Showing the most recent {total.toLocaleString("en-PH")} matching records. Narrow
+									the dates or search to find older events.
+								</p>
+							) : null}
+						</div>
+					) : null}
 				</div>
 			</div>
 

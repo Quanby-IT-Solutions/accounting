@@ -1,5 +1,7 @@
 import { sql, type SQL } from "drizzle-orm"
 
+import type { VatOnLocalSalesSummary } from "@repo/contracts"
+
 import {
 	issuedInvoiceArchiveIdentity,
 	issuedInvoicePdfReady,
@@ -84,6 +86,7 @@ export type BirMonitoringRecord = {
 		zeroRatedSales: string | null
 		outputVat: string | null
 		withholdingTax: string | null
+		vatOnLocalSales?: VatOnLocalSalesSummary
 	}
 	archiveMetadata?: {
 		invoiceId: number
@@ -206,7 +209,10 @@ function sourceRows({ companyId, year, kind, exerciseType }: BirMonitoringQuery)
 					jsonb_build_object('branchId',i.branch_id,'grossAmount',i.gross_amount::text,
 						'discountAmount',i.discount_amount::text,'vatableSales',i.vatable_amount::text,
 						'vatExemptSales',i.vat_exempt_amount::text,'zeroRatedSales',i.zero_rated_amount::text,
-						'outputVat',i.output_vat_amount::text,'withholdingTax',i.withholding_tax::text) AS "salesData",
+						'outputVat',i.output_vat_amount::text,'withholdingTax',i.withholding_tax::text)
+						|| CASE WHEN jsonb_typeof(d.snapshot->'receipt'->'vatOnLocalSales')='object'
+							THEN jsonb_build_object('vatOnLocalSales',d.snapshot->'receipt'->'vatOnLocalSales')
+							ELSE '{}'::jsonb END AS "salesData",
 					${issuedInvoicePdfReady} AS "issuedInvoicePdfAvailable",
 					(d.id IS NOT NULL) AS "issuedInvoiceJsonAvailable"
 				FROM public.sales_invoice i

@@ -45,6 +45,7 @@ import type {
 	InvoicePostingCostLine,
 } from "./archive-types"
 import { ArchiveWorker } from "./archive-worker"
+import { freezeLocalVatCasPreview } from "./bir-cas-sales-data"
 import { printedInvoiceQrUrlOrWarn, requirePrintedInvoiceQrUrl } from "./invoice-printed-qr"
 import {
 	buildInvoiceQrRendition,
@@ -249,7 +250,12 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			throw new Error("DOCUMENT_SOURCE_IDENTITY_MISMATCH")
 		const series = await this.issuingSeries(tx, source)
 		const snapshot = buildDocumentSnapshot(
-			{ ...source, series, ...(postingCostLines ? { postingCostLines } : {}) },
+			{
+				...source,
+				series,
+				...(postingCostLines ? { postingCostLines } : {}),
+				...(eisPostingFacts ? { eisPostingFacts } : {}),
+			},
 			kind
 		)
 		snapshot.sourceIdentity = sourceIdentity
@@ -267,6 +273,13 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		}
 		const id = randomUUID(),
 			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`
+		const frozenCasPreview = freezeLocalVatCasPreview(snapshot, {
+			companyId: sourceIdentity.companyId,
+			invoiceId,
+			documentNumber: snapshot.receipt.documentNo,
+			documentId: id,
+		})
+		if (frozenCasPreview) snapshot.frozenCasPreview = frozenCasPreview
 		const inserted = rows(
 			await tx.execute(sql`
 			INSERT INTO transaction_documents(id,company_id,invoice_id,payment_id,kind,event,document_number,storage_key,snapshot,actor_id)

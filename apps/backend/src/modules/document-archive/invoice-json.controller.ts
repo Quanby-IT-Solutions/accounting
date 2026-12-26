@@ -12,6 +12,8 @@ import {
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { z } from "zod"
 
+import { VatOnLocalSalesSummarySchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
+
 import { AUDIT_PAGE_DENIAL, type PageDenialAudit } from "@/common/security/audit-page-denial"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
@@ -47,6 +49,7 @@ const archivedInvoice = z.object({
 		dueDate: text.optional(),
 		salesType: z.enum(["cash", "credit"]),
 		taxTreatment: optionalTaxType,
+		vatOnLocalSales: VatOnLocalSalesSummarySchema.optional(),
 		sellerRegisteredName: text.optional(),
 		sellerTradeName: text.optional(),
 		sellerTin: text.optional(),
@@ -67,6 +70,10 @@ const archivedInvoice = z.object({
 					taxType: optionalTaxType,
 					discountAmount: amount.optional(),
 					vatAmount: amount.optional(),
+					localSalesVatAmount: z
+						.string()
+						.regex(/^\d+\.\d{2}$/)
+						.optional(),
 					vatInclusive: z.boolean().optional(),
 				})
 			)
@@ -269,6 +276,7 @@ export class InvoiceJsonController {
 				dueDate: receipt.dueDate,
 				salesType: receipt.salesType,
 				taxTreatment: receipt.taxTreatment,
+				...(receipt.vatOnLocalSales && { vatOnLocalSales: receipt.vatOnLocalSales }),
 			},
 			seller: {
 				registeredName: receipt.sellerRegisteredName,

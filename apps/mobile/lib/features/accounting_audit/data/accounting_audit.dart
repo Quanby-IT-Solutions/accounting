@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/constants/api_constants.dart';
+import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/dashboard/data/csv_safety.dart';
 import 'package:mobile/services/api/api_client.dart';
 
@@ -240,19 +241,33 @@ const auditPrintLimit = 500;
 /// The two POSTs are exports, not changes: they carry no `Idempotency-Key`
 /// (the receipt would keep the whole export) and are never resent.
 class AccountingAuditRepository {
-  AccountingAuditRepository(this._dio);
+  AccountingAuditRepository(
+    this._dio, {
+    AccountingAuditFilters filters = const AccountingAuditFilters(),
+  }) : _filters = filters;
 
   final Dio _dio;
+  final AccountingAuditFilters _filters;
+
+  AccountingAuditRepository withFilters(AccountingAuditFilters filters) =>
+      AccountingAuditRepository(_dio, filters: filters);
 
   static const pageSize = 50;
   static final _noStore = Options(headers: {'Cache-Control': 'no-store'});
 
   Future<AccountingAuditPage> page(int offset, {int limit = pageSize}) async {
-    final response = await _dio.get<Object?>(
-      ApiConstants.accountingAuditEntries,
-      queryParameters: {'limit': limit, 'offset': offset},
-      options: _noStore,
-    );
+    final pagination = {'limit': limit, 'offset': offset};
+    final response = _filters.isEmpty
+        ? await _dio.get<Object?>(
+            ApiConstants.accountingAuditEntries,
+            queryParameters: pagination,
+            options: _noStore,
+          )
+        : await _dio.post<Object?>(
+            ApiConstants.accountingAuditSearch,
+            data: {...pagination, ..._filters.fields},
+            options: _noStore,
+          );
     return parseAccountingAudit(response.data);
   }
 
@@ -261,7 +276,11 @@ class AccountingAuditRepository {
   Future<({String content, int recordCount})> exportCsv(int? branchId) async {
     final response = await _dio.post<Object?>(
       ApiConstants.accountingAuditExport,
-      data: {'limit': auditExportLimit, 'branchId': ?branchId},
+      data: {
+        'limit': auditExportLimit,
+        'branchId': ?branchId,
+        ..._filters.fields,
+      },
       options: Options(
         headers: {'Cache-Control': 'no-store'},
         receiveTimeout: const Duration(seconds: 60),
@@ -286,7 +305,11 @@ class AccountingAuditRepository {
     final response = await _dio.post<Object?>(
       ApiConstants.accountingAuditRecordOutput,
       data: {
-        'filters': {'limit': auditPrintLimit, 'branchId': ?branchId},
+        'filters': {
+          'limit': auditPrintLimit,
+          'branchId': ?branchId,
+          ..._filters.fields,
+        },
         'format': print ? 'print' : 'pdf',
         'recordCount': recordCount,
       },
@@ -295,6 +318,37 @@ class AccountingAuditRepository {
     if (response.data case {'id': final int _}) return;
     throw const FormatException('Expected a record');
   }
+}
+
+class AccountingAuditFilters {
+  const AccountingAuditFilters({
+    this.from,
+    this.to,
+    this.buyer = '',
+    this.invoiceNo = '',
+    this.tin = '',
+  });
+
+  final BusinessDate? from;
+  final BusinessDate? to;
+  final String buyer;
+  final String invoiceNo;
+  final String tin;
+
+  bool get isEmpty =>
+      from == null &&
+      to == null &&
+      buyer.isEmpty &&
+      invoiceNo.isEmpty &&
+      tin.isEmpty;
+
+  Map<String, String> get fields => {
+    'dateFrom': ?from?.toIso(),
+    'dateTo': ?to?.toIso(),
+    if (buyer.isNotEmpty) 'buyer': buyer,
+    if (invoiceNo.isNotEmpty) 'invoiceNo': invoiceNo,
+    if (tin.isNotEmpty) 'tin': tin,
+  };
 }
 
 final accountingAuditRepositoryProvider = Provider<AccountingAuditRepository>(

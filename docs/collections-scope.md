@@ -16,6 +16,8 @@
 
 ## In scope for COL-2
 
+On the web invoice register, open an issued charge invoice in its branch workspace and choose **Record confirmed online payment**. Enter the bank transfer, card or e-wallet confirmation reference, the amount and the date received. Recording it produces the saved collection receipt. Staff can open the receipt from the invoice's **Payments and receipts** section. To hold a sales order before issuance, save it as an invoice draft. This creates no collection receipt.
+
 - **History:** an invoice's collections (`payments.list` with `salesInvoiceId`), shown in the order received, each with its own date, amounts and the balance left after it.
 - **Receipt:** one collection (`payments.get`) and its archived receipt PDFs (`/accounting/documents?paymentId=`, kind `payment-receipt`). A pending PDF is only a document status and never offers another payment (P13).
 - **Guards:** the same as COL-1. Only collections on invoices in the workspace's branch are returned, and receipts not tied to an invoice are left out. A refusal is audited (`payments`, "Collection history" / "Collection receipt").

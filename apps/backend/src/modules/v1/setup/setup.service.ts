@@ -14,6 +14,10 @@ import {
 } from "@repo/contracts/applicant-onboarding"
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { PRODUCT_NAME, PRODUCT_VERSION_LABEL } from "@repo/contracts/product-identity"
+import {
+	RbeTaxRegimeSchema,
+	type RbeTaxRegime,
+} from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { schemaCapability } from "@repo/db/schema-capability"
 
@@ -29,13 +33,14 @@ import {
 	type SetupRequirementKey,
 } from "@/common/security/setup-completion"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
+import { loadRbeTaxRegime } from "@/common/tax/rbe-tax-regime"
 
 import {
 	companyDetailsFromApplication,
 	tinWithBranchCode,
 } from "../applicant-onboarding/applicant-company-details"
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
-import { validateCompanyProfileDraft } from "./company-profile-validation"
+import { invalidCompanyField, validateCompanyProfileDraft } from "./company-profile-validation"
 
 type SetupStep = "company" | "tax"
 type OnboardingStep = SetupStep | "template"
@@ -231,7 +236,7 @@ function nullableStringValue(draft: SetupDraft, key: string) {
 }
 
 function hasCompanyDraftValues(draft: SetupDraft) {
-	return COMPANY_DRAFT_KEYS.some(key => key in draft)
+	return Object.hasOwn(draft, "rbeTaxRegime") || COMPANY_DRAFT_KEYS.some(key => key in draft)
 }
 
 function vatTaxpayerClassification(value: unknown) {
@@ -805,6 +810,7 @@ export class SetupService {
 			}
 			if (!companyId) return { records: [], managedFields }
 			const ready = await schemaCapability(this.db)
+			const rbeTaxRegime = await loadRbeTaxRegime(this.db, companyId)
 
 			const records = rowsFromExecuteResult<{
 				id: string
@@ -907,6 +913,7 @@ export class SetupService {
 						: row.businessTaxRegime === "non_vat"
 							? "Non-VAT"
 							: "Unconfigured",
+				rbeTaxRegime: rbeTaxRegime ?? "",
 				issuingScope: accountTypeLabel(row.issuingScope),
 				eInvoicePermitNo: "",
 				eInvoicePermitIssuedAt: "",
@@ -1236,6 +1243,7 @@ export class SetupService {
 			throw new ForbiddenException("Company administrator access is required to create a company.")
 
 		let previousProfile: Record<string, unknown> | null = null
+		let previousRbeTaxRegime: RbeTaxRegime | null = null
 		if (existingCompanyId) {
 			const current = rowsFromExecuteResult<{ profile: Record<string, unknown> }>(
 				await db.execute(
@@ -1244,14 +1252,28 @@ export class SetupService {
 			)[0]?.profile
 			if (!current) throw new NotFoundException("Company profile not found.")
 			previousProfile = current
+			previousRbeTaxRegime = await loadRbeTaxRegime(db, existingCompanyId)
 			const saved = Object.fromEntries(
 				COMPANY_DRAFT_KEYS.map(key => [
 					key,
 					current[key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)],
 				])
 			)
-			draft = { ...saved, ...draft }
+			draft = { ...saved, rbeTaxRegime: previousRbeTaxRegime, ...draft }
 		}
+		const registration = businessTaxRegime(draft.businessTaxRegime)
+		const selectedRbeRegime =
+			typeof draft.rbeTaxRegime === "string"
+				? draft.rbeTaxRegime.trim() || null
+				: (draft.rbeTaxRegime ?? null)
+		const rbeTaxRegime = RbeTaxRegimeSchema.nullable().safeParse(selectedRbeRegime)
+		if (!rbeTaxRegime.success)
+			invalidCompanyField("rbeTaxRegime", "Choose a valid RBE incentive registration.")
+		if (
+			(rbeTaxRegime.data === "rbe_ith" || rbeTaxRegime.data === "rbe_edr") &&
+			registration !== "vat"
+		)
+			invalidCompanyField("rbeTaxRegime", "ITH and EDR require VAT registration.")
 		const normalizedScope = issuingScope(draft.issuingScope)
 		const provider = await loadSystemProviderProfile(db)
 		const company = {
@@ -1279,7 +1301,8 @@ export class SetupService {
 			zipCode: stringValue(draft, "zipCode", ""),
 			registeredEmail: stringValue(draft, "registeredEmail", ""),
 			registeredPhone: stringValue(draft, "registeredPhone", ""),
-			businessTaxRegime: businessTaxRegime(draft.businessTaxRegime),
+			businessTaxRegime: registration,
+			rbeTaxRegime: rbeTaxRegime.data,
 			vatTaxpayerClassification: vatTaxpayerClassification(draft.vatTaxpayerClassification),
 			taxRelief:
 				typeof draft.taxRelief === "string" &&
@@ -1347,7 +1370,7 @@ export class SetupService {
 				existingCompanyId,
 				"update",
 				company,
-				previousProfile,
+				{ ...previousProfile, rbeTaxRegime: previousRbeTaxRegime },
 				permitSettings
 			)
 			await ensureHeadOffice(db, existingCompanyId, userId, previousProfile)
@@ -1532,6 +1555,7 @@ export class SetupService {
 			status: string
 			issuingScope: string
 			businessTaxRegime: string
+			rbeTaxRegime: RbeTaxRegime | null
 			invoiceStrategy: string
 			branchCode: string
 			rdoCode: string
@@ -1563,6 +1587,7 @@ export class SetupService {
 						status: before.status ?? null,
 						issuingScope: before.issuing_scope ?? null,
 						businessTaxRegime: before.business_tax_regime ?? null,
+						rbeTaxRegime: before.rbeTaxRegime ?? null,
 						invoiceStrategy: before.invoice_strategy ?? null,
 						branchCode: before.branch_code ?? null,
 						rdoCode: before.rdo_code ?? null,
@@ -1589,6 +1614,7 @@ export class SetupService {
 				status: company.status,
 				issuingScope: company.issuingScope,
 				businessTaxRegime: company.businessTaxRegime,
+				rbeTaxRegime: company.rbeTaxRegime,
 				invoiceStrategy: company.invoiceStrategy,
 				branchCode: company.branchCode,
 				rdoCode: company.rdoCode,

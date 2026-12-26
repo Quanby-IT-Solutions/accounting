@@ -26,11 +26,12 @@ it is, and nothing navigates to an external URL.
   check, without a workspace: `appRedirect` lets it through. It sits outside
   the staff shell, so it shows no tabs and no staff actions.
 - **Reads:**
-  - `einvoiceFunctional.publicInvoice` (`GET /einvoice/buyer/{token}`) gives
-    the invoice number and expiry. Its HTML is not rendered.
+  - `einvoiceFunctional.publicInvoice` (`GET /einvoice/buyer/{token}` with
+    `metadataOnly=true`) gives the invoice number and expiry. An emailed
+    link click records **Email received** at this step.
   - `publicInvoicePdf` (`GET /einvoice/buyer/{token}/pdf`) gives the PDF,
     checked to start with `%PDF-`, and shown page by page with share and
-    print.
+    print. The successful PDF request records **Invoice viewed**.
 - **Its own client.** `publicBuyerDioProvider` has no cookie jar, workspace,
   idempotency or session interceptors, so a staff session or workspace is
   never sent with a buyer token.

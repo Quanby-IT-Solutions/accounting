@@ -4,6 +4,7 @@ export type BranchWorkspaceDirectory = {
 	isAdmin: boolean
 	assignedBranchId: number | null
 	branches: BranchWorkspace[]
+	storeChannels?: { physicalStore: boolean; onlineStore: boolean }
 }
 export async function loadBranchWorkspaces(signal?: AbortSignal, branchId?: number | null) {
 	const response = await fetch("/api/v1/branch-workspaces", {
@@ -38,8 +39,14 @@ export async function loadBranchWorkspaces(signal?: AbortSignal, branchId?: numb
 				typeof branch.name !== "string" ||
 				typeof branch.code !== "string" ||
 				typeof branch.isHeadOffice !== "boolean"
-		)
+		) ||
+		(value.storeChannels !== undefined &&
+			(typeof value.storeChannels?.physicalStore !== "boolean" ||
+				typeof value.storeChannels?.onlineStore !== "boolean"))
 	)
 		throw new Error("The branch workspace list could not be verified.")
-	return value
+	return {
+		...value,
+		storeChannels: value.storeChannels ?? { physicalStore: true, onlineStore: false },
+	}
 }

@@ -8,7 +8,7 @@ import type {
 import { documentTitle } from "@/features/landing/components/marketing-onboarding-documents"
 import { StatusPill } from "@/features/system-admin/components/status-pill"
 
-import { detailLabels, detailText } from "../lib/application-labels"
+import { applicantStoreSelection, detailLabels, detailText } from "../lib/application-labels"
 
 const submittedOn = new Intl.DateTimeFormat("en-PH", {
 	dateStyle: "medium",
@@ -28,6 +28,7 @@ function Change({
 	details: ApplicantDetails
 }) {
 	const { item, remark, requested, changed, before } = change
+	const reviewDetails = { ...details, ...applicantStoreSelection(details) }
 	return (
 		<li className="bg-card space-y-2 rounded-xl border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -53,8 +54,8 @@ function Change({
 						</>
 					) : null}
 					<dt className="text-muted-foreground">Now</dt>
-					<dd className="whitespace-pre-line font-medium">
-						{detailText(details[item]) || "Blank"}
+					<dd className="font-medium whitespace-pre-line">
+						{detailText(reviewDetails[item]) || "Blank"}
 					</dd>
 				</dl>
 			) : changed ? (

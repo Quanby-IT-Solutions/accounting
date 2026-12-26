@@ -1,6 +1,8 @@
 import { ArrowUpRight01Icon, Cancel01Icon, QrCodeIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import type { VatOnLocalSalesRemittance } from "@repo/contracts"
+
 import { BrandArtwork } from "@/core/components/brand/qaccounting-brand"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -17,7 +19,9 @@ import { Separator } from "@/core/components/ui/separator"
 import { cn } from "@/core/lib/utils"
 
 import { InvoiceCardQr } from "./invoice-card-qr"
+import { InvoiceCollections, type InvoiceCollectionsProps } from "./invoice-collections"
 import styles from "./invoice-review-card.module.css"
+import { InvoiceVatRemittanceReferences } from "./invoice-vat-remittance-references"
 
 type InvoiceReviewCardProps = {
 	invoiceNumber: string
@@ -36,6 +40,14 @@ type InvoiceReviewCardProps = {
 	totalLabel?: string
 	balance: string
 	delivery: string
+	viewedVia?: string
+	salesChannel?: "online" | "physical" | null
+	collections?: InvoiceCollectionsProps
+	vatRemittance?: {
+		invoiceId: number
+		remittance: Exclude<VatOnLocalSalesRemittance, "seller_b2c">
+		canEdit: boolean
+	}
 	onClose: () => void
 	onOpenInvoice: () => void
 	/** Set only for a draft that is ready to post. */
@@ -59,6 +71,10 @@ export function InvoiceReviewCard({
 	totalLabel = "Total",
 	balance,
 	delivery,
+	viewedVia,
+	salesChannel,
+	collections,
+	vatRemittance,
 	onClose,
 	onOpenInvoice,
 	onPost,
@@ -121,6 +137,20 @@ export function InvoiceReviewCard({
 					<dd className="text-right font-semibold tabular-nums">{balance}</dd>
 					<dt className="text-muted-foreground">Email delivery</dt>
 					<dd className="text-right wrap-break-word">{delivery}</dd>
+					{viewedVia ? (
+						<>
+							<dt className="text-muted-foreground">Invoice viewed</dt>
+							<dd className="text-right wrap-break-word">{viewedVia}</dd>
+						</>
+					) : null}
+					{salesChannel ? (
+						<>
+							<dt className="text-muted-foreground">Sales channel</dt>
+							<dd className="text-right">
+								{salesChannel === "online" ? "Online store" : "Physical store"}
+							</dd>
+						</>
+					) : null}
 				</dl>
 				<div
 					className={cn(
@@ -187,6 +217,8 @@ export function InvoiceReviewCard({
 						View buyer QR code
 					</Button>
 				) : null}
+				{collections ? <InvoiceCollections key={collections.invoiceId} {...collections} /> : null}
+				{vatRemittance ? <InvoiceVatRemittanceReferences {...vatRemittance} /> : null}
 			</CardFooter>
 		</Card>
 	)

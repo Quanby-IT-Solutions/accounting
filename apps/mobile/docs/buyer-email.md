@@ -1,12 +1,16 @@
 # Email an invoice and show delivery history (DLV-2)
 
-A user with `invoice.delivery.send` emails an issued invoice to the buyer,
-and sees what happened to each attempt (guide M13).
+A buyer email is sent automatically the first time an eligible invoice is
+posted. The app uses the saved customer email if the invoice field is blank.
+The invoice's delivery history shows what happened to each attempt.
 
-- The email goes through the company's existing SMTP: the invoice PDF, plus
-  a buyer link that does not expire.
-- SMTP accepted only means the mail server took the email. It is not proof
-  it reached the buyer's inbox, and nothing in the app says "delivered".
+- The email contains the invoice PDF and a link to view the invoice.
+- **Email sent** means the email transport accepted the message.
+- **Email received** is recorded when the buyer clicks the invoice link in
+  the email.
+- **Email failed** means the send failed or the provider reported a bounce.
+- **Invoice viewed** is recorded when the invoice opens through email, a QR
+  code, or a direct link. The register shows the channel beside the status.
 
 ## Who and where
 
@@ -19,25 +23,26 @@ and sees what happened to each attempt (guide M13).
 - **Placement:** on the invoice detail, under the saved PDFs, so the PDFs
   stay in reach on a long invoice.
 - **Availability:** `actionAvailability(..., invoice.delivery.send,
-  revalidation:, history:)`. Sending waits while the delivery history loads
+revalidation:, history:)`. Sending waits while the delivery history loads
   or after it failed (P11).
 
 ## Delivery states (AC2)
 
-| Server value | Shown as | Meaning shown |
-| --- | --- | --- |
-| `pending` | Pending | Sending started; the outcome is not recorded yet. |
-| `sent` | SMTP accepted | The mail server accepted the email. That is not proof it reached the buyer's inbox. |
-| `failed` | Failed | The email was not sent, plus the reason (`errorCategory`: the address, the email settings, the PDF, the mail server, …). |
-| `unknown` | Unknown | The outcome of this attempt was not recorded. |
+| Server value | Shown as     | Meaning shown                                                                                                            |
+| ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `pending`    | Pending      | Sending started. The outcome is pending.                                                                                 |
+| `sent`       | Email sent   | The email transport accepted the message.                                                                                |
+| `failed`     | Email failed | The attempt failed. The app shows the reason when recorded (`errorCategory`).                                             |
+| `unknown`    | Unknown      | The outcome of this attempt is unknown.                                                                                  |
 
 The history groups the events of one attempt (`attemptId`). It shows each
 attempt's latest status, its start time in Philippine time, and the
-recipient. It is read fresh every time and never cached.
+recipient. A provider-reported failure appears as a separate **Email failed**
+event at the time it was reported. History is fetched fresh each time.
 
-## Sending (AC1, AC3, RF-3)
+## Manual resend (AC1, AC3, RF-3)
 
-- **Confirmed first.** The dialog says the PDF and a 7-day link go to the
+- **Confirmed first.** The dialog says the PDF and link go to the
   buyer's address on file, once.
 - **Saved first.** The `operation_record` (kind `invoice.email`, payload
   `{id}`) is saved before dispatch. Its UUID is the `Idempotency-Key`.
@@ -50,7 +55,7 @@ recipient. It is read fresh every time and never cached.
   - The record is `unknown`, and the app offers **Check again**, not a
     resend.
   - Check again re-reads the history. A newer attempt than the one before
-    the send is this send, and settles it (SMTP accepted or pending:
+    the send is this send, and settles it (sent or pending:
     confirmed; failed: refused).
   - Only when Check again finds nothing is **Send again** offered. It sends
     the same UUID and payload. If the first send was accepted, the server
@@ -59,11 +64,13 @@ recipient. It is read fresh every time and never cached.
 
 ## Server (additive)
 
-- No contract change.
+- The register can receive `buyerEmailReceived` separately from
+  `buyerAccessModes`. On older servers, an email invoice opening also records
+  that the emailed link was used.
 - **Audit:** `sendToBuyer` (entity "Buyer invoice email") and
   `buyerDeliveryHistory` (entity "Buyer delivery history") carry the opt-in
   page-denial audit (`module sales-invoice`, `SetMetadata` form, as DLV-1).
-- **No schema change.** The server's wire value for SMTP accepted is `sent`;
+- **No schema change.** The server's wire value for email accepted by the transport is `sent`;
   DOMAIN-MODEL now says so.
 
 ## Tests
@@ -77,17 +84,16 @@ recipient. It is read fresh every time and never cached.
 
 ## Buyer access (DLV-5)
 
-The same `buyerDeliveryHistory` answer also records the buyer's openings
-(`status: accessed`) and the shares made (`status: created`). Before DLV-5 the
-app refused a history with either as malformed; now `parseBuyerHistory`
-splits it into email events (shown as before), openings and shares.
+The same `buyerDeliveryHistory` answer records emailed link clicks
+(`status: received`), successful invoice openings (`status: accessed`), and
+shares (`status: created`).
 
-- Under the email attempts, **Buyer access** lists the openings, newest
-  first, with the web's words: "Link accessed", "QR accessed", "Email link
-  accessed", "Link / QR accessed" (older records), otherwise "Invoice
-  accessed". The format is "Invoice page" (`html`) or "Invoice PDF" (`pdf`)
-  when the server records it. Times are Manila. The first 10 are shown, then
-  "Show all N".
+- Under the email attempts, **Buyer access** lists **Email received** and
+  **Invoice viewed**, newest first. Each view shows the channel and, when
+  recorded, the format, either "Invoice page" (`html`) or "Invoice PDF"
+  (`pdf`). Older views with an unknown channel show "Link / QR". Times are
+  Manila. The first 10 are shown, then "Show all N".
 - Nothing about a share (no token, no URL) is shown; shares only feed the
   active-link lookup (`buyer-link.md`, DLV-5).
-- No openings: no group. Still fresh, never cached.
+- The group appears when the invoice has a recorded click or view. History
+  is fetched fresh each time.

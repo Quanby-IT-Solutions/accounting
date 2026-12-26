@@ -6,6 +6,7 @@ import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/dashboard/data/dashboard_report.dart';
 import 'package:mobile/features/dashboard/data/sales_movement.dart';
 import 'package:mobile/features/dashboard/presentation/widgets/sales_bar_plot.dart';
+import 'package:mobile/features/invoices/data/invoice_editor.dart';
 import 'package:mobile/shared/widgets/amount_text.dart';
 import 'package:mobile/shared/widgets/cards/unified_kpi_card.dart';
 import 'package:mobile/shared/widgets/display/app_avatar.dart';
@@ -88,6 +89,14 @@ class SalesMovementSection extends StatelessWidget {
         const SizedBox(height: AppSpacing.s12),
       ] else if (data.totals.issuedCount == 0) ...[
         _Card(child: _NoSales(onClearFilters: onClearFilters)),
+        const SizedBox(height: AppSpacing.s12),
+      ],
+      if (analytics?.salesChannels case final channels?) ...[
+        _StoreChannels(channels: channels),
+        const SizedBox(height: AppSpacing.s12),
+      ],
+      if (analytics?.delivery case final delivery?) ...[
+        _InvoiceDelivery(delivery: delivery),
         const SizedBox(height: AppSpacing.s12),
       ],
       if (customers != null) ...[
@@ -481,6 +490,77 @@ class _Pair extends StatelessWidget {
       const SizedBox(width: AppSpacing.s12),
       Expanded(child: end),
     ],
+  );
+}
+
+class _StoreChannels extends StatelessWidget {
+  const _StoreChannels({required this.channels});
+
+  final Map<InvoiceSalesChannel, ReportChannelTotals> channels;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return _Card(
+      title: 'Sales channels',
+      child: Column(
+        spacing: AppSpacing.s12,
+        children: [
+          for (final channel in const [
+            InvoiceSalesChannel.online,
+            InvoiceSalesChannel.physical,
+            InvoiceSalesChannel.unclassified,
+          ])
+            _Pair(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(channel.label),
+                  Text(
+                    _posted(channels[channel]?.issuedCount ?? 0),
+                    style: AppTypography.helper(theme),
+                  ),
+                ],
+              ),
+              AmountText(
+                channels[channel]?.netInvoiced ?? '0.00',
+                style: AppTypography.moneyRow(theme),
+                alignment: AlignmentDirectional.centerEnd,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InvoiceDelivery extends StatelessWidget {
+  const _InvoiceDelivery({required this.delivery});
+
+  final ReportDeliveryCounts delivery;
+
+  @override
+  Widget build(BuildContext context) => _Card(
+    title: 'Invoice delivery',
+    child: Column(
+      spacing: AppSpacing.s12,
+      children: [
+        for (final (label, count) in [
+          ('Email sent', delivery.emailSent),
+          ('Latest send pending', delivery.emailPending),
+          ('Email failed', delivery.emailFailed),
+          ('Email received', delivery.received),
+          if (delivery.invoiceViewed case final viewed?)
+            ('Invoice viewed', viewed)
+          else
+            ('Invoice viewed (QR)', delivery.qrViewed),
+        ])
+          _Pair(
+            Text(label),
+            Text(formatCount(count), textAlign: TextAlign.end),
+          ),
+      ],
+    ),
   );
 }
 

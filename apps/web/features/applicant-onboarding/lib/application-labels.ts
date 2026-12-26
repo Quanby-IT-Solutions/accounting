@@ -18,6 +18,8 @@ export const detailLabels: Record<keyof ApplicantDetails, string> = {
 	position: "Position",
 	phone: "Phone",
 	taxpayerSize: "Taxpayer size",
+	physicalStore: "Physical store",
+	onlineStore: "Online store",
 	branchCount: "Number of branches",
 	system: "Invoicing system",
 	systemVersion: "System name and version",
@@ -25,6 +27,13 @@ export const detailLabels: Record<keyof ApplicantDetails, string> = {
 	categories: "Business activities",
 }
 
+export const applicantStoreFields = ["physicalStore", "onlineStore"] as const
+
+export function applicantStoreSelection(details: ApplicantDetails) {
+	return { physicalStore: details.physicalStore ?? true, onlineStore: details.onlineStore ?? false }
+}
+
 export function detailText(value: ApplicantDetails[keyof ApplicantDetails]) {
+	if (typeof value === "boolean") return value ? "Yes" : "No"
 	return Array.isArray(value) ? value.join(", ") : (value ?? "")
 }

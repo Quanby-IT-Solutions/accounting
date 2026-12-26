@@ -259,6 +259,11 @@ export class FreshActorGuard implements CanActivate {
 			hasWorkspaceBinding &&
 			request.method === "POST" &&
 			/^\/service-notices\/[1-9]\d{0,18}\/acknowledge$/.test(pathname ?? "")
+		// The search reads the Audit Trail. POST keeps buyer identity out of the URL.
+		const isAuditTrailSearch =
+			hasWorkspaceBinding &&
+			request.method === "POST" &&
+			pathname === "/accounting-audit-entries/search"
 		if (isBirMonitoring) {
 			const isOfficerRead = request.method === "GET" && OFFICER_READ_PATHS.has(pathname ?? "")
 			const contentType: unknown = request.headers?.["content-type"]
@@ -374,6 +379,7 @@ export class FreshActorGuard implements CanActivate {
 			// SET-9: a viewer's own-account exemption covers profile fields only.
 			(!isOwnAccountChange || (isOwnUserPatch && !isOwnProfileEdit)) &&
 			!isNoticeAcknowledgement &&
+			!isAuditTrailSearch &&
 			!isWorkspaceManagement
 		) {
 			await auditRefusal("read_only_workspace")
@@ -386,6 +392,7 @@ export class FreshActorGuard implements CanActivate {
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
 			!isNoticeAcknowledgement &&
+			!isAuditTrailSearch &&
 			!isWorkspaceManagement
 		) {
 			await auditRefusal("read_only_company_access")

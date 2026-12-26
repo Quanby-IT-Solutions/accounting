@@ -644,6 +644,8 @@ export const companies = createTable(
 	]
 )
 
+
+
 /** Explicit access to a managed client; a firm role alone grants no client access. */
 export const companyWorkspaceMemberships = createTable(
 	"company_workspace_memberships",

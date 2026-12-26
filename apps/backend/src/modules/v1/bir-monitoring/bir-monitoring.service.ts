@@ -9,6 +9,7 @@ import {
 import { createHash } from "node:crypto"
 import { sql } from "drizzle-orm"
 
+import { VatOnLocalSalesSummarySchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { recordAuditEvent } from "@repo/db/audit-log"
 import { createDBClient, type DBClient } from "@repo/db/client"
 
@@ -94,6 +95,17 @@ export class BirMonitoringService {
 				if (!company) throw new NotFoundException("The authorized taxpayer is unavailable.")
 				const { rows } = await tx.execute<BirMonitoringRecord>(birMonitoringReportQuery(input))
 				const records = rows.slice(0, BIR_MONITORING_PAGE_SIZE).map(row => {
+					if (row.salesData?.vatOnLocalSales !== undefined) {
+						const { vatOnLocalSales, ...salesData } = row.salesData
+						const localVat = VatOnLocalSalesSummarySchema.safeParse(vatOnLocalSales)
+						return {
+							...row,
+							salesData: {
+								...salesData,
+								...(localVat.success && { vatOnLocalSales: localVat.data }),
+							},
+						}
+					}
 					const evidence = row.transmissionEvidence
 					if (!evidence) return row
 					return {

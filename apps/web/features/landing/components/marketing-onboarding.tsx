@@ -28,6 +28,12 @@ import { getApiErrorMessage } from "@/core/lib/api-error"
 import grid from "@/core/styles/page-grid-background.module.css"
 import { orpc } from "@/services/orpc/client"
 import { ApplicantAccountMenu } from "@/features/applicant-onboarding/components/applicant-account-menu"
+import {
+	applicantStoreFields,
+	applicantStoreSelection,
+	detailLabels,
+	detailText,
+} from "@/features/applicant-onboarding/lib/application-labels"
 import { AuthThemeControls } from "@/features/auth/components/auth-theme-controls"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 
@@ -41,7 +47,7 @@ import formStyles from "./marketing-support.module.css"
 const steps = ["Business details", "Documents", "Review and submit"] as const
 
 type BusinessField = {
-	id: Exclude<keyof ApplicantDetails, "categories">
+	id: Exclude<keyof ApplicantDetails, "categories" | (typeof applicantStoreFields)[number]>
 	label: string
 	optional?: boolean
 	placeholder?: string
@@ -113,8 +119,8 @@ const notesField = {
 	textarea: true,
 } satisfies BusinessField
 
+const legacyOnlineCategory = "We sell online (e-commerce or internet transactions)"
 const categories = [
-	"We sell online (e-commerce or internet transactions)",
 	"We are under the BIR Large Taxpayers Service",
 	"We are classified as a Large Taxpayer under the EOPT Act",
 	"We use a CAS/CBA, POS or other invoicing software",
@@ -137,12 +143,14 @@ const categoriesLabel = "Which of these apply to your business?"
 
 function correctionLabel(item: ApplicantCorrection["item"]) {
 	if (item === "categories") return categoriesLabel
+	if (item === "physicalStore" || item === "onlineStore") return detailLabels[item]
 	const field = [...reviewBusinessFields, notesField].find(({ id }) => id === item)
 	return field?.label ?? documentTitle(item as ApplicantDocumentKind)
 }
 
 const detailItems: string[] = [
 	...reviewBusinessFields.map(({ id }) => id),
+	...applicantStoreFields,
 	"categories",
 	notesField.id,
 ]
@@ -247,6 +255,7 @@ async function uploadDocument(file: File, kind: ApplicantDocumentKind, version: 
 }
 
 function BusinessReview({ details, email }: { details: ApplicantDetails; email: string }) {
+	const stores = applicantStoreSelection(details)
 	return (
 		<dl className={styles.review}>
 			<div>
@@ -261,6 +270,12 @@ function BusinessReview({ details, email }: { details: ApplicantDetails; email: 
 					</div>
 				) : null
 			)}
+			{applicantStoreFields.map(key => (
+				<div key={key}>
+					<dt>{detailLabels[key]}</dt>
+					<dd>{detailText(stores[key])}</dd>
+				</div>
+			))}
 			{details.categories?.length ? (
 				<div>
 					<dt>Business categories</dt>
@@ -297,6 +312,7 @@ function ApplicationForm({
 	const [values, setValues] = useState<ApplicantDetails>({
 		contactName: application.name,
 		...application.details,
+		...applicantStoreSelection(application.details),
 	})
 	const [notice, setNotice] = useState("")
 	const [error, setError] = useState("")
@@ -308,6 +324,10 @@ function ApplicationForm({
 	const heading = useRef<HTMLHeadingElement>(null)
 	const corrections = sortCorrections(current.corrections ?? [])
 	const firstCorrection = corrections[0]?.item
+	const stores = applicantStoreSelection(values)
+	const businessCategories = values.categories?.includes(legacyOnlineCategory)
+		? [legacyOnlineCategory, ...categories]
+		: categories
 
 	function changeStep(next: number) {
 		setError("")
@@ -387,6 +407,11 @@ function ApplicationForm({
 
 	async function advance() {
 		if (step === 0) {
+			if (!stores.physicalStore && !stores.onlineStore) {
+				setError("Select at least one store type.")
+				document.getElementById("onboarding-physicalStore")?.focus({ preventScroll: true })
+				return
+			}
 			if (await saveDraft()) changeStep(1)
 			return
 		}
@@ -498,6 +523,40 @@ function ApplicationForm({
 									corrections={current.corrections}
 									onChange={(id, value) => setValues(previous => ({ ...previous, [id]: value }))}
 								/>
+								<fieldset className={formStyles.checkboxGroup}>
+									<legend>Where does your business sell?</legend>
+									{applicantStoreFields.map(key => (
+										<label key={key} className={formStyles.checkbox}>
+											<input
+												id={`onboarding-${key}`}
+												type="checkbox"
+												checked={stores[key]}
+												aria-describedby={
+													key === "onlineStore" && stores.onlineStore
+														? "onboarding-store-documents"
+														: undefined
+												}
+												onChange={event => {
+													const { checked } = event.currentTarget
+													setValues(previous => ({ ...previous, [key]: checked }))
+													setError("")
+												}}
+											/>
+											<span>
+												{detailLabels[key]}
+												{key === "onlineStore" ? (
+													<span className={formStyles.muted}> (optional)</span>
+												) : null}
+												<FieldCorrection corrections={current.corrections} item={key} />
+											</span>
+										</label>
+									))}
+									{stores.onlineStore ? (
+										<p id="onboarding-store-documents" className={formStyles.muted}>
+											The same business documents cover your online store.
+										</p>
+									) : null}
+								</fieldset>
 								<fieldset
 									id="onboarding-categories"
 									tabIndex={-1}
@@ -505,7 +564,7 @@ function ApplicationForm({
 								>
 									<legend>{categoriesLabel}</legend>
 									<FieldCorrection corrections={current.corrections} item="categories" />
-									{categories.map(category => (
+									{businessCategories.map(category => (
 										<label className={formStyles.checkbox} key={category}>
 											<input
 												type="checkbox"
@@ -626,7 +685,7 @@ export function MarketingOnboarding({
 			</div>
 			<a
 				href="#onboarding-content"
-				className="bg-background text-foreground focus:ring-ring sr-only rounded-md px-3 py-2 focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:ring-2"
+				className="bg-background text-foreground focus:ring-ring sr-only rounded-md px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:ring-2"
 			>
 				Skip to content
 			</a>
@@ -638,7 +697,7 @@ export function MarketingOnboarding({
 			</header>
 			<main
 				id="onboarding-content"
-				className="mx-auto max-w-4xl px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-8 sm:px-6 sm:pt-12"
+				className="mx-auto max-w-4xl px-4 pt-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-12"
 				tabIndex={-1}
 			>
 				<div className="mb-6 space-y-2">

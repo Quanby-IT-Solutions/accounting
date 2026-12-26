@@ -264,6 +264,8 @@ class ApiConstants {
   /// RON-364).
   static String get accountingAuditEntries =>
       '$versionedUrl/accounting-audit-entries';
+  static String get accountingAuditSearch =>
+      '$versionedUrl/accounting-audit-entries/search';
 
   /// Its CSV, and the record of a print or PDF. Exports, not changes: sent
   /// without an `Idempotency-Key`.

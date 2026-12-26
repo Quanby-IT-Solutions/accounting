@@ -14,6 +14,7 @@ import { createDBClient } from "@repo/db/client"
 import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceCompanySql } from "@/common/security/workspace-sql"
+import { loadRbeTaxRegime } from "@/common/tax/rbe-tax-regime"
 
 import type { DataSession } from "./types"
 
@@ -150,7 +151,7 @@ function generateBarcode(sku: string) {
 	return `${body}${(10 - (weightedSum % 10)) % 10}`
 }
 
-export async function GET(session: DataSession): Promise<Response> {
+export async function GET(session: DataSession, includeRbeTaxRegime = false): Promise<Response> {
 	if (!session) return Response.json({ message: "Authentication required." }, { status: 401 })
 
 	try {
@@ -165,7 +166,7 @@ export async function GET(session: DataSession): Promise<Response> {
 			})
 
 		const foodReady = await foodColumnReady(db)
-		const [itemRows, taxRows, accountRows] = await Promise.all([
+		const [itemRows, taxRows, accountRows, rbeTaxRegime] = await Promise.all([
 			db.execute(sql`
 				SELECT
 					p.id,
@@ -206,6 +207,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				WHERE company_id = ${company.id} AND is_active = true AND is_posting_account = true
 				ORDER BY account_code ASC
 			`),
+			includeRbeTaxRegime ? loadRbeTaxRegime(db, company.id) : undefined,
 		])
 
 		const records = rows<{
@@ -269,6 +271,7 @@ export async function GET(session: DataSession): Promise<Response> {
 		return Response.json({
 			records,
 			taxOptions,
+			...(includeRbeTaxRegime && { rbeTaxRegime }),
 			accounts,
 			issuingScope: company.issuingScope,
 			allowedItemTypes: allowedTypesForScope(company.issuingScope).map(displayType),
@@ -494,8 +497,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 			if (
 				tax.regime === "non_vat" &&
-				(!["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) ||
-					Number(tax.rate) !== 0)
+				(!["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) || Number(tax.rate) !== 0)
 			)
 				return Response.json(
 					{

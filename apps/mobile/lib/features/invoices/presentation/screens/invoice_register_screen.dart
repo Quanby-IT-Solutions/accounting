@@ -970,14 +970,16 @@ class _RowTile extends ConsumerWidget {
     ].join(', ');
     // RON-331: live badges are buttons under the row, opening that
     // channel's history; saved rows only name them.
-    final badgeButtons = !stale && row.deliveryBadges.isNotEmpty;
+    final deliveryEntries = row.deliveryEntries;
+    final badgeButtons = !stale && deliveryEntries.isNotEmpty;
     // RON-315: read after the sentence.
     final more = [
       if (details && row.documentLabel.isNotEmpty) row.documentLabel,
       if (row.itemDescription.isNotEmpty) 'Items ${row.itemDescription}',
       if (details && row.transactionNo.isNotEmpty)
         'Transaction ${row.transactionNo}',
-      if (!badgeButtons) ...row.deliveryBadges,
+      if (!badgeButtons)
+        for (final entry in deliveryEntries) entry.caption,
     ].join(', ');
     void open() => context.go('/invoices/${row.id}', extra: row.buyer);
     // RON-382: the invoice open beside the list, on a wide window.
@@ -1058,13 +1060,15 @@ class _RowTile extends ConsumerWidget {
           );
     final delivery = [
       if (!badgeButtons)
-        for (final badge in row.deliveryBadges)
-          StatusPill(badge, tone: StatusTone.tag),
+        for (final badge in deliveryEntries)
+          StatusPill(badge.caption, tone: StatusTone.tag),
     ];
     final status = [
       StatusPill(row.statusLabel),
       if (row.creditLabel case final credit?)
         StatusPill(credit, tone: StatusTone.tag),
+      if (row.salesChannelLabel case final channel?)
+        StatusPill(channel, tone: StatusTone.tag),
     ];
     final source = StatusPill(row.source.label, tone: StatusTone.tag);
     final balance = !details
@@ -1306,7 +1310,7 @@ class _RowTile extends ConsumerWidget {
                     child: Wrap(
                       spacing: AppSpacing.s8,
                       children: [
-                        for (final badge in row.deliveryBadges)
+                        for (final badge in deliveryEntries)
                           _DeliveryBadge(
                             badge: badge,
                             number: row.number,
@@ -1314,7 +1318,7 @@ class _RowTile extends ConsumerWidget {
                               context,
                               invoiceId: row.id,
                               invoiceNumber: row.number,
-                              mode: DeliveryHistoryMode.ofBadge(badge),
+                              mode: badge.mode,
                               shareable: _shareable(row),
                             ),
                           ),
@@ -1360,7 +1364,7 @@ class _DeliveryBadge extends StatelessWidget {
     required this.onTap,
   });
 
-  final String badge;
+  final RegisterDeliveryBadge badge;
   final String number;
   final VoidCallback onTap;
 
@@ -1369,7 +1373,7 @@ class _DeliveryBadge extends StatelessWidget {
     container: true,
     button: true,
     label:
-        '$badge. ${DeliveryHistoryMode.ofBadge(badge).label} history of '
+        '${badge.label}. ${badge.mode.label} history of '
         'invoice $number',
     excludeSemantics: true,
     onTap: onTap,
@@ -1381,7 +1385,7 @@ class _DeliveryBadge extends StatelessWidget {
         child: Align(
           widthFactor: 1,
           heightFactor: 1,
-          child: StatusPill(badge, tone: StatusTone.tag),
+          child: StatusPill(badge.caption, tone: StatusTone.tag),
         ),
       ),
     ),

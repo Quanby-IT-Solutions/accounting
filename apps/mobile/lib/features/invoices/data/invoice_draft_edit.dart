@@ -328,6 +328,7 @@ class EditableDraft {
     required this.notes,
     required this.lines,
     this.saleType = SaleType.cash,
+    this.salesChannel = InvoiceSalesChannel.unclassified,
     this.dueDate = '',
     this.terms = '',
     this.documentType = InvoiceDocumentType.salesInvoice,
@@ -360,6 +361,7 @@ class EditableDraft {
   final SaleType saleType;
   final String dueDate;
   final String terms;
+  final InvoiceSalesChannel salesChannel;
 
   /// INV-17: the saved invoice type. A [numbered] draft keeps it (the
   /// server refuses a change).
@@ -470,6 +472,7 @@ EditableDraft parseEditableDraft(Object? json) {
     saleType: json['salesType'] == SaleType.charge.wire
         ? SaleType.charge
         : SaleType.cash,
+    salesChannel: InvoiceSalesChannel.fromWire(json['salesChannel']),
     dueDate: text(json, 'dueDate'),
     terms: text(json, 'terms'),
     documentType: InvoiceDocumentType.fromWire(json['documentType']),

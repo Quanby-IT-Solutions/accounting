@@ -48,6 +48,7 @@ function trustedForwardedFor(request: NextRequest): string | null {
 	return last && last.length <= 45 && /^[0-9A-Fa-f:.]+$/.test(last) ? last : null
 }
 const BACKEND_TIMEOUT_MS = 120_000
+const IDEMPOTENT_BROWSER_WRITES = new Set(["payments", "einvoice/offline-number-reservations"])
 
 function proxyLoopResponse() {
 	return NextResponse.json(
@@ -110,6 +111,10 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 		if (clientAddress) headers.set("x-forwarded-for", clientAddress)
 
 		const method = request.method.toUpperCase()
+		if (method === "POST" && IDEMPOTENT_BROWSER_WRITES.has(path)) {
+			const idempotencyKey = request.headers.get("idempotency-key")
+			if (idempotencyKey) headers.set("idempotency-key", idempotencyKey)
+		}
 		const hasBody = !["GET", "HEAD"].includes(method)
 		const body = hasBody ? await request.arrayBuffer() : undefined
 

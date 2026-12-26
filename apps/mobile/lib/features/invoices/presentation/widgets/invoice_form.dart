@@ -374,6 +374,27 @@ class _PrimarySection extends StatelessWidget {
         ),
         EditorReasons(controller.chargeFieldErrors('salesType')),
         _fieldGap,
+        DropdownButtonFormField<InvoiceSalesChannel>(
+          key: const ValueKey('invoice-sales-channel'),
+          initialValue: controller.salesChannel == InvoiceSalesChannel.online
+              ? InvoiceSalesChannel.online
+              : InvoiceSalesChannel.physical,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Sales Channel'),
+          items: [
+            for (final channel in const [
+              InvoiceSalesChannel.physical,
+              InvoiceSalesChannel.online,
+            ])
+              DropdownMenuItem(value: channel, child: Text(channel.label)),
+          ],
+          onChanged: controller.locked
+              ? null
+              : (channel) {
+                  if (channel != null) controller.setSalesChannel(channel);
+                },
+        ),
+        _fieldGap,
         if (taxes.nonVat)
           const InvoiceReadOnlyField(
             'Price Basis',
@@ -656,17 +677,11 @@ class _DeliverySection extends StatelessWidget {
             helperMaxLines: _helpLines,
           ),
         ),
-        CheckboxListTile(
-          key: const ValueKey('send-buyer-on-post'),
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: controller.sendToBuyerOnPost,
-          onChanged: (v) => controller.setSendToBuyerOnPost(v == true),
-          title: const Text(
-            'Email the buyer when this invoice is first issued online',
-          ),
-          subtitle: form.sendNote == null ? null : Text(form.sendNote!),
+        Text(
+          'The buyer is emailed automatically when this invoice is posted.',
+          style: helper,
         ),
+        if (form.sendNote case final note?) Text(note, style: helper),
         _fieldGap,
         Semantics(
           header: true,

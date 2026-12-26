@@ -1303,11 +1303,15 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
 
   void _readTaxes(OfflineTaxes? taxes) {
     if (taxes == null) return;
-    final (:allowed, :nonVatDefault) = sellerTaxes(
+    final (:allowed, :nonVatDefault, :vatDefault) = sellerTaxes(
       taxes.options,
       taxes.sellerType,
     );
-    _draft.setAllowedTaxes(allowed, nonVatDefault: nonVatDefault);
+    _draft.setAllowedTaxes(
+      allowed,
+      nonVatDefault: nonVatDefault,
+      vatDefault: vatDefault,
+    );
   }
 
   void _prefillLines(Map payload) {
@@ -1365,6 +1369,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
             ? SaleType.charge
             : SaleType.cash,
       )
+      ..setSalesChannel(InvoiceSalesChannel.fromWire(payload['salesChannel']))
       ..setDueDate(text('dueDate'))
       // The form has no terms field; stored ones are kept.
       ..setTerms(text('terms'))
@@ -1462,6 +1467,7 @@ class _OfflineDraftScreenState extends ConsumerState<OfflineDraftScreen> {
       _newItems,
       _draft.documentType.wire,
       _draft.saleType.wire,
+      _draft.salesChannel.wire,
       _draft.dueDate,
       _draft.terms,
       _draft.notes,

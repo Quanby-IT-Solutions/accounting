@@ -96,6 +96,7 @@ export function offlineRuntimeFactory(
 	const archiveOnlineMessage =
 		"Connect to refresh or prepare saved archive PDFs. Archive requests are not queued or replayed."
 	const filingPath = "/api/v1/operations-report/filings"
+	const numberReservationPath = /^\/api\/v1\/einvoice\/offline-number-reservations\/?$/
 	const liveFilingPath = (path: string) =>
 		path === filingPath ||
 		path.startsWith(`${filingPath}/`) ||
@@ -105,6 +106,7 @@ export function offlineRuntimeFactory(
 	function onlineOnlyRequestMessage(value: string, body?: unknown): string | null {
 		try {
 			const path = new URL(value, location.origin).pathname
+			if (numberReservationPath.test(path)) return "Connect to manage offline number reservations."
 			if (liveFilingPath(path))
 				return "Operational report filings require a live connection. Filing requests are not queued or replayed."
 			if (
@@ -115,6 +117,8 @@ export function offlineRuntimeFactory(
 			if (/^\/api\/v1\/einvoice\/downtime-paper-invoices(?:\/|$)/.test(path))
 				return paperOnlineMessage
 			if (/^\/api\/v1\/einvoice\/offline-blocks\/?$/.test(path)) return paperRecoveryMessage
+			if (/^\/api\/v1\/sales-invoice-official-receipt\/totals-preview\/?$/.test(path))
+				return "Connect to the internet to check invoice totals."
 			if (!/^\/api\/v1\/sales-invoice-official-receipt\/invoices(?:\/|$)/.test(path)) return null
 			if (!body || typeof body !== "object" || Array.isArray(body)) return null
 			const raw = body as Record<string, unknown>
@@ -122,6 +126,8 @@ export function offlineRuntimeFactory(
 				raw.json && typeof raw.json === "object" && !Array.isArray(raw.json)
 					? (raw.json as Record<string, unknown>)
 					: raw
+			if (Object.hasOwn(invoice, "vatOnLocalSalesRemittance"))
+				return "Connect to the internet before saving a VAT on Local Sales invoice."
 			if (
 				(typeof invoice.manualSerial === "string" && invoice.manualSerial.trim()) ||
 				(invoice.reservedOfficialNumber !== undefined && invoice.reservedOfficialNumber !== null)
@@ -485,6 +491,7 @@ export function offlineRuntimeFactory(
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		if (numberReservationPath.test(path)) return null
 		if (liveFilingPath(path)) return null
 		if (
 			path === "/api/v1/bir-eis/reconciliation" ||

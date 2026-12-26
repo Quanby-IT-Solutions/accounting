@@ -18,7 +18,13 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import type { WithholdingTaxAllocation } from "@repo/contracts"
+import {
+	RbeTaxRegimeSchema,
+	vatLocalSalesBuyerType,
+	type RbeTaxRegime,
+	type VatOnLocalSalesRemittance,
+	type WithholdingTaxAllocation,
+} from "@repo/contracts"
 import {
 	allocateGroupStatutoryDiscount,
 	groupInvoiceFigures,
@@ -97,6 +103,7 @@ import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 import { preparedOfflineInvoiceContext } from "@/features/offline/lib/offline-invoice-context"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
+import { useInvoiceLocalSalesPreview } from "@/features/sales-invoice-official-receipt/api/use-invoice-local-sales-preview"
 import {
 	useCreateSalesInvoiceMutation,
 	usePostSalesInvoiceMutation,
@@ -117,6 +124,10 @@ import {
 } from "@/features/sales-invoice-official-receipt/components/invoice-qr"
 import { InvoiceReviewCard } from "@/features/sales-invoice-official-receipt/components/invoice-review-card"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
+import {
+	InvoiceLocalSalesSummary,
+	InvoiceLocalSalesTreatment,
+} from "@/features/sales-invoice-official-receipt/components/invoice-vat-on-local-sales"
 import { StatutoryBenefitVerificationFields } from "@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields"
 import { incompleteDraftFields } from "@/features/sales-invoice-official-receipt/lib/incomplete-invoice-draft"
 import {
@@ -374,6 +385,8 @@ function aggregateSourceLine(line: HistoricalEditorLine): HistoricalEditorLine {
 
 type InvoiceFormState = {
 	recordOrigin: "system_issued" | "historical"
+	salesChannel?: "online" | "physical" | ""
+	vatOnLocalSalesRemittance: VatOnLocalSalesRemittance | null
 	sourceReference: string
 	evidenceType: "client_ledger_extract" | "original_invoice"
 	historicalSellerVatRegistrationType: "vat" | "non_vat" | ""
@@ -439,6 +452,7 @@ type CustomerOption = {
 	id: string
 	customerNo: string
 	name: string
+	type?: string
 	tin: string
 	address: string
 	email?: string
@@ -524,6 +538,7 @@ type InvoiceSetupOptions = {
 	terminals: TerminalOption[]
 	items: ProductServiceOption[]
 	taxes: TaxOption[]
+	rbeTaxRegime: RbeTaxRegime | null
 }
 
 function preferredInvoiceBranchId(options: InvoiceSetupOptions) {
@@ -601,6 +616,7 @@ const EMPTY_FORM: InvoiceFormState = {
 	documentType: "sales_invoice",
 	priceBasis: "inclusive",
 	taxConfigId: "",
+	vatOnLocalSalesRemittance: null,
 	beneficiaryIdType: "",
 	beneficiaryIdNo: "",
 	discountEnabled: false,
@@ -656,7 +672,12 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 			status: "Active",
 			customerNo,
 			// TIN and address are optional here; only this customer type may omit them.
-			type: tin && address ? "Company" : "Walk-in",
+			type:
+				tin && address
+					? formState.vatOnLocalSalesRemittance === "seller_b2c"
+						? "Individual"
+						: "Company"
+					: "Walk-in",
 			name: formState.customerName.trim(),
 			tin,
 			email: "",
@@ -680,6 +701,7 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 			id: String(row.id ?? ""),
 			customerNo: String(row.customerNo ?? ""),
 			name: String(row.name ?? ""),
+			type: String(row.type ?? ""),
 			tin: String(row.tin ?? ""),
 			address: String(row.address ?? ""),
 			email: String(row.email ?? ""),
@@ -714,18 +736,25 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 			const data = (await response.json().catch(() => null)) as {
 				records?: Record<string, unknown>[]
 				taxOptions?: TaxOption[]
+				rbeTaxRegime?: unknown
 			} | null
-			return { itemRows: data?.records ?? [], taxes: data?.taxOptions ?? [] }
+			const regime = RbeTaxRegimeSchema.safeParse(data?.rbeTaxRegime)
+			return {
+				itemRows: data?.records ?? [],
+				taxes: data?.taxOptions ?? [],
+				rbeTaxRegime: regime.success ? regime.data : null,
+			}
 		}),
 	]).then(([customerRows, branchData, terminalRows, itemData]) => {
 		const branchRows = branchData.records
-		const { itemRows, taxes } = itemData
+		const { itemRows, taxes, rbeTaxRegime } = itemData
 		const options: InvoiceSetupOptions = {
 			customers: customerRows
 				.map(row => ({
 					id: String(row.id ?? ""),
 					customerNo: String(row.customerNo ?? ""),
 					name: String(row.name ?? ""),
+					type: String(row.type ?? ""),
 					tin: String(row.tin ?? ""),
 					address: String(row.address ?? ""),
 					email: String(row.email ?? ""),
@@ -816,6 +845,7 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 				}))
 				.filter(item => item.id && item.name),
 			taxes,
+			rbeTaxRegime,
 		}
 		return options
 	})
@@ -969,19 +999,39 @@ function renderRecordedInvoiceTotals(invoice: SalesInvoiceRow) {
 					Saved amounts remain unchanged until an explicit review and recalculation.
 				</p>
 			</div>
-			<dl className="divide-y">
-				{[
-					...taxRows,
-					["Net Invoice Amount (before CWT)", invoice.netAmount],
-					[creditableWithholdingTaxLabel, invoice.withholdingTax],
-					["Total Amount Due", invoice.totalAmountDue],
-				].map(([label, value]) => (
-					<div key={label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
-						<dt>{label}</dt>
-						<dd className="shrink-0 tabular-nums">{formatRecordedDiscountAmount(value)}</dd>
-					</div>
-				))}
-			</dl>
+			{invoice.vatOnLocalSales ? (
+				<>
+					{Number(invoice.withholdingTax) > 0 ? (
+						<dl className="border-b">
+							<div className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
+								<dt>{creditableWithholdingTaxLabel}</dt>
+								<dd className="shrink-0 tabular-nums">
+									{formatRecordedDiscountAmount(invoice.withholdingTax)}
+								</dd>
+							</div>
+						</dl>
+					) : null}
+					<InvoiceLocalSalesSummary
+						totals={invoice.vatOnLocalSales}
+						exempt={invoice.vatExemptAmount}
+						zeroRated={invoice.zeroRatedAmount}
+					/>
+				</>
+			) : (
+				<dl className="divide-y">
+					{[
+						...taxRows,
+						["Net Invoice Amount (before CWT)", invoice.netAmount],
+						[creditableWithholdingTaxLabel, invoice.withholdingTax],
+						["Total Amount Due", invoice.totalAmountDue],
+					].map(([label, value]) => (
+						<div key={label} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
+							<dt>{label}</dt>
+							<dd className="shrink-0 tabular-nums">{formatRecordedDiscountAmount(value)}</dd>
+						</div>
+					))}
+				</dl>
+			)}
 		</section>
 	)
 }
@@ -1018,9 +1068,10 @@ function formatDate(value: string | null) {
 }
 
 function buyerDeliveryLabel(status: string | null | undefined) {
-	if (status === "pending") return "Sending"
+	if (status === "pending") return "Email sending"
 	if (status === "sent") return "Email sent"
-	if (status === "failed") return "Failed"
+	if (status === "received") return "Email received"
+	if (status === "failed") return "Email failed"
 	if (status === "unknown") return "Unknown (legacy)"
 	return "No recorded send"
 }
@@ -1041,40 +1092,35 @@ const deliveryHistoryIcons = {
 	legacy: Link01Icon,
 } satisfies Record<DeliveryHistoryMode, typeof QrCodeIcon>
 
-const buyerAccessEventLabels: Partial<Record<string, string>> = {
-	"email-link": "Received (buyer opened the email)",
-	"link": "Link accessed",
-	"qr": "QR accessed",
-	"link-or-qr": "Link / QR accessed",
+const buyerAccessEventChannels: Partial<Record<string, string>> = {
+	"email-link": "Email link",
+	"link": "Link",
+	"qr": "QR",
+	"link-or-qr": "Link / QR",
 }
 
-/** What the email provider reported for the latest buyer email (Resend webhook). */
-const buyerEmailProviderLabels = {
-	delivered: "Email delivered",
-	delayed: "Delivery delayed",
-	opened: "Email opened",
-	bounced: "Email bounced",
-	complained: "Marked as spam",
-} as const
+function buyerEmailDeliveryLabel(invoice: SalesInvoiceRow, sending: boolean) {
+	const status = sending ? "pending" : invoice.buyerDeliveryStatus
+	if (status === "failed" || (status === "sent" && invoice.buyerEmailProviderStatus === "bounced"))
+		return buyerDeliveryLabel("failed")
+	if (status === "pending") return buyerDeliveryLabel(status)
+	if (invoice.buyerEmailReceived ?? invoice.buyerAccessModes?.includes("email"))
+		return buyerDeliveryLabel("received")
+	return status ? buyerDeliveryLabel(status) : null
+}
 
 function buyerDeliveryModes(invoice: SalesInvoiceRow, sending: boolean) {
 	const access = invoice.buyerAccessModes ?? []
 	const created = invoice.buyerCreatedModes ?? []
-	const status = sending ? "pending" : invoice.buyerDeliveryStatus
 	const modes: { mode: DeliveryHistoryMode; label: string }[] = []
-	const provider = invoice.buyerEmailProviderStatus
-	if (access.includes("email")) modes.push({ mode: "email", label: "Received" })
-	else if (status === "sent" && provider)
-		modes.push({ mode: "email", label: buyerEmailProviderLabels[provider] })
-	else if (status === "sent") modes.push({ mode: "email", label: "Email sent" })
-	else if (status === "pending") modes.push({ mode: "email", label: "Email sending" })
-	else if (status === "failed") modes.push({ mode: "email", label: "Email failed" })
-	else if (status === "unknown") modes.push({ mode: "email", label: "Legacy delivery" })
-	if (access.includes("link")) modes.push({ mode: "link", label: "Link accessed" })
+	const emailLabel = buyerEmailDeliveryLabel(invoice, sending)
+	if (emailLabel) modes.push({ mode: "email", label: emailLabel })
+	if (access.includes("email")) modes.push({ mode: "email", label: "Invoice viewed" })
+	if (access.includes("link")) modes.push({ mode: "link", label: "Invoice viewed" })
 	else if (created.includes("link")) modes.push({ mode: "link", label: "Link created" })
-	if (access.includes("qr")) modes.push({ mode: "qr", label: "QR accessed" })
+	if (access.includes("qr")) modes.push({ mode: "qr", label: "Invoice viewed" })
 	else if (created.includes("qr")) modes.push({ mode: "qr", label: "QR created" })
-	if (access.includes("legacy")) modes.push({ mode: "legacy", label: "Link / QR accessed" })
+	if (access.includes("legacy")) modes.push({ mode: "legacy", label: "Invoice viewed" })
 	return modes
 }
 
@@ -1253,6 +1299,8 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 	)
 	return {
 		recordOrigin: invoice.recordOrigin ?? "system_issued",
+		salesChannel: invoice.salesChannel ?? undefined,
+		vatOnLocalSalesRemittance: invoice.vatOnLocalSales?.remittance ?? null,
 		sourceReference: invoice.sourceReference ?? "",
 		evidenceType: invoice.evidenceType ?? "client_ledger_extract",
 		historicalSellerVatRegistrationType:
@@ -1560,6 +1608,7 @@ export default function SalesInvoicePage() {
 		terminals: [],
 		items: [],
 		taxes: [],
+		rbeTaxRegime: null,
 	})
 	const groupReviewInputs = JSON.stringify({
 		invoiceId: editingId,
@@ -1720,6 +1769,10 @@ export default function SalesInvoicePage() {
 		formMode === "edit" ? invoicesQuery.data?.find(invoice => invoice.id === editingId) : undefined
 	const isManualPaperRecord = Boolean(editingSourceInvoice?.manualSerial?.trim())
 	const isSourceDatedRecord = isHistoricalRecord || isManualPaperRecord
+	const localSalesRemittance = isSourceDatedRecord ? null : formState.vatOnLocalSalesRemittance
+	const showLocalSalesTreatment =
+		!isSourceDatedRecord &&
+		(Boolean(localSalesRemittance) || Boolean(deviceOnline && setupOptions.rbeTaxRegime))
 	const needsGroupDiscountDateReview = () =>
 		!isSourceDatedRecord &&
 		Boolean(editingSourceInvoice?.groupDiscountAllocation) &&
@@ -1787,20 +1840,30 @@ export default function SalesInvoicePage() {
 				current.recordOrigin === "historical" && current.evidenceType === "client_ledger_extract"
 			return {
 				...current,
-				priceBasis: aggregateSource ? "inclusive" : "exclusive",
+				priceBasis: current.vatOnLocalSalesRemittance
+					? current.priceBasis
+					: aggregateSource
+						? "inclusive"
+						: "exclusive",
 				additionalVat: "0.00",
 				taxConfigId,
 				lineItems: current.lineItems.map(line => ({
 					...line,
-					vatInclusive: aggregateSource,
+					vatInclusive: current.vatOnLocalSalesRemittance ? line.vatInclusive : aggregateSource,
 					taxConfigId: allowedTaxes.some(tax => tax.id === line.taxConfigId)
 						? line.taxConfigId
 						: taxConfigId,
 				})),
 			}
 		})
-	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord, formState.benefitMode])
-	// A VAT-registered seller's line starts as VAT on local sales (owner, 2026-12-18):
+	}, [
+		sellerIsNonVat,
+		setupOptions.taxes,
+		isHistoricalRecord,
+		formState.benefitMode,
+		localSalesRemittance,
+	])
+	// A VAT-registered seller's line starts with ordinary VAT:
 	// the company's default VAT code, else its 12% VAT code. A line keeps any tax it
 	// already has (its item's, or one the user picked), so exceptions such as a
 	// zero-rated sale to a PEZA-registered buyer are chosen per line.
@@ -2261,7 +2324,10 @@ export default function SalesInvoicePage() {
 		if (!deliveryHistoryMode) return true
 		if (deliveryHistoryMode === "email")
 			return (
-				event.channel === "smtp" || event.channel === "unknown" || event.channel === "email-link"
+				event.channel === "smtp" ||
+				event.channel === "provider" ||
+				event.channel === "unknown" ||
+				event.channel === "email-link"
 			)
 		return event.channel === (deliveryHistoryMode === "legacy" ? "link-or-qr" : deliveryHistoryMode)
 	})
@@ -2292,35 +2358,6 @@ export default function SalesInvoicePage() {
 			? deliveryActivityEvents?.find(event => event.status === "accessed" && event.firstOpenedAt)
 					?.firstOpenedAt
 			: undefined
-
-	if (isPending) {
-		return (
-			<PsmsModulePage
-				title={documentTitle}
-				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
-				breadcrumbs={breadcrumbs}
-			>
-				<InvoiceLogoLoader />
-				<div aria-hidden="true">
-					<ModuleLoadingSkeleton />
-				</div>
-			</PsmsModulePage>
-		)
-	}
-
-	if (!offlineInvoiceContext && !canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])) {
-		return (
-			<PsmsModulePage
-				title={documentTitle}
-				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
-				breadcrumbs={breadcrumbs}
-			>
-				<div className="bg-card text-muted-foreground rounded-lg border p-8 text-sm">
-					You do not have access to this accounting page.
-				</div>
-			</PsmsModulePage>
-		)
-	}
 
 	const isInvoiceDataLoading = invoicesQuery.isLoading
 	const showInvoiceLoader =
@@ -2369,17 +2406,6 @@ export default function SalesInvoicePage() {
 			(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 			lookupById(setupOptions.customers, invoice.customerId)?.name ??
 			(invoice.customerId ? `Customer #${invoice.customerId}` : "No buyer name")
-		)
-	}
-	function registerDelivery(invoice: SalesInvoiceRow) {
-		if (
-			sendingInvoiceId !== invoice.id &&
-			invoice.buyerDeliveryStatus === "sent" &&
-			invoice.buyerEmailProviderStatus
-		)
-			return buyerEmailProviderLabels[invoice.buyerEmailProviderStatus]
-		return buyerDeliveryLabel(
-			sendingInvoiceId === invoice.id ? "pending" : invoice.buyerDeliveryStatus
 		)
 	}
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
@@ -2750,6 +2776,60 @@ export default function SalesInvoicePage() {
 	const hasEnteredWithholdingAllocation = Object.values(formState.withholdingTaxAllocation).some(
 		value => Boolean(value?.trim())
 	)
+	const localSalesBuyerRequired =
+		localSalesRemittance !== null && localSalesRemittance !== "seller_b2c"
+	const localSalesBuyerReady = !localSalesBuyerRequired || Boolean(selectedCustomer?.tin?.trim())
+	let localSalesPreviewInput: Parameters<typeof useInvoiceLocalSalesPreview>[0] = null
+	if (
+		isFormOpen &&
+		!isPending &&
+		deviceOnline &&
+		setupOptions.rbeTaxRegime &&
+		localSalesRemittance &&
+		localSalesBuyerReady &&
+		editorTotals.isComplete &&
+		!withholdingAllocation.error
+	) {
+		try {
+			localSalesPreviewInput = buildPayload(
+				selectedCustomer ? Number(selectedCustomer.id) : undefined
+			)
+		} catch {
+			// The ordinary form checks and the save action explain incomplete fields.
+		}
+	}
+	const localSalesPreview = useInvoiceLocalSalesPreview(localSalesPreviewInput)
+	const localSalesTotals = localSalesPreview.data?.vatOnLocalSales ?? undefined
+
+	if (isPending) {
+		return (
+			<PsmsModulePage
+				title={documentTitle}
+				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
+				breadcrumbs={breadcrumbs}
+			>
+				<InvoiceLogoLoader />
+				<div aria-hidden="true">
+					<ModuleLoadingSkeleton />
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
+	if (!offlineInvoiceContext && !canAccessAnyCapability(currentRole, ["sales.invoice_receipt"])) {
+		return (
+			<PsmsModulePage
+				title={documentTitle}
+				description={invoiceDescription.replaceAll("invoice", documentTitle.toLowerCase())}
+				breadcrumbs={breadcrumbs}
+			>
+				<div className="bg-card text-muted-foreground rounded-lg border p-8 text-sm">
+					You do not have access to this accounting page.
+				</div>
+			</PsmsModulePage>
+		)
+	}
+
 	const draftReceiptData: ReceiptPreviewData =
 		isRecordedBenefitMode && formState.recordedBenefitInvoice
 			? buildInvoicePreviewFromInvoice(formState.recordedBenefitInvoice)
@@ -2769,6 +2849,7 @@ export default function SalesInvoicePage() {
 					sellerTradeName: receiptTemplate.brandName,
 					sellerTin: receiptTemplate.sellerTin,
 					sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
+					vatOnLocalSales: localSalesTotals,
 					taxTreatment: groupInvoice
 						? Number(groupInvoice.vatableSales) > 0 && Number(groupInvoice.vatExemptSales) > 0
 							? "mixed"
@@ -2839,11 +2920,22 @@ export default function SalesInvoicePage() {
 										description: line.description.trim() || line.productServiceName.trim(),
 										quantity: Math.max(parseMoney(line.quantity), 0),
 										unitPrice: Math.max(parseMoney(line.unitPrice), 0),
-										amount: parseMoney(editorTotals.lines[index]?.netAmount),
+										amount: parseMoney(
+											localSalesRemittance
+												? localSalesPreview.data?.lines[index]?.netAmount
+												: editorTotals.lines[index]?.netAmount
+										),
 										discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
-										vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
+										vatAmount: parseMoney(
+											localSalesRemittance
+												? localSalesPreview.data?.lines[index]?.vatAmount
+												: editorTotals.lines[index]?.vatAmount
+										),
+										localSalesVatAmount: localSalesPreview.data?.lines[index]?.localSalesVatAmount,
 										vatInclusive: formState.priceBasis === "inclusive",
-										calculationComplete: editorTotals.lines[index]?.isComplete === true,
+										calculationComplete: localSalesRemittance
+											? !!localSalesPreview.data?.lines[index]
+											: editorTotals.lines[index]?.isComplete === true,
 									},
 								]
 							: []
@@ -2854,12 +2946,16 @@ export default function SalesInvoicePage() {
 					grossAmount: grossPreviewAmount,
 					discountAmount: discountPreviewAmount,
 					vatableSales: groupInvoice ? Number(groupInvoice.vatableSales) : vatablePreviewAmount,
-					vatExemptSales: groupInvoice
-						? Number(groupInvoice.vatExemptSales)
-						: parseMoney(editorTotals.vatExemptSales),
+					vatExemptSales: parseMoney(
+						localSalesPreview.data?.vatExemptAmount ??
+							groupInvoice?.vatExemptSales ??
+							editorTotals.vatExemptSales
+					),
 					nonVatSales: parseMoney(editorTotals.nonVatSales),
 					exemptSales: parseMoney(editorTotals.exemptSales),
-					vatZeroRatedSales: parseMoney(editorTotals.vatZeroRatedSales),
+					vatZeroRatedSales: parseMoney(
+						localSalesPreview.data?.zeroRatedAmount ?? editorTotals.vatZeroRatedSales
+					),
 					outputVat: groupInvoice ? Number(groupInvoice.outputVat) : outputVatPreviewAmount,
 					netAmount: groupInvoice ? Number(groupInvoice.totalDue) : netPreviewAmount,
 					scPwdDiscount: groupInvoice
@@ -2870,7 +2966,11 @@ export default function SalesInvoicePage() {
 					totalAmountDue: groupInvoice
 						? Number(groupInvoice.totalDue)
 						: parseMoney(editorTotals.totalAmountDue),
-					calculationComplete: groupInvoice ? true : editorTotals.isComplete,
+					calculationComplete: localSalesRemittance
+						? !!localSalesTotals
+						: groupInvoice
+							? true
+							: editorTotals.isComplete,
 					calculationErrors: editorTotals.errors,
 					totalSalesVatInclusive: groupInvoice
 						? Number(groupInvoice.gross)
@@ -2950,6 +3050,8 @@ export default function SalesInvoicePage() {
 		setFormState(prev => ({
 			...prev,
 			recordOrigin: "system_issued",
+			salesChannel: "physical",
+			vatOnLocalSalesRemittance: null,
 			sourceReference: "",
 			evidenceType: "client_ledger_extract",
 			historicalSellerVatRegistrationType: "",
@@ -3513,7 +3615,8 @@ export default function SalesInvoicePage() {
 						: line.taxConfigId
 							? Number(line.taxConfigId)
 							: undefined,
-				vatInclusive: !sellerIsNonVat && formState.priceBasis === "inclusive",
+				vatInclusive:
+					(!sellerIsNonVat || !!localSalesRemittance) && formState.priceBasis === "inclusive",
 			}
 		})
 		const manualNotes = [
@@ -3554,6 +3657,14 @@ export default function SalesInvoicePage() {
 			branchId,
 			terminalId,
 			customerId,
+			salesChannel:
+				isHistoricalRecord || isManualPaperRecord
+					? undefined
+					: formState.salesChannel || "physical",
+			...(!isSourceDatedRecord &&
+			(localSalesRemittance || (formMode === "edit" && editingSourceInvoice?.vatOnLocalSales))
+				? { vatOnLocalSalesRemittance: localSalesRemittance }
+				: {}),
 			transactionDate: formState.transactionDate,
 			dueDate: formState.salesType === "credit" ? formState.dueDate || undefined : undefined,
 			documentType: formState.documentType,
@@ -3634,6 +3745,7 @@ export default function SalesInvoicePage() {
 
 	const submitBlocked =
 		invoiceSettingsBlocked ||
+		(Boolean(localSalesRemittance) && !deviceOnline) ||
 		(reconcilingDraft && (archiveReadOnly || !deviceOnline)) ||
 		createMutation.isPending ||
 		updateMutation.isPending ||
@@ -3646,6 +3758,10 @@ export default function SalesInvoicePage() {
 		try {
 			if (reconcilingDraft && (archiveReadOnly || !deviceOnline || !navigator.onLine))
 				throw new Error("Correcting a draft requires online access to its issuing branch.")
+			if (localSalesRemittance && (!deviceOnline || !navigator.onLine))
+				throw new Error("Connect to the internet before saving a VAT on Local Sales invoice.")
+			if (localSalesRemittance && !setupOptions.rbeTaxRegime)
+				throw new Error("Review the seller’s RBE registration before saving this invoice.")
 			if (withholdingAllocation.error) throw new Error(withholdingAllocation.error)
 			if (
 				needsGroupDiscountDateReview() &&
@@ -3692,6 +3808,8 @@ export default function SalesInvoicePage() {
 			)
 				throw new Error("Enter the official number printed on the original invoice.")
 			const customerId = isHistoricalRecord ? undefined : await resolveCustomerForSubmit()
+			if (localSalesRemittance && !navigator.onLine)
+				throw new Error("Connect to the internet before saving a VAT on Local Sales invoice.")
 			const reserved = null
 			const payload = buildPayload(customerId, reserved)
 			if (formMode === "edit") {
@@ -3751,7 +3869,7 @@ export default function SalesInvoicePage() {
 				)
 			else if (result.status === "sent")
 				setActionError(
-					`Invoice ${invoiceNumber(invoice)} was emailed. It shows as Received once the buyer opens it.`
+					`Invoice ${invoiceNumber(invoice)} was emailed. It shows Email received when the buyer clicks the invoice link.`
 				)
 			else throw new Error("The invoice email failed.")
 		} catch (error) {
@@ -3853,6 +3971,7 @@ export default function SalesInvoicePage() {
 			offlineProvisionalIssuedAt: invoice.offlineCreatedAt,
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
+			vatOnLocalSales: invoice.vatOnLocalSales ?? undefined,
 			sellerVatRegistrationType:
 				invoice.sellerVatRegistrationType ??
 				(parseMoney(invoice.outputVatAmount) > 0 ||
@@ -3906,6 +4025,10 @@ export default function SalesInvoicePage() {
 						quantity: parseMoney(line.quantity),
 						unitPrice: lineUnitPrice,
 						amount,
+						...(line.localSalesVatAmount !== undefined && {
+							vatInclusive: line.vatInclusive,
+							localSalesVatAmount: line.localSalesVatAmount,
+						}),
 					},
 				]
 			}),
@@ -4324,6 +4447,13 @@ export default function SalesInvoicePage() {
 																				Quanby platform fee
 																			</Badge>
 																		) : null}
+																		{invoice.salesChannel ? (
+																			<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+																				{invoice.salesChannel === "online"
+																					? "Online store"
+																					: "Physical store"}
+																			</Badge>
+																		) : null}
 																	</div>
 																</div>
 															</TableCell>
@@ -4425,12 +4555,13 @@ export default function SalesInvoicePage() {
 																	<div className="flex flex-wrap gap-1">
 																		{deliveryModes.map(({ mode, label }) => (
 																			<Button
-																				key={mode}
+																				key={`${mode}-${label}`}
 																				type="button"
 																				variant="ghost"
 																				size="xs"
 																				className="cursor-pointer rounded-full px-0"
 																				aria-haspopup="dialog"
+																				aria-label={`${deliveryHistoryLabels[mode]} history. ${label}`}
 																				title={`View ${deliveryHistoryLabels[mode]} history`}
 																				disabled={
 																					!Number.isSafeInteger(invoice.id) || invoice.id <= 0
@@ -4565,7 +4696,7 @@ export default function SalesInvoicePage() {
 																		>
 																			{sendingInvoiceId === invoice.id
 																				? "Sending…"
-																				: invoice.buyerDeliveryStatus === "failed"
+																				: buyerEmailDeliveryLabel(invoice, false) === "Email failed"
 																					? "Retry email"
 																					: "Send to buyer"}
 																		</Button>
@@ -4663,7 +4794,50 @@ export default function SalesInvoicePage() {
 												? "Unconfirmed"
 												: formatCurrency(reviewPanelInvoice.balanceDue)
 										}
-										delivery={registerDelivery(reviewPanelInvoice)}
+										delivery={
+											buyerEmailDeliveryLabel(
+												reviewPanelInvoice,
+												sendingInvoiceId === reviewPanelInvoice.id
+											) ?? buyerDeliveryLabel(null)
+										}
+										viewedVia={reviewPanelInvoice.buyerAccessModes
+											?.map(mode => deliveryHistoryLabels[mode])
+											.join(", ")}
+										salesChannel={reviewPanelInvoice.salesChannel}
+										vatRemittance={
+											deviceOnline &&
+											reviewPanelInvoice.vatOnLocalSales &&
+											reviewPanelInvoice.vatOnLocalSales.remittance !== "seller_b2c" &&
+											["posted", "partially_paid", "paid"].includes(reviewPanelInvoice.status)
+												? {
+														invoiceId: reviewPanelInvoice.id,
+														remittance: reviewPanelInvoice.vatOnLocalSales.remittance,
+														canEdit:
+															!archiveReadOnly &&
+															Boolean(workspaceBranchId) &&
+															reviewPanelInvoice.branchId === workspaceBranchId,
+													}
+												: undefined
+										}
+										collections={
+											!archiveReadOnly &&
+											deviceOnline &&
+											workspaceUserId &&
+											typeof workspaceCompanyId === "string" &&
+											workspaceBranchId &&
+											reviewPanelInvoice.branchId === workspaceBranchId &&
+											reviewPanelInvoice.recordOrigin !== "historical" &&
+											!reviewPanelInvoice.manualSerial &&
+											reviewPanelInvoice.salesType === "credit" &&
+											["posted", "partially_paid", "paid"].includes(reviewPanelInvoice.status)
+												? {
+														invoiceId: reviewPanelInvoice.id,
+														workspaceUserId,
+														workspaceCompanyId,
+														balanceDue: reviewPanelInvoice.balanceDue,
+													}
+												: undefined
+										}
 										onClose={() => closeInvoiceReview(reviewPanelInvoice.id)}
 										onOpenInvoice={() => setDetailId(reviewPanelInvoice.id)}
 										onPost={
@@ -5103,6 +5277,34 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 											</div>
+											{!isHistoricalRecord && !isManualPaperRecord ? (
+												<div className="min-w-0 space-y-2">
+													<Label htmlFor="invoice-sales-channel">Sales channel</Label>
+													<select
+														id="invoice-sales-channel"
+														className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+														value={formState.salesChannel || "physical"}
+														onChange={event => updateForm("salesChannel", event.target.value)}
+													>
+														<option value="physical">Physical store</option>
+														<option value="online">Online store</option>
+													</select>
+												</div>
+											) : null}
+											{showLocalSalesTreatment ? (
+												<InvoiceLocalSalesTreatment
+													value={localSalesRemittance}
+													onChange={value =>
+														setFormState(current => ({
+															...current,
+															vatOnLocalSalesRemittance: value,
+														}))
+													}
+													disabled={!deviceOnline || isRecordedBenefitMode || setupOptionsLoading}
+													eligible={Boolean(setupOptions.rbeTaxRegime)}
+													buyerType={vatLocalSalesBuyerType(selectedCustomer?.type)}
+												/>
+											) : null}
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-price-basis">Price Basis</Label>
 												{isLedgerExtract ? (
@@ -5112,7 +5314,7 @@ export default function SalesInvoicePage() {
 														readOnly
 														disabled
 													/>
-												) : sellerIsNonVat ? (
+												) : sellerIsNonVat && !localSalesRemittance ? (
 													<Input
 														id="invoice-price-basis"
 														value="No VAT — selling price"
@@ -5141,7 +5343,7 @@ export default function SalesInvoicePage() {
 												<p className="text-muted-foreground text-xs">
 													{isLedgerExtract
 														? "Copy the recorded face amount. Original invoice unit prices remain unconfirmed."
-														: sellerIsNonVat
+														: sellerIsNonVat && !localSalesRemittance
 															? "The entered price is the selling price. No VAT is added or extracted."
 															: "Applies to every line in this invoice."}
 												</p>
@@ -5179,11 +5381,13 @@ export default function SalesInvoicePage() {
 												<p className="text-muted-foreground text-xs">
 													{isHistoricalRecord
 														? "Record the tax classification shown by the source. Tax filing eligibility remains unconfirmed."
-														: sellerIsNonVat
-															? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
-															: formState.taxConfigId
-																? "Applies to every line. Choose Mixed / per-line tax treatments to use different treatments."
-																: "Choose each line’s tax treatment. VATable, VAT-exempt, and zero-rated sales can share one invoice."}
+														: localSalesRemittance
+															? "Choose the tax treatment for each line. VAT-exempt and zero-rated lines keep their own treatment."
+															: sellerIsNonVat
+																? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
+																: formState.taxConfigId
+																	? "Applies to every line. Choose Mixed / per-line tax treatments to use different treatments."
+																	: "Choose each line’s tax treatment. VATable, VAT-exempt, and zero-rated sales can share one invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -5592,7 +5796,7 @@ export default function SalesInvoicePage() {
 												<p className="text-muted-foreground text-xs">
 													Enter the quantity and unit price for each item. Amounts and invoice
 													totals update as you edit.
-													{!sellerIsNonVat
+													{!sellerIsNonVat || localSalesRemittance
 														? formState.priceBasis === "inclusive"
 															? " Line amounts include VAT."
 															: " Line amounts exclude VAT; VAT is added in the summary."
@@ -5623,7 +5827,9 @@ export default function SalesInvoicePage() {
 															{formState.lineItems.map((line, index) => {
 																const lineAmount = isRecordedBenefitMode
 																	? formState.recordedBenefitInvoice?.lineItems[index]?.netAmount
-																	: editorTotals.lines[index]?.netAmount
+																	: localSalesRemittance
+																		? localSalesPreview.data?.lines[index]?.netAmount
+																		: editorTotals.lines[index]?.netAmount
 																const hasReadableAmounts = isRecordedBenefitMode
 																	? lineAmount !== undefined && Number.isFinite(Number(lineAmount))
 																	: editorTotals.lines[index]?.isComplete === true
@@ -5852,7 +6058,9 @@ export default function SalesInvoicePage() {
 																					data-testid={`invoice-line-${index}-effective-tax-treatment`}
 																				>
 																					Effective tax treatment:{" "}
-																					{invoiceLineTaxTypeLabel(effectiveLineTaxTypes[index])}
+																					{localSalesPreview.data?.lines[index]?.localSalesVatAmount
+																						? "VAT on Local Sales"
+																						: invoiceLineTaxTypeLabel(effectiveLineTaxTypes[index])}
 																				</p>
 																			</div>
 																		</TableCell>
@@ -6307,93 +6515,127 @@ export default function SalesInvoicePage() {
 												</div>
 											) : null}
 											<div className="grid md:grid-cols-2 md:divide-x">
-												<div className="divide-y">
-													{(sellerIsNonVat
-														? invoiceNonVatBreakdownRows({
-																nonVatSales: editorTotals.nonVatSales,
-																exemptSales: editorTotals.exemptSales,
-															})
-														: invoiceVatBreakdownRows({
-																vatableSales: groupInvoice
-																	? groupInvoice.vatableSales
-																	: editorTotals.vatableSales,
-																vatAmount: groupInvoice
-																	? groupInvoice.outputVat
-																	: editorTotals.vatAmount,
-																vatExemptSales: groupInvoice
-																	? groupInvoice.vatExemptSales
-																	: editorTotals.vatExemptSales,
-																zeroRatedSales: editorTotals.vatZeroRatedSales,
-															})
-													).map(([label, value]) => (
-														<div
-															key={label}
-															className="flex items-center justify-between gap-4 px-4 py-3"
+												{localSalesRemittance ? (
+													localSalesTotals && localSalesPreview.data ? (
+														<InvoiceLocalSalesSummary
+															totals={localSalesTotals}
+															exempt={localSalesPreview.data.vatExemptAmount}
+															zeroRated={localSalesPreview.data.zeroRatedAmount}
+														/>
+													) : (
+														<p
+															role={localSalesPreview.isError ? "alert" : "status"}
+															className="text-muted-foreground px-4 py-3 text-sm"
 														>
-															<span className="text-sm font-medium">{label}</span>
-															<span className="shrink-0 tabular-nums">
-																{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
-															</span>
-														</div>
-													))}
-												</div>
-												<div className="divide-y border-t md:border-t-0">
-													{(sellerIsNonVat
-														? [["Total Sales", editorTotals.totalSalesVatInclusive]]
-														: [
-																[
-																	"Total Sales (VAT Inclusive)",
-																	editorTotals.totalSalesVatInclusive,
-																],
-																[
-																	"Less: VAT",
-																	groupInvoice ? groupInvoice.lessVat : editorTotals.lessVat,
-																],
-																[
-																	"Amount: Net of VAT",
-																	groupInvoice
-																		? groupInvoice.amountNetOfVat
-																		: editorTotals.amountNetOfVat,
-																],
-															]
-													).map(([label, value]) => (
-														<div
-															key={label}
-															className="flex items-center justify-between gap-4 px-4 py-3"
-														>
-															<span className="text-sm font-medium">{label}</span>
-															<span className="shrink-0 tabular-nums">
-																{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
-															</span>
-														</div>
-													))}
-													<div className="flex items-start justify-between gap-4 px-4 py-3">
-														<div>
-															<p className="text-sm font-medium">
-																Less:{" "}
-																{editorTotals.lines.some(
-																	line =>
-																		line.benefit &&
-																		line.benefit.discountSource !== "regular_promotion"
-																)
-																	? "Statutory / Line Discounts"
-																	: "Line Discounts"}
-																{sellerIsNonVat ? "" : " (net of VAT)"}
-															</p>
-															<p className="text-muted-foreground mt-1 text-xs">
-																{sellerIsNonVat
-																	? "Calculated from the line items and their discount basis."
-																	: "Net discounts used in the VAT calculation. Entered line discounts and statutory benefit amounts are shown separately."}
-															</p>
-														</div>
-														<span className="shrink-0 tabular-nums">
-															{groupInvoice
-																? formatCurrency(groupInvoice.statutoryDiscount)
-																: editorTotals.isComplete
-																	? formatCurrency(editorTotals.discountBase)
-																	: "—"}
-														</span>
+															{!deviceOnline
+																? "Connect to the internet to check VAT on Local Sales totals."
+																: !setupOptions.rbeTaxRegime
+																	? "Review the seller’s RBE registration to check these totals."
+																	: !localSalesBuyerReady
+																		? "Select a business buyer with a valid TIN to check these totals."
+																		: localSalesPreview.isError
+																			? getApiErrorMessage(
+																					localSalesPreview.error,
+																					"Could not check VAT on Local Sales totals."
+																				)
+																			: localSalesPreviewInput
+																				? "Checking VAT on Local Sales totals…"
+																				: "Complete the invoice details to check VAT on Local Sales totals."}
+														</p>
+													)
+												) : (
+													<div className="divide-y">
+														{(sellerIsNonVat
+															? invoiceNonVatBreakdownRows({
+																	nonVatSales: editorTotals.nonVatSales,
+																	exemptSales: editorTotals.exemptSales,
+																})
+															: invoiceVatBreakdownRows({
+																	vatableSales: groupInvoice
+																		? groupInvoice.vatableSales
+																		: editorTotals.vatableSales,
+																	vatAmount: groupInvoice
+																		? groupInvoice.outputVat
+																		: editorTotals.vatAmount,
+																	vatExemptSales: groupInvoice
+																		? groupInvoice.vatExemptSales
+																		: editorTotals.vatExemptSales,
+																	zeroRatedSales: editorTotals.vatZeroRatedSales,
+																})
+														).map(([label, value]) => (
+															<div
+																key={label}
+																className="flex items-center justify-between gap-4 px-4 py-3"
+															>
+																<span className="text-sm font-medium">{label}</span>
+																<span className="shrink-0 tabular-nums">
+																	{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
+																</span>
+															</div>
+														))}
 													</div>
+												)}
+												<div className="divide-y border-t md:border-t-0">
+													{!localSalesRemittance && (
+														<>
+															{(sellerIsNonVat
+																? [["Total Sales", editorTotals.totalSalesVatInclusive]]
+																: [
+																		[
+																			"Total Sales (VAT Inclusive)",
+																			editorTotals.totalSalesVatInclusive,
+																		],
+																		[
+																			"Less: VAT",
+																			groupInvoice ? groupInvoice.lessVat : editorTotals.lessVat,
+																		],
+																		[
+																			"Amount: Net of VAT",
+																			groupInvoice
+																				? groupInvoice.amountNetOfVat
+																				: editorTotals.amountNetOfVat,
+																		],
+																	]
+															).map(([label, value]) => (
+																<div
+																	key={label}
+																	className="flex items-center justify-between gap-4 px-4 py-3"
+																>
+																	<span className="text-sm font-medium">{label}</span>
+																	<span className="shrink-0 tabular-nums">
+																		{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
+																	</span>
+																</div>
+															))}
+															<div className="flex items-start justify-between gap-4 px-4 py-3">
+																<div>
+																	<p className="text-sm font-medium">
+																		Less:{" "}
+																		{editorTotals.lines.some(
+																			line =>
+																				line.benefit &&
+																				line.benefit.discountSource !== "regular_promotion"
+																		)
+																			? "Statutory / Line Discounts"
+																			: "Line Discounts"}
+																		{sellerIsNonVat ? "" : " (net of VAT)"}
+																	</p>
+																	<p className="text-muted-foreground mt-1 text-xs">
+																		{sellerIsNonVat
+																			? "Calculated from the line items and their discount basis."
+																			: "Net discounts used in the VAT calculation. Entered line discounts and statutory benefit amounts are shown separately."}
+																	</p>
+																</div>
+																<span className="shrink-0 tabular-nums">
+																	{groupInvoice
+																		? formatCurrency(groupInvoice.statutoryDiscount)
+																		: editorTotals.isComplete
+																			? formatCurrency(editorTotals.discountBase)
+																			: "—"}
+																</span>
+															</div>
+														</>
+													)}
 													<div className="space-y-2 px-4 py-3">
 														<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-4">
 															<Label htmlFor="invoice-withholding-tax">
@@ -6415,6 +6657,11 @@ export default function SalesInvoicePage() {
 																className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
 															/>
 														</div>
+														{localSalesRemittance ? (
+															<p className="text-muted-foreground text-xs">
+																Enter the income tax withheld by the buyer when it applies.
+															</p>
+														) : null}
 														{parseMoney(formState.withholdingTax) > 0 ? (
 															<p
 																id="invoice-withholding-help"
@@ -6493,36 +6740,40 @@ export default function SalesInvoicePage() {
 															</fieldset>
 														)}
 													</div>
-													<div className="flex items-center justify-between gap-4 px-4 py-3">
-														<span className="text-sm font-medium">Amount Due</span>
-														<span className="shrink-0 tabular-nums">
-															{editorTotals.isComplete
-																? formatCurrency(editorTotals.amountDue)
-																: "—"}
-														</span>
-													</div>
-													{!sellerIsNonVat && (
-														<div className="flex items-center justify-between gap-4 px-4 py-3">
-															<span className="text-sm font-medium">Add: VAT</span>
-															<span className="shrink-0 tabular-nums">
-																{groupInvoice
-																	? formatCurrency(groupInvoice.outputVat)
-																	: editorTotals.isComplete
-																		? formatCurrency(editorTotals.additionalVat)
+													{!localSalesRemittance && (
+														<>
+															<div className="flex items-center justify-between gap-4 px-4 py-3">
+																<span className="text-sm font-medium">Amount Due</span>
+																<span className="shrink-0 tabular-nums">
+																	{editorTotals.isComplete
+																		? formatCurrency(editorTotals.amountDue)
 																		: "—"}
-															</span>
-														</div>
+																</span>
+															</div>
+															{!sellerIsNonVat && (
+																<div className="flex items-center justify-between gap-4 px-4 py-3">
+																	<span className="text-sm font-medium">Add: VAT</span>
+																	<span className="shrink-0 tabular-nums">
+																		{groupInvoice
+																			? formatCurrency(groupInvoice.outputVat)
+																			: editorTotals.isComplete
+																				? formatCurrency(editorTotals.additionalVat)
+																				: "—"}
+																	</span>
+																</div>
+															)}
+															<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
+																<span className="text-base font-bold">Total Amount Due</span>
+																<span className="text-primary text-lg font-bold tabular-nums">
+																	{groupInvoice
+																		? formatCurrency(groupInvoice.totalDue)
+																		: editorTotals.isComplete
+																			? formatCurrency(editorTotals.totalAmountDue)
+																			: "—"}
+																</span>
+															</div>
+														</>
 													)}
-													<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
-														<span className="text-base font-bold">Total Amount Due</span>
-														<span className="text-primary text-lg font-bold tabular-nums">
-															{groupInvoice
-																? formatCurrency(groupInvoice.totalDue)
-																: editorTotals.isComplete
-																	? formatCurrency(editorTotals.totalAmountDue)
-																	: "—"}
-														</span>
-													</div>
 												</div>
 											</div>
 										</section>
@@ -6740,6 +6991,12 @@ export default function SalesInvoicePage() {
 							</div>
 						) : null}
 						<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6">
+							{!isHistoricalRecord && !isManualPaperRecord && deviceOnline && !reconcilingDraft ? (
+								<p className="text-muted-foreground mr-auto self-center text-xs">
+									Save a sales order as a draft to review before issuance. Saving a draft creates no
+									receipt.
+								</p>
+							) : null}
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
@@ -6786,7 +7043,7 @@ export default function SalesInvoicePage() {
 							</DialogTitle>
 							<DialogDescription>
 								{!deliveryHistoryMode || deliveryHistoryMode === "email"
-									? "SMTP acceptance records the mail server's handoff. Buyer receipt remains unconfirmed at that stage. Times are in Philippine time."
+									? "Email received records a click on the invoice link. Invoice viewed records a successful invoice opening. Times are in Philippine time."
 									: "Times are in Philippine time."}
 							</DialogDescription>
 						</DialogHeader>
@@ -6860,21 +7117,30 @@ export default function SalesInvoicePage() {
 								</dl>
 							) : null}
 							{deliveryActivityEvents?.map(event =>
-								event.status === "accessed" ? (
+								event.status === "accessed" || event.status === "received" ? (
 									<section
-										key={`access-${event.id}`}
+										key={`${event.status}-${event.id}`}
 										className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm"
 										data-testid={`buyer-access-event-${event.id}`}
 									>
 										<div className="space-y-1">
 											<h3 className="font-semibold">
-												{buyerAccessEventLabels[event.channel] ?? "Invoice accessed"}
+												{event.status === "received" ? "Email received" : "Invoice viewed"}
 											</h3>
-											{event.format ? (
-												<p className="text-muted-foreground text-xs">
-													{event.format === "pdf" ? "Invoice PDF" : "Invoice page"}
-												</p>
-											) : null}
+											<p className="text-muted-foreground text-xs">
+												{event.status === "received"
+													? "Email link clicked"
+													: [
+															buyerAccessEventChannels[event.channel],
+															event.format === "pdf"
+																? "Invoice PDF"
+																: event.format === "html"
+																	? "Invoice page"
+																	: null,
+														]
+															.filter(Boolean)
+															.join(" · ")}
+											</p>
 										</div>
 										<time className="tabular-nums" dateTime={event.occurredAt}>
 											{deliveryTime(event.occurredAt)}
@@ -6882,9 +7148,13 @@ export default function SalesInvoicePage() {
 									</section>
 								) : (
 									<section
-										key={event.id}
+										key={`${event.channel}-${event.id}`}
 										className="rounded-md border p-3"
-										data-testid={`buyer-delivery-event-${event.id}`}
+										data-testid={
+											event.channel === "provider"
+												? `buyer-provider-failure-${event.id}`
+												: `buyer-delivery-event-${event.id}`
+										}
 									>
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<h3 className="text-sm font-semibold">
@@ -6892,7 +7162,9 @@ export default function SalesInvoicePage() {
 													? "Email sent"
 													: event.channel === "smtp"
 														? "SMTP send attempt"
-														: "Recorded delivery event"}
+														: event.channel === "provider"
+															? "Provider delivery failure"
+															: "Recorded delivery event"}
 											</h3>
 											<Badge variant="outline">
 												{buyerDeliveryLabel(
@@ -6939,7 +7211,14 @@ export default function SalesInvoicePage() {
 														: "Recorded",
 													deliveryTime(event.occurredAt),
 												],
-												["Method", event.channel === "smtp" ? "SMTP" : "Unknown (legacy)"],
+												[
+													"Method",
+													event.channel === "smtp"
+														? "SMTP"
+														: event.channel === "provider"
+															? "Email provider"
+															: "Unknown (legacy)",
+												],
 												[
 													event.channel === "smtp" && event.status === "sent"
 														? "Sent to"
@@ -6951,7 +7230,7 @@ export default function SalesInvoicePage() {
 													event.attemptId === null ? "Not recorded" : String(event.attemptId),
 												],
 												...(event.messageId ? [["Message ID", event.messageId]] : []),
-												...(event.errorCategory
+												...(event.channel !== "provider" && event.errorCategory
 													? [["Failure category", DELIVERY_ERROR_LABELS[event.errorCategory]]]
 													: []),
 											].map(([label, value]) => (

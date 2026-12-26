@@ -9,6 +9,7 @@ import 'package:mobile/core/navigation/destinations.dart';
 import 'package:mobile/core/theme/app_styles.dart';
 import 'package:mobile/core/theme/brand_colors.dart';
 import 'package:mobile/features/accounting_audit/data/accounting_audit.dart';
+import 'package:mobile/features/accounting_audit/presentation/accounting_audit_filters.dart';
 import 'package:mobile/features/accounting_audit/presentation/accounting_audit_output.dart';
 import 'package:mobile/features/offline/presentation/offline_widgets.dart';
 import 'package:mobile/features/workspace/presentation/providers/workspace_provider.dart';
@@ -72,7 +73,7 @@ class AccountingAuditFeed extends AsyncNotifier<AccountingAuditFeedState?> {
   Future<AccountingAuditFeedState?> build() async {
     _token = Object();
     final workspace = ref.watch(currentWorkspaceProvider);
-    final repository = ref.watch(accountingAuditRepositoryProvider);
+    final repository = ref.watch(filteredAccountingAuditRepositoryProvider);
     final access = await ref.watch(accessProvider.future);
     if (workspace == null || access == null) return null;
     if (!access.can(Capability.accountingAuditView)) return null;
@@ -92,7 +93,7 @@ class AccountingAuditFeed extends AsyncNotifier<AccountingAuditFeedState?> {
     state = AsyncData(current.more(loading: true));
     try {
       final page = await ref
-          .read(accountingAuditRepositoryProvider)
+          .read(filteredAccountingAuditRepositoryProvider)
           .page(current.nextOffset);
       // Dropped when the list was rebuilt meanwhile (a switch, a refresh).
       if (!ref.mounted || !identical(token, _token)) return;
@@ -177,6 +178,10 @@ class AccountingAuditScreen extends ConsumerWidget {
                 : 'This branch only: ${workspace.branchName}.',
             icon: Icons.account_tree_outlined,
           ),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: AccountingAuditFilterButton(),
+          ),
           const SizedBox(height: AppSpacing.s24),
           ...feed.when(
             skipLoadingOnRefresh: false,
@@ -220,10 +225,13 @@ class AccountingAuditScreen extends ConsumerWidget {
     AccountingAuditFeedState data,
   ) {
     if (data.rows.isEmpty) {
-      return const [
+      final filters = ref.watch(accountingAuditFiltersProvider);
+      return [
         AppEmptyState(
           kind: EmptyKind.noData,
-          message: 'No activity has been recorded here yet.',
+          message: filters.isEmpty
+              ? 'No activity has been recorded here yet.'
+              : 'No audit events match these filters.',
         ),
       ];
     }

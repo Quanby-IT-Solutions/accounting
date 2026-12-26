@@ -1,10 +1,22 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm"
+import {
+	and,
+	desc,
+	eq,
+	ilike,
+	inArray,
+	isNull,
+	or,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
+	customers,
 	glJournalEntries,
 	refundTransactions,
 	salesInvoices,
@@ -18,6 +30,24 @@ import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs } from "@/config/contract-types"
 
 import {
+	auditBuyerName,
+	auditCustomerJoin,
+	auditDateCondition,
+	auditFilterEvidence,
+	auditInvoiceNumber,
+	auditReferenceValue,
+	invoiceAuditLink,
+	invoiceAuditQuery,
+	invoiceFilterCondition,
+	invoiceJournalFilter,
+	manilaAuditRange,
+	maskedAuditBuyerTin,
+	matchesAuditText,
+	recordedInvoiceFilter,
+	searchedAuditColumns,
+	type AuditSearchColumns,
+} from "./accounting-audit-filters"
+import {
 	auditTrailExportHeader,
 	auditTrailExportRow,
 	escapeCsvCell,
@@ -25,6 +55,7 @@ import {
 	maskAuditValues,
 } from "./accounting-audit-format"
 import {
+	auditCoverageKey,
 	journalRecordEvents,
 	mergeRecordedAndDerived,
 	paymentRecordEvents,
@@ -39,10 +70,31 @@ import { accountingSourceHref } from "./accounting-audit.rules"
 import { resolveAuditBranchScope, seesEntireWorkspaceAudit } from "./accounting-audit.scope"
 
 type ListInput = NonNullable<V1Inputs["accountingAudit"]["list"]>
-/** The parsed query: the contract coerces and defaults both values. */
-type PageInput = { limit: number; offset: number }
+type PageInput = V1Inputs["accountingAudit"]["searchPage"] & { limit: number; offset: number }
 type ExportInput = V1Inputs["accountingAudit"]["export"]
-type EventOutput = ListedAuditEvent
+type AuditInvoiceIdentity = {
+	sourceInvoiceId: number | null
+	invoiceNo: string | null
+	buyerName: string | null
+	buyerTin: string | null
+}
+type EventOutput = ListedAuditEvent & Partial<AuditInvoiceIdentity>
+const invoiceEntities = new Set([
+	"sales_invoice",
+	"sales_payment",
+	"sales_return",
+	"void_transaction",
+	"refund_transaction",
+	"gl_journal_entries",
+	"transaction_documents",
+	"invoice_delivery_events",
+])
+const noInvoice: AuditInvoiceIdentity = {
+	sourceInvoiceId: null,
+	invoiceNo: null,
+	buyerName: null,
+	buyerTin: null,
+}
 
 /**
  * RON-364: every page is cut from this one window, the CSV export's size, so
@@ -67,14 +119,6 @@ const ACTIONS = new Set([
 	"export",
 ])
 
-function startOfManilaDate(value: string) {
-	return new Date(`${value}T00:00:00.000+08:00`)
-}
-
-function endOfManilaDate(value: string) {
-	return new Date(`${value}T23:59:59.999+08:00`)
-}
-
 /** A positive database ID, or null for anything else (a UUID, a blank, zero). */
 function wholeId(value: unknown) {
 	const text = typeof value === "number" || typeof value === "string" ? String(value) : ""
@@ -92,14 +136,23 @@ export class AccountingAuditService {
 
 	async page(input: PageInput, actorId: string) {
 		const branchId = getWorkspaceActor(actorId)?.workspaceBranchId ?? undefined
-		const events = await this.query({ limit: AUDIT_PAGE_WINDOW, branchId }, actorId)
-		const offset = input.offset
-		const limit = input.limit
+		const { limit, offset, ...filters } = input
+		const events = await this.query(
+			{ ...filters, limit: AUDIT_PAGE_WINDOW, branchId },
+			actorId,
+			undefined,
+			{ offset, limit }
+		)
 		const rows = events.slice(offset, offset + limit)
-		const { companyId } = await this.workspace(actorId)
-		const invoiceIds = await this.sourceInvoiceIds(rows, companyId)
+		// A plain record source can still produce its existing invoice drill-down without identity fields.
+		const invoiceIds = rows.some(row => row.sourceInvoiceId === undefined)
+			? await this.sourceInvoiceIds(rows, (await this.workspace(actorId)).companyId)
+			: []
 		return {
-			rows: rows.map((row, index) => ({ ...row, sourceInvoiceId: invoiceIds[index] ?? null })),
+			rows: rows.map((row, index) => ({
+				...row,
+				sourceInvoiceId: row.sourceInvoiceId ?? invoiceIds[index] ?? null,
+			})),
 			total: events.length,
 			truncated: events.length >= AUDIT_PAGE_WINDOW,
 			limit,
@@ -117,9 +170,7 @@ export class AccountingAuditService {
 	async export(input: ExportInput, actorId: string) {
 		const events = await this.query(input, actorId)
 		const generatedAt = new Date().toISOString()
-		const filters = Object.fromEntries(
-			Object.entries(input).filter(([, value]) => value !== undefined && value !== "")
-		)
+		const filters = auditFilterEvidence(input)
 		const rows = [
 			["AUDIT TRAIL EXPORT"],
 			["Generated at (UTC)", generatedAt],
@@ -171,7 +222,11 @@ export class AccountingAuditService {
 				module: "accounting_audit",
 				entityName: "audit_trail_output",
 				activity: `${input.format === "pdf" ? "Saved PDF" : "Printed"} evidence for ${input.recordCount} immutable audit-trail event(s)`,
-				newValues: { filters: input.filters, recordCount: input.recordCount, format: input.format },
+				newValues: {
+					filters: auditFilterEvidence(input.filters),
+					recordCount: input.recordCount,
+					format: input.format,
+				},
 			})
 			.returning({ id: auditLogs.id })
 		if (!record) throw new BadRequestException("Unable to record audit output evidence.")
@@ -222,20 +277,34 @@ export class AccountingAuditService {
 	}
 
 	private async query(
-		input: ListInput | ExportInput,
+		input: ExportInput,
 		actorId: string,
-		extraCondition?: ReturnType<typeof eq>
+		extraCondition?: ReturnType<typeof eq>,
+		page?: Pick<PageInput, "offset" | "limit">
 	): Promise<EventOutput[]> {
 		const workspace = await this.workspace(actorId)
-		const branchScope = resolveAuditBranchScope(workspace, input.branchId)
+		const verifiedBranch = getWorkspaceActor(actorId)?.workspaceBranchId
 		if (
-			!seesEntireWorkspaceAudit(workspace) &&
-			workspace.branchId &&
 			input.branchId &&
-			input.branchId !== workspace.branchId
+			((verifiedBranch && input.branchId !== verifiedBranch) ||
+				(!seesEntireWorkspaceAudit(workspace) &&
+					workspace.branchId &&
+					input.branchId !== workspace.branchId))
 		) {
 			throw new BadRequestException("The selected branch is outside the authenticated workspace.")
 		}
+		const branchScope = resolveAuditBranchScope(workspace, verifiedBranch ?? input.branchId)
+		const invoiceBranch = branchScope.branchId
+			? branchScope.includeUnassignedBranch
+				? or(eq(salesInvoices.branchId, branchScope.branchId), isNull(salesInvoices.branchId))
+				: eq(salesInvoices.branchId, branchScope.branchId)
+			: undefined
+		const invoiceScope = and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch)
+		const invoiceFilter = invoiceFilterCondition(input)
+		const query = input.query?.trim()
+		const { queryField } = input
+		const invoiceQuery = query ? invoiceAuditQuery(query, queryField) : undefined
+		const dates = manilaAuditRange(input)
 		const search = input.search?.trim()
 		const reference = input.reference?.trim()
 		const action =
@@ -255,8 +324,8 @@ export class AccountingAuditService {
 			input.userId ? eq(auditLogs.userId, input.userId) : undefined,
 			input.role ? eq(users.role, input.role as "super_administrator") : undefined,
 			input.terminalId ? eq(auditLogs.terminalId, input.terminalId) : undefined,
-			input.dateFrom ? gte(auditLogs.createdAt, startOfManilaDate(input.dateFrom)) : undefined,
-			input.dateTo ? lte(auditLogs.createdAt, endOfManilaDate(input.dateTo)) : undefined,
+			auditDateCondition(dates, auditLogs.createdAt),
+			invoiceFilter ? recordedInvoiceFilter(and(invoiceScope, invoiceFilter)!) : undefined,
 			search
 				? or(
 						ilike(auditLogs.activity, `%${search}%`),
@@ -275,11 +344,32 @@ export class AccountingAuditService {
 				: undefined,
 			extraCondition,
 		].filter(Boolean)
+		const recordedScope = and(...conditions)!
+		const queryCondition = query
+			? or(
+					invoiceQuery ? recordedInvoiceFilter(and(invoiceScope, invoiceQuery)!) : undefined,
+					matchesAuditText(
+						query,
+						...searchedAuditColumns<SQLWrapper>(
+							{
+								user: [
+									sql`coalesce(${auditLogs.userName}, 'System')`,
+									sql`coalesce(${users.role}::text, ${auditLogs.userId})`,
+								],
+								module: [auditLogs.module],
+								activity: [auditLogs.activity, auditLogs.action, auditLogs.entityName],
+								reference: [auditReferenceValue],
+							},
+							queryField
+						)
+					)
+				)
+			: undefined
 		const rows = await this.db
 			.select({ event: auditLogs, userRole: users.role })
 			.from(auditLogs)
 			.leftJoin(users, eq(auditLogs.userId, users.id))
-			.where(and(...conditions))
+			.where(and(recordedScope, queryCondition))
 			.orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
 			.limit(input.limit ?? 100)
 		const recorded = rows.map(({ event, userRole }) => {
@@ -313,8 +403,95 @@ export class AccountingAuditService {
 			}
 		})
 		if (extraCondition) return publishAuditEvents(recorded)
-		const derived = await this.derivedEvents(workspace, input)
-		return publishAuditEvents(mergeRecordedAndDerived(recorded, derived, input.limit ?? 100))
+		const derived = await this.derivedEvents(workspace, input, {
+			branch: branchScope,
+			invoiceScope,
+			invoiceFilter,
+			dates,
+			query,
+			invoiceQuery,
+		})
+		const candidates =
+			query && (queryField === "activity" || queryField === "reference" || queryField === "user")
+				? await this.withoutRecordedCounterparts(derived, recordedScope)
+				: derived
+		const events: EventOutput[] = publishAuditEvents(
+			mergeRecordedAndDerived(recorded, candidates, input.limit ?? 100)
+		)
+		if (page)
+			await this.attachInvoiceIdentity(
+				events.slice(page.offset, page.offset + page.limit),
+				invoiceScope!
+			)
+		return events
+	}
+
+	/** A field match must not replace an existing audit row with a synthesized alternative. */
+	private async withoutRecordedCounterparts(events: EventOutput[], scope: SQL) {
+		if (events.length === 0) return events
+		const candidates = events.map(({ module, entityName, entityId, action }) => ({
+			module,
+			entityName,
+			entityId,
+			action,
+		}))
+		const covered = await this.db
+			.selectDistinct({
+				module: auditLogs.module,
+				entityName: auditLogs.entityName,
+				entityId: auditLogs.entityId,
+				action: auditLogs.action,
+			})
+			.from(auditLogs)
+			.leftJoin(users, eq(auditLogs.userId, users.id))
+			.where(
+				and(
+					scope,
+					inArray(auditLogs.module, [...new Set(candidates.map(event => event.module))]),
+					sql`nullif(btrim(${auditLogs.activity}), '') is not null`,
+					sql`(${auditLogs.module}, ${auditLogs.entityName}, ${auditLogs.entityId}, ${auditLogs.action})
+						in (select module, "entityName", "entityId", action
+							from jsonb_to_recordset(${JSON.stringify(candidates)}::jsonb)
+								as counterpart(module text, "entityName" text, "entityId" text, action audit_action))`
+				)
+			)
+		const keys = new Set(covered.map(auditCoverageKey))
+		return events.filter(event => !keys.has(auditCoverageKey(event)))
+	}
+
+	/** Resolve only the displayed page and share the link predicate used by the search. */
+	private async attachInvoiceIdentity(events: EventOutput[], invoiceScope: SQL) {
+		const sources = events.flatMap((event, position) =>
+			invoiceEntities.has(event.entityName) && event.entityId
+				? [
+						{
+							position,
+							name: event.entityName,
+							id: event.entityId,
+							company: event.companyId,
+							invoice: wholeId(event.newValues?.invoiceId)?.toString() ?? null,
+						},
+					]
+				: []
+		)
+		const result = sources.length
+			? await this.db.execute<AuditInvoiceIdentity & { position: number }>(sql`
+			select source.position, linked.id as "sourceInvoiceId", linked."invoiceNo", linked."buyerName", linked."buyerTin"
+			from jsonb_to_recordset(${JSON.stringify(sources)}::jsonb)
+				as source(position integer, name text, id text, company text, invoice text)
+			cross join lateral (
+				select ${salesInvoices.id} as id, ${auditInvoiceNumber} as "invoiceNo",
+					${auditBuyerName} as "buyerName", ${maskedAuditBuyerTin} as "buyerTin"
+				from ${salesInvoices} left join ${customers} on ${auditCustomerJoin}
+				where ${invoiceScope} and ${invoiceAuditLink(sql`source.name`, sql`source.id`, sql`source.company`, sql`source.invoice`)}
+				order by ${salesInvoices.id} limit 1
+			) linked`)
+			: null
+		const identities = new Map(
+			result?.rows.map(({ position, ...identity }) => [position, identity])
+		)
+		for (const [position, event] of events.entries())
+			Object.assign(event, identities.get(position) ?? noInvoice)
 	}
 
 	private async sourceRows<T>(label: string, query: Promise<T[]>): Promise<T[]> {
@@ -332,21 +509,58 @@ export class AccountingAuditService {
 
 	private async derivedEvents(
 		workspace: { companyId: string; branchId: number | null; role: string; isAdmin: boolean },
-		input: ListInput | ExportInput
+		input: ExportInput,
+		{
+			branch,
+			invoiceScope,
+			invoiceFilter,
+			dates,
+			query,
+			invoiceQuery,
+		}: {
+			branch: ReturnType<typeof resolveAuditBranchScope>
+			invoiceScope: ReturnType<typeof and>
+			invoiceFilter: ReturnType<typeof invoiceFilterCondition>
+			dates: ReturnType<typeof manilaAuditRange>
+			query?: string
+			invoiceQuery?: SQL
+		}
 	): Promise<EventOutput[]> {
 		const limit = input.limit ?? 100
-		const branch = resolveAuditBranchScope(workspace, input.branchId)
-		const invoiceBranch = branch.branchId
-			? branch.includeUnassignedBranch
-				? or(eq(salesInvoices.branchId, branch.branchId), isNull(salesInvoices.branchId))
-				: eq(salesInvoices.branchId, branch.branchId)
-			: undefined
+		const { queryField } = input
+		const invoiceWhere = and(invoiceScope, invoiceFilter)
+		const invoiceMatch = sql<boolean>`coalesce(${invoiceQuery ?? sql`false`}, false)`
+		const journalMatch = invoiceQuery
+			? invoiceJournalFilter(and(invoiceScope, invoiceQuery)!)
+			: sql<boolean>`false`
+		const parentMatch = (columns: AuditSearchColumns<string | SQLWrapper>) =>
+			query
+				? or(invoiceQuery, matchesAuditText(query, ...searchedAuditColumns(columns, queryField)))
+				: undefined
+		const actorName = sql`coalesce(${users.name}, 'System')`
+		const userColumns = (name: SQL, role: SQLWrapper, id: SQLWrapper) => [
+			name,
+			sql`coalesce(${role}::text, ${id})`,
+		]
+		// Matches recordedInvoiceNo, which the source record uses for its Reference column.
+		const recordInvoiceReference = sql`coalesce(nullif(btrim(${salesInvoices.invoiceNo}), ''),
+			case when btrim(${salesInvoices.receiptNo}) not like 'DRAFT-%'
+				then nullif(btrim(${salesInvoices.receiptNo}), '') end)`
+		const invoiceActivityNumber = sql`coalesce(${recordInvoiceReference}, ${salesInvoices.id}::text)`
+		const adjustmentText = (verb: string, documentNo: SQLWrapper) => [
+			sql`concat(${`Created ${verb} `}::text, ${documentNo}, ' for ', coalesce(${recordInvoiceReference}, ${documentNo}))`,
+			sql`concat(${`Posted ${verb} `}::text, ${documentNo}, ' for ', coalesce(${recordInvoiceReference}, ${documentNo}))`,
+			documentNo,
+		]
+		const eventOrder = (created: SQLWrapper, posted: SQLWrapper) =>
+			desc(query ? sql`greatest(${created}, ${posted})` : created)
 		const journalBranch = branch.branchId
 			? branch.includeUnassignedBranch
 				? or(eq(glJournalEntries.branchId, branch.branchId), isNull(glJournalEntries.branchId))
 				: eq(glJournalEntries.branchId, branch.branchId)
 			: undefined
 		const requester = alias(users, "record_actor")
+		const requesterName = sql`coalesce(${requester.name}, 'System')`
 		const [invoices, payments, voids, refunds, returns, journals] = await Promise.all([
 			this.sourceRows(
 				"sales-invoices",
@@ -367,11 +581,33 @@ export class AccountingAuditService {
 						outputVatAmount: salesInvoices.outputVatAmount,
 						createdAt: salesInvoices.createdAt,
 						postedAt: salesInvoices.postedAt,
+						invoiceMatch,
 					})
 					.from(salesInvoices)
 					.leftJoin(users, eq(salesInvoices.cashierId, users.id))
-					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-					.orderBy(desc(salesInvoices.createdAt))
+					.leftJoin(customers, auditCustomerJoin)
+					.where(
+						and(
+							invoiceWhere,
+							auditDateCondition(dates, salesInvoices.createdAt, salesInvoices.postedAt),
+							parentMatch({
+								module: ["sales-invoice"],
+								user: userColumns(actorName, users.role, salesInvoices.cashierId),
+								activity: [
+									"sales_invoice",
+									"create",
+									sql`concat('Created sales invoice ', ${invoiceActivityNumber})`,
+									sql`case when ${salesInvoices.postedAt} is not null then concat('Posted sales invoice ', ${invoiceActivityNumber}) end`,
+									sql`case when ${salesInvoices.postedAt} is not null then 'post' end`,
+								],
+								reference: [recordInvoiceReference],
+							})
+						)
+					)
+					.orderBy(
+						eventOrder(salesInvoices.createdAt, salesInvoices.postedAt),
+						desc(salesInvoices.id)
+					)
 					.limit(limit)
 			),
 			this.sourceRows(
@@ -391,12 +627,29 @@ export class AccountingAuditService {
 						invoiceNo: salesInvoices.invoiceNo,
 						receiptNo: salesInvoices.receiptNo,
 						receivedAt: salesPayments.receivedAt,
+						invoiceMatch,
 					})
 					.from(salesPayments)
 					.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
 					.leftJoin(users, eq(salesPayments.receivedById, users.id))
-					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-					.orderBy(desc(salesPayments.receivedAt))
+					.leftJoin(customers, auditCustomerJoin)
+					.where(
+						and(
+							invoiceWhere,
+							auditDateCondition(dates, salesPayments.receivedAt),
+							parentMatch({
+								module: ["payments"],
+								user: userColumns(actorName, users.role, salesPayments.receivedById),
+								activity: [
+									"sales_payment",
+									"create",
+									sql`concat('Recorded payment ', ${salesPayments.amount}, ' for ', coalesce(${recordInvoiceReference}, ${salesPayments.referenceNo}, concat('invoice ', ${salesPayments.id})))`,
+								],
+								reference: [sql`coalesce(${recordInvoiceReference}, ${salesPayments.referenceNo})`],
+							})
+						)
+					)
+					.orderBy(desc(salesPayments.receivedAt), desc(salesPayments.id))
 					.limit(limit)
 			),
 			this.sourceRows(
@@ -416,12 +669,33 @@ export class AccountingAuditService {
 						amount: salesInvoices.netAmount,
 						createdAt: voidTransactions.createdAt,
 						postedAt: voidTransactions.voidedAt,
+						invoiceMatch,
 					})
 					.from(voidTransactions)
 					.innerJoin(salesInvoices, eq(voidTransactions.salesInvoiceId, salesInvoices.id))
 					.leftJoin(requester, eq(voidTransactions.requestedById, requester.id))
-					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-					.orderBy(desc(voidTransactions.createdAt))
+					.leftJoin(customers, auditCustomerJoin)
+					.where(
+						and(
+							invoiceWhere,
+							auditDateCondition(dates, voidTransactions.createdAt, voidTransactions.voidedAt),
+							parentMatch({
+								module: ["void-transactions"],
+								user: userColumns(requesterName, requester.role, voidTransactions.requestedById),
+								activity: [
+									"void_transaction",
+									"create",
+									"void",
+									...adjustmentText("void", voidTransactions.voidNo),
+								],
+								reference: [sql`coalesce(${recordInvoiceReference}, ${voidTransactions.voidNo})`],
+							})
+						)
+					)
+					.orderBy(
+						eventOrder(voidTransactions.createdAt, voidTransactions.voidedAt),
+						desc(voidTransactions.id)
+					)
 					.limit(limit)
 			),
 			this.sourceRows(
@@ -441,12 +715,39 @@ export class AccountingAuditService {
 						amount: refundTransactions.refundAmount,
 						createdAt: refundTransactions.createdAt,
 						postedAt: refundTransactions.refundedAt,
+						invoiceMatch,
 					})
 					.from(refundTransactions)
 					.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
 					.leftJoin(users, eq(refundTransactions.processedById, users.id))
-					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-					.orderBy(desc(refundTransactions.createdAt))
+					.leftJoin(customers, auditCustomerJoin)
+					.where(
+						and(
+							invoiceWhere,
+							auditDateCondition(
+								dates,
+								refundTransactions.createdAt,
+								refundTransactions.refundedAt
+							),
+							parentMatch({
+								module: ["refund-transactions"],
+								user: userColumns(actorName, users.role, refundTransactions.processedById),
+								activity: [
+									"refund_transaction",
+									"create",
+									"refund",
+									...adjustmentText("refund", refundTransactions.refundNo),
+								],
+								reference: [
+									sql`coalesce(${recordInvoiceReference}, ${refundTransactions.refundNo})`,
+								],
+							})
+						)
+					)
+					.orderBy(
+						eventOrder(refundTransactions.createdAt, refundTransactions.refundedAt),
+						desc(refundTransactions.id)
+					)
 					.limit(limit)
 			),
 			this.sourceRows(
@@ -466,12 +767,33 @@ export class AccountingAuditService {
 						amount: salesReturns.returnAmount,
 						createdAt: salesReturns.createdAt,
 						postedAt: salesReturns.returnedAt,
+						invoiceMatch,
 					})
 					.from(salesReturns)
 					.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
 					.leftJoin(users, eq(salesReturns.processedById, users.id))
-					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-					.orderBy(desc(salesReturns.createdAt))
+					.leftJoin(customers, auditCustomerJoin)
+					.where(
+						and(
+							invoiceWhere,
+							auditDateCondition(dates, salesReturns.createdAt, salesReturns.returnedAt),
+							parentMatch({
+								module: ["sales-returns"],
+								user: userColumns(actorName, users.role, salesReturns.processedById),
+								activity: [
+									"sales_return",
+									"create",
+									"return",
+									...adjustmentText("return", salesReturns.returnNo),
+								],
+								reference: [sql`coalesce(${recordInvoiceReference}, ${salesReturns.returnNo})`],
+							})
+						)
+					)
+					.orderBy(
+						eventOrder(salesReturns.createdAt, salesReturns.returnedAt),
+						desc(salesReturns.id)
+					)
 					.limit(limit)
 			),
 			this.sourceRows(
@@ -493,25 +815,83 @@ export class AccountingAuditService {
 						postedByName: users.name,
 						createdByRole: users.role,
 						postedByRole: users.role,
+						invoiceMatch: sql<boolean>`${journalMatch}`,
 					})
 					.from(glJournalEntries)
 					.leftJoin(users, eq(glJournalEntries.postedById, users.id))
-					.where(and(eq(glJournalEntries.companyId, workspace.companyId), journalBranch))
-					.orderBy(desc(glJournalEntries.postedAt))
+					.where(
+						and(
+							eq(glJournalEntries.companyId, workspace.companyId),
+							journalBranch,
+							auditDateCondition(dates, glJournalEntries.createdAt, glJournalEntries.postedAt),
+							invoiceFilter ? invoiceJournalFilter(invoiceWhere!) : undefined,
+							query
+								? or(
+										journalMatch,
+										matchesAuditText(
+											query,
+											...searchedAuditColumns<string | SQLWrapper>(
+												{
+													module: ["general-ledger"],
+													user: userColumns(
+														actorName,
+														users.role,
+														sql`coalesce(${glJournalEntries.postedById}, ${glJournalEntries.createdById})`
+													),
+													activity: [
+														"gl_journal_entries",
+														"post",
+														sql`concat('Posted journal entry ', ${glJournalEntries.referenceNo})`,
+													],
+													reference: [glJournalEntries.referenceNo],
+												},
+												queryField
+											)
+										)
+									)
+								: undefined
+						)
+					)
+					.orderBy(desc(glJournalEntries.postedAt), desc(glJournalEntries.id))
 					.limit(limit)
 			),
 		])
+		const lowerQuery = query?.toLowerCase()
+		const matched = <T extends { invoiceMatch: boolean }>(
+			rows: T[],
+			toEvents: (row: T) => EventOutput[]
+		) =>
+			rows.flatMap(row =>
+				toEvents(row).filter(
+					event =>
+						!lowerQuery ||
+						row.invoiceMatch ||
+						searchedAuditColumns(
+							{
+								user: [event.userName ?? "System", event.userRole ?? event.userId],
+								module: [event.module],
+								activity: [event.activity, event.action, event.entityName],
+								reference: [event.reference],
+							},
+							queryField
+						).some(value => value?.toLowerCase().includes(lowerQuery))
+				)
+			)
 		return [
-			...invoices.flatMap(salesInvoiceRecordEvents),
-			...payments.flatMap(paymentRecordEvents),
-			...voids.flatMap(voidRecordEvents),
-			...refunds.flatMap(refundRecordEvents),
-			...returns.flatMap(returnRecordEvents),
-			...journals.flatMap(journalRecordEvents),
-		].filter(event => this.matchesDerivedFilter(event, input))
+			...matched(invoices, salesInvoiceRecordEvents),
+			...matched(payments, paymentRecordEvents),
+			...matched(voids, voidRecordEvents),
+			...matched(refunds, refundRecordEvents),
+			...matched(returns, returnRecordEvents),
+			...matched(journals, journalRecordEvents),
+		].filter(event => this.matchesDerivedFilter(event, input, dates))
 	}
 
-	private matchesDerivedFilter(event: EventOutput, input: ListInput | ExportInput) {
+	private matchesDerivedFilter(
+		event: EventOutput,
+		input: ListInput | ExportInput,
+		{ from, toExclusive }: ReturnType<typeof manilaAuditRange>
+	) {
 		if (input.module && event.module !== input.module) return false
 		if (input.action && event.action !== input.action) return false
 		if (input.entityName && event.entityName !== input.entityName) return false
@@ -543,9 +923,9 @@ export class AccountingAuditService {
 				.includes(reference)
 		)
 			return false
-		if (input.dateFrom && new Date(event.createdAt) < startOfManilaDate(input.dateFrom))
-			return false
-		if (input.dateTo && new Date(event.createdAt) > endOfManilaDate(input.dateTo)) return false
+		const createdAt = new Date(event.createdAt)
+		if (from && createdAt < from) return false
+		if (toExclusive && createdAt >= toExclusive) return false
 		return true
 	}
 

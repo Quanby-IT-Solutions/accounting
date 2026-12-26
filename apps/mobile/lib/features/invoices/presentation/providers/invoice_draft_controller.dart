@@ -223,6 +223,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// RON-419: the treatment chosen for every line, or empty for per-line.
   String _invoiceTax = '';
+  String? _defaultVatTax;
 
   /// RON-419: the treatments a line must name, or `null` while the company's
   /// list isn't known (the server then uses the item's setting).
@@ -235,6 +236,7 @@ class InvoiceDraftController extends ChangeNotifier {
   String? _verifiedDate;
   bool _reverify = false;
   SaleType _saleType = SaleType.cash;
+  InvoiceSalesChannel _salesChannel = InvoiceSalesChannel.unclassified;
   String _dueDate = '';
   String _terms = '';
 
@@ -347,21 +349,36 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
-  /// RON-419: the treatments this seller may use, once known. A non-VAT
-  /// seller's lines without one get [nonVatDefault], as on the web.
-  void setAllowedTaxes(Set<String> allowed, {String? nonVatDefault}) {
-    if (allowed.isEmpty || setEquals(_allowedTaxes, allowed)) return;
+  /// Apply the seller's available treatments, preserving each existing VAT
+  /// line selection. Only an unclassified line takes the local VAT default.
+  void setAllowedTaxes(
+    Set<String> allowed, {
+    String? nonVatDefault,
+    String? vatDefault,
+  }) {
+    final nonVat = nonVatDefault != null;
+    if (allowed.isEmpty ||
+        (setEquals(_allowedTaxes, allowed) &&
+            _nonVatTaxes == nonVat &&
+            _defaultVatTax == vatDefault)) {
+      return;
+    }
     final priced = canPreview;
     _allowedTaxes = allowed;
-    _nonVatTaxes = nonVatDefault != null;
+    _nonVatTaxes = nonVat;
+    _defaultVatTax = vatDefault;
     if (locked || _recorded) return;
     var changed = false;
     if (nonVatDefault != null) {
       final none = !_lines.any((line) => allowed.contains(line.taxConfigId));
       if (none) _invoiceTax = nonVatDefault;
+    }
+    final defaultTax = nonVatDefault ?? vatDefault;
+    if (defaultTax != null && (nonVat || _recordId == null)) {
       for (var i = 0; i < _lines.length; i++) {
-        if (!allowed.contains(_lines[i].taxConfigId)) {
-          _lines[i] = _lines[i].withTaxConfig(nonVatDefault);
+        final taxId = _lines[i].taxConfigId;
+        if (nonVat ? !allowed.contains(taxId) : (taxId ?? '').isEmpty) {
+          _lines[i] = _lines[i].withTaxConfig(defaultTax);
           changed = true;
         }
       }
@@ -441,6 +458,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   /// INV-7: the sale type chosen, and the one sent.
   SaleType get saleType => _saleType;
+  InvoiceSalesChannel get salesChannel => _salesChannel;
 
   /// The due date as `YYYY-MM-DD`, or empty.
   String get dueDate => _dueDate;
@@ -699,6 +717,7 @@ class InvoiceDraftController extends ChangeNotifier {
       _benefit.selected ||
       _applyBenefits ||
       _saleType != SaleType.cash ||
+      _salesChannel != InvoiceSalesChannel.unclassified ||
       _dueDate.isNotEmpty ||
       _terms.trim().isNotEmpty ||
       _buyerEmail.trim().isNotEmpty ||
@@ -780,7 +799,11 @@ class InvoiceDraftController extends ChangeNotifier {
   /// item just created inline (with the ID the server answered).
   void addLine(LinePick line) {
     if (locked || _recorded) return;
-    _lines.add(line);
+    _lines.add(
+      (line.taxConfigId ?? '').isEmpty && _defaultVatTax != null
+          ? line.withTaxConfig(_defaultVatTax)
+          : line,
+    );
     _lineKeys.add(_nextLineKey++);
     _changed();
   }
@@ -788,7 +811,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void _addBlankLine() {
     _lines.add(
       LinePick.blank(
-        taxConfigId: _invoiceTax.isEmpty ? null : _invoiceTax,
+        taxConfigId: _invoiceTax.isEmpty ? _defaultVatTax : _invoiceTax,
         vatInclusive: priceIncludesVat ?? true,
       ),
     );
@@ -814,7 +837,9 @@ class InvoiceDraftController extends ChangeNotifier {
     } else {
       _lines[index] = line.linkedTo(
         item,
-        taxConfigId: _invoiceTax.isEmpty ? taxConfigId : _invoiceTax,
+        taxConfigId: _invoiceTax.isEmpty
+            ? taxConfigId ?? line.taxConfigId ?? _defaultVatTax
+            : _invoiceTax,
       );
     }
     _changed();
@@ -1074,6 +1099,12 @@ class InvoiceDraftController extends ChangeNotifier {
     _changed();
   }
 
+  void setSalesChannel(InvoiceSalesChannel channel) {
+    if (locked || _salesChannel == channel) return;
+    _salesChannel = channel;
+    _changed();
+  }
+
   /// [dueDate] as `YYYY-MM-DD`, or empty to clear it.
   void setDueDate(String dueDate) {
     if (locked) return;
@@ -1313,6 +1344,7 @@ class InvoiceDraftController extends ChangeNotifier {
     _documentType = other._documentType;
     _documentTypeChosen = other._documentTypeChosen;
     _saleType = other._saleType;
+    _salesChannel = other._salesChannel;
     _dueDate = other._dueDate;
     _terms = other._terms;
     _buyerEmail = other._buyerEmail;
@@ -1374,6 +1406,7 @@ class InvoiceDraftController extends ChangeNotifier {
   void _clearEdit() {
     _invoiceTax = '';
     _allowedTaxes = null;
+    _defaultVatTax = null;
     _group = const GroupDiscountDraft();
     _groupReviewedFor = null;
     _groupReviewKey = null;
@@ -1405,6 +1438,7 @@ class InvoiceDraftController extends ChangeNotifier {
 
   void _clearCharge() {
     _saleType = SaleType.cash;
+    _salesChannel = InvoiceSalesChannel.unclassified;
     _dueDate = '';
     _terms = '';
     _buyerEmail = '';
@@ -1556,6 +1590,8 @@ class InvoiceDraftController extends ChangeNotifier {
       documentType: _documentType.wire,
       withholdingTaxAllocation: withholdingAllocation.allocation,
     )..addAll({
+      if (!pricing && _salesChannel.wire != _loaded?.salesChannel.wire)
+        'salesChannel': _salesChannel.wire,
       if (_emailToSend.isNotEmpty) 'buyerEmail': _emailToSend,
       if (_sendOnPost) 'sendToBuyerOnPost': true,
       if (_referenceInvoiceNo.trim().isNotEmpty)
@@ -2116,6 +2152,7 @@ class InvoiceDraftController extends ChangeNotifier {
       ..addAll([for (var i = 0; i < _lines.length; i++) _nextLineKey++]);
     _notes = draft.notes;
     _saleType = draft.saleType;
+    _salesChannel = draft.salesChannel;
     _dueDate = draft.dueDate;
     _terms = draft.terms;
     _buyerEmail = draft.carry['buyerEmail'] as String? ?? '';

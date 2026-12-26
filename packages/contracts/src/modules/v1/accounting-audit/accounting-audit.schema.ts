@@ -24,7 +24,32 @@ export const AccountingAuditEventSchema = z.object({
 	origin: z.enum(["audit_log", "record"]),
 })
 
-export const ListAccountingAuditEventsSchema = z.object({
+const auditDateFields = {
+	dateFrom: z.iso.date().optional(),
+	dateTo: z.iso.date().optional(),
+}
+
+const auditInvoiceFields = {
+	query: z.string().trim().max(200).optional(),
+	queryField: z
+		.enum(["invoiceNo", "buyer", "tin", "user", "module", "activity", "reference"])
+		.optional(),
+	buyer: z.string().trim().min(1).max(200).optional(),
+	invoiceNo: z.string().trim().min(1).max(128).optional(),
+	tin: z
+		.string()
+		.trim()
+		.max(24)
+		.regex(/^\d(?:[\d -]*\d)?$/)
+		.optional(),
+}
+
+const validDateRange = ({ dateFrom, dateTo }: { dateFrom?: string; dateTo?: string }) =>
+	!dateFrom || !dateTo || dateFrom <= dateTo
+const dateRangeIssue = { path: ["dateTo"], message: "To cannot be before From." }
+
+const listSchema = z.object({
+	...auditDateFields,
 	search: z.string().optional(),
 	module: z.string().optional(),
 	action: z.string().optional(),
@@ -34,28 +59,30 @@ export const ListAccountingAuditEventsSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 	terminalId: z.number().int().positive().optional(),
 	reference: z.string().optional(),
-	dateFrom: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
-	dateTo: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
 	limit: z.number().int().min(1).max(500).default(100),
 })
+export const ListAccountingAuditEventsSchema = listSchema.refine(validDateRange, dateRangeIssue)
 
 /** RON-364: the most recent events one paged read covers, the same as one CSV export. */
 export const ACCOUNTING_AUDIT_PAGE_WINDOW = 2_000
 export const ACCOUNTING_AUDIT_PAGE_MAX_LIMIT = 500
 
 /** RON-364: a page of the workspace's events. The branch comes from the verified workspace. */
-export const PageAccountingAuditEventsSchema = z
-	.object({
-		limit: z.coerce.number().int().min(1).max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT).default(50),
-		offset: z.coerce.number().int().min(0).max(ACCOUNTING_AUDIT_PAGE_WINDOW).default(0),
-	})
+const pageSchema = z.object({
+	...auditDateFields,
+	limit: z.coerce.number().int().min(1).max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT).default(50),
+	offset: z.coerce.number().int().min(0).max(ACCOUNTING_AUDIT_PAGE_WINDOW).default(0),
+})
+
+export const PageAccountingAuditEventsSchema = pageSchema
 	.strict()
+	.refine(validDateRange, dateRangeIssue)
+
+// Keep buyer identity out of request URLs and proxy access logs.
+export const SearchAccountingAuditEventsSchema = pageSchema
+	.extend(auditInvoiceFields)
+	.strict()
+	.refine(validDateRange, dateRangeIssue)
 
 export const AccountingAuditPageSchema = z.object({
 	rows: z
@@ -63,6 +90,10 @@ export const AccountingAuditPageSchema = z.object({
 			AccountingAuditEventSchema.extend({
 				/** The sales invoice the event's record belongs to, when there is one. */
 				sourceInvoiceId: z.number().int().positive().nullable(),
+				invoiceNo: z.string().nullable().optional(),
+				buyerName: z.string().nullable().optional(),
+				/** Masked when the invoice has a buyer TIN. */
+				buyerTin: z.string().nullable().optional(),
 			})
 		)
 		.max(ACCOUNTING_AUDIT_PAGE_MAX_LIMIT),
@@ -77,11 +108,9 @@ export const GetAccountingAuditEventSchema = z.object({
 	id: z.number().int().positive(),
 })
 
-export const ExportAccountingAuditEventsSchema = ListAccountingAuditEventsSchema.omit({
-	limit: true,
-}).extend({
-	limit: z.number().int().min(1).max(2_000).default(2_000),
-})
+export const ExportAccountingAuditEventsSchema = listSchema
+	.extend({ ...auditInvoiceFields, limit: z.number().int().min(1).max(2_000).default(2_000) })
+	.refine(validDateRange, dateRangeIssue)
 
 export const AccountingAuditExportSchema = z.object({
 	fileName: z.string(),

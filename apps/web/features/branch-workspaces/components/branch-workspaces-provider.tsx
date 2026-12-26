@@ -11,7 +11,12 @@ import {
 	useTransition,
 	type ReactNode,
 } from "react"
-import { Analytics01Icon, Location01Icon } from "@hugeicons/core-free-icons"
+import {
+	Analytics01Icon,
+	Globe02Icon,
+	Location01Icon,
+	Store01Icon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 
@@ -51,6 +56,7 @@ import styles from "./branch-workspace-switcher.module.css"
 type BranchWorkspaceContext = {
 	identity: WorkspaceIdentity
 	branches: BranchWorkspaceDirectory["branches"]
+	storeChannels: BranchWorkspaceDirectory["storeChannels"]
 	branchId: BranchSelection
 	assignedBranchId: number | null
 	isAdmin: boolean
@@ -278,6 +284,7 @@ export function BranchWorkspacesProvider({
 	const value: BranchWorkspaceContext = {
 		identity,
 		branches: directory?.branches ?? [],
+		storeChannels: directory?.storeChannels,
 		branchId,
 		assignedBranchId: directory?.assignedBranchId ?? null,
 		isAdmin: directory?.isAdmin ?? false,
@@ -359,6 +366,7 @@ export function BranchWorkspaceSwitcher({
 	if (!workspace.identity.companyId)
 		return <span className="text-muted-foreground text-xs">Company setup</span>
 	const inHeader = placement === "header"
+	const storeChannels = workspace.storeChannels
 	const current = workspace.branches.find(branch => branch.id === workspace.branchId)
 	const reporting = workspace.isAdmin && workspace.branchId === null
 	const currentName = reporting ? "All branches" : (current?.name ?? "Assigned branch")
@@ -428,6 +436,22 @@ export function BranchWorkspaceSwitcher({
 			) : (
 				<div className={styles.control}>{summary}</div>
 			)}
+			{!inHeader && (storeChannels?.physicalStore || storeChannels?.onlineStore) ? (
+				<ul role="list" aria-label="Store channels" className={styles.storeChannels}>
+					{storeChannels.physicalStore && (
+						<li>
+							<HugeiconsIcon icon={Store01Icon} className="size-3.5" aria-hidden="true" />
+							Physical Store
+						</li>
+					)}
+					{storeChannels.onlineStore && (
+						<li>
+							<HugeiconsIcon icon={Globe02Icon} className="size-3.5" aria-hidden="true" />
+							Online Store
+						</li>
+					)}
+				</ul>
+			) : null}
 		</div>
 	)
 }

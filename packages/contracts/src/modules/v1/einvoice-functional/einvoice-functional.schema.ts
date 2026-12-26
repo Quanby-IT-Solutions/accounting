@@ -330,10 +330,10 @@ export const BuyerEmailMessageSchema = z.object({
 
 export const BuyerDeliveryEventSchema = z.object({
 	id: z.number().int().positive(),
-	status: z.enum(["pending", "sent", "failed", "unknown", "accessed", "created"]),
+	status: z.enum(["pending", "sent", "received", "failed", "unknown", "accessed", "created"]),
 	occurredAt: z.string(),
 	attemptId: z.number().int().positive().nullable(),
-	channel: z.enum(["smtp", "unknown", "email-link", "link", "qr", "link-or-qr"]),
+	channel: z.enum(["smtp", "provider", "unknown", "email-link", "link", "qr", "link-or-qr"]),
 	format: z.enum(["html", "pdf"]).optional(),
 	firstOpenedAt: z.string().nullable().optional(),
 	expiresAt: z.iso.datetime().optional(),
@@ -348,6 +348,10 @@ export const BuyerDeliveryEventSchema = z.object({
 
 export const BuyerTokenSchema = z.object({
 	token: z.string().trim().min(20).max(128),
+})
+
+export const PublicBuyerInvoiceInputSchema = BuyerTokenSchema.extend({
+	metadataOnly: z.boolean().optional(),
 })
 
 export const PublicBuyerInvoiceSchema = z.object({

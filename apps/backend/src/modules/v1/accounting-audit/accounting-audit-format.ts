@@ -2,16 +2,16 @@ import { maskAuditValues, type AuditValues } from "@repo/db/audit-log"
 
 export { maskAuditValues }
 
-const PROTECTED_KEY =
+export const PROTECTED_KEY =
 	/(?:password|passcode|token|secret|api[_-]?key|authorization|cookie|session|bank(?:[_\s-]?(?:account|number))?|account[_\s-]?number|iban|routing|card(?:[_\s-]?number)?|cvv|pin|e-?mail|phone|mobile|\btin\b|tax[_-]?id|address|osca|signature|beneficiary|cardholder)/i
-const PREFERRED_REFERENCE_KEYS = [
+export const PREFERRED_REFERENCE_KEYS = [
 	"referenceNo",
 	"invoiceNo",
 	"documentNo",
 	"receiptNo",
 	"sourceReference",
 ]
-const REFERENCE_KEY =
+export const REFERENCE_KEY =
 	/(?:invoice|receipt|document|reference|report|reading|journal|export|adjustment)(?:[_\s-]?(?:no|number|reference|id))?/i
 
 function displayValue(value: unknown) {

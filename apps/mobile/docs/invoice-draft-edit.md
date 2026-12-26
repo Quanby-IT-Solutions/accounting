@@ -43,6 +43,12 @@ code, discount, VAT-inclusive flag and benefit exclusion, and the record's
 terminal, business style, buyer email, send-on-post flag and cardholder
 signature, which the editor does not show.
 
+The Sales Channel field offers **Online store**, **Physical store**, and
+**Unclassified** for system invoices. The choice is retained when a draft is
+saved, reopened, or synced from offline capture. Choosing **Unclassified**
+clears the channel on an existing draft. Historical invoices use their own
+editor.
+
 ## Writes
 
 Both writes are in the register (`write-operations.md`) and are never resent

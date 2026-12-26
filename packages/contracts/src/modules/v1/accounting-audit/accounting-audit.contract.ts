@@ -10,6 +10,7 @@ import {
 	ListAccountingAuditEventsSchema,
 	PageAccountingAuditEventsSchema,
 	RecordAccountingAuditOutputSchema,
+	SearchAccountingAuditEventsSchema,
 } from "./accounting-audit.schema.js"
 
 export const accountingAuditContract = {
@@ -26,6 +27,15 @@ export const accountingAuditContract = {
 			tags: ["Accounting Audit"],
 		})
 		.input(PageAccountingAuditEventsSchema)
+		.output(AccountingAuditPageSchema),
+	searchPage: oc
+		.route({
+			method: "POST",
+			path: "/accounting-audit-entries/search",
+			summary: "Search the workspace's accounting audit events",
+			tags: ["Accounting Audit"],
+		})
+		.input(SearchAccountingAuditEventsSchema)
 		.output(AccountingAuditPageSchema),
 	get: oc
 		.route({ method: "GET", path: "/accounting-audit/{id}", tags: ["Accounting Audit"] })

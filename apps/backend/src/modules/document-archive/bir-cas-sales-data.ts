@@ -2,11 +2,15 @@ import { zipSync } from "fflate"
 import { z } from "zod"
 
 import { invoiceMoney, parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
-import { WithholdingTaxAllocationSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
+import {
+	VatOnLocalSalesSummarySchema,
+	WithholdingTaxAllocationSchema,
+} from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 
 import { EIS_MAX_LINE_ITEMS_PER_DOCUMENT } from "../bir-eis/eis-payload-limits"
+import type { DocumentSnapshot } from "./archive-types"
 import { recoverLegacyBirCasSource } from "./bir-cas-legacy-source"
 import {
 	BIR_CAS_CERTIFICATION_ID_PATTERN,
@@ -16,6 +20,7 @@ import {
 	birCasSalesInvoiceSchema,
 	casSourceTaxType,
 	casTransactionClass,
+	type BirCasSalesInvoice,
 	type CasSourceTaxType,
 } from "./bir-cas-sales-data.schema"
 import { invoiceSnapshotHash } from "./invoice-qr-rendition"
@@ -49,6 +54,7 @@ const issuedSource = z.object({
 			zeroRatedAmount: z.string(),
 			withholdingTax: z.string(),
 			withholdingTaxAllocation: z.unknown().optional(),
+			vatOnLocalSales: VatOnLocalSalesSummarySchema.optional(),
 		}),
 		seller: z.object({
 			tin: z.string(),
@@ -77,6 +83,7 @@ const issuedSource = z.object({
 					taxType: z.string().nullable(),
 					revenueAmount: z.string(),
 					outputVatAmount: z.string(),
+					localSalesVatAmount: z.string().optional(),
 					eisNetBase: z.string().nullish(),
 					eisNetDiscount: z.string().nullish(),
 					eisDiscountCategory: z.string().optional(),
@@ -103,6 +110,7 @@ type Group = {
 	items: ReportItem[]
 	revenue: bigint
 	vat: bigint
+	localVat: bigint
 	taxSales: bigint
 	netItems: bigint
 	senior: bigint
@@ -165,6 +173,7 @@ function mapLines(source: Source) {
 	const groups = new Map<TransactionClass, Group>()
 	const revenueByType = new Map<CasSourceTaxType, bigint>()
 	const seen = new Set<number>()
+	const localRemittance = source.invoice.vatOnLocalSales?.remittance
 	for (const line of source.lines) {
 		const label = `Line ${line.lineNo}`
 		const type = casSourceTaxType.safeParse(line.taxType)
@@ -185,6 +194,18 @@ function mapLines(source: Source) {
 		const discount = cents(line.eisNetDiscount, `${label} net-of-VAT discount`)
 		const revenue = cents(line.revenueAmount, `${label} revenue`)
 		const vat = cents(line.outputVatAmount, `${label} VAT`)
+		const localVat =
+			localRemittance && type.data === "vatable"
+				? cents(line.localSalesVatAmount, `${label} VAT on Local Sales`)
+				: 0n
+		if (
+			(line.localSalesVatAmount !== undefined && (!localRemittance || type.data !== "vatable")) ||
+			(localRemittance &&
+				type.data === "vatable" &&
+				vat !== (localRemittance === "seller_b2c" ? localVat : 0n))
+		) {
+			review("BIR_CAS_LOCAL_VAT_REVIEW", `${label} has inconsistent VAT on Local Sales.`)
+		}
 		const quantity = cents(line.quantity, `${label} quantity`)
 		if (quantity <= 0n || base - discount !== revenue || (type.data !== "vatable" && vat !== 0n)) {
 			review(
@@ -216,6 +237,7 @@ function mapLines(source: Source) {
 			items: [],
 			revenue: 0n,
 			vat: 0n,
+			localVat: 0n,
 			taxSales: 0n,
 			netItems: 0n,
 			senior: 0n,
@@ -240,6 +262,7 @@ function mapLines(source: Source) {
 		})
 		group.revenue += revenue
 		group.vat += vat
+		group.localVat += localVat
 		group.taxSales += cents(line.eisTaxSales, `${label} tax summary amount`)
 		group.netItems += revenue + statutory
 		if (category === "senior_citizen") group.senior += statutory
@@ -255,6 +278,24 @@ function documentTotals(source: Source, groups: Map<TransactionClass, Group>) {
 	const outputVat = [...groups.values()].reduce((sum, group) => sum + group.vat, 0n)
 	const total = [...groups.values()].reduce((sum, group) => sum + group.vat + group.revenue, 0n)
 	const withholding = cents(header.withholdingTax, "Creditable withholding tax")
+	if (header.vatOnLocalSales) {
+		const local = header.vatOnLocalSales
+		const vat = cents(local.vatAmount, "VAT on Local Sales")
+		const vatable = groups.get("01")
+		if (
+			!vatable ||
+			vatable.localVat !== vat ||
+			vatable.taxSales !== cents(local.taxableSales, "VATable local sales") ||
+			cents(local.grossTransactionValue, "Gross transaction value") !==
+				total + (local.remittance === "seller_b2c" ? 0n : vat) ||
+			cents(local.amountDueToSeller, "Amount due to seller") !== total - withholding
+		) {
+			review(
+				"BIR_CAS_LOCAL_VAT_REVIEW",
+				"VAT on Local Sales does not reconcile with the issued invoice."
+			)
+		}
+	}
 	if (
 		outputVat !== cents(header.outputVatAmount, "Invoice VAT") ||
 		total !== cents(header.netAmount, "Invoice net amount") ||
@@ -318,12 +359,10 @@ function allocateWithholding(
 	return result
 }
 
-function mapBirCasSalesDocuments(
-	{ receipt, eisSource: source }: IssuedSource,
-	scope: InvoiceScope,
-	certificationId: string
+function assertCasSourceScope(
+	{ receipt, eisSource: { invoice } }: IssuedSource,
+	scope: InvoiceScope
 ) {
-	const { invoice, seller, buyer } = source
 	if (
 		invoice.companyId !== scope.companyId ||
 		receipt.companyId !== scope.companyId ||
@@ -334,6 +373,16 @@ function mapBirCasSalesDocuments(
 	) {
 		return review("BIR_CAS_SOURCE_REVIEW", "The reporting facts do not match this issued invoice.")
 	}
+}
+
+function mapBirCasSalesDocuments(
+	sourceDocument: IssuedSource,
+	scope: InvoiceScope,
+	certificationId: string
+) {
+	assertCasSourceScope(sourceDocument, scope)
+	const { receipt, eisSource: source } = sourceDocument
+	const { invoice, seller, buyer } = source
 	if (
 		invoice.sellerVatRegistrationType !== "vat" &&
 		invoice.sellerVatRegistrationType !== "non_vat"
@@ -347,6 +396,18 @@ function mapBirCasSalesDocuments(
 		return review(
 			"BIR_CAS_DISCOUNT_REVIEW",
 			"This invoice has a group discount that needs a confirmed CAS allocation."
+		)
+	}
+	if (invoice.vatOnLocalSales?.remittance === "buyer_goods_ecozone") {
+		return review(
+			"BIR_CAS_LOCAL_VAT_REVIEW",
+			"VAT on Local Sales paid directly via BIR Form 0605 needs a confirmed CAS mapping."
+		)
+	}
+	if (invoice.vatOnLocalSales && invoice.sellerVatRegistrationType === "non_vat") {
+		return review(
+			"BIR_CAS_LOCAL_VAT_REVIEW",
+			"VAT on Local Sales by a non-VAT-registered RBE needs a confirmed CAS transaction classification."
 		)
 	}
 	const mapped = mapLines(source)
@@ -369,6 +430,8 @@ function mapBirCasSalesDocuments(
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([transactionClass, group]) => {
 			const withholding = withholdingByClass.get(transactionClass) ?? 0n
+			const buyerVat =
+				invoice.vatOnLocalSales?.remittance === "buyer_withholding" ? group.localVat : 0n
 			const control = (BigInt(invoice.id) * 4n + BigInt(transactionClass))
 				.toString(36)
 				.toUpperCase()
@@ -406,9 +469,9 @@ function mapBirCasSalesDocuments(
 				},
 				OtherTaxRev: 0,
 				TotNetSalesAftDisct: asNumber(group.revenue),
-				VATAmt: asNumber(group.vat),
+				VATAmt: asNumber(group.vat + buyerVat),
 				WithholdIncome: asNumber(withholding),
-				WithholdBusVAT: 0,
+				WithholdBusVAT: asNumber(buyerVat),
 				WithholdBusPT: 0,
 				OtherNonTaxCharge: 0,
 				NetAmtPay: asNumber(group.revenue + group.vat - withholding),
@@ -451,10 +514,73 @@ export function buildBirCasTransmissionDocuments(
 	return mapBirCasSalesDocuments(parsed.data, scope, certificationId)
 }
 
+/** The reserved preview identifier identifies local output, never a transmitted document. */
+export function freezeLocalVatCasPreview(
+	snapshot: DocumentSnapshot,
+	scope: InvoiceScope
+): DocumentSnapshot["frozenCasPreview"] {
+	if (!snapshot.eisSource?.invoice.vatOnLocalSales) return undefined
+	const parsed = issuedSource.safeParse(snapshot)
+	if (!parsed.success) return undefined
+	try {
+		return {
+			profile: "cas-v2.2",
+			workbookSha256: BIR_CAS_WORKBOOK.sha256,
+			rawDocuments: mapBirCasSalesDocuments(
+				parsed.data,
+				scope,
+				BIR_CAS_PREVIEW_CERTIFICATION_ID
+			).map(document => birCasJsonBytes(document).toString("utf8")),
+		}
+	} catch (error) {
+		// Export requirements can exceed what's required to post a local invoice.
+		if (error instanceof BirCasPreviewError) return undefined
+		throw error
+	}
+}
+
+const frozenPreview = z.strictObject({
+	profile: z.literal("cas-v2.2"),
+	workbookSha256: z.literal(BIR_CAS_WORKBOOK.sha256),
+	rawDocuments: z.array(z.string().min(1)).min(1).max(3),
+})
+
+function readFrozenCasPreview(value: unknown, documentNumber: string) {
+	const parsed = frozenPreview.safeParse(value)
+	const invalid = () =>
+		review("BIR_CAS_ARCHIVED_PREVIEW_REVIEW", "The saved raw CAS preview needs archive review.")
+	if (!parsed.success) return invalid()
+	const classes = new Set<string>()
+	return parsed.data.rawDocuments.map(raw => {
+		let document: unknown
+		try {
+			document = JSON.parse(raw)
+		} catch {
+			return invalid()
+		}
+		const checked = birCasSalesInvoiceSchema.safeParse(document)
+		if (
+			!checked.success ||
+			checked.data.CompInvoiceId !== documentNumber ||
+			checked.data.EisUniqueId.slice(8, 16) !== BIR_CAS_PREVIEW_CERTIFICATION_ID ||
+			classes.has(checked.data.TransClass)
+		) {
+			return invalid()
+		}
+		classes.add(checked.data.TransClass)
+		// Keep the frozen JSON field order when an individual document is downloaded.
+		return document as BirCasSalesInvoice
+	})
+}
+
 export function buildBirCasSalesDataPreview(snapshot: unknown, scope: InvoiceScope) {
 	const archive =
 		snapshot && typeof snapshot === "object"
-			? (snapshot as { eisSource?: { lines?: unknown }; receipt?: { lineItems?: unknown } })
+			? (snapshot as {
+					eisSource?: { lines?: unknown }
+					receipt?: { lineItems?: unknown }
+					frozenCasPreview?: unknown
+				})
 			: null
 	const hasReportingFacts = archive && "eisSource" in archive
 	const archivedLines = hasReportingFacts ? archive.eisSource?.lines : archive?.receipt?.lineItems
@@ -472,7 +598,11 @@ export function buildBirCasSalesDataPreview(snapshot: unknown, scope: InvoiceSco
 			"The original invoice archive lacks complete CAS reporting facts. Review the saved sales data or use a newly issued invoice."
 		)
 	}
-	const documents = mapBirCasSalesDocuments(parsed.data, scope, BIR_CAS_PREVIEW_CERTIFICATION_ID)
+	assertCasSourceScope(parsed.data, scope)
+	const documents =
+		archive?.frozenCasPreview !== undefined
+			? readFrozenCasPreview(archive.frozenCasPreview, scope.documentNumber)
+			: mapBirCasSalesDocuments(parsed.data, scope, BIR_CAS_PREVIEW_CERTIFICATION_ID)
 	return {
 		format: "quanby-bir-cas-json-preview",
 		version: 1,

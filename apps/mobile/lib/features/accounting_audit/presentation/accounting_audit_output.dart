@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/format/business_date.dart';
 import 'package:mobile/features/accounting_audit/data/accounting_audit.dart';
+import 'package:mobile/features/accounting_audit/presentation/accounting_audit_filters.dart';
 import 'package:mobile/features/dashboard/presentation/providers/dashboard_export_provider.dart';
 import 'package:mobile/features/invoices/presentation/providers/invoice_documents_provider.dart';
 import 'package:mobile/features/workspace/data/workspace_models.dart';
@@ -49,6 +50,7 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
   @override
   AccountingAuditOutputState build() {
     ref.watch(currentWorkspaceProvider);
+    ref.watch(accountingAuditFiltersProvider);
     _token = Object();
     return const AccountingAuditOutputState();
   }
@@ -84,7 +86,7 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
     final platform = ref.read(csvSharePlatformProvider);
     final name = '${_name()}.csv';
     final export = await ref
-        .read(accountingAuditRepositoryProvider)
+        .read(filteredAccountingAuditRepositoryProvider)
         .exportCsv(workspace.branchId);
     if (!current()) return null;
     final bytes = safeAuditCsv(export.content, export.recordCount);
@@ -115,7 +117,7 @@ class AccountingAuditOutputs extends Notifier<AccountingAuditOutputState> {
     bool Function() current, {
     required bool print,
   }) async {
-    final repository = ref.read(accountingAuditRepositoryProvider);
+    final repository = ref.read(filteredAccountingAuditRepositoryProvider);
     final platform = ref.read(pdfPlatformProvider);
     final now = ref.read(accountingAuditClockProvider)();
     final name = '${_name()}.pdf';

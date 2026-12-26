@@ -17,6 +17,7 @@ import 'package:mobile/features/setup/data/company_logo.dart';
 import 'package:mobile/features/setup/data/company_profile.dart';
 import 'package:mobile/features/setup/data/company_readiness.dart';
 import 'package:mobile/features/setup/data/registered_tax.dart';
+import 'package:mobile/features/setup/data/revenue_district_offices.dart';
 import 'package:mobile/features/setup/presentation/providers/company_profile_provider.dart';
 import 'package:mobile/features/setup/presentation/providers/setup_readiness_provider.dart';
 import 'package:mobile/features/setup/presentation/widgets/company_attention_list.dart';
@@ -71,10 +72,9 @@ class CompanyField {
 /// An old reference kept for companies that have one saved (RON-371).
 const _legacyCorKey = 'birCertificateOfRegistrationNo';
 const _rdoKey = 'rdoCode';
-const _reliefKey = 'taxReliefDetails';
 
 /// The single-value fields, with the web's labels and help (RON-399):
-/// identity and registration (SET-1, M16 part 1), permits and tax relief
+/// identity and registration (SET-1, M16 part 1), and permits
 /// (SET-2, M16 part 2). Registered taxes and the logo have their own sections.
 const companySections = <(String, List<CompanyField>)>[
   (
@@ -147,12 +147,6 @@ const companySections = <(String, List<CompanyField>)>[
     'Registration',
     [
       CompanyField(
-        'tinIssuanceDate',
-        'TIN Issuance Date',
-        required: true,
-        keyboard: TextInputType.datetime,
-      ),
-      CompanyField(
         'registeringOffice',
         'Registering Office',
         required: true,
@@ -161,7 +155,7 @@ const companySections = <(String, List<CompanyField>)>[
       CompanyField(
         _rdoKey,
         'RDO Code',
-        placeholder: 'Revenue District Office code',
+        choices: revenueDistrictOffices,
         hint:
             'Required for live use. Required for live invoicing and tax '
             'finalization. You can save your profile while completing this '
@@ -258,49 +252,25 @@ const companySections = <(String, List<CompanyField>)>[
     [
       CompanyField(
         'eInvoicePermitNo',
-        'Permit to Issue E-Invoice / E-Receipt No. (optional)',
-        placeholder: 'PTU / e-invoicing permit number',
+        'PTI No. (optional)',
+        placeholder: 'Permit to Issue e-invoice number',
         hint:
-            'Kept on file, not printed on your invoices. Leave it blank if it '
-            'does not apply.',
+            'Enter the number from your BIR Permit to Issue certificate. '
+            'The certificate includes the PTU. Record any POS terminal PTU '
+            'in POS Terminals.',
       ),
       CompanyField(
         'eInvoicePermitIssuedAt',
-        'E-invoice permit date issued (optional)',
+        'PTI date issued (optional)',
         keyboard: TextInputType.datetime,
       ),
       CompanyField(
         'eInvoicePermitValidUntil',
-        'E-invoice permit valid until (optional)',
+        'PTI valid until (optional)',
         hint:
             'Kept on file, not printed on your invoices. It cannot be earlier '
             'than the date issued.',
         keyboard: TextInputType.datetime,
-      ),
-      CompanyField(
-        'ptuAccreditationNo',
-        'PTU No. (optional)',
-        placeholder: 'Enter your Permit to Use number, if issued',
-        hint:
-            'Record an existing taxpayer PTU reference only when applicable. '
-            'This optional source reference does not establish approval for '
-            'this product.',
-      ),
-    ],
-  ),
-  (
-    'Tax relief',
-    [
-      CompanyField(
-        'taxRelief',
-        'Availing of Tax Relief?',
-        required: true,
-        choices: [('yes', 'Yes'), ('no', 'No')],
-      ),
-      CompanyField(
-        _reliefKey,
-        'Tax Relief Details / Legal Basis',
-        hint: 'Required only when you select Yes for tax relief.',
       ),
     ],
   ),
@@ -308,13 +278,7 @@ const companySections = <(String, List<CompanyField>)>[
 
 /// Setup's grouping (RON-399, the web's `COMPANY_ONBOARDING_LAYOUT`): what is
 /// asked, what is usually on file already, the permit, and the rest.
-const _setupNeeded = [
-  'businessTaxRegime',
-  'issuingScope',
-  'tinIssuanceDate',
-  'taxRelief',
-  _reliefKey,
-];
+const _setupNeeded = ['businessTaxRegime', 'issuingScope'];
 const _setupOnFile = [
   'legalName',
   'tradeName',
@@ -340,16 +304,10 @@ const _setupOptional = [
   'businessRegistrationCategory',
   'dtiPsicDescriptor',
   _legacyCorKey,
-  'ptuAccreditationNo',
 ];
 
 /// Read-only facts from the platform, with the web's labels.
 const _managedFacts = [
-  (
-    'posSupplierAccreditationNo',
-    'System Supplier Accreditation No. (optional)',
-    'Not configured by the system owner',
-  ),
   ('softwareName', 'Software Name', 'Not set'),
   ('softwareVersion', 'Software Version', 'Not set'),
 ];
@@ -366,14 +324,12 @@ const _permitColumns = {
 
 final _allFields = [for (final (_, fields) in companySections) ...fields];
 
-/// The groups in the order the screen shows them (UIUX-P5): tax relief sits
-/// with registration and tax, above the permits.
+/// The groups in the order the screen shows them (UIUX-P5).
 const _shownOrder = [
   'Identity',
   'Address and contact',
   'Registration',
   'Tax status and issuing scope',
-  'Tax relief',
   'Permits',
 ];
 
@@ -385,6 +341,7 @@ final _shownFields = [
 /// The saved value of a choice field, matched to one of its choices the way
 /// the server reads it (case, `_` and `-` ignored); empty when none matches.
 String choiceValue(CompanyField field, String saved) {
+  if (field.key == _rdoKey) return saved.trim();
   String norm(String v) =>
       v.toLowerCase().replaceAll(RegExp(r'[_-]+'), ' ').trim();
   final target = norm(saved);
@@ -405,8 +362,8 @@ String choiceValue(CompanyField field, String saved) {
   return '';
 }
 
-/// Company Profile (M16): identity and registration (SET-1), permits, tax
-/// relief, registered taxes and logo (SET-2).
+/// Company Profile (M16): identity and registration (SET-1), permits,
+/// registered taxes and logo (SET-2).
 class CompanyProfileScreen extends ConsumerWidget {
   const CompanyProfileScreen({super.key});
 
@@ -739,6 +696,10 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     final logo = _logo;
     final edits = {
       ...fields,
+      if (isCompanyProfilePlaceholder(
+        widget.profile.text('ptuAccreditationNo'),
+      ))
+        'ptuAccreditationNo': '',
       // A nine-digit TIN is sent with its branch code as the full TIN
       // (R2-F3). The screen keeps showing what was loaded.
       'tin': composedTin(fields['tin'] ?? '', fields['branchCode'] ?? ''),
@@ -856,10 +817,6 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     for (final field in _allFields)
       if (field.required && fields[field.key]!.trim().isEmpty)
         field.key: '${field.label} is required.',
-    if (fields['taxRelief'] == 'yes' && fields[_reliefKey]!.trim().isEmpty)
-      _reliefKey:
-          'Tax Relief Details / Legal Basis is required when availing of tax '
-          'relief.',
   };
 
   /// RON-318: how to bring an issue's field into view, or `null` when the
@@ -874,11 +831,8 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
   /// is saved or typed, so it stays while it is being cleared and goes once
   /// the cleared profile is saved. Hidden, its blank value is still sent. A
   /// refusal always has its field to show on.
-  ///
-  /// The relief details follow the same rule, and also show with Yes.
   bool _shown(CompanyField field) =>
-      (field.key != _legacyCorKey && field.key != _reliefKey) ||
-      (field.key == _reliefKey && _choice['taxRelief'] == 'yes') ||
+      field.key != _legacyCorKey ||
       (_saved[field.key] ?? '').trim().isNotEmpty ||
       _text[field.key]!.text.trim().isNotEmpty ||
       _errors.containsKey(field.key);
@@ -925,7 +879,7 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
       border: const OutlineInputBorder(),
     );
     if (field.choices == null) {
-      final input = TextFormField(
+      return TextFormField(
         key: _fieldKeys[field.key],
         focusNode: _focus[field.key],
         controller: _text[field.key],
@@ -936,34 +890,14 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         textInputAction: field.maxLines > 1 ? TextInputAction.next : null,
         decoration: decoration,
       );
-      if (field.key != _rdoKey) return input;
-      // RON-399: an error replaces the help, but this one says the profile
-      // can be saved without the code, so it stays (as on the web).
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          input,
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.s16,
-                AppSpacing.s4,
-                AppSpacing.s16,
-                0,
-              ),
-              child: Text(
-                field.hint!,
-                style: AppTypography.helper(Theme.of(context)),
-              ),
-            ),
-        ],
-      );
     }
-    return DropdownButtonFormField<String>(
+    final selected = _choice[field.key]!;
+    final choices = field.choices!;
+    final saved = _saved[field.key]!;
+    final dropdown = DropdownButtonFormField<String>(
       key: _fieldKeys[field.key],
       focusNode: _focus[field.key],
-      initialValue: _choice[field.key]!.isEmpty ? null : _choice[field.key],
+      initialValue: selected.isEmpty ? null : selected,
       isExpanded: true,
       decoration: decoration,
       hint: Text(
@@ -971,8 +905,19 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
         overflow: TextOverflow.ellipsis,
       ),
       items: [
-        for (final (value, label) in field.choices!)
-          DropdownMenuItem(value: value, child: Text(label)),
+        if (field.key == _rdoKey) ...[
+          const DropdownMenuItem(value: '', child: Text('Select RDO code')),
+          if (saved.isNotEmpty && !choices.any((c) => c.$1 == saved))
+            DropdownMenuItem(
+              value: saved,
+              child: Text(saved, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        for (final (value, label) in choices)
+          DropdownMenuItem(
+            value: value,
+            child: Text(label, overflow: TextOverflow.ellipsis),
+          ),
       ],
       onChanged: canEdit
           ? (value) => setState(() {
@@ -982,6 +927,26 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
               _key = null;
             })
           : null,
+    );
+    if (field.key != _rdoKey || error == null) return dropdown;
+    // Readiness can mark RDO missing even though a profile save accepts it.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        dropdown,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s16,
+            AppSpacing.s4,
+            AppSpacing.s16,
+            0,
+          ),
+          child: Text(
+            field.hint!,
+            style: AppTypography.helper(Theme.of(context)),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1188,16 +1153,12 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
           ),
           if (_optionalOpen) ...[
             logo,
-            ...fields([
-              for (final key in _setupOptional)
-                if (key != 'ptuAccreditationNo') key,
-            ]),
+            ...fields(_setupOptional),
             // A filing reference, not an invoice detail: the full Company
             // Profile has it. Here only a problem brings it up.
             if (taxProblem) taxes,
             const FactRow('Default Goods Invoice Title', 'Sales Invoice'),
             const FactRow('Default Services Invoice Title', 'Service Invoice'),
-            ...fields(const ['ptuAccreditationNo']),
             for (final fact in _managedFacts) _managedFact(fact),
           ],
         ],
@@ -1211,7 +1172,8 @@ class _CompanyProfileFormState extends ConsumerState<_CompanyProfileForm> {
     final value = _current[key]!;
     if (value.isEmpty) return 'Not provided';
     if (field.choices case final choices?) {
-      return choices.firstWhere((choice) => choice.$1 == value).$2;
+      return choices.where((choice) => choice.$1 == value).firstOrNull?.$2 ??
+          value;
     }
     return value;
   }

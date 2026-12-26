@@ -1221,8 +1221,8 @@ export class EinvoiceFunctionalService {
 		return this.invoices.printedInvoiceQr(id, actorId)
 	}
 
-	publicInvoice(token: string) {
-		return this.invoices.publicBuyerInvoice(token)
+	publicInvoice(token: string, metadataOnly?: boolean) {
+		return this.invoices.publicBuyerInvoice(token, metadataOnly)
 	}
 
 	publicInvoicePdf(token: string) {

@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 /// An answer to a request sent for an earlier workspace context. It is
 /// dropped, never shown (RF-2, P03).
 ///
-/// For a read (GET, HEAD) that is the whole story: the screen loads again for
+/// For a read that is the whole story: the screen loads again for
 /// the new context. A write (any other method) that already reached the server
 /// may have happened, so it is reported as [unconfirmed]: the caller must
 /// reconcile before any retry, never treat it as not sent (P08, RF-3).
@@ -25,7 +25,7 @@ class WritesPaused implements Exception {
 /// (WSP-1, risky flow RF-2).
 ///
 /// While [writesPaused] is set (a resume revalidation is running or could not
-/// finish, WSP-4), every write (any method but GET and HEAD) outside `/auth`
+/// finish, WSP-4), every write outside `/auth`
 /// is refused here, before it is sent, with [WritesPaused]. Nothing is queued
 /// or replayed later: the caller sees the refusal and the screen keeps its
 /// entered values.
@@ -60,7 +60,12 @@ class ContextGenerationInterceptor extends Interceptor {
 
   static bool _isRead(RequestOptions options) {
     final method = options.method.toUpperCase();
-    return method == 'GET' || method == 'HEAD';
+    return method == 'GET' ||
+        method == 'HEAD' ||
+        (method == 'POST' &&
+            RegExp(
+              r'^/api/v\d+/accounting-audit-entries/search$',
+            ).hasMatch(options.uri.path));
   }
 
   /// A discarded read is a cancellation. A discarded write that may have

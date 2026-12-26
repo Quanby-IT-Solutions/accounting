@@ -122,6 +122,7 @@ export function buildInvoiceQrRendition(
 		throw new InvoiceQrSourceReviewError()
 	const copy = JSON.parse(JSON.stringify(snapshot)) as DocumentSnapshot
 	delete copy.eisSource
+	delete copy.frozenCasPreview
 	if (snapshot.receipt.isDraft === true) {
 		copy.receipt.isDraft = false
 		copy.receipt.documentStatus = issuedStatus

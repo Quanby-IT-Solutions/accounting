@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+import { parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
+import { VatOnLocalSalesSummarySchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
+
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 
 import { invoiceSnapshotHash } from "./invoice-qr-rendition"
@@ -22,6 +25,7 @@ const salesData = z.strictObject({
 		dueDate: z.iso.date().nullable(),
 		salesType: z.enum(["cash", "credit"]),
 		taxTreatment: z.union([taxType, z.literal("mixed")]).nullable(),
+		vatOnLocalSales: VatOnLocalSalesSummarySchema.optional(),
 		currency: z.literal("PHP"),
 	}),
 	seller: z.strictObject({
@@ -50,6 +54,7 @@ const salesData = z.strictObject({
 				amount: money,
 				discountAmount: optionalMoney,
 				vatAmount: optionalMoney,
+				localSalesVatAmount: money.optional(),
 				taxType: taxType.nullable(),
 				vatInclusive: z.boolean().nullable(),
 			})
@@ -91,6 +96,7 @@ const salesDataSource = z.object({
 		dueDate: optionalCapturedText,
 		salesType: z.enum(["cash", "credit"]),
 		taxTreatment: z.union([taxType, z.literal("mixed"), z.literal("")]).nullish(),
+		vatOnLocalSales: VatOnLocalSalesSummarySchema.optional(),
 		sellerRegisteredName: z.string(),
 		sellerTradeName: optionalCapturedText,
 		sellerTin: z.string(),
@@ -112,6 +118,7 @@ const salesDataSource = z.object({
 					amount: capturedAmount,
 					discountAmount: optionalCapturedAmount,
 					vatAmount: optionalCapturedAmount,
+					localSalesVatAmount: money.optional(),
 					taxType: z.union([taxType, z.literal("")]).nullish(),
 					vatInclusive: z.boolean().nullish(),
 				})
@@ -172,7 +179,7 @@ function civilDate(value: string) {
 }
 
 function cents(value: string) {
-	return BigInt(value.replace(".", ""))
+	return parseInvoiceMoneyCents(value)!
 }
 
 function assertTotals(data: z.infer<typeof salesData>) {
@@ -180,9 +187,21 @@ function assertTotals(data: z.infer<typeof salesData>) {
 	const net = lines.reduce((sum, line) => sum + cents(line.amount), 0n)
 	const vat = lines.reduce((sum, line) => sum + cents(line.vatAmount ?? "0.00"), 0n)
 	const due = cents(totals.netAmount) - cents(totals.withholdingTax ?? "0.00")
+	const localVat = data.invoice.vatOnLocalSales
+	const lineLocalVat = lines.reduce(
+		(sum, line) => sum + cents(line.localSalesVatAmount ?? "0.00"),
+		0n
+	)
+	const recordedLocalVat = localVat ? cents(localVat.vatAmount) : 0n
+	const outsideSellerAmount = localVat?.remittance !== "seller_b2c" ? recordedLocalVat : 0n
 	if (
 		net !== cents(totals.netAmount) ||
 		(lines.every(line => line.vatAmount !== null) && vat !== cents(totals.outputVat)) ||
+		lineLocalVat !== recordedLocalVat ||
+		(localVat &&
+			(cents(localVat.taxableSales) !== cents(totals.vatableSales) ||
+				cents(localVat.grossTransactionValue) !== net + outsideSellerAmount ||
+				cents(localVat.amountDueToSeller) !== due)) ||
 		(totals.withholdingTax !== null &&
 			totals.totalAmountDue !== null &&
 			(due > 0n ? due : 0n) !== cents(totals.totalAmountDue))
@@ -225,6 +244,7 @@ export function buildInvoiceSalesData(
 			dueDate: dueDate === null ? null : civilDate(dueDate),
 			salesType: receipt.salesType,
 			taxTreatment: receipt.taxTreatment || null,
+			...(receipt.vatOnLocalSales && { vatOnLocalSales: receipt.vatOnLocalSales }),
 			currency: "PHP",
 		},
 		seller: {
@@ -252,6 +272,9 @@ export function buildInvoiceSalesData(
 			amount: decimal(line.amount, 2),
 			discountAmount: optionalDecimal(line.discountAmount),
 			vatAmount: optionalDecimal(line.vatAmount),
+			...(line.localSalesVatAmount !== undefined && {
+				localSalesVatAmount: line.localSalesVatAmount,
+			}),
 			taxType: line.taxType || null,
 			vatInclusive: line.vatInclusive ?? null,
 		})),

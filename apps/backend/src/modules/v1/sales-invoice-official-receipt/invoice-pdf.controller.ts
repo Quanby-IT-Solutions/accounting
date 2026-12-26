@@ -65,6 +65,7 @@ const draftSchema = z
 		taxTreatment: z
 			.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope", "mixed"])
 			.optional(),
+		vatOnLocalSales: SalesInvoiceReceiptPreviewSchema.shape.vatOnLocalSales,
 		description: text,
 		quantity: amount,
 		unitPrice: amount,
@@ -96,6 +97,8 @@ const draftSchema = z
 					amount,
 					discountAmount: amount.optional(),
 					vatAmount: amount.optional(),
+					localSalesVatAmount:
+						SalesInvoiceReceiptPreviewSchema.shape.lineItems.element.shape.localSalesVatAmount,
 					vatInclusive: z.boolean().optional(),
 					calculationComplete: z.boolean().optional(),
 				})
@@ -147,6 +150,8 @@ export class InvoicePdfController {
 					receipt = qlegalReceiptPreview(savedInvoice, preview)
 				} else {
 					const paymentReceipt = input.receipt.paymentDetails !== undefined
+					if (paymentReceipt && input.receipt.vatOnLocalSales)
+						throw new BadRequestException("VAT on Local Sales belongs to the invoice PDF.")
 					receipt = {
 						...input.receipt,
 						isDraft: paymentReceipt ? input.receipt.isDraft === true : true,
@@ -170,6 +175,11 @@ export class InvoicePdfController {
 					)
 					signal.throwIfAborted()
 					receipt = { ...receipt, ...sellerIdentity }
+					if (
+						receipt.vatOnLocalSales &&
+						!(await this.service.localSalesDraftPdfAllowed(receipt.companyId))
+					)
+						throw new BadRequestException("VAT on Local Sales requires an eligible RBE profile.")
 					if (!paymentReceipt)
 						await this.service.assertInvoiceScope(
 							receipt.companyId,
@@ -201,6 +211,7 @@ export class InvoicePdfController {
 				// Raw drafts use the authenticated company and registered issuing branch identity.
 				if (!("id" in input)) {
 					if (
+						!receipt.vatOnLocalSales &&
 						receipt.sellerVatRegistrationType === "non_vat" &&
 						(["vatable", "zero_rated"].includes(receipt.taxTreatment || "") ||
 							receipt.outputVat > 0 ||

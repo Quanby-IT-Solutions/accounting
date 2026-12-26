@@ -10,7 +10,8 @@ import { getApiBaseUrl } from "@/core/lib/utils"
 
 import { decodeNestApiError } from "./error-decoder"
 
-export type OrpcClient = JsonifiedClient<ContractRouterClient<V1Contract>>
+type OrpcRequestContext = { idempotencyKey?: string }
+export type OrpcClient = JsonifiedClient<ContractRouterClient<V1Contract, OrpcRequestContext>>
 
 declare global {
 	var $orpc: OrpcClient | undefined
@@ -32,8 +33,13 @@ function showErrorReference(): boolean {
 }
 
 export function createOrpcLink(options?: OrpcLinkOptions) {
-	return new OpenAPILink(v1Contract, {
+	return new OpenAPILink<OrpcRequestContext>(v1Contract, {
 		url: getApiBaseUrl(),
+		headers: ({ context }) => {
+			const headers = new Headers()
+			if (context.idempotencyKey) headers.set("Idempotency-Key", context.idempotencyKey)
+			return headers
+		},
 		customErrorResponseBodyDecoder: decodeNestApiError,
 		fetch: async (url, init) => {
 			const isServer = typeof window === "undefined"

@@ -16,6 +16,8 @@ const itemLabels: Record<ApplicantCorrection["item"], string> = {
 	"position": "Position",
 	"phone": "Mobile or phone",
 	"taxpayerSize": "Taxpayer size",
+	"physicalStore": "Physical store",
+	"onlineStore": "Online store",
 	"branchCount": "Number of branches",
 	"system": "Invoicing system",
 	"systemVersion": "System name and version",

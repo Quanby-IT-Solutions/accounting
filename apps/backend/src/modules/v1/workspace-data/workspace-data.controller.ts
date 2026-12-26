@@ -1,6 +1,7 @@
 import {
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
 	Patch,
 	Post,
@@ -12,7 +13,9 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request as ExpressRequest, Response as ExpressResponse } from "express"
 
 import { AuditPageDenial } from "@/common/security/audit-page-denial"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import { RequireAnyPage, RequireCustomerMutationPage } from "@/common/security/require-any-page"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import * as branches from "./branches"
 import * as checklist from "./checklist"
@@ -188,7 +191,21 @@ export class WorkspaceDataController {
 		@Res() res: ExpressResponse
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
-		return sendResponse(res, await products_services.GET(session))
+		const actor = getWorkspaceActor(session.user.id)
+		let includeRbeTaxRegime = false
+		if (actor) {
+			try {
+				await assertActionPageAccess(
+					actor,
+					{ routes: ["/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt"] },
+					{}
+				)
+				includeRbeTaxRegime = true
+			} catch (error) {
+				if (!(error instanceof ForbiddenException)) throw error
+			}
+		}
+		return sendResponse(res, await products_services.GET(session, includeRbeTaxRegime))
 	}
 
 	@Post("products-services")

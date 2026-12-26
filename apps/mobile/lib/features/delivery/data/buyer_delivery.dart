@@ -8,6 +8,29 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'buyer_delivery.g.dart';
 
+const emailReceivedLabel = 'Email received';
+const invoiceViewedLabel = 'Invoice viewed';
+
+/// The channel for a register badge and its delivery history.
+enum DeliveryHistoryMode {
+  email('email-link', 'Email'),
+  link('link', 'Link'),
+  qr('qr', 'QR'),
+  legacy('link-or-qr', 'Link / QR');
+
+  const DeliveryHistoryMode(this.channel, this.label);
+  final String channel;
+  final String label;
+
+  /// Recognizes the original register badges, which included their channel.
+  static DeliveryHistoryMode ofBadge(String badge) {
+    if (badge.startsWith('Link / QR')) return legacy;
+    if (badge.startsWith('Link')) return link;
+    if (badge.startsWith('QR')) return qr;
+    return email;
+  }
+}
+
 /// The server answered something that is not a delivery history or a send
 /// result. Shown as failed, never guessed.
 class MalformedDelivery implements Exception {
@@ -29,7 +52,7 @@ enum DeliveryStatus {
     'The mail server accepted the email. That is not proof it reached the '
         'buyer’s inbox.',
   ),
-  failed('failed', 'Failed', 'The email was not sent.'),
+  failed('failed', 'Email failed', 'The email was not sent.'),
   unknown(
     'unknown',
     'Unknown',
@@ -166,13 +189,14 @@ List<DeliveryAttempt> attemptsOf(List<DeliveryEvent> events) {
   return attempts;
 }
 
-/// One time a buyer opened the invoice (DLV-5): an `accessed` event of
-/// the delivery history. It carries no token, link or address.
+/// A buyer clicked an emailed link or opened the invoice. The event carries
+/// no token, link or address.
 class BuyerAccessEvent {
   const BuyerAccessEvent({
     required this.id,
     required this.channel,
     required this.occurredAt,
+    this.emailReceived = false,
     this.format,
     this.firstOpenedAt,
   });
@@ -182,6 +206,7 @@ class BuyerAccessEvent {
   /// `email-link`, `link`, `qr` or `link-or-qr` (older records).
   final String channel;
   final DateTime occurredAt;
+  final bool emailReceived;
 
   /// `html` (the invoice page) or `pdf`, when recorded.
   final String? format;
@@ -189,14 +214,12 @@ class BuyerAccessEvent {
   /// The first opening the server recorded for this channel.
   final DateTime? firstOpenedAt;
 
-  /// The web's wording for the channel.
-  String get label => switch (channel) {
-    'email-link' => 'Received',
-    'link' => 'Link accessed',
-    'qr' => 'QR accessed',
-    'link-or-qr' => 'Link / QR accessed',
-    _ => 'Invoice accessed',
-  };
+  String get label => emailReceived ? emailReceivedLabel : invoiceViewedLabel;
+
+  String? get channelLabel => DeliveryHistoryMode.values
+      .where((mode) => mode.channel == channel)
+      .firstOrNull
+      ?.label;
 
   /// What was opened, when recorded.
   String? get formatLabel => switch (format) {
@@ -242,17 +265,21 @@ class BuyerShareEvent {
 
 /// The whole delivery history of one invoice, split as the web shows it.
 /// As a list it is the email events (what DLV-2 read before DLV-5), so
-/// existing readers are unchanged; the buyer's openings and the recorded
-/// shares are beside them.
+/// existing readers are unchanged; the buyer's clicks and openings and the
+/// recorded shares are beside them.
 class BuyerHistory extends UnmodifiableListView<DeliveryEvent> {
   BuyerHistory({
     List<DeliveryEvent> emails = const [],
+    this.providerFailures = const [],
     this.accesses = const [],
     this.shares = const [],
   }) : super(emails);
 
   /// The email events.
   List<DeliveryEvent> get emails => this;
+
+  /// Provider failures are separate from send attempts and their retry state.
+  final List<DeliveryEvent> providerFailures;
 
   /// Newest first.
   final List<BuyerAccessEvent> accesses;
@@ -266,12 +293,17 @@ class BuyerHistory extends UnmodifiableListView<DeliveryEvent> {
 BuyerHistory parseBuyerHistory(Object? body) {
   if (body is! List) throw const MalformedDelivery();
   final emails = <DeliveryEvent>[];
+  final providerFailures = <DeliveryEvent>[];
   final accesses = <BuyerAccessEvent>[];
   final shares = <BuyerShareEvent>[];
   for (final json in body) {
     if (json is! Map) throw const MalformedDelivery();
     final status = json['status'];
-    if (status != 'accessed' && status != 'created') {
+    if (status == 'failed' && json['channel'] == 'provider') {
+      providerFailures.add(parseDeliveryEvent(json));
+      continue;
+    }
+    if (status != 'accessed' && status != 'created' && status != 'received') {
       emails.add(parseDeliveryEvent(json));
       continue;
     }
@@ -284,13 +316,14 @@ BuyerHistory parseBuyerHistory(Object? body) {
     }
     final first = json['firstOpenedAt'];
     final firstAt = first is String ? DateTime.tryParse(first) : null;
-    if (status == 'accessed') {
+    if (status != 'created') {
       final format = json['format'];
       accesses.add(
         BuyerAccessEvent(
           id: id,
           channel: channel,
           occurredAt: at,
+          emailReceived: status == 'received',
           format: format is String ? format : null,
           firstOpenedAt: firstAt,
         ),
@@ -314,7 +347,12 @@ BuyerHistory parseBuyerHistory(Object? body) {
     final byTime = b.occurredAt.compareTo(a.occurredAt);
     return byTime != 0 ? byTime : b.id.compareTo(a.id);
   });
-  return BuyerHistory(emails: emails, accesses: accesses, shares: shares);
+  return BuyerHistory(
+    emails: emails,
+    providerFailures: providerFailures,
+    accesses: accesses,
+    shares: shares,
+  );
 }
 
 /// The answer of `sendToBuyer` when the server accepted the request: `sent`
